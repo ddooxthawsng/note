@@ -5,6 +5,8 @@ import { saveNotesOrder } from '@/tools/notes/services/noteService'
 import toast from 'react-hot-toast'
 import { useState } from 'react'
 import { useNoteStore } from '@/tools/notes/store/noteStore'
+import { useAuth } from '@/shared/hooks/useAuth'
+import { canEditRole, resolveAccessRole } from '@/tools/notes/utils/noteCore'
 import { cn } from '@/shared/utils/cn'
 
 export default function NotesList({
@@ -20,6 +22,7 @@ export default function NotesList({
   viewMode?: NoteViewMode
   columns?: number
 }) {
+  const { user } = useAuth()
   const [dragOverSection, setDragOverSection] = useState<'pinned' | 'others' | null>(null)
   const gridClass = viewMode === 'title' ? "grid gap-2" : "grid gap-3"
   const gridStyle = { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }
@@ -56,15 +59,23 @@ export default function NotesList({
   }
 
   async function persistOrder(orderedNotes: Note[]) {
+    const editableIndices: number[] = []
     const ranks = notes.map(noteOrder).sort((a, b) => b - a)
     for (let index = 1; index < ranks.length; index += 1) {
       if (ranks[index] >= ranks[index - 1]) ranks[index] = ranks[index - 1] - 0.001
     }
-    await saveNotesOrder(orderedNotes.map((note, index) => ({
-      id: note.id,
-      order: ranks[index],
-      isPinned: note.isPinned,
-    })))
+    orderedNotes.forEach((note, index) => {
+      const role = resolveAccessRole(note.userId, note.sharedWith, note.sharedPermissions, user?.uid, user?.email)
+      if (canEditRole(role)) editableIndices.push(index)
+    })
+    if (editableIndices.length === 0) return
+    await saveNotesOrder(
+      editableIndices.map((index) => ({
+        id: orderedNotes[index].id,
+        order: ranks[index],
+        isPinned: orderedNotes[index].isPinned,
+      })),
+    )
     useNoteStore.getState().setSortBy('custom')
   }
 
@@ -76,6 +87,8 @@ export default function NotesList({
   ) {
     const dragged = notes.find((note) => note.id === draggedId)
     if (!dragged) return
+    const draggedRole = resolveAccessRole(dragged.userId, dragged.sharedWith, dragged.sharedPermissions, user?.uid, user?.email)
+    if (!canEditRole(draggedRole)) return
 
     const reordered = notes.filter((note) => note.id !== draggedId)
     const moved = { ...dragged, isPinned: targetPinned }

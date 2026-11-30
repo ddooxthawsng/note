@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { Note } from '@/tools/notes/types/note'
 import { subscribeToNotes } from '@/tools/notes/services/noteService'
+import { filterAndSortNotes } from '@/tools/notes/utils/noteCore'
 
 type SortKey = 'updatedAt' | 'createdAt' | 'title' | 'custom'
 
@@ -45,27 +46,5 @@ export const useNoteStore = create<NoteState>((set, get) => ({
 
 /** Derived, filtered + sorted view for the dashboard. */
 export function selectVisibleNotes(state: NoteState): Note[] {
-  const q = state.search.trim().toLowerCase()
-  let list = state.notes
-  if (q) {
-    list = list.filter(
-      (n) =>
-        n.title.toLowerCase().includes(q) ||
-        n.content.toLowerCase().includes(q) ||
-        n.tags.some((t) => t.toLowerCase().includes(q)),
-    )
-  }
-  const sorted = [...list].sort((a, b) => {
-    if (state.sortBy === 'title') return a.title.localeCompare(b.title)
-    if (state.sortBy === 'custom') {
-      const valA = a.order ?? a.updatedAt ?? a.createdAt ?? 0
-      const valB = b.order ?? b.updatedAt ?? b.createdAt ?? 0
-      return valB - valA
-    }
-    const valA = a[state.sortBy] ?? (state.sortBy === 'updatedAt' || state.sortBy === 'createdAt' ? Date.now() : 0)
-    const valB = b[state.sortBy] ?? (state.sortBy === 'updatedAt' || state.sortBy === 'createdAt' ? Date.now() : 0)
-    return valB - valA
-  })
-  // pinned first
-  return sorted.sort((a, b) => Number(b.isPinned) - Number(a.isPinned))
+  return filterAndSortNotes(state.notes, state.search, state.sortBy)
 }

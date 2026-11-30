@@ -41,11 +41,13 @@ export default function NoteAttachments({
   attachments,
   botToken,
   busy,
+  canDelete = true,
   onDelete,
 }: {
   attachments: NoteAttachment[]
   botToken: string
   busy: boolean
+  canDelete?: boolean
   onDelete: (attachment: NoteAttachment) => void
 }) {
   if (!attachments.length) return null
@@ -75,7 +77,7 @@ export default function NoteAttachments({
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             {images.map((attachment) => (
-              <AttachmentCard key={attachment.id} attachment={attachment} botToken={botToken} busy={busy} onDelete={() => onDelete(attachment)} onDownload={() => void download(attachment)} />
+              <AttachmentCard key={attachment.id} attachment={attachment} botToken={botToken} busy={busy} canDelete={canDelete} onDelete={() => onDelete(attachment)} onDownload={() => void download(attachment)} />
             ))}
           </div>
         </div>
@@ -88,7 +90,7 @@ export default function NoteAttachments({
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             {files.map((attachment) => (
-              <AttachmentCard key={attachment.id} attachment={attachment} botToken={botToken} busy={busy} onDelete={() => onDelete(attachment)} onDownload={() => void download(attachment)} />
+              <AttachmentCard key={attachment.id} attachment={attachment} botToken={botToken} busy={busy} canDelete={canDelete} onDelete={() => onDelete(attachment)} onDownload={() => void download(attachment)} />
             ))}
           </div>
         </div>
@@ -101,12 +103,14 @@ function AttachmentCard({
   attachment,
   botToken,
   busy,
+  canDelete,
   onDelete,
   onDownload,
 }: {
   attachment: NoteAttachment
   botToken: string
   busy: boolean
+  canDelete: boolean
   onDelete: () => void
   onDownload: () => void
 }) {
@@ -168,9 +172,11 @@ function AttachmentCard({
         <button type="button" disabled={!botToken || busy} onClick={onDownload} title="Download" className="rounded-md p-2 text-ink-muted hover:bg-canvas hover:text-primary disabled:opacity-40 dark:hover:bg-dark">
           <Download size={16} />
         </button>
-        <button type="button" disabled={busy} onClick={onDelete} title="Remove attachment" className="rounded-md p-2 text-ink-muted hover:bg-canvas hover:text-error disabled:opacity-40 dark:hover:bg-dark">
-          <Trash2 size={16} />
-        </button>
+        {canDelete && (
+          <button type="button" disabled={busy} onClick={onDelete} title="Remove attachment" className="rounded-md p-2 text-ink-muted hover:bg-canvas hover:text-error disabled:opacity-40 dark:hover:bg-dark">
+            <Trash2 size={16} />
+          </button>
+        )}
       </div>
     </div>
   )

@@ -1,9 +1,11 @@
 import { useOutletContext, useParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { useNoteStore, selectVisibleNotes } from '@/tools/notes/store/noteStore'
+import { useFolderStore } from '@/tools/notes/store/folderStore'
 import { useUiStore } from '@/shared/store/uiStore'
 import { useAuth } from '@/shared/hooks/useAuth'
 import { createNote } from '@/tools/notes/services/noteService'
+import { buildInheritedFolderShare, resolveAccessRole } from '@/tools/notes/utils/noteCore'
 import NotesList from '@/tools/notes/components/NotesList'
 import { useEffect } from 'react'
 import type { NoteViewMode } from '@/tools/notes/components/NoteCard'
@@ -15,6 +17,7 @@ export default function DashboardPage() {
   const setEditingNoteId = useUiStore((s) => s.setEditingNoteId)
 
   const allVisibleNotes = useNoteStore(selectVisibleNotes)
+  const folders = useFolderStore((s) => s.folders)
   const notes = folderId
     ? allVisibleNotes.filter((n) => n.folderId === folderId)
     : allVisibleNotes
@@ -46,10 +49,33 @@ export default function DashboardPage() {
         const title = firstLine && firstLine.length < 50 ? firstLine : 'Pasted Note'
         const contentHtml = `<p>${text.replace(/\n/g, '<br>')}</p>`
 
+        const currentFolder = folderId ? folders.find((f) => f.id === folderId) : undefined
+        const folderRole = currentFolder
+          ? resolveAccessRole(
+              currentFolder.userId,
+              currentFolder.sharedWith,
+              currentFolder.sharedPermissions,
+              user!.uid,
+              user!.email,
+            )
+          : 'none'
+        const canAttachToFolder = !currentFolder || folderRole !== 'view'
+        const inherited =
+          currentFolder && canAttachToFolder
+            ? buildInheritedFolderShare(
+                currentFolder.ownerEmail,
+                currentFolder.sharedWith,
+                currentFolder.sharedPermissions,
+                user!.email,
+              )
+            : { sharedWith: [], sharedPermissions: {} }
+
         const id = await createNote(user!.uid, {
           title,
           content: contentHtml,
-          folderId: folderId || null,
+          folderId: canAttachToFolder ? folderId || null : null,
+          sharedWith: inherited.sharedWith,
+          sharedPermissions: inherited.sharedPermissions,
         })
         setEditingNoteId(id)
         toast.success('Note pasted and created!')
@@ -62,7 +88,7 @@ export default function DashboardPage() {
     return () => {
       window.removeEventListener('paste', handlePaste)
     }
-  }, [user, folderId, setEditingNoteId])
+  }, [user, folderId, folders, setEditingNoteId])
 
   return (
     <div className="mx-auto w-full max-w-[1600px] p-5 flex flex-col h-auto lg:h-full overflow-visible lg:overflow-hidden animate-fade-in-up">

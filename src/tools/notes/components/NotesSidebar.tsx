@@ -11,6 +11,8 @@ import { createNote, updateNote } from '@/tools/notes/services/noteService'
 import { useFolderStore } from '@/tools/notes/store/folderStore'
 import { useNoteStore } from '@/tools/notes/store/noteStore'
 import CollaboratorPicker from '@/tools/notes/components/CollaboratorPicker'
+import ShareModal from '@/tools/notes/components/ShareModal'
+import { computeFolderInsertOrder, resolveAccessRole } from '@/tools/notes/utils/noteCore'
 import type { Folder as FolderType } from '@/tools/notes/types/folder'
 
 const links = [
@@ -97,6 +99,12 @@ export default function NotesSidebar({
     setDragOverFolderId(null)
     const noteId = e.dataTransfer.getData('text/plain')
     if (!noteId) return
+    const draggedNote = notes.find((n) => n.id === noteId)
+    const targetFolder = folders.find((f) => f.id === folderId)
+    if (!user || draggedNote?.userId !== user.uid || targetFolder?.userId !== user.uid) {
+      toast.error('Chỉ chủ sở hữu mới có thể di chuyển ghi chú vào thư mục này.')
+      return
+    }
     try {
       await updateNote(noteId, { folderId })
       toast.success(`Note moved to "${folderName}"`)
@@ -127,26 +135,25 @@ export default function NotesSidebar({
     const draggedId = e.dataTransfer.getData('application/x-folder-id')
     const dragged = folders.find((folder) => folder.id === draggedId)
     const target = folders.find((folder) => folder.id === targetId)
-    if (!dragged || !target || dragged.id === target.id || isDescendant(target.id, dragged.id)) return
+    if (
+      !dragged ||
+      !target ||
+      dragged.userId !== user?.uid ||
+      dragged.id === target.id ||
+      isDescendant(target.id, dragged.id)
+    ) {
+      return
+    }
 
     const rect = e.currentTarget.getBoundingClientRect()
-    const position = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after'
+    const after = e.clientY >= rect.top + rect.height / 2
     const siblings = folders
       .filter((folder) => folder.parentId === target.parentId && folder.id !== dragged.id)
       .sort((a, b) => folderOrder(a) - folderOrder(b))
     const targetIndex = siblings.findIndex((folder) => folder.id === target.id)
     if (targetIndex < 0) return
 
-    const insertAt = targetIndex + (position === 'after' ? 1 : 0)
-    const previous = siblings[insertAt - 1]
-    const next = siblings[insertAt]
-    const order = previous && next
-      ? (folderOrder(previous) + folderOrder(next)) / 2
-      : previous
-        ? folderOrder(previous) + 1
-        : next
-          ? folderOrder(next) - 1
-          : Date.now()
+    const order = computeFolderInsertOrder(siblings.map(folderOrder), targetIndex, after, Date.now())
 
     try {
       await updateFolderPosition(dragged.id, target.parentId ?? null, order)
@@ -166,6 +173,9 @@ export default function NotesSidebar({
   function renderFolder(folder: (typeof folders)[number], depth = 0): React.ReactNode {
     const children = folders.filter((item) => item.parentId === folder.id)
     const collapsed = collapsedFolderIds.has(folder.id)
+    const role = resolveAccessRole(folder.userId, folder.sharedWith, folder.sharedPermissions, user?.uid, user?.email)
+    const isFolderOwner = role === 'owner'
+    const isSharedFolder = (folder.sharedWith?.length ?? 0) > 0 || !isFolderOwner
     return (
       <div key={folder.id}>
         <div
@@ -173,12 +183,12 @@ export default function NotesSidebar({
             'group flex items-center rounded-md text-sm text-ink-body transition hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark-elevated',
             dragOverFolderId === folder.id && 'border border-dashed border-primary bg-primary/5 animate-pulse',
             folderDropTargetId === folder.id && 'border-2 border-dashed border-primary bg-primary/5',
-            folderReorderEnabled && 'cursor-grab',
+            folderReorderEnabled && isFolderOwner && 'cursor-grab',
           )}
           style={{ paddingLeft: `${depth * 14}px` }}
-          draggable={folderReorderEnabled}
+          draggable={folderReorderEnabled && isFolderOwner}
           onDragStart={(e) => {
-            if (!folderReorderEnabled) return
+            if (!folderReorderEnabled || !isFolderOwner) return
             e.dataTransfer.setData('application/x-folder-id', folder.id)
             e.dataTransfer.effectAllowed = 'move'
           }}
@@ -232,8 +242,19 @@ export default function NotesSidebar({
           >
             <Folder size={16} className={cn('shrink-0 text-ink-muted', dragOverFolderId === folder.id && 'text-primary')} />
             <span className="truncate">{folder.name}</span>
-            {((folder.sharedWith?.length ?? 0) > 0 || (user && folder.userId !== user.uid)) && (
-              <Users size={12} className="shrink-0 text-primary" aria-label="Shared folder" />
+            {isSharedFolder && (
+              <span
+                title={
+                  isFolderOwner
+                    ? `Đang chia sẻ với ${folder.sharedWith?.length ?? 0} người`
+                    : role === 'edit'
+                      ? 'Thư mục được chia sẻ (Chỉnh sửa)'
+                      : 'Thư mục được chia sẻ (Chỉ xem)'
+                }
+                className="shrink-0"
+              >
+                <Users size={12} className="text-primary" aria-label="Shared folder" />
+              </span>
             )}
           </NavLink>
           <span className="rounded-full bg-canvas-soft px-1.5 py-0.5 text-xs font-medium text-ink-muted dark:bg-dark-elevated">
@@ -243,7 +264,7 @@ export default function NotesSidebar({
             type="button"
             onClick={() => setSharingFolderId(folder.id)}
             aria-label={`Share folder ${folder.name}`}
-            title="Chia sẻ thư mục"
+            title={isFolderOwner ? 'Chia sẻ thư mục' : 'Xem thông tin chia sẻ'}
             className={cn(
               'rounded p-1 transition hover:text-primary',
               (folder.sharedWith?.length ?? 0) > 0 ? 'text-primary opacity-100' : 'text-ink-muted opacity-0 group-hover:opacity-100',
@@ -251,23 +272,27 @@ export default function NotesSidebar({
           >
             <Share2 size={12} />
           </button>
-          <button
-            type="button"
-            onClick={() => handleNewFolder(folder.id)}
-            aria-label={`Add subfolder to ${folder.name}`}
-            title="Add subfolder"
-            className="rounded p-1 text-ink-muted opacity-60 transition hover:text-primary hover:opacity-100"
-          >
-            <Plus size={12} />
-          </button>
-          <button
-            type="button"
-            onClick={(e) => handleDeleteFolder(e, folder.id, folder.name)}
-            aria-label="Delete folder"
-            className="rounded p-1 text-ink-muted opacity-0 transition hover:text-error group-hover:opacity-100"
-          >
-            <Trash2 size={12} />
-          </button>
+          {isFolderOwner && (
+            <>
+              <button
+                type="button"
+                onClick={() => handleNewFolder(folder.id)}
+                aria-label={`Add subfolder to ${folder.name}`}
+                title="Add subfolder"
+                className="rounded p-1 text-ink-muted opacity-60 transition hover:text-primary hover:opacity-100"
+              >
+                <Plus size={12} />
+              </button>
+              <button
+                type="button"
+                onClick={(e) => handleDeleteFolder(e, folder.id, folder.name)}
+                aria-label="Delete folder"
+                className="rounded p-1 text-ink-muted opacity-0 transition hover:text-error group-hover:opacity-100"
+              >
+                <Trash2 size={12} />
+              </button>
+            </>
+          )}
         </div>
         {!collapsed && children.map((child) => renderFolder(child, depth + 1))}
       </div>
@@ -381,50 +406,35 @@ export default function NotesSidebar({
       </div>
       }
 
-      {sharingFolder && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm animate-fade-in"
-          onClick={() => setSharingFolderId(null)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border border-hairline bg-canvas/95 p-5 shadow-2xl backdrop-blur-xl dark:border-gray-800 dark:bg-dark-elevated/95 animate-scale-in"
-          >
-            <div className="mb-3 flex items-center justify-between">
-              <div className="min-w-0">
-                <h3 className="flex items-center gap-2 truncate font-serif text-lg font-medium text-ink dark:text-gray-100">
-                  <Share2 size={18} className="shrink-0 text-primary" />
-                  Chia sẻ thư mục: {sharingFolder.name}
-                </h3>
-                <p className="text-xs text-ink-muted">
-                  Tất cả ghi chú trong thư mục này sẽ được đồng bộ chia sẻ cho người được chọn.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSharingFolderId(null)}
-                className="rounded-md p-1 text-ink-muted hover:bg-canvas-card dark:hover:bg-dark"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            <CollaboratorPicker
-              sharedWith={sharingFolder.sharedWith ?? []}
-              canEdit={sharingFolder.userId === user?.uid}
-              onChange={async (nextEmails) => {
-                try {
-                  await updateFolderShare(sharingFolder.id, nextEmails, user?.email)
-                  toast.success('Đã cập nhật chia sẻ thư mục!')
-                } catch (err) {
-                  toast.error((err as Error).message)
-                }
-              }}
-              emptyText="Thư mục chưa chia sẻ với ai. Chọn từ danh sách tài khoản đã duyệt ở trên."
-            />
-          </div>
-        </div>
-      )}
+      <ShareModal
+        open={Boolean(sharingFolder)}
+        title={sharingFolder ? `Chia sẻ thư mục: ${sharingFolder.name}` : 'Chia sẻ thư mục'}
+        subtitle="Tất cả ghi chú trong thư mục này sẽ được đồng bộ quyền chia sẻ cho người được chọn."
+        onClose={() => setSharingFolderId(null)}
+      >
+        {sharingFolder && (
+          <CollaboratorPicker
+            sharedWith={sharingFolder.sharedWith ?? []}
+            sharedPermissions={sharingFolder.sharedPermissions ?? {}}
+            canEdit={sharingFolder.userId === user?.uid}
+            onChange={async (next) => {
+              try {
+                await updateFolderShare(
+                  sharingFolder.id,
+                  sharingFolder.userId,
+                  next.sharedWith,
+                  next.sharedPermissions,
+                  user?.email,
+                )
+                toast.success('Đã cập nhật chia sẻ thư mục!')
+              } catch (err) {
+                toast.error((err as Error).message)
+              }
+            }}
+            emptyText="Thư mục chưa chia sẻ với ai. Chọn từ danh sách tài khoản đã duyệt ở trên."
+          />
+        )}
+      </ShareModal>
     </aside>
     </>
   )

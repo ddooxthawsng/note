@@ -186,6 +186,8 @@ export default function TiptapEditor({ content, noteId, onChange, editable = tru
   uploadFiles.current = onUploadFiles
   const lastEmittedHtml = useRef(content)
   const lastNoteId = useRef(noteId)
+  const editableRef = useRef(editable)
+  editableRef.current = editable
 
   interface HistoryItem {
     id: string
@@ -227,6 +229,7 @@ export default function TiptapEditor({ content, noteId, onChange, editable = tru
         class: 'prose max-w-none focus:outline-none',
       },
       handleDrop: (view, event) => {
+        if (!editableRef.current) return false
         const files = Array.from(event.dataTransfer?.files ?? [])
         if (!files.length || !uploadFiles.current) return false
         event.preventDefault()
@@ -235,6 +238,7 @@ export default function TiptapEditor({ content, noteId, onChange, editable = tru
         return true
       },
       handlePaste: (view, event) => {
+        if (!editableRef.current) return false
         const files = extractClipboardFiles(event.clipboardData)
         if (!files.length || !uploadFiles.current) return false
         event.preventDefault()
@@ -275,6 +279,18 @@ export default function TiptapEditor({ content, noteId, onChange, editable = tru
       editor.chain().focus().insertContent(transcript).run()
     }
   })
+
+  // Sync editable state dynamically (e.g. view-only vs edit permission changes)
+  useEffect(() => {
+    if (!editor) return
+    if (editor.isEditable !== editable) {
+      editor.setEditable(editable)
+    }
+    if (!editable) {
+      setSearchOpen(false)
+      setEditorMenuCoords(null)
+    }
+  }, [editor, editable])
 
   // Sync external content changes (e.g. note switch, history restore, remote collaboration) without clobbering active typing.
   useEffect(() => {
@@ -356,7 +372,7 @@ export default function TiptapEditor({ content, noteId, onChange, editable = tru
     : -1
 
   async function handleCut() {
-    if (!editor) return
+    if (!editor || !editable) return
     const { from, to } = editor.state.selection
     const text = editor.state.doc.textBetween(from, to, ' ')
     if (text) {
@@ -387,7 +403,7 @@ export default function TiptapEditor({ content, noteId, onChange, editable = tru
   }
 
   async function handlePaste() {
-    if (!editor) return
+    if (!editor || !editable) return
     try {
       const text = await navigator.clipboard.readText()
       if (text) {
@@ -425,7 +441,7 @@ export default function TiptapEditor({ content, noteId, onChange, editable = tru
 
   function handleReplace(e?: React.FormEvent) {
     if (e) e.preventDefault()
-    if (!editor || !findText) return
+    if (!editor || !editable || !findText) return
 
     const { state, view } = editor
     const { selection } = state
@@ -474,7 +490,7 @@ export default function TiptapEditor({ content, noteId, onChange, editable = tru
 
   function handleReplaceAll(e: React.FormEvent) {
     e.preventDefault()
-    if (!editor || !findText) return
+    if (!editor || !editable || !findText) return
     const { state, view } = editor
     const { tr } = state
     const currentMatches = findMatches(findText)
@@ -500,7 +516,7 @@ export default function TiptapEditor({ content, noteId, onChange, editable = tru
   }
 
   async function handleAiAssist(action: 'format' | 'summarize') {
-    if (!editor) return
+    if (!editor || !editable) return
     setAiLoading(true)
     setEditorMenuCoords(null)
     const toastId = toast.loading('AI is processing your request...')
@@ -563,12 +579,12 @@ export default function TiptapEditor({ content, noteId, onChange, editable = tru
   }
 
   function handleHighlight(color: typeof highlightColors[number]) {
-    if (!editor) return
+    if (!editor || !editable) return
     editor.chain().focus().toggleMark('highlightMark', { color }).run()
   }
 
   function handleChecklist() {
-    if (!editor) return
+    if (!editor || !editable) return
     const { from, to } = editor.state.selection
     const selectedText = editor.state.doc.textBetween(from, to, '\n').trim()
     const lines = selectedText
@@ -584,7 +600,7 @@ export default function TiptapEditor({ content, noteId, onChange, editable = tru
   }
 
   function handleCopyBlock() {
-    if (!editor) return
+    if (!editor || !editable) return
     const { from, to } = editor.state.selection
     const selectedText = editor.state.doc.textBetween(from, to, '\n').trim()
     const contentNode = selectedText

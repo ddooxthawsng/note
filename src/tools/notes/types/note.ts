@@ -2,6 +2,8 @@ import type { Timestamp } from 'firebase/firestore'
 import type { TelegramManifest } from '@/tools/telegram/telegramCore'
 
 export type NoteType = 'note' | 'list' | 'table' | 'sketch'
+export type SharePermission = 'view' | 'edit'
+export type AccessRole = 'owner' | 'edit' | 'view' | 'none'
 
 export interface NoteAttachment {
   id: string
@@ -36,6 +38,7 @@ export interface NoteDoc {
   isDeleted: boolean
   isShared?: boolean
   sharedWith?: string[]
+  sharedPermissions?: Record<string, SharePermission>
   lastEditedBy?: string | null
   createdAt: Timestamp | null
   updatedAt: Timestamp | null
@@ -54,9 +57,13 @@ export interface Note extends Omit<NoteDoc, 'createdAt' | 'updatedAt' | 'deleted
   order?: number | null
   isShared?: boolean
   sharedWith?: string[]
+  sharedPermissions?: Record<string, SharePermission>
   lastEditedBy?: string | null
 }
 
 export type NewNoteInput = Partial<
-  Pick<NoteDoc, 'title' | 'content' | 'folderId' | 'tags' | 'type' | 'color' | 'attachments' | 'sharedWith'>
+  Pick<
+    NoteDoc,
+    'title' | 'content' | 'folderId' | 'tags' | 'type' | 'color' | 'attachments' | 'sharedWith' | 'sharedPermissions'
+  >
 >

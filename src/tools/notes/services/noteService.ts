@@ -16,6 +16,7 @@ import {
 } from 'firebase/firestore'
 import { db } from '@/shared/lib/firebase'
 import { rustCountWords } from '@/shared/wasm/rustCore'
+import { normalizeSharePayload } from '@/tools/notes/utils/noteCore'
 import type { Note, NoteDoc, NewNoteInput, NoteHistoryEntry } from '@/tools/notes/types/note'
 
 const COLLECTION = 'notes'
@@ -49,6 +50,7 @@ function fromSnapshot(snap: QueryDocumentSnapshot<DocumentData>): Note {
     isDeleted: d.isDeleted ?? false,
     isShared: d.isShared ?? false,
     sharedWith: d.sharedWith ?? [],
+    sharedPermissions: d.sharedPermissions ?? {},
     lastEditedBy: d.lastEditedBy ?? null,
     createdAt: toMillis(d.createdAt),
     updatedAt: toMillis(d.updatedAt),
@@ -170,6 +172,7 @@ export function subscribeToNote(
 export async function createNote(userId: string, input: NewNoteInput = {}) {
   const database = requireDb()
   const content = input.content ?? ''
+  const sharePayload = normalizeSharePayload(input.sharedWith ?? [], input.sharedPermissions ?? {})
   const payload = {
     userId,
     title: input.title ?? 'Untitled Note',
@@ -183,7 +186,8 @@ export async function createNote(userId: string, input: NewNoteInput = {}) {
     color: input.color ?? null,
     isDeleted: false,
     isShared: false,
-    sharedWith: input.sharedWith ?? [],
+    sharedWith: sharePayload.sharedWith,
+    sharedPermissions: sharePayload.sharedPermissions,
     lastEditedBy: null,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),

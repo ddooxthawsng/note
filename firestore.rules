@@ -3,7 +3,7 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Notes rules (support public sharing and multi-account collaboration)
+    // Notes rules (support public sharing and multi-account collaboration with view/edit roles)
     match /notes/{noteId} {
       allow read: if isOwner(resource.data.userId)
                   || (resource.data.isShared == true)
@@ -11,8 +11,19 @@ service cloud.firestore {
                   || isAdmin();
       allow delete: if isOwner(resource.data.userId);
       allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
-      allow update: if (isOwner(resource.data.userId) || isCollaborator(resource.data))
-                    && request.resource.data.userId == resource.data.userId;
+      allow update: if (
+        isOwner(resource.data.userId)
+        && request.resource.data.userId == resource.data.userId
+      ) || (
+        isEditorCollaborator(resource.data)
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.isDeleted == resource.data.isDeleted
+        && unchangedField('deletedAt')
+        && unchangedField('sharedWith')
+        && unchangedField('sharedPermissions')
+        && unchangedField('isShared')
+        && unchangedField('folderId')
+      );
     }
 
     // Tasks rules
@@ -24,15 +35,24 @@ service cloud.firestore {
                     && request.resource.data.userId == resource.data.userId;
     }
 
-    // Folders rules (support multi-account sharing)
+    // Folders rules (support multi-account sharing with view/edit roles)
     match /folders/{folderId} {
       allow read: if isOwner(resource.data.userId)
                   || isCollaborator(resource.data)
                   || isAdmin();
       allow delete: if isOwner(resource.data.userId);
       allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
-      allow update: if (isOwner(resource.data.userId) || isCollaborator(resource.data))
-                    && request.resource.data.userId == resource.data.userId;
+      allow update: if (
+        isOwner(resource.data.userId)
+        && request.resource.data.userId == resource.data.userId
+      ) || (
+        isEditorCollaborator(resource.data)
+        && request.resource.data.userId == resource.data.userId
+        && unchangedField('sharedWith')
+        && unchangedField('sharedPermissions')
+        && unchangedField('ownerEmail')
+        && unchangedField('parentId')
+      );
     }
 
     // User profile docs with roles & status.
@@ -86,11 +106,26 @@ service cloud.firestore {
     function isOwner(uid) {
       return isSignedIn() && request.auth.uid == uid;
     }
-    function isCollaborator(noteData) {
+    function userEmailLower() {
+      return request.auth.token.email.lower();
+    }
+    function isCollaborator(docData) {
       return isSignedIn()
         && request.auth.token.email != null
-        && ('sharedWith' in noteData)
-        && (request.auth.token.email.lower() in noteData.sharedWith);
+        && ('sharedWith' in docData)
+        && (userEmailLower() in docData.sharedWith);
+    }
+    function isEditorCollaborator(docData) {
+      return isCollaborator(docData)
+        && ('sharedPermissions' in docData)
+        && (userEmailLower() in docData.sharedPermissions)
+        && docData.sharedPermissions[userEmailLower()] == 'edit';
+    }
+    function unchangedField(field) {
+      return (!(field in resource.data) && !(field in request.resource.data))
+        || ((field in resource.data)
+            && (field in request.resource.data)
+            && request.resource.data[field] == resource.data[field]);
     }
     function isAdmin() {
       return isSignedIn() && (

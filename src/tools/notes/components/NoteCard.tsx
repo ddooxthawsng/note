@@ -1,4 +1,4 @@
-import { Paperclip, Pin, Star, Trash2, Users } from 'lucide-react'
+import { Edit3, Eye, Paperclip, Pin, Star, Trash2, Users } from 'lucide-react'
 import { formatDistanceToNow } from 'date-fns'
 import toast from 'react-hot-toast'
 import type { Note } from '@/tools/notes/types/note'
@@ -6,12 +6,13 @@ import { cn } from '@/shared/utils/cn'
 import { softDeleteNote, togglePin, toggleFavorite } from '@/tools/notes/services/noteService'
 import { useUiStore } from '@/shared/store/uiStore'
 import { useAuth } from '@/shared/hooks/useAuth'
+import { canDeleteRole, canEditRole, extractHtmlPreview, resolveAccessRole } from '@/tools/notes/utils/noteCore'
 import { useState } from 'react'
 
 export type NoteViewMode = 'normal' | 'title'
 
 function preview(html: string): string {
-  return html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
+  return extractHtmlPreview(html)
 }
 
 const cardColors: Record<string, string> = {
@@ -40,7 +41,11 @@ export default function NoteCard({
   const setContextMenu = useUiStore((s) => s.setContextMenu)
   const [dropPosition, setDropPosition] = useState<DropPosition | null>(null)
   const titleOnly = viewMode === 'title'
-  const isCollaborating = (note.sharedWith?.length ?? 0) > 0 || (user && note.userId !== user.uid)
+  const role = resolveAccessRole(note.userId, note.sharedWith, note.sharedPermissions, user?.uid, user?.email)
+  const isOwner = role === 'owner'
+  const canEdit = canEditRole(role)
+  const canDelete = canDeleteRole(role)
+  const isCollaborating = (note.sharedWith?.length ?? 0) > 0 || !isOwner
 
   async function withCatch(fn: () => Promise<void>) {
     try {
@@ -64,7 +69,7 @@ export default function NoteCard({
           data: note,
         })
       }}
-      draggable
+      draggable={canEdit}
       onDragStart={(e) => {
         e.dataTransfer.setData('text/plain', note.id)
         e.dataTransfer.setData('application/x-note-id', note.id)
@@ -128,41 +133,49 @@ export default function NoteCard({
           </h3>
         </div>
 
-        <div className="hidden shrink-0 items-center gap-1 group-hover:flex">
-          <button
-            aria-label="Pin"
-            onClick={(e) => {
-              e.stopPropagation()
-              withCatch(() => togglePin(note.id, !note.isPinned))
-            }}
-            className={cn('rounded p-1 hover:bg-canvas dark:hover:bg-dark', note.isPinned && 'text-primary')}
-          >
-            <Pin size={15} />
-          </button>
-          <button
-            aria-label="Favorite"
-            onClick={(e) => {
-              e.stopPropagation()
-              withCatch(() => toggleFavorite(note.id, !note.isFavorite))
-            }}
-            className={cn('rounded p-1 hover:bg-canvas dark:hover:bg-dark', note.isFavorite && 'text-warning')}
-          >
-            <Star size={15} />
-          </button>
-          <button
-            aria-label="Delete"
-            onClick={(e) => {
-              e.stopPropagation()
-              withCatch(async () => {
-                await softDeleteNote(note.id)
-                toast.success('Moved to trash')
-              })
-            }}
-            className="rounded p-1 text-ink-muted hover:bg-canvas hover:text-error dark:hover:bg-dark"
-          >
-            <Trash2 size={15} />
-          </button>
-        </div>
+        {(canEdit || canDelete) && (
+          <div className="hidden shrink-0 items-center gap-1 group-hover:flex">
+            {canEdit && (
+              <>
+                <button
+                  aria-label="Pin"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    withCatch(() => togglePin(note.id, !note.isPinned))
+                  }}
+                  className={cn('rounded p-1 hover:bg-canvas dark:hover:bg-dark', note.isPinned && 'text-primary')}
+                >
+                  <Pin size={15} />
+                </button>
+                <button
+                  aria-label="Favorite"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    withCatch(() => toggleFavorite(note.id, !note.isFavorite))
+                  }}
+                  className={cn('rounded p-1 hover:bg-canvas dark:hover:bg-dark', note.isFavorite && 'text-warning')}
+                >
+                  <Star size={15} />
+                </button>
+              </>
+            )}
+            {canDelete && (
+              <button
+                aria-label="Delete"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  withCatch(async () => {
+                    await softDeleteNote(note.id)
+                    toast.success('Moved to trash')
+                  })
+                }}
+                className="rounded p-1 text-ink-muted hover:bg-canvas hover:text-error dark:hover:bg-dark"
+              >
+                <Trash2 size={15} />
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {!titleOnly && (
@@ -187,9 +200,23 @@ export default function NoteCard({
             </span>
             <span className="flex items-center gap-2">
               {isCollaborating && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary" title="Shared note">
-                  <Users size={11} />
-                  {user && note.userId !== user.uid ? 'Shared' : note.sharedWith?.length}
+                <span
+                  className={cn(
+                    'inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold',
+                    !isOwner && canEdit
+                      ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                      : 'bg-primary/10 text-primary',
+                  )}
+                  title={
+                    isOwner
+                      ? `Đang chia sẻ với ${note.sharedWith?.length ?? 0} người`
+                      : canEdit
+                        ? 'Được chia sẻ (Có thể sửa)'
+                        : 'Được chia sẻ (Chỉ xem)'
+                  }
+                >
+                  {isOwner ? <Users size={11} /> : canEdit ? <Edit3 size={10} /> : <Eye size={10} />}
+                  {isOwner ? note.sharedWith?.length : canEdit ? 'Sửa' : 'Xem'}
                 </span>
               )}
               {!!note.attachments?.length && <span className="flex items-center gap-1"><Paperclip size={12} />{note.attachments.length}</span>}

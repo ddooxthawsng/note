@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
-import { X, Trash2, Check, Loader2, Save, FolderOpen, Share2, ListChecks, History, RotateCcw, Users, Link2 } from 'lucide-react'
+import { X, Trash2, Check, Loader2, Save, FolderOpen, Share2, ListChecks, History, RotateCcw, Link2, Eye, Edit3 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import TiptapEditor, { toChecklistHtml } from '@/tools/notes/components/Editor/TiptapEditor'
 import NoteAttachments, { primeNoteAttachmentPreview } from '@/tools/notes/components/Editor/NoteAttachments'
-import CollaboratorPicker from '@/tools/notes/components/CollaboratorPicker'
+import CollaboratorPicker, { type ShareSelectionChange } from '@/tools/notes/components/CollaboratorPicker'
+import ShareModal from '@/tools/notes/components/ShareModal'
 import { getNote, subscribeToNote, updateNote, softDeleteNote, countWords } from '@/tools/notes/services/noteService'
 import { createTask } from '@/tools/notes/tasks/services/taskService'
 import { useNoteStore } from '@/tools/notes/store/noteStore'
 import { useFolderStore } from '@/tools/notes/store/folderStore'
 import { useUiStore } from '@/shared/store/uiStore'
 import { useAuth } from '@/shared/hooks/useAuth'
-import type { Note, NoteAttachment, NoteHistoryEntry } from '@/tools/notes/types/note'
+import { canDeleteRole, canEditRole, resolveAccessRole } from '@/tools/notes/utils/noteCore'
+import type { Note, NoteAttachment, NoteDoc, NoteHistoryEntry, SharePermission } from '@/tools/notes/types/note'
 import { cn } from '@/shared/utils/cn'
 import { confirmDialog } from '@/shared/utils/dialog'
 import CustomSelect from '@/shared/components/CustomSelect'
@@ -35,6 +37,7 @@ export default function EditorModal() {
   const [color, setColor] = useState<string | null>(null)
   const [isShared, setIsShared] = useState(false)
   const [sharedWith, setSharedWith] = useState<string[]>([])
+  const [sharedPermissions, setSharedPermissions] = useState<Record<string, SharePermission>>({})
   const [shareOpen, setShareOpen] = useState(false)
   const [loadingNote, setLoadingNote] = useState(true)
   const [saveState, setSaveState] = useState<SaveState>('idle')
@@ -78,6 +81,7 @@ export default function EditorModal() {
         setColor(loaded.color ?? null)
         setIsShared(loaded.isShared ?? false)
         setSharedWith(loaded.sharedWith ?? [])
+        setSharedPermissions(loaded.sharedPermissions ?? {})
         setAttachments(loaded.attachments ?? [])
         setHistoryOpen(false)
         setShareOpen(false)
@@ -91,6 +95,7 @@ export default function EditorModal() {
           setNote(remote)
           setAttachments(remote.attachments ?? [])
           setSharedWith(remote.sharedWith ?? [])
+          setSharedPermissions(remote.sharedPermissions ?? {})
           // Only sync remote text if local user does not have unsaved edits in flight
           if (!dirty.current) {
             setTitle(remote.title)
@@ -115,9 +120,16 @@ export default function EditorModal() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editingNoteId])
 
+  const role = note
+    ? resolveAccessRole(note.userId, note.sharedWith, note.sharedPermissions, user?.uid, user?.email)
+    : 'none'
+  const isOwner = role === 'owner'
+  const canEdit = canEditRole(role)
+  const canDelete = canDeleteRole(role)
+
   // Debounced auto-save on change (race-safe: never overwrites newer typing)
   useEffect(() => {
-    if (loadingNote || !editingNoteId || !dirty.current) return
+    if (loadingNote || !editingNoteId || !dirty.current || !canEdit) return
     setSaveState('saving')
     if (timer.current) clearTimeout(timer.current)
     const seqAtSchedule = editSeq.current
@@ -126,15 +138,18 @@ export default function EditorModal() {
       const seqAtSave = editSeq.current
       try {
         const savedTitle = snap.title || 'Untitled Note'
-        await updateNote(editingNoteId!, {
+        const patch: Partial<NoteDoc> = {
           title: savedTitle,
           content: snap.content,
-          folderId: snap.folderId,
           color: snap.color,
-          isShared: snap.isShared,
           lastEditedBy: user?.email ?? user?.displayName ?? null,
-        })
-        syncSavedNote({ title: savedTitle, content: snap.content, folderId: snap.folderId, color: snap.color, isShared: snap.isShared })
+        }
+        if (isOwner) {
+          patch.folderId = snap.folderId
+          patch.isShared = snap.isShared
+        }
+        await updateNote(editingNoteId!, patch)
+        syncSavedNote(patch as Partial<Note>)
         if (editSeq.current === seqAtSave && editSeq.current === seqAtSchedule) {
           dirty.current = false
           setSaveState('saved')
@@ -148,9 +163,10 @@ export default function EditorModal() {
       if (timer.current) clearTimeout(timer.current)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [title, content, folderId, color, isShared])
+  }, [title, content, folderId, color, isShared, canEdit, isOwner])
 
   function markDirty() {
+    if (!canEdit) return
     dirty.current = true
     editSeq.current += 1
     setSaveState('idle')
@@ -203,7 +219,7 @@ export default function EditorModal() {
   }
 
   async function handleConvertToTasks() {
-    if (!user || !editingNoteId) return
+    if (!user || !editingNoteId || !canEdit) return
     const lines = extractTaskLines(content || title)
     if (lines.length === 0) {
       toast.error('No task lines found')
@@ -216,15 +232,19 @@ export default function EditorModal() {
       const nextContent = toChecklistHtml(lines)
       setContent(nextContent)
       const savedTitle = title || 'Untitled Note'
-      await updateNote(editingNoteId, {
+      const patch: Partial<NoteDoc> = {
         title: savedTitle,
         content: nextContent,
-        folderId,
         color,
-        isShared,
         type: 'list',
-      })
-      syncSavedNote({ title: savedTitle, content: nextContent, folderId, color, isShared, type: 'list' })
+        lastEditedBy: user.email ?? user.displayName ?? null,
+      }
+      if (isOwner) {
+        patch.folderId = folderId
+        patch.isShared = isShared
+      }
+      await updateNote(editingNoteId, patch)
+      syncSavedNote(patch as Partial<Note>)
       dirty.current = false
       setSaveState('saved')
       toast.success(`Created ${lines.length} tasks and converted note to checklist`)
@@ -235,13 +255,23 @@ export default function EditorModal() {
   }
 
   async function handleSaveImmediate() {
-    if (!editingNoteId || !dirty.current) return
+    if (!editingNoteId || !dirty.current || !canEdit) return
     if (timer.current) clearTimeout(timer.current)
     setSaveState('saving')
     try {
       const savedTitle = title || 'Untitled Note'
-      await updateNote(editingNoteId, { title: savedTitle, content, folderId, color, isShared })
-      syncSavedNote({ title: savedTitle, content, folderId, color, isShared })
+      const patch: Partial<NoteDoc> = {
+        title: savedTitle,
+        content,
+        color,
+        lastEditedBy: user?.email ?? user?.displayName ?? null,
+      }
+      if (isOwner) {
+        patch.folderId = folderId
+        patch.isShared = isShared
+      }
+      await updateNote(editingNoteId, patch)
+      syncSavedNote(patch as Partial<Note>)
       setSaveState('saved')
       dirty.current = false
       toast.success('Saved!')
@@ -256,13 +286,23 @@ export default function EditorModal() {
       toast('Wait for the Telegram upload to finish.')
       return
     }
-    if (dirty.current && editingNoteId) {
+    if (dirty.current && editingNoteId && canEdit) {
       // Save immediately on close if dirty
       if (timer.current) clearTimeout(timer.current)
       try {
         const savedTitle = title || 'Untitled Note'
-        await updateNote(editingNoteId, { title: savedTitle, content, folderId, color, isShared })
-        syncSavedNote({ title: savedTitle, content, folderId, color, isShared })
+        const patch: Partial<NoteDoc> = {
+          title: savedTitle,
+          content,
+          color,
+          lastEditedBy: user?.email ?? user?.displayName ?? null,
+        }
+        if (isOwner) {
+          patch.folderId = folderId
+          patch.isShared = isShared
+        }
+        await updateNote(editingNoteId, patch)
+        syncSavedNote(patch as Partial<Note>)
         toast.success('Autosaved before closing!')
       } catch (e) {
         toast.error('Failed to autosave: ' + (e as Error).message)
@@ -271,12 +311,16 @@ export default function EditorModal() {
     setEditingNoteId(null)
   }
 
-  async function handleUpdateCollaborators(next: string[]) {
-    if (!editingNoteId) return
+  async function handleUpdateCollaborators(next: ShareSelectionChange) {
+    if (!editingNoteId || !isOwner) return
     try {
-      await updateNote(editingNoteId, { sharedWith: next })
-      setSharedWith(next)
-      syncSavedNote({ sharedWith: next })
+      await updateNote(editingNoteId, {
+        sharedWith: next.sharedWith,
+        sharedPermissions: next.sharedPermissions,
+      })
+      setSharedWith(next.sharedWith)
+      setSharedPermissions(next.sharedPermissions)
+      syncSavedNote({ sharedWith: next.sharedWith, sharedPermissions: next.sharedPermissions })
       toast.success('Đã cập nhật danh sách chia sẻ')
     } catch (err) {
       toast.error((err as Error).message)
@@ -284,7 +328,7 @@ export default function EditorModal() {
   }
 
   async function handleToggleShare() {
-    if (!editingNoteId) return
+    if (!editingNoteId || !isOwner) return
     const nextShared = !isShared
     try {
       await updateNote(editingNoteId, { isShared: nextShared })
@@ -303,7 +347,7 @@ export default function EditorModal() {
   }
 
   async function handleDelete() {
-    if (!editingNoteId || attachmentBusy) return
+    if (!editingNoteId || attachmentBusy || !canDelete) return
     try {
       await softDeleteNote(editingNoteId)
       toast.success('Moved to trash')
@@ -314,7 +358,7 @@ export default function EditorModal() {
   }
 
   async function handleUploadFiles(files: File[]): Promise<NoteAttachment[]> {
-    if (!user || !editingNoteId || attachmentBusy) return []
+    if (!user || !editingNoteId || attachmentBusy || !canEdit) return []
     const { botToken, chatId } = getTelegramSettings()
     if (!botToken || !chatId) {
       toast.error('Configure Bot token and Chat ID in Telegram Drive first.')
@@ -359,7 +403,7 @@ export default function EditorModal() {
   }
 
   async function handleDeleteAttachment(attachment: NoteAttachment) {
-    if (!editingNoteId || attachmentBusy) return
+    if (!editingNoteId || attachmentBusy || !canEdit) return
     const confirmed = await confirmDialog(
       'Remove attachment',
       'Remove it from this note and Telegram Drive library? The Telegram chat message is kept for recovery.',
@@ -382,34 +426,32 @@ export default function EditorModal() {
   }
 
   async function handleRestoreHistory(entry: NoteHistoryEntry) {
-    if (!editingNoteId) return
+    if (!editingNoteId || !canEdit) return
     if (timer.current) clearTimeout(timer.current)
     setSaveState('saving')
     try {
       const restoredTitle = entry.title || 'Untitled Note'
-      await updateNote(editingNoteId, {
+      const patch: Partial<NoteDoc> = {
         title: restoredTitle,
         content: entry.content,
-        folderId: entry.folderId,
         tags: entry.tags,
         type: entry.type,
         color: entry.color,
-        isShared: entry.isShared ?? false,
-      })
+        lastEditedBy: user?.email ?? user?.displayName ?? null,
+      }
+      if (isOwner) {
+        patch.folderId = entry.folderId
+        patch.isShared = entry.isShared ?? false
+      }
+      await updateNote(editingNoteId, patch)
       setTitle(restoredTitle)
       setContent(entry.content)
-      setFolderId(entry.folderId)
+      if (isOwner) {
+        setFolderId(entry.folderId)
+        setIsShared(entry.isShared ?? false)
+      }
       setColor(entry.color)
-      setIsShared(entry.isShared ?? false)
-      syncSavedNote({
-        title: restoredTitle,
-        content: entry.content,
-        folderId: entry.folderId,
-        tags: entry.tags,
-        type: entry.type,
-        color: entry.color,
-        isShared: entry.isShared ?? false,
-      })
+      syncSavedNote(patch as Partial<Note>)
       dirty.current = false
       setSaveState('saved')
       setHistoryOpen(false)
@@ -455,6 +497,19 @@ export default function EditorModal() {
             >
               <X size={18} />
             </button>
+            {note && !isOwner && (
+              <span
+                className={cn(
+                  'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold',
+                  canEdit
+                    ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                    : 'bg-primary/10 text-primary',
+                )}
+              >
+                {canEdit ? <Edit3 size={11} /> : <Eye size={11} />}
+                {canEdit ? 'Có thể sửa' : 'Chỉ xem'}
+              </span>
+            )}
             {note?.lastEditedBy && (
               <span className="hidden md:inline-flex items-center rounded-full bg-canvas-soft px-2.5 py-0.5 text-[11px] text-ink-muted dark:bg-dark-elevated">
                 Edited by {note.lastEditedBy}
@@ -463,45 +518,53 @@ export default function EditorModal() {
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-3">
-            {/* Folder selection dropdown */}
+            {/* Folder selection dropdown (owner only) */}
             <div className="flex items-center gap-1.5 text-sm text-ink-muted">
               <FolderOpen size={16} />
-              <CustomSelect
-                size="sm"
-                ariaLabel="Folder"
-                value={folderId || ''}
-                onChange={(val) => {
-                  markDirty()
-                  setFolderId(val || null)
-                }}
-                options={[
-                  { value: '', label: 'No Folder' },
-                  ...folders.map((f) => ({ value: f.id, label: f.name })),
-                ]}
-                className="min-w-[120px]"
-              />
+              {isOwner ? (
+                <CustomSelect
+                  size="sm"
+                  ariaLabel="Folder"
+                  value={folderId || ''}
+                  onChange={(val) => {
+                    markDirty()
+                    setFolderId(val || null)
+                  }}
+                  options={[
+                    { value: '', label: 'No Folder' },
+                    ...folders.map((f) => ({ value: f.id, label: f.name })),
+                  ]}
+                  className="min-w-[120px]"
+                />
+              ) : (
+                <span className="rounded-md border border-hairline bg-canvas-soft px-2.5 py-1 text-xs font-medium text-ink-muted dark:border-gray-800 dark:bg-dark-elevated">
+                  {folders.find((f) => f.id === folderId)?.name || 'Shared'}
+                </span>
+              )}
             </div>
 
             {/* Save Button */}
-            <button
-              onClick={handleSaveImmediate}
-              disabled={!dirty.current || saveState === 'saving'}
-              className={cn(
-                "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-all duration-200 active:scale-95 select-none",
-                dirty.current
-                  ? "bg-primary text-white hover:bg-primary-hover shadow-sm"
-                  : "bg-canvas-card text-ink-muted/50 dark:bg-dark-elevated dark:text-gray-500 cursor-not-allowed"
-              )}
-            >
-              {saveState === 'saving' ? (
-                <Loader2 size={15} className="animate-spin" />
-              ) : saveState === 'saved' && !dirty.current ? (
-                <Check size={15} className="text-success" />
-              ) : (
-                <Save size={15} className={cn(dirty.current && "animate-pulse")} />
-              )}
-              {saveState === 'saved' && !dirty.current ? 'Saved' : 'Save'}
-            </button>
+            {canEdit && (
+              <button
+                onClick={handleSaveImmediate}
+                disabled={!dirty.current || saveState === 'saving'}
+                className={cn(
+                  "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-all duration-200 active:scale-95 select-none",
+                  dirty.current
+                    ? "bg-primary text-white hover:bg-primary-hover shadow-sm"
+                    : "bg-canvas-card text-ink-muted/50 dark:bg-dark-elevated dark:text-gray-500 cursor-not-allowed"
+                )}
+              >
+                {saveState === 'saving' ? (
+                  <Loader2 size={15} className="animate-spin" />
+                ) : saveState === 'saved' && !dirty.current ? (
+                  <Check size={15} className="text-success" />
+                ) : (
+                  <Save size={15} className={cn(dirty.current && "animate-pulse")} />
+                )}
+                {saveState === 'saved' && !dirty.current ? 'Saved' : 'Save'}
+              </button>
+            )}
 
             <button
               onClick={() => setHistoryOpen((open) => !open)}
@@ -519,14 +582,16 @@ export default function EditorModal() {
               <History size={18} />
             </button>
 
-            {/* Share Button */}
-            <button
-              onClick={handleConvertToTasks}
-              title="Convert note to tasks"
-              className="rounded-md p-2 text-ink-muted transition-colors hover:bg-canvas-card hover:text-primary dark:hover:bg-dark-elevated"
-            >
-              <ListChecks size={18} />
-            </button>
+            {/* Convert to tasks Button */}
+            {canEdit && (
+              <button
+                onClick={handleConvertToTasks}
+                title="Convert note to tasks"
+                className="rounded-md p-2 text-ink-muted transition-colors hover:bg-canvas-card hover:text-primary dark:hover:bg-dark-elevated"
+              >
+                <ListChecks size={18} />
+              </button>
+            )}
 
             {/* Share & Collaborate Button */}
             <button
@@ -546,54 +611,54 @@ export default function EditorModal() {
               {sharedWith.length > 0 && <span className="hidden sm:inline">{sharedWith.length}</span>}
             </button>
 
-            {/* Delete Button */}
-            <button
-              onClick={handleDelete}
-              aria-label="Delete note"
-              className="rounded-md p-2 text-ink-muted hover:bg-canvas-card hover:text-error dark:hover:bg-dark-elevated transition-colors"
-            >
-              <Trash2 size={18} />
-            </button>
+            {/* Delete Button (Owner only) */}
+            {canDelete && (
+              <button
+                onClick={handleDelete}
+                aria-label="Delete note"
+                className="rounded-md p-2 text-ink-muted hover:bg-canvas-card hover:text-error dark:hover:bg-dark-elevated transition-colors"
+              >
+                <Trash2 size={18} />
+              </button>
+            )}
           </div>
         </div>
 
-        {shareOpen && (
-          <div className="absolute right-3 sm:right-6 top-16 z-30 w-[calc(100vw-1.5rem)] max-w-sm rounded-xl border border-hairline bg-canvas/95 p-4 shadow-2xl backdrop-blur-md dark:border-gray-800 dark:bg-dark-elevated/95 animate-scale-in">
-            <div className="mb-3 flex items-center justify-between">
-              <h3 className="flex items-center gap-2 text-sm font-semibold text-ink dark:text-gray-100">
-                <Users size={16} className="text-primary" /> Chia sẻ & Cộng tác
-              </h3>
-              <button onClick={() => setShareOpen(false)} className="rounded p-1 text-ink-muted hover:bg-canvas-card dark:hover:bg-dark">
-                <X size={15} />
-              </button>
-            </div>
-
-            <div className="mb-3">
-              <CollaboratorPicker
-                sharedWith={sharedWith}
-                canEdit={note?.userId === user?.uid}
-                onChange={handleUpdateCollaborators}
-                emptyText="Chưa chia sẻ với tài khoản nào. Chọn tài khoản đã duyệt hoặc nhập email để cùng xem & sửa real-time."
-              />
-            </div>
-
-            <div className="border-t border-hairline pt-3 dark:border-gray-800">
+        <ShareModal
+          open={shareOpen}
+          title="Chia sẻ & Cộng tác"
+          subtitle={
+            isOwner
+              ? 'Chọn tài khoản và phân quyền Chỉ xem hoặc Chỉnh sửa (không ai có thể xoá bản ghi của bạn).'
+              : 'Danh sách tài khoản được chia sẻ trên ghi chú này.'
+          }
+          onClose={() => setShareOpen(false)}
+          footer={
+            isOwner ? (
               <button
                 type="button"
                 onClick={handleToggleShare}
                 className={cn(
-                  "flex w-full items-center justify-center gap-2 rounded-md px-3 py-2 text-xs font-semibold transition",
+                  "flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition",
                   isShared
                     ? "bg-success/15 text-success hover:bg-success/20"
-                    : "border border-hairline bg-canvas-soft text-ink-body hover:border-primary hover:text-primary dark:border-gray-800 dark:bg-dark dark:text-gray-300"
+                    : "border border-hairline bg-canvas text-ink-body hover:border-primary hover:text-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-300"
                 )}
               >
                 <Link2 size={14} />
-                {isShared ? 'Đang bật Link công khai (Bấm để tắt)' : 'Tạo Link xem công khai'}
+                {isShared ? 'Đang bật Link công khai (Tắt)' : 'Tạo Link xem công khai'}
               </button>
-            </div>
-          </div>
-        )}
+            ) : null
+          }
+        >
+          <CollaboratorPicker
+            sharedWith={sharedWith}
+            sharedPermissions={sharedPermissions}
+            canEdit={isOwner}
+            onChange={handleUpdateCollaborators}
+            emptyText="Chưa chia sẻ với tài khoản nào. Chọn tài khoản đã duyệt hoặc nhập email để phân quyền."
+          />
+        </ShareModal>
 
         {historyOpen && (
           <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/50 p-3 sm:p-6 backdrop-blur-sm animate-fade-in">
@@ -664,13 +729,15 @@ export default function EditorModal() {
                             Lưu lúc {new Date(history[selectedHistoryIdx].savedAt).toLocaleString()} · {history[selectedHistoryIdx].wordCount} từ
                           </p>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleRestoreHistory(history[selectedHistoryIdx])}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-primary-hover active:scale-95"
-                        >
-                          <RotateCcw size={14} /> Khôi phục phiên bản này
-                        </button>
+                        {canEdit && (
+                          <button
+                            type="button"
+                            onClick={() => handleRestoreHistory(history[selectedHistoryIdx])}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-primary-hover active:scale-95"
+                          >
+                            <RotateCcw size={14} /> Khôi phục phiên bản này
+                          </button>
+                        )}
                       </div>
                       <div
                         className="prose dark:prose-invert max-w-none flex-1 overflow-y-auto rounded-xl border border-hairline bg-canvas-soft/40 p-4 text-sm dark:border-gray-800 dark:bg-dark/30"
@@ -696,6 +763,7 @@ export default function EditorModal() {
             <div className="flex flex-col h-full">
               <input
                 value={title}
+                readOnly={!canEdit}
                 onChange={(e) => {
                   markDirty()
                   setTitle(e.target.value)
@@ -710,39 +778,41 @@ export default function EditorModal() {
                 </div>
                 
                 {/* Color Selector circles */}
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[11px] text-ink-muted font-medium">Màu:</span>
-                  <button
-                    onClick={() => { markDirty(); setColor(null); }}
-                    className={cn(
-                      "h-4 w-4 rounded-full border border-hairline transition hover:scale-110",
-                      color === null ? "ring-2 ring-primary ring-offset-2 dark:ring-offset-dark" : ""
-                    )}
-                    style={{ backgroundColor: '#efe9de' }}
-                    title="Mặc định"
-                  />
-                  {(['red', 'amber', 'teal', 'blue', 'purple'] as const).map((colorKey) => {
-                    const bgColors = {
-                      red: '#fad2cf',
-                      amber: '#feebb7',
-                      teal: '#ceead6',
-                      blue: '#d2e3fc',
-                      purple: '#ebd4fc',
-                    }
-                    return (
-                      <button
-                        key={colorKey}
-                        onClick={() => { markDirty(); setColor(colorKey); }}
-                        className={cn(
-                          "h-4 w-4 rounded-full border border-hairline transition hover:scale-110",
-                          color === colorKey ? "ring-2 ring-primary ring-offset-2 dark:ring-offset-dark" : ""
-                        )}
-                        style={{ backgroundColor: bgColors[colorKey] }}
-                        title={colorKey}
-                      />
-                    )
-                  })}
-                </div>
+                {canEdit && (
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] text-ink-muted font-medium">Màu:</span>
+                    <button
+                      onClick={() => { markDirty(); setColor(null); }}
+                      className={cn(
+                        "h-4 w-4 rounded-full border border-hairline transition hover:scale-110",
+                        color === null ? "ring-2 ring-primary ring-offset-2 dark:ring-offset-dark" : ""
+                      )}
+                      style={{ backgroundColor: '#efe9de' }}
+                      title="Mặc định"
+                    />
+                    {(['red', 'amber', 'teal', 'blue', 'purple'] as const).map((colorKey) => {
+                      const bgColors = {
+                        red: '#fad2cf',
+                        amber: '#feebb7',
+                        teal: '#ceead6',
+                        blue: '#d2e3fc',
+                        purple: '#ebd4fc',
+                      }
+                      return (
+                        <button
+                          key={colorKey}
+                          onClick={() => { markDirty(); setColor(colorKey); }}
+                          className={cn(
+                            "h-4 w-4 rounded-full border border-hairline transition hover:scale-110",
+                            color === colorKey ? "ring-2 ring-primary ring-offset-2 dark:ring-offset-dark" : ""
+                          )}
+                          style={{ backgroundColor: bgColors[colorKey] }}
+                          title={colorKey}
+                        />
+                      )
+                    })}
+                  </div>
+                )}
               </div>
 
               <div className="flex-1">
@@ -750,13 +820,15 @@ export default function EditorModal() {
                   attachments={attachments}
                   botToken={getTelegramSettings().botToken}
                   busy={attachmentBusy}
+                  canDelete={canEdit}
                   onDelete={(attachment) => void handleDeleteAttachment(attachment)}
                 />
                 <TiptapEditor
                   noteId={editingNoteId}
                   content={content}
+                  editable={canEdit}
                   uploading={attachmentBusy}
-                  onUploadFiles={(files) => handleUploadFiles(files)}
+                  onUploadFiles={canEdit ? (files) => handleUploadFiles(files) : undefined}
                   onChange={(html) => {
                     markDirty()
                     setContent(html)

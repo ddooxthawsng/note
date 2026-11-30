@@ -15,7 +15,9 @@ import {
   type QueryDocumentSnapshot,
 } from 'firebase/firestore'
 import { db } from '@/shared/lib/firebase'
+import { normalizeEmail, normalizeSharePayload, sortFoldersList } from '@/tools/notes/utils/noteCore'
 import type { Folder, FolderDoc } from '@/tools/notes/types/folder'
+import type { SharePermission } from '@/tools/notes/types/note'
 
 const COLLECTION = 'folders'
 
@@ -38,14 +40,13 @@ function fromSnapshot(snap: QueryDocumentSnapshot<DocumentData>): Folder {
     parentId: d.parentId ?? null,
     order: d.order ?? null,
     sharedWith: d.sharedWith ?? [],
+    sharedPermissions: d.sharedPermissions ?? {},
     createdAt: toMillis(d.createdAt),
   }
 }
 
 function sortFolders(list: Folder[]) {
-  return [...list].sort(
-    (a, b) => (a.order ?? a.createdAt ?? 0) - (b.order ?? b.createdAt ?? 0) || a.name.localeCompare(b.name),
-  )
+  return sortFoldersList(list)
 }
 
 /** Live subscription to a user's own folders + folders shared with them. */
@@ -109,11 +110,12 @@ export async function createFolder(
   const database = requireDb()
   const payload = {
     userId,
-    ownerEmail: ownerEmail?.trim().toLowerCase() ?? null,
+    ownerEmail: ownerEmail ? normalizeEmail(ownerEmail) || null : null,
     name,
     parentId,
     order: Date.now(),
     sharedWith: [] as string[],
+    sharedPermissions: {} as Record<string, SharePermission>,
     createdAt: serverTimestamp(),
   }
   const ref = await addDoc(collection(database, COLLECTION), payload)
@@ -125,6 +127,7 @@ export async function createFolder(
     parentId,
     order: payload.order,
     sharedWith: [],
+    sharedPermissions: {},
     createdAt: Date.now(),
   }
 }
@@ -139,26 +142,40 @@ export async function updateFolder(folderId: string, name: string) {
   await updateDoc(doc(database, COLLECTION, folderId), { name })
 }
 
-/** Update folder collaborators and sync sharedWith onto all notes inside that folder. */
+/** Update folder collaborators + permissions and sync onto owner's notes inside that folder. */
 export async function updateFolderShare(
   folderId: string,
+  ownerUid: string,
   sharedWith: string[],
+  sharedPermissions: Record<string, SharePermission>,
   ownerEmail?: string | null,
 ) {
   const database = requireDb()
-  const cleanEmails = Array.from(new Set(sharedWith.map((e) => e.trim().toLowerCase()).filter(Boolean)))
-  const folderPatch: Record<string, unknown> = { sharedWith: cleanEmails }
+  const normalized = normalizeSharePayload(sharedWith, sharedPermissions, ownerEmail)
+  const folderPatch: Record<string, unknown> = {
+    sharedWith: normalized.sharedWith,
+    sharedPermissions: normalized.sharedPermissions,
+  }
   if (ownerEmail !== undefined) {
-    folderPatch.ownerEmail = ownerEmail?.trim().toLowerCase() ?? null
+    folderPatch.ownerEmail = ownerEmail ? normalizeEmail(ownerEmail) || null : null
   }
   await updateDoc(doc(database, COLLECTION, folderId), folderPatch)
 
-  // Sync sharedWith on notes inside this folder owned by current user
-  const notesSnap = await getDocs(query(collection(database, 'notes'), where('folderId', '==', folderId)))
+  // Sync sharedWith & sharedPermissions on notes inside this folder owned by folder owner
+  const notesSnap = await getDocs(
+    query(
+      collection(database, 'notes'),
+      where('folderId', '==', folderId),
+      where('userId', '==', ownerUid),
+    ),
+  )
   if (!notesSnap.empty) {
     const batch = writeBatch(database)
     notesSnap.docs.forEach((d) => {
-      batch.update(d.ref, { sharedWith: cleanEmails })
+      batch.update(d.ref, {
+        sharedWith: normalized.sharedWith,
+        sharedPermissions: normalized.sharedPermissions,
+      })
     })
     await batch.commit()
   }

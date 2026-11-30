@@ -1,12 +1,13 @@
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, Menu, Plus, Search, SlidersHorizontal } from 'lucide-react'
+import { ChevronDown, Edit3, Eye, Menu, Plus, Search, SlidersHorizontal } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { useAuth } from '@/shared/hooks/useAuth'
 import { useFolderStore } from '@/tools/notes/store/folderStore'
 import { selectVisibleNotes, useNoteStore } from '@/tools/notes/store/noteStore'
 import { useTaskStore } from '@/tools/notes/tasks/store/taskStore'
 import { createNote } from '@/tools/notes/services/noteService'
+import { buildInheritedFolderShare, resolveAccessRole } from '@/tools/notes/utils/noteCore'
 import ContextMenu from '@/tools/notes/components/ContextMenu'
 import EditorModal from '@/tools/notes/components/Editor/EditorModal'
 import NotesSidebar from '@/tools/notes/components/NotesSidebar'
@@ -63,6 +64,15 @@ export default function NotesToolLayout() {
   const showNoteActions = !location.pathname.endsWith('/tasks') && !location.pathname.endsWith('/trash')
   const folderId = location.pathname.match(/\/tools\/notes\/folder\/([^/]+)/)?.[1] ?? null
   const currentFolder = folders.find((folder) => folder.id === folderId)
+  const currentFolderRole = currentFolder
+    ? resolveAccessRole(
+        currentFolder.userId,
+        currentFolder.sharedWith,
+        currentFolder.sharedPermissions,
+        user?.uid,
+        user?.email,
+      )
+    : 'none'
   const titleText = folderId
     ? currentFolder?.name || 'Folder Notes'
     : location.pathname.endsWith('/favorites')
@@ -131,16 +141,25 @@ export default function NotesToolLayout() {
   async function handleNew() {
     if (!user) return
     try {
-      const inheritedShare = currentFolder
-        ? Array.from(
-            new Set(
-              [currentFolder.ownerEmail, ...(currentFolder.sharedWith ?? [])]
-                .map((e) => e?.trim().toLowerCase())
-                .filter((e): e is string => Boolean(e) && e !== user.email?.trim().toLowerCase()),
-            ),
+      if (currentFolder && currentFolderRole === 'view') {
+        const id = await createNote(user.uid, { folderId: null })
+        setEditingNoteId(id)
+        toast('Thư mục này chỉ có quyền xem — đã tạo ghi chú cá nhân ở All Notes.')
+        return
+      }
+      const inherited = currentFolder
+        ? buildInheritedFolderShare(
+            currentFolder.ownerEmail,
+            currentFolder.sharedWith,
+            currentFolder.sharedPermissions,
+            user.email,
           )
-        : []
-      const id = await createNote(user.uid, { folderId, sharedWith: inheritedShare })
+        : { sharedWith: [], sharedPermissions: {} }
+      const id = await createNote(user.uid, {
+        folderId,
+        sharedWith: inherited.sharedWith,
+        sharedPermissions: inherited.sharedPermissions,
+      })
       setEditingNoteId(id)
       toast.success('New note created!')
     } catch (e) {
@@ -169,7 +188,22 @@ export default function NotesToolLayout() {
             </button>
             {showNoteActions && (
               <div className="min-w-[110px] pr-2">
-                <h1 className="font-serif text-xl font-medium leading-tight text-ink dark:text-gray-100">{titleText}</h1>
+                <div className="flex items-center gap-2">
+                  <h1 className="font-serif text-xl font-medium leading-tight text-ink dark:text-gray-100">{titleText}</h1>
+                  {currentFolder && currentFolder.userId !== user?.uid && (
+                    <span
+                      className={cn(
+                        'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold',
+                        currentFolderRole === 'edit'
+                          ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                          : 'bg-primary/10 text-primary',
+                      )}
+                    >
+                      {currentFolderRole === 'edit' ? <Edit3 size={10} /> : <Eye size={10} />}
+                      {currentFolderRole === 'edit' ? 'Có thể sửa' : 'Chỉ xem'}
+                    </span>
+                  )}
+                </div>
                 <p className="text-xs text-ink-muted">{countLabel}</p>
               </div>
             )}

@@ -1,0 +1,25 @@
+{"fn": "normalizeEmail", "args": ["  Alice.Example@GMAIL.COM  "]}
+{"fn": "canEditRole", "args": ["owner"]}
+{"fn": "canEditRole", "args": ["edit"]}
+{"fn": "canEditRole", "args": ["view"]}
+{"fn": "canEditRole", "args": ["none"]}
+{"fn": "canDeleteRole", "args": ["owner"]}
+{"fn": "canDeleteRole", "args": ["edit"]}
+{"fn": "canDeleteRole", "args": ["view"]}
+{"fn": "canManageShareRole", "args": ["owner"]}
+{"fn": "canManageShareRole", "args": ["edit"]}
+{"fn": "resolveAccessRoleJson", "args": ["uid1", "[\"bob@gmail.com\",\"carol@gmail.com\"]", "{\"bob@gmail.com\":\"edit\"}", "uid1", "owner@gmail.com"]}
+{"fn": "resolveAccessRoleJson", "args": ["uid1", "[\"bob@gmail.com\",\"carol@gmail.com\"]", "{\"bob@gmail.com\":\"edit\"}", "uid2", "  BOB@gmail.com "]}
+{"fn": "resolveAccessRoleJson", "args": ["uid1", "[\"bob@gmail.com\",\"carol@gmail.com\"]", "{\"bob@gmail.com\":\"edit\"}", "uid3", "carol@gmail.com"]}
+{"fn": "resolveAccessRoleJson", "args": ["uid1", "[\"bob@gmail.com\"]", "{}", "uid4", "stranger@gmail.com"]}
+{"fn": "normalizeSharePayloadJson", "args": ["[\" Owner@gmail.com \",\"Alice@Gmail.com\",\"alice@gmail.com\",\"\",\"bob@gmail.com\"]", "{\"ALICE@GMAIL.COM\":\"edit\",\"stranger@x.com\":\"edit\"}", "owner@gmail.com"]}
+{"fn": "buildInheritedFolderShareJson", "args": ["Owner@Gmail.com", "[\"Alice@gmail.com\",\"bob@gmail.com\"]", "{\"alice@gmail.com\":\"edit\",\"bob@gmail.com\":\"view\"}", "bob@gmail.com"]}
+{"fn": "extractHtmlPreview", "args": ["<p>Xin chào&nbsp;<strong>thế giới</strong></p><div>a < b & c</div>"]}
+{"fn": "countWordsPure", "args": ["<p>Xin chào&nbsp;<strong>thế giới</strong></p>"]}
+{"fn": "countWordsPure", "args": [""]}
+{"fn": "filterAndSortNoteIdsJson", "args": ["[{\"id\":\"n1\",\"title\":\"Zebra\",\"content\":\"<p>hello</p>\",\"tags\":[\"work\"],\"isPinned\":false,\"order\":10,\"updatedAt\":100,\"createdAt\":50},{\"id\":\"n2\",\"title\":\"Alpha\",\"content\":\"<p>pinned</p>\",\"tags\":[],\"isPinned\":true,\"order\":5,\"updatedAt\":80,\"createdAt\":40},{\"id\":\"n3\",\"title\":\"Beta\",\"content\":\"<p>hello world</p>\",\"tags\":[\"note\"],\"isPinned\":false,\"order\":20,\"updatedAt\":90,\"createdAt\":60}]", "hello", "custom", 1000]}
+{"fn": "filterAndSortNoteIdsJson", "args": ["[{\"id\":\"n1\",\"title\":\"Zebra\",\"content\":\"\",\"tags\":[],\"isPinned\":false,\"order\":10,\"updatedAt\":100,\"createdAt\":50},{\"id\":\"n2\",\"title\":\"alpha\",\"content\":\"\",\"tags\":[],\"isPinned\":true,\"order\":5,\"updatedAt\":80,\"createdAt\":40},{\"id\":\"n3\",\"title\":\"Beta\",\"content\":\"\",\"tags\":[],\"isPinned\":false,\"order\":20,\"updatedAt\":90,\"createdAt\":60}]", "", "title", 1000]}
+{"fn": "sortFolderIdsJson", "args": ["[{\"id\":\"f2\",\"name\":\"Beta\",\"order\":200,\"createdAt\":10},{\"id\":\"f1\",\"name\":\"alpha\",\"order\":100,\"createdAt\":20},{\"id\":\"f3\",\"name\":\"Gamma\",\"order\":100,\"createdAt\":5}]"]}
+{"fn": "computeFolderInsertOrder", "args": ["[100,200,300]", 1, true, 9999]}
+{"fn": "computeFolderInsertOrder", "args": ["[100,200,300]", 0, false, 9999]}
+{"fn": "computeFolderInsertOrder", "args": ["[100,200,300]", 2, true, 9999]}

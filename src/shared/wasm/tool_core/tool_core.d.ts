@@ -1,11 +1,23 @@
 /* tslint:disable */
 /* eslint-disable */
 
+export function build_inherited_folder_share_json(folder_owner_email: string, folder_shared_with_json: string, folder_shared_permissions_json: string, creator_email: string): string;
+
+export function compute_folder_insert_order(sibling_orders_json: string, target_index: number, after: boolean, fallback_now: number): number;
+
 export function count_words(html: string): number;
+
+export function extract_html_preview(html: string): string;
+
+export function filter_and_sort_note_ids_json(notes_json: string, search: string, sort_by: string, now_ms: number): string;
 
 export function format_bytes(bytes: number): string;
 
 export function infer_mime_type(file_name: string, provided: string): string;
+
+export function normalize_email(email: string): string;
+
+export function normalize_share_payload_json(shared_with_json: string, shared_permissions_json: string, owner_email: string): string;
 
 export function part_count(size: number, part_size?: number | null): number;
 
@@ -13,7 +25,11 @@ export function password_strength(pw: string): number;
 
 export function plan_telegram_parts_json(size: number, part_size?: number | null): string;
 
+export function resolve_access_role(owner_id: string, shared_with_json: string, shared_permissions_json: string, user_id: string, user_email: string): string;
+
 export function sha256_hex(input: string): string;
+
+export function sort_folder_ids_json(folders_json: string): string;
 
 export function validate_manifest_json(raw: string): string;
 
@@ -21,13 +37,21 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
+    readonly build_inherited_folder_share_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
+    readonly compute_folder_insert_order: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly count_words: (a: number, b: number) => number;
+    readonly extract_html_preview: (a: number, b: number) => [number, number];
+    readonly filter_and_sort_note_ids_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
     readonly format_bytes: (a: number) => [number, number];
     readonly infer_mime_type: (a: number, b: number, c: number, d: number) => [number, number];
+    readonly normalize_email: (a: number, b: number) => [number, number];
+    readonly normalize_share_payload_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly part_count: (a: number, b: number, c: number) => number;
     readonly password_strength: (a: number, b: number) => number;
     readonly plan_telegram_parts_json: (a: number, b: number, c: number) => [number, number];
+    readonly resolve_access_role: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => [number, number];
     readonly sha256_hex: (a: number, b: number) => [number, number];
+    readonly sort_folder_ids_json: (a: number, b: number) => [number, number];
     readonly validate_manifest_json: (a: number, b: number) => [number, number, number, number];
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
