@@ -41,7 +41,9 @@ export function resolveAccessRole(
   userId: string | null | undefined,
   userEmail: string | null | undefined,
 ): AccessRole {
-  const swJson = JSON.stringify(sharedWith ?? [])
+  if (userId && ownerId && userId === ownerId) return 'owner'
+  if (!sharedWith || sharedWith.length === 0) return 'none'
+  const swJson = JSON.stringify(sharedWith)
   const spJson = JSON.stringify(sharedPermissions ?? {})
   const uid = userId ?? ''
   const email = userEmail ?? ''
@@ -105,12 +107,13 @@ export function filterAndSortNotes(
   nowMs: number = Date.now(),
 ): Note[] {
   if (notes.length === 0) return []
+  const hasSearch = Boolean(search.trim())
   const payload = JSON.stringify(
     notes.map((n) => ({
       id: n.id,
       title: n.title,
-      content: n.content,
-      tags: n.tags,
+      content: hasSearch ? n.content : '',
+      tags: hasSearch ? n.tags : [],
       isPinned: n.isPinned,
       order: n.order ?? null,
       updatedAt: n.updatedAt ?? null,

@@ -3,7 +3,7 @@ import NoteCard, { type NoteViewMode } from './NoteCard'
 import { FileText, Pin } from 'lucide-react'
 import { saveNotesOrder } from '@/tools/notes/services/noteService'
 import toast from 'react-hot-toast'
-import { useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { useNoteStore } from '@/tools/notes/store/noteStore'
 import { useAuth } from '@/shared/hooks/useAuth'
 import { canEditRole, resolveAccessRole } from '@/tools/notes/utils/noteCore'
@@ -24,6 +24,14 @@ export default function NotesList({
 }) {
   const { user } = useAuth()
   const [dragOverSection, setDragOverSection] = useState<'pinned' | 'others' | null>(null)
+  const moveNoteRef = useRef<
+    (draggedId: string, targetId: string | null, position: 'before' | 'after', targetPinned: boolean) => Promise<void>
+  >(async () => {})
+  const handleNoteDrop = useCallback(
+    (draggedId: string, targetId: string, position: 'before' | 'after', targetPinned: boolean) =>
+      moveNoteRef.current(draggedId, targetId, position, targetPinned),
+    [],
+  )
   const gridClass = viewMode === 'title' ? "grid gap-2" : "grid gap-3"
   const gridStyle = { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }
   const dropAxis = viewMode === 'title' || columns === 1 ? 'vertical' : 'horizontal'
@@ -114,6 +122,8 @@ export default function NotesList({
     }
   }
 
+  moveNoteRef.current = moveNote
+
   async function handleSectionDrop(e: React.DragEvent, isPinnedTarget: boolean) {
     e.preventDefault()
     setDragOverSection(null)
@@ -128,12 +138,7 @@ export default function NotesList({
       note={note}
       viewMode={viewMode}
       dropAxis={dropAxis}
-      onNoteDrop={(draggedId, targetId, position) => moveNote(
-        draggedId,
-        targetId,
-        position,
-        note.isPinned,
-      )}
+      onNoteDrop={handleNoteDrop}
     />
   )
 

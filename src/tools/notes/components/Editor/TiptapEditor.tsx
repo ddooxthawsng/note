@@ -109,10 +109,20 @@ export function toChecklistHtml(lines: string[]) {
     .join('')
 }
 
+const EDITOR_EXTENSIONS = [
+  StarterKit,
+  HighlightMark,
+  ChecklistItem,
+  TelegramMediaNode,
+  CopyBlockNode,
+  Placeholder.configure({ placeholder: 'Start writing…' }),
+]
+
 interface Props {
   content: string
-  noteId?: string | null
-  onChange: (html: string) => void
+  contentVersion?: number
+  onDocChange: () => void
+  getHtmlRef?: React.MutableRefObject<(() => string) | null>
   editable?: boolean
   onUploadFiles?: (files: File[]) => Promise<NoteAttachment[] | void> | void
   uploading?: boolean
@@ -174,18 +184,25 @@ function extractClipboardFiles(clipboardData: DataTransfer | null): File[] {
   return collected
 }
 
-export default function TiptapEditor({ content, noteId, onChange, editable = true, onUploadFiles, uploading = false }: Props) {
+export default function TiptapEditor({
+  content,
+  contentVersion = 0,
+  onDocChange,
+  getHtmlRef,
+  editable = true,
+  onUploadFiles,
+  uploading = false,
+}: Props) {
   const showMicControls = useUiStore((s) => s.showMicControls)
   const [searchOpen, setSearchOpen] = useState(false)
   const [findText, setFindText] = useState('')
   const [replaceText, setReplaceText] = useState('')
-  const [, setSelectionUpdateToken] = useState(0)
   const [aiLoading, setAiLoading] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
   const uploadFiles = useRef(onUploadFiles)
   uploadFiles.current = onUploadFiles
-  const lastEmittedHtml = useRef(content)
-  const lastNoteId = useRef(noteId)
+  const onDocChangeRef = useRef(onDocChange)
+  onDocChangeRef.current = onDocChange
   const editableRef = useRef(editable)
   editableRef.current = editable
 
@@ -208,22 +225,13 @@ export default function TiptapEditor({ content, noteId, onChange, editable = tru
   const [editorMenuCoords, setEditorMenuCoords] = useState<{ x: number; y: number } | null>(null)
 
   const editor = useEditor({
-    extensions: [
-      StarterKit,
-      HighlightMark,
-      ChecklistItem,
-      TelegramMediaNode,
-      CopyBlockNode,
-      Placeholder.configure({ placeholder: 'Start writing…' }),
-    ],
+    extensions: EDITOR_EXTENSIONS,
     content,
     editable,
-    onUpdate: ({ editor }) => {
-      const html = editor.getHTML()
-      lastEmittedHtml.current = html
-      onChange(html)
+    onUpdate: ({ transaction }) => {
+      if (!transaction.docChanged) return
+      onDocChangeRef.current()
     },
-    onSelectionUpdate: () => setSelectionUpdateToken((t) => t + 1),
     editorProps: {
       attributes: {
         class: 'prose max-w-none focus:outline-none',
@@ -264,9 +272,6 @@ export default function TiptapEditor({ content, noteId, onChange, editable = tru
     }))
     const targetPos = typeof pos === 'number' ? Math.min(pos, editor.state.doc.content.size) : editor.state.selection.from
     editor.chain().focus().insertContentAt(targetPos, nodes).run()
-    const html = editor.getHTML()
-    lastEmittedHtml.current = html
-    onChange(html)
   }
 
   // Speech to Text
@@ -280,11 +285,19 @@ export default function TiptapEditor({ content, noteId, onChange, editable = tru
     }
   })
 
-  // Sync editable state dynamically (e.g. view-only vs edit permission changes)
+  useEffect(() => {
+    if (!getHtmlRef) return
+    getHtmlRef.current = editor && !editor.isDestroyed ? () => editor.getHTML() : null
+    return () => {
+      getHtmlRef.current = null
+    }
+  }, [editor, getHtmlRef])
+
+  // Sync editable state dynamically without emitting a synthetic update event
   useEffect(() => {
     if (!editor) return
     if (editor.isEditable !== editable) {
-      editor.setEditable(editable)
+      editor.setEditable(editable, false)
     }
     if (!editable) {
       setSearchOpen(false)
@@ -292,18 +305,14 @@ export default function TiptapEditor({ content, noteId, onChange, editable = tru
     }
   }, [editor, editable])
 
-  // Sync external content changes (e.g. note switch, history restore, remote collaboration) without clobbering active typing.
+  // Sync external content changes (e.g. history restore, checklist convert, remote collab)
   useEffect(() => {
-    if (!editor) return
-    const switchedNote = noteId !== lastNoteId.current
-    lastNoteId.current = noteId
-    if (!switchedNote && content === lastEmittedHtml.current) return
+    if (!editor || contentVersion === 0) return
     if (content !== editor.getHTML()) {
-      lastEmittedHtml.current = content
       editor.commands.setContent(content, false)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [content, noteId, editor])
+  }, [content, contentVersion, editor])
 
   // Auto-focus find input when search bar opens
   useEffect(() => {
@@ -366,7 +375,7 @@ export default function TiptapEditor({ content, noteId, onChange, editable = tru
     return matches
   }
 
-  const matches = findMatches(findText)
+  const matches = searchOpen && findText ? findMatches(findText) : []
   const currentIdx = editor
     ? matches.findIndex((m) => m.from === editor.state.selection.from && m.to === editor.state.selection.to)
     : -1
@@ -459,7 +468,6 @@ export default function TiptapEditor({ content, noteId, onChange, editable = tru
       const tr = state.tr
       tr.replaceWith(selection.from, selection.to, state.schema.text(replaceText))
       view.dispatch(tr)
-      onChange(editor.getHTML())
 
       const newMatches = findMatches(findText)
       if (newMatches.length > 0) {
@@ -507,7 +515,6 @@ export default function TiptapEditor({ content, noteId, onChange, editable = tru
 
     if (tr.docChanged) {
       view.dispatch(tr)
-      onChange(editor.getHTML())
       toast.success(`Successfully replaced ${currentMatches.length} occurrences!`)
       setFindText('')
       setReplaceText('')
@@ -564,7 +571,6 @@ export default function TiptapEditor({ content, noteId, onChange, editable = tru
     } else {
       editor.commands.setContent(newText, true)
     }
-    onChange(editor.getHTML())
     setComparisonData(null)
     toast.success('Applied AI changes!')
   }
@@ -596,7 +602,6 @@ export default function TiptapEditor({ content, noteId, onChange, editable = tru
     } else {
       editor.chain().focus().insertContent(html).run()
     }
-    onChange(editor.getHTML())
   }
 
   function handleCopyBlock() {
@@ -611,7 +616,6 @@ export default function TiptapEditor({ content, noteId, onChange, editable = tru
     } else {
       editor.chain().focus().insertContent(contentNode).run()
     }
-    onChange(editor.getHTML())
   }
 
   function handleKeyDown(e: React.KeyboardEvent) {

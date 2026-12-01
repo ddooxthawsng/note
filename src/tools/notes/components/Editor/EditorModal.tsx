@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { X, Trash2, Check, Loader2, Save, FolderOpen, Share2, ListChecks, History, RotateCcw, Link2, Eye, Edit3 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import TiptapEditor, { toChecklistHtml } from '@/tools/notes/components/Editor/TiptapEditor'
@@ -22,154 +22,100 @@ import { deleteTelegramFile, saveTelegramFile, telegramFileId } from '@/tools/te
 
 type SaveState = 'idle' | 'saving' | 'saved'
 const AUTOSAVE_MS = 1500
+const WORD_COUNT_DEBOUNCE_MS = 300
 
 export default function EditorModal() {
-  const { user } = useAuth()
   const editingNoteId = useUiStore((s) => s.editingNoteId)
-  const setEditingNoteId = useUiStore((s) => s.setEditingNoteId)
-  const notesInStore = useNoteStore((s) => s.notes)
-  const folders = useFolderStore((s) => s.folders)
+  if (!editingNoteId) return null
+  return <EditorModalSession key={editingNoteId} noteId={editingNoteId} />
+}
 
-  const [note, setNote] = useState<Note | null>(null)
-  const [title, setTitle] = useState('')
-  const [content, setContent] = useState('')
-  const [folderId, setFolderId] = useState<string | null>(null)
-  const [color, setColor] = useState<string | null>(null)
-  const [isShared, setIsShared] = useState(false)
-  const [sharedWith, setSharedWith] = useState<string[]>([])
-  const [sharedPermissions, setSharedPermissions] = useState<Record<string, SharePermission>>({})
+function EditorModalSession({ noteId }: { noteId: string }) {
+  const { user } = useAuth()
+  const setEditingNoteId = useUiStore((s) => s.setEditingNoteId)
+  const folders = useFolderStore((s) => s.folders)
+  const [initialNote] = useState<Note | null>(
+    () => useNoteStore.getState().notes.find((n) => n.id === noteId) ?? null,
+  )
+
+  const [note, setNote] = useState<Note | null>(initialNote)
+  const [title, setTitle] = useState(initialNote?.title ?? '')
+  const [externalContent, setExternalContent] = useState(initialNote?.content ?? '')
+  const [contentVersion, setContentVersion] = useState(0)
+  const [wordCount, setWordCount] = useState(() => countWords(initialNote?.content ?? ''))
+  const [folderId, setFolderId] = useState<string | null>(initialNote?.folderId ?? null)
+  const [color, setColor] = useState<string | null>(initialNote?.color ?? null)
+  const [isShared, setIsShared] = useState(initialNote?.isShared ?? false)
+  const [sharedWith, setSharedWith] = useState<string[]>(initialNote?.sharedWith ?? [])
+  const [sharedPermissions, setSharedPermissions] = useState<Record<string, SharePermission>>(
+    initialNote?.sharedPermissions ?? {},
+  )
   const [shareOpen, setShareOpen] = useState(false)
-  const [loadingNote, setLoadingNote] = useState(true)
+  const [loadingNote, setLoadingNote] = useState(!initialNote)
+  const [isDirty, setIsDirty] = useState(false)
   const [saveState, setSaveState] = useState<SaveState>('idle')
   const [historyOpen, setHistoryOpen] = useState(false)
   const [selectedHistoryIdx, setSelectedHistoryIdx] = useState(0)
-  const [attachments, setAttachments] = useState<NoteAttachment[]>([])
+  const [attachments, setAttachments] = useState<NoteAttachment[]>(initialNote?.attachments ?? [])
   const [attachmentBusy, setAttachmentBusy] = useState(false)
   const [attachmentProgress, setAttachmentProgress] = useState('')
 
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const dirty = useRef(false)
-  const editSeq = useRef(0)
-  const latestRef = useRef({ title: '', content: '', folderId: null as string | null, color: null as string | null, isShared: false })
-  latestRef.current = { title, content, folderId, color, isShared }
-
-  // Load note + subscribe for real-time collaborative updates
-  useEffect(() => {
-    if (!editingNoteId) {
-      setNote(null)
-      return
-    }
-
-    let active = true
-    let unsub: (() => void) | null = null
-
-    async function load() {
-      setLoadingNote(true)
-      try {
-        const cached = notesInStore.find((n) => n.id === editingNoteId)
-        const loaded = cached ?? (await getNote(editingNoteId!))
-        if (!active) return
-        if (!loaded) {
-          toast.error('Note not found')
-          setEditingNoteId(null)
-          return
-        }
-        setNote(loaded)
-        setTitle(loaded.title)
-        setContent(loaded.content)
-        setFolderId(loaded.folderId ?? null)
-        setColor(loaded.color ?? null)
-        setIsShared(loaded.isShared ?? false)
-        setSharedWith(loaded.sharedWith ?? [])
-        setSharedPermissions(loaded.sharedPermissions ?? {})
-        setAttachments(loaded.attachments ?? [])
-        setHistoryOpen(false)
-        setShareOpen(false)
-        setSelectedHistoryIdx(0)
-        dirty.current = false
-        editSeq.current = 0
-        setSaveState('idle')
-
-        unsub = subscribeToNote(editingNoteId!, (remote) => {
-          if (!active || !remote) return
-          setNote(remote)
-          setAttachments(remote.attachments ?? [])
-          setSharedWith(remote.sharedWith ?? [])
-          setSharedPermissions(remote.sharedPermissions ?? {})
-          // Only sync remote text if local user does not have unsaved edits in flight
-          if (!dirty.current) {
-            setTitle(remote.title)
-            setContent(remote.content)
-            setFolderId(remote.folderId ?? null)
-            setColor(remote.color ?? null)
-            setIsShared(remote.isShared ?? false)
-          }
-        })
-      } catch (err) {
-        toast.error((err as Error).message)
-        setEditingNoteId(null)
-      } finally {
-        if (active) setLoadingNote(false)
-      }
-    }
-    load()
-    return () => {
-      active = false
-      unsub?.()
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editingNoteId])
-
-  const role = note
-    ? resolveAccessRole(note.userId, note.sharedWith, note.sharedPermissions, user?.uid, user?.email)
-    : 'none'
+  const role = useMemo(
+    () =>
+      note
+        ? resolveAccessRole(note.userId, note.sharedWith, note.sharedPermissions, user?.uid, user?.email)
+        : 'none',
+    [note, user?.uid, user?.email],
+  )
   const isOwner = role === 'owner'
   const canEdit = canEditRole(role)
   const canDelete = canDeleteRole(role)
+  const botToken = useMemo(() => getTelegramSettings().botToken, [])
 
-  // Debounced auto-save on change (race-safe: never overwrites newer typing)
-  useEffect(() => {
-    if (loadingNote || !editingNoteId || !dirty.current || !canEdit) return
-    setSaveState('saving')
-    if (timer.current) clearTimeout(timer.current)
-    const seqAtSchedule = editSeq.current
-    timer.current = setTimeout(async () => {
-      const snap = latestRef.current
-      const seqAtSave = editSeq.current
-      try {
-        const savedTitle = snap.title || 'Untitled Note'
-        const patch: Partial<NoteDoc> = {
-          title: savedTitle,
-          content: snap.content,
-          color: snap.color,
-          lastEditedBy: user?.email ?? user?.displayName ?? null,
-        }
-        if (isOwner) {
-          patch.folderId = snap.folderId
-          patch.isShared = snap.isShared
-        }
-        await updateNote(editingNoteId!, patch)
-        syncSavedNote(patch as Partial<Note>)
-        if (editSeq.current === seqAtSave && editSeq.current === seqAtSchedule) {
-          dirty.current = false
-          setSaveState('saved')
-        }
-      } catch (e) {
-        setSaveState('idle')
-        toast.error((e as Error).message)
-      }
-    }, AUTOSAVE_MS)
-    return () => {
-      if (timer.current) clearTimeout(timer.current)
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const wordTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const dirtyRef = useRef(false)
+  const editSeqRef = useRef(0)
+  const getHtmlRef = useRef<(() => string) | null>(null)
+  const latestContentRef = useRef(initialNote?.content ?? '')
+  const mountedRef = useRef(true)
+  const closingRef = useRef(false)
+  const deletedRef = useRef(false)
+
+  const editorSignature = user?.email ?? user?.displayName ?? null
+  const metaRef = useRef({
+    title,
+    folderId,
+    color,
+    isShared,
+    canEdit,
+    isOwner,
+    editorSignature,
+  })
+  metaRef.current = { title, folderId, color, isShared, canEdit, isOwner, editorSignature }
+
+  const readCurrentContent = useCallback(() => {
+    const liveHtml = getHtmlRef.current?.()
+    if (typeof liveHtml === 'string') {
+      latestContentRef.current = liveHtml
+      return liveHtml
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [title, content, folderId, color, isShared, canEdit, isOwner])
+    return latestContentRef.current
+  }, [])
 
-  function markDirty() {
-    if (!canEdit) return
-    dirty.current = true
-    editSeq.current += 1
-    setSaveState('idle')
+  function buildPatch(): Partial<NoteDoc> {
+    const meta = metaRef.current
+    const patch: Partial<NoteDoc> = {
+      title: meta.title || 'Untitled Note',
+      content: readCurrentContent(),
+      color: meta.color,
+      lastEditedBy: meta.editorSignature,
+    }
+    if (meta.isOwner) {
+      patch.folderId = meta.folderId
+      patch.isShared = meta.isShared
+    }
+    return patch
   }
 
   function noteHistoryEntry(n: Note): NoteHistoryEntry {
@@ -204,6 +150,144 @@ export default function EditorModal() {
     })
   }
 
+  async function performSave(expectedSeq: number | null, showToast: boolean) {
+    if (!metaRef.current.canEdit || !dirtyRef.current || deletedRef.current) return
+    if (expectedSeq !== null && editSeqRef.current !== expectedSeq) return
+    if (timerRef.current) {
+      clearTimeout(timerRef.current)
+      timerRef.current = null
+    }
+
+    setSaveState('saving')
+    const seqAtSave = editSeqRef.current
+    const patch = buildPatch()
+    try {
+      await updateNote(noteId, patch)
+      if (!mountedRef.current) return
+      syncSavedNote(patch as Partial<Note>)
+      if (editSeqRef.current === seqAtSave) {
+        dirtyRef.current = false
+        setIsDirty(false)
+        setSaveState('saved')
+      }
+      if (showToast) toast.success('Saved!')
+    } catch (e) {
+      if (!mountedRef.current) return
+      setSaveState('idle')
+      toast.error((e as Error).message)
+    }
+  }
+
+  const performSaveRef = useRef(performSave)
+  performSaveRef.current = performSave
+
+  const markDirty = useCallback(() => {
+    if (!metaRef.current.canEdit || deletedRef.current) return
+    dirtyRef.current = true
+    editSeqRef.current += 1
+    const seqAtSchedule = editSeqRef.current
+    setIsDirty((prev) => (prev ? prev : true))
+    setSaveState((prev) => (prev === 'idle' ? prev : 'idle'))
+    if (timerRef.current) clearTimeout(timerRef.current)
+    timerRef.current = setTimeout(() => {
+      void performSaveRef.current(seqAtSchedule, false)
+    }, AUTOSAVE_MS)
+  }, [])
+
+  const handleEditorDocChange = useCallback(() => {
+    markDirty()
+    if (wordTimerRef.current) clearTimeout(wordTimerRef.current)
+    wordTimerRef.current = setTimeout(() => {
+      if (!mountedRef.current) return
+      setWordCount(countWords(readCurrentContent()))
+    }, WORD_COUNT_DEBOUNCE_MS)
+  }, [markDirty, readCurrentContent])
+
+  // Load note (if missing from store cache) + subscribe for real-time collaborative updates
+  useEffect(() => {
+    let active = true
+    mountedRef.current = true
+    let unsub: (() => void) | null = null
+
+    async function load() {
+      try {
+        let target = initialNote
+        if (!target) {
+          setLoadingNote(true)
+          target = await getNote(noteId)
+          if (!active) return
+          if (!target) {
+            toast.error('Note not found')
+            setEditingNoteId(null)
+            return
+          }
+          setNote(target)
+          setTitle(target.title)
+          setExternalContent(target.content)
+          latestContentRef.current = target.content
+          setContentVersion((v) => v + 1)
+          setWordCount(countWords(target.content))
+          setFolderId(target.folderId ?? null)
+          setColor(target.color ?? null)
+          setIsShared(target.isShared ?? false)
+          setSharedWith(target.sharedWith ?? [])
+          setSharedPermissions(target.sharedPermissions ?? {})
+          setAttachments(target.attachments ?? [])
+        }
+
+        unsub = subscribeToNote(noteId, (remote) => {
+          if (!active || !remote) return
+          setNote(remote)
+          setAttachments(remote.attachments ?? [])
+          setSharedWith(remote.sharedWith ?? [])
+          setSharedPermissions(remote.sharedPermissions ?? {})
+          // Only sync remote content/metadata if local user does not have unsaved edits in flight
+          if (!dirtyRef.current) {
+            setTitle((prev) => (prev === remote.title ? prev : remote.title))
+            const nextFolderId = remote.folderId ?? null
+            setFolderId((prev) => (prev === nextFolderId ? prev : nextFolderId))
+            const nextColor = remote.color ?? null
+            setColor((prev) => (prev === nextColor ? prev : nextColor))
+            const nextShared = remote.isShared ?? false
+            setIsShared((prev) => (prev === nextShared ? prev : nextShared))
+            if (remote.content !== readCurrentContent()) {
+              latestContentRef.current = remote.content
+              setExternalContent(remote.content)
+              setContentVersion((v) => v + 1)
+              setWordCount(countWords(remote.content))
+            }
+          }
+        })
+      } catch (err) {
+        if (active) {
+          toast.error((err as Error).message)
+          setEditingNoteId(null)
+        }
+      } finally {
+        if (active) setLoadingNote(false)
+      }
+    }
+    void load()
+
+    return () => {
+      active = false
+      mountedRef.current = false
+      unsub?.()
+      if (timerRef.current) {
+        clearTimeout(timerRef.current)
+        timerRef.current = null
+      }
+      if (wordTimerRef.current) {
+        clearTimeout(wordTimerRef.current)
+        wordTimerRef.current = null
+      }
+      if (dirtyRef.current && metaRef.current.canEdit && !deletedRef.current && !closingRef.current) {
+        void updateNote(noteId, buildPatch()).catch(() => undefined)
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [noteId])
+
   function extractTaskLines(html: string) {
     const doc = new DOMParser().parseFromString(html, 'text/html')
     const itemText = Array.from(doc.querySelectorAll('li, [data-type="check-item"]'))
@@ -219,18 +303,25 @@ export default function EditorModal() {
   }
 
   async function handleConvertToTasks() {
-    if (!user || !editingNoteId || !canEdit) return
-    const lines = extractTaskLines(content || title)
+    if (!user || !canEdit) return
+    const currentHtml = readCurrentContent()
+    const lines = extractTaskLines(currentHtml || title)
     if (lines.length === 0) {
       toast.error('No task lines found')
       return
     }
-    if (timer.current) clearTimeout(timer.current)
+    if (timerRef.current) {
+      clearTimeout(timerRef.current)
+      timerRef.current = null
+    }
+    if (wordTimerRef.current) {
+      clearTimeout(wordTimerRef.current)
+      wordTimerRef.current = null
+    }
     setSaveState('saving')
     try {
       await Promise.all(lines.map((line) => createTask(user.uid, { title: line, dueDate: null })))
       const nextContent = toChecklistHtml(lines)
-      setContent(nextContent)
       const savedTitle = title || 'Untitled Note'
       const patch: Partial<NoteDoc> = {
         title: savedTitle,
@@ -243,81 +334,73 @@ export default function EditorModal() {
         patch.folderId = folderId
         patch.isShared = isShared
       }
-      await updateNote(editingNoteId, patch)
+      await updateNote(noteId, patch)
+      if (!mountedRef.current) return
+      latestContentRef.current = nextContent
+      setExternalContent(nextContent)
+      setContentVersion((v) => v + 1)
+      setWordCount(countWords(nextContent))
       syncSavedNote(patch as Partial<Note>)
-      dirty.current = false
+      dirtyRef.current = false
+      setIsDirty(false)
       setSaveState('saved')
       toast.success(`Created ${lines.length} tasks and converted note to checklist`)
     } catch (e) {
+      if (!mountedRef.current) return
       setSaveState('idle')
       toast.error((e as Error).message)
     }
   }
 
   async function handleSaveImmediate() {
-    if (!editingNoteId || !dirty.current || !canEdit) return
-    if (timer.current) clearTimeout(timer.current)
-    setSaveState('saving')
-    try {
-      const savedTitle = title || 'Untitled Note'
-      const patch: Partial<NoteDoc> = {
-        title: savedTitle,
-        content,
-        color,
-        lastEditedBy: user?.email ?? user?.displayName ?? null,
-      }
-      if (isOwner) {
-        patch.folderId = folderId
-        patch.isShared = isShared
-      }
-      await updateNote(editingNoteId, patch)
-      syncSavedNote(patch as Partial<Note>)
-      setSaveState('saved')
-      dirty.current = false
-      toast.success('Saved!')
-    } catch (e) {
-      setSaveState('idle')
-      toast.error((e as Error).message)
-    }
+    await performSave(null, true)
   }
 
   async function handleClose() {
+    if (closingRef.current) return
     if (attachmentBusy) {
       toast('Wait for the Telegram upload to finish.')
       return
     }
-    if (dirty.current && editingNoteId && canEdit) {
+    closingRef.current = true
+    if (timerRef.current) {
+      clearTimeout(timerRef.current)
+      timerRef.current = null
+    }
+    if (wordTimerRef.current) {
+      clearTimeout(wordTimerRef.current)
+      wordTimerRef.current = null
+    }
+    if (dirtyRef.current && metaRef.current.canEdit && !deletedRef.current) {
       // Save immediately on close if dirty
-      if (timer.current) clearTimeout(timer.current)
+      const patch = buildPatch()
+      dirtyRef.current = false
+      setIsDirty(false)
+      setSaveState('saving')
       try {
-        const savedTitle = title || 'Untitled Note'
-        const patch: Partial<NoteDoc> = {
-          title: savedTitle,
-          content,
-          color,
-          lastEditedBy: user?.email ?? user?.displayName ?? null,
-        }
-        if (isOwner) {
-          patch.folderId = folderId
-          patch.isShared = isShared
-        }
-        await updateNote(editingNoteId, patch)
+        await updateNote(noteId, patch)
         syncSavedNote(patch as Partial<Note>)
         toast.success('Autosaved before closing!')
       } catch (e) {
+        closingRef.current = false
+        dirtyRef.current = true
+        setIsDirty(true)
+        setSaveState('idle')
         toast.error('Failed to autosave: ' + (e as Error).message)
+        return
       }
     }
     setEditingNoteId(null)
   }
 
   async function handleUpdateCollaborators(next: ShareSelectionChange) {
-    if (!editingNoteId || !isOwner) return
+    if (!isOwner) return
     try {
-      await updateNote(editingNoteId, {
+      await updateNote(noteId, {
         sharedWith: next.sharedWith,
         sharedPermissions: next.sharedPermissions,
       })
+      if (!mountedRef.current) return
       setSharedWith(next.sharedWith)
       setSharedPermissions(next.sharedPermissions)
       syncSavedNote({ sharedWith: next.sharedWith, sharedPermissions: next.sharedPermissions })
@@ -328,14 +411,16 @@ export default function EditorModal() {
   }
 
   async function handleToggleShare() {
-    if (!editingNoteId || !isOwner) return
+    if (!isOwner) return
     const nextShared = !isShared
     try {
-      await updateNote(editingNoteId, { isShared: nextShared })
+      await updateNote(noteId, { isShared: nextShared })
+      if (!mountedRef.current) return
+      metaRef.current.isShared = nextShared
       setIsShared(nextShared)
       syncSavedNote({ isShared: nextShared })
       if (nextShared) {
-        const shareUrl = `${window.location.origin}/share/${editingNoteId}`
+        const shareUrl = `${window.location.origin}/share/${noteId}`
         await navigator.clipboard.writeText(shareUrl)
         toast.success('Note shared! Link copied to clipboard.')
       } else {
@@ -347,20 +432,30 @@ export default function EditorModal() {
   }
 
   async function handleDelete() {
-    if (!editingNoteId || attachmentBusy || !canDelete) return
+    if (attachmentBusy || !canDelete) return
+    deletedRef.current = true
+    if (timerRef.current) {
+      clearTimeout(timerRef.current)
+      timerRef.current = null
+    }
+    if (wordTimerRef.current) {
+      clearTimeout(wordTimerRef.current)
+      wordTimerRef.current = null
+    }
     try {
-      await softDeleteNote(editingNoteId)
+      await softDeleteNote(noteId)
       toast.success('Moved to trash')
       setEditingNoteId(null)
     } catch (e) {
+      deletedRef.current = false
       toast.error((e as Error).message)
     }
   }
 
   async function handleUploadFiles(files: File[]): Promise<NoteAttachment[]> {
-    if (!user || !editingNoteId || attachmentBusy || !canEdit) return []
-    const { botToken, chatId } = getTelegramSettings()
-    if (!botToken || !chatId) {
+    if (!user || attachmentBusy || !canEdit) return []
+    const { botToken: liveBotToken, chatId } = getTelegramSettings()
+    if (!liveBotToken || !chatId) {
       toast.error('Configure Bot token and Chat ID in Telegram Drive first.')
       return []
     }
@@ -372,21 +467,22 @@ export default function EditorModal() {
       for (let fileIndex = 0; fileIndex < files.length; fileIndex += 1) {
         const file = files[fileIndex]
         const manifest = await uploadTelegramFile(
-          botToken,
+          liveBotToken,
           chatId,
           file,
           (part, total) => setAttachmentProgress(`Uploading ${fileIndex + 1}/${files.length}: part ${part}/${total}`),
         )
         const id = await telegramFileId(user.uid, manifest)
         const attachment = { id, manifest }
-        primeNoteAttachmentPreview(botToken, attachment, file)
+        primeNoteAttachmentPreview(liveBotToken, attachment, file)
         uploaded.push(attachment)
         next = [...next, attachment]
-        await updateNote(editingNoteId, { attachments: next })
+        await updateNote(noteId, { attachments: next })
+        if (!mountedRef.current) return uploaded
         setAttachments(next)
         syncSavedNote({ attachments: next })
         try {
-          await saveTelegramFile(user.uid, manifest, { type: 'note', noteId: editingNoteId })
+          await saveTelegramFile(user.uid, manifest, { type: 'note', noteId })
         } catch (error) {
           toast.error(`Attached, but Drive registry sync failed: ${(error as Error).message}`)
         }
@@ -397,13 +493,15 @@ export default function EditorModal() {
       toast.error((error as Error).message)
       return uploaded
     } finally {
-      setAttachmentBusy(false)
-      setAttachmentProgress('')
+      if (mountedRef.current) {
+        setAttachmentBusy(false)
+        setAttachmentProgress('')
+      }
     }
   }
 
   async function handleDeleteAttachment(attachment: NoteAttachment) {
-    if (!editingNoteId || attachmentBusy || !canEdit) return
+    if (attachmentBusy || !canEdit) return
     const confirmed = await confirmDialog(
       'Remove attachment',
       'Remove it from this note and Telegram Drive library? The Telegram chat message is kept for recovery.',
@@ -413,7 +511,8 @@ export default function EditorModal() {
     setAttachmentBusy(true)
     try {
       const next = attachments.filter((item) => item.id !== attachment.id)
-      await updateNote(editingNoteId, { attachments: next })
+      await updateNote(noteId, { attachments: next })
+      if (!mountedRef.current) return
       setAttachments(next)
       syncSavedNote({ attachments: next })
       await deleteTelegramFile(attachment.id).catch(() => undefined)
@@ -421,13 +520,20 @@ export default function EditorModal() {
     } catch (error) {
       toast.error((error as Error).message)
     } finally {
-      setAttachmentBusy(false)
+      if (mountedRef.current) setAttachmentBusy(false)
     }
   }
 
   async function handleRestoreHistory(entry: NoteHistoryEntry) {
-    if (!editingNoteId || !canEdit) return
-    if (timer.current) clearTimeout(timer.current)
+    if (!canEdit) return
+    if (timerRef.current) {
+      clearTimeout(timerRef.current)
+      timerRef.current = null
+    }
+    if (wordTimerRef.current) {
+      clearTimeout(wordTimerRef.current)
+      wordTimerRef.current = null
+    }
     setSaveState('saving')
     try {
       const restoredTitle = entry.title || 'Untitled Note'
@@ -443,28 +549,38 @@ export default function EditorModal() {
         patch.folderId = entry.folderId
         patch.isShared = entry.isShared ?? false
       }
-      await updateNote(editingNoteId, patch)
+      await updateNote(noteId, patch)
+      if (!mountedRef.current) return
+      metaRef.current.title = restoredTitle
+      metaRef.current.color = entry.color
+      if (isOwner) {
+        metaRef.current.folderId = entry.folderId
+        metaRef.current.isShared = entry.isShared ?? false
+      }
       setTitle(restoredTitle)
-      setContent(entry.content)
+      latestContentRef.current = entry.content
+      setExternalContent(entry.content)
+      setContentVersion((v) => v + 1)
+      setWordCount(countWords(entry.content))
       if (isOwner) {
         setFolderId(entry.folderId)
         setIsShared(entry.isShared ?? false)
       }
       setColor(entry.color)
       syncSavedNote(patch as Partial<Note>)
-      dirty.current = false
+      dirtyRef.current = false
+      setIsDirty(false)
       setSaveState('saved')
       setHistoryOpen(false)
       toast.success('History restored')
     } catch (e) {
+      if (!mountedRef.current) return
       setSaveState('idle')
       toast.error((e as Error).message)
     }
   }
 
   const history = note?.history ?? []
-
-  if (!editingNoteId) return null
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4">
@@ -527,8 +643,10 @@ export default function EditorModal() {
                   ariaLabel="Folder"
                   value={folderId || ''}
                   onChange={(val) => {
+                    const nextFolder = val || null
+                    metaRef.current.folderId = nextFolder
+                    setFolderId(nextFolder)
                     markDirty()
-                    setFolderId(val || null)
                   }}
                   options={[
                     { value: '', label: 'No Folder' },
@@ -547,22 +665,22 @@ export default function EditorModal() {
             {canEdit && (
               <button
                 onClick={handleSaveImmediate}
-                disabled={!dirty.current || saveState === 'saving'}
+                disabled={!isDirty || saveState === 'saving'}
                 className={cn(
                   "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-all duration-200 active:scale-95 select-none",
-                  dirty.current
+                  isDirty
                     ? "bg-primary text-white hover:bg-primary-hover shadow-sm"
                     : "bg-canvas-card text-ink-muted/50 dark:bg-dark-elevated dark:text-gray-500 cursor-not-allowed"
                 )}
               >
                 {saveState === 'saving' ? (
                   <Loader2 size={15} className="animate-spin" />
-                ) : saveState === 'saved' && !dirty.current ? (
+                ) : saveState === 'saved' && !isDirty ? (
                   <Check size={15} className="text-success" />
                 ) : (
-                  <Save size={15} className={cn(dirty.current && "animate-pulse")} />
+                  <Save size={15} className={cn(isDirty && "animate-pulse")} />
                 )}
-                {saveState === 'saved' && !dirty.current ? 'Saved' : 'Save'}
+                {saveState === 'saved' && !isDirty ? 'Saved' : 'Save'}
               </button>
             )}
 
@@ -765,8 +883,10 @@ export default function EditorModal() {
                 value={title}
                 readOnly={!canEdit}
                 onChange={(e) => {
+                  const nextTitle = e.target.value
+                  metaRef.current.title = nextTitle
+                  setTitle(nextTitle)
                   markDirty()
-                  setTitle(e.target.value)
                 }}
                 placeholder="Untitled Note"
                 className="mb-1 w-full bg-transparent font-serif text-3xl font-normal text-ink dark:text-gray-100 outline-none placeholder:text-gray-300 dark:placeholder:text-gray-700"
@@ -774,7 +894,7 @@ export default function EditorModal() {
 
               <div className="mb-4 flex items-center justify-between border-b border-hairline/45 pb-2 dark:border-gray-800">
                 <div className="text-xs text-ink-muted font-medium">
-                  {attachmentProgress || `${countWords(content)} words`}
+                  {attachmentProgress || `${wordCount} words`}
                 </div>
                 
                 {/* Color Selector circles */}
@@ -782,7 +902,11 @@ export default function EditorModal() {
                   <div className="flex items-center gap-1.5">
                     <span className="text-[11px] text-ink-muted font-medium">Màu:</span>
                     <button
-                      onClick={() => { markDirty(); setColor(null); }}
+                      onClick={() => {
+                        metaRef.current.color = null
+                        setColor(null)
+                        markDirty()
+                      }}
                       className={cn(
                         "h-4 w-4 rounded-full border border-hairline transition hover:scale-110",
                         color === null ? "ring-2 ring-primary ring-offset-2 dark:ring-offset-dark" : ""
@@ -801,7 +925,11 @@ export default function EditorModal() {
                       return (
                         <button
                           key={colorKey}
-                          onClick={() => { markDirty(); setColor(colorKey); }}
+                          onClick={() => {
+                            metaRef.current.color = colorKey
+                            setColor(colorKey)
+                            markDirty()
+                          }}
                           className={cn(
                             "h-4 w-4 rounded-full border border-hairline transition hover:scale-110",
                             color === colorKey ? "ring-2 ring-primary ring-offset-2 dark:ring-offset-dark" : ""
@@ -818,21 +946,19 @@ export default function EditorModal() {
               <div className="flex-1">
                 <NoteAttachments
                   attachments={attachments}
-                  botToken={getTelegramSettings().botToken}
+                  botToken={botToken}
                   busy={attachmentBusy}
                   canDelete={canEdit}
                   onDelete={(attachment) => void handleDeleteAttachment(attachment)}
                 />
                 <TiptapEditor
-                  noteId={editingNoteId}
-                  content={content}
+                  content={externalContent}
+                  contentVersion={contentVersion}
+                  onDocChange={handleEditorDocChange}
+                  getHtmlRef={getHtmlRef}
                   editable={canEdit}
                   uploading={attachmentBusy}
                   onUploadFiles={canEdit ? (files) => handleUploadFiles(files) : undefined}
-                  onChange={(html) => {
-                    markDirty()
-                    setContent(html)
-                  }}
                 />
               </div>
             </div>

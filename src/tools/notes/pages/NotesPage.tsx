@@ -7,7 +7,7 @@ import { useAuth } from '@/shared/hooks/useAuth'
 import { createNote } from '@/tools/notes/services/noteService'
 import { buildInheritedFolderShare, resolveAccessRole } from '@/tools/notes/utils/noteCore'
 import NotesList from '@/tools/notes/components/NotesList'
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
 import type { NoteViewMode } from '@/tools/notes/components/NoteCard'
 
 export default function DashboardPage() {
@@ -18,9 +18,10 @@ export default function DashboardPage() {
 
   const allVisibleNotes = useNoteStore(selectVisibleNotes)
   const folders = useFolderStore((s) => s.folders)
-  const notes = folderId
-    ? allVisibleNotes.filter((n) => n.folderId === folderId)
-    : allVisibleNotes
+  const notes = useMemo(
+    () => (folderId ? allVisibleNotes.filter((n) => n.folderId === folderId) : allVisibleNotes),
+    [allVisibleNotes, folderId],
+  )
 
   const loading = useNoteStore((s) => s.loading)
 
@@ -29,6 +30,7 @@ export default function DashboardPage() {
     if (!user) return
 
     async function handlePaste(e: ClipboardEvent) {
+      if (useUiStore.getState().editingNoteId) return
       const activeEl = document.activeElement
       if (
         activeEl &&

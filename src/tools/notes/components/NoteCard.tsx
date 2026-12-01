@@ -7,13 +7,9 @@ import { softDeleteNote, togglePin, toggleFavorite } from '@/tools/notes/service
 import { useUiStore } from '@/shared/store/uiStore'
 import { useAuth } from '@/shared/hooks/useAuth'
 import { canDeleteRole, canEditRole, extractHtmlPreview, resolveAccessRole } from '@/tools/notes/utils/noteCore'
-import { useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 
 export type NoteViewMode = 'normal' | 'title'
-
-function preview(html: string): string {
-  return extractHtmlPreview(html)
-}
 
 const cardColors: Record<string, string> = {
   red: 'bg-[#fce8e6] border-[#fad2cf] text-[#c5221f] dark:bg-[#3c2422] dark:border-[#5f2e2a] dark:text-[#f28b82]',
@@ -25,7 +21,7 @@ const cardColors: Record<string, string> = {
 
 type DropPosition = 'before' | 'after'
 
-export default function NoteCard({
+export default memo(function NoteCard({
   note,
   viewMode = 'normal',
   dropAxis = 'horizontal',
@@ -34,14 +30,21 @@ export default function NoteCard({
   note: Note
   viewMode?: NoteViewMode
   dropAxis?: 'horizontal' | 'vertical'
-  onNoteDrop: (draggedId: string, targetId: string, position: DropPosition) => Promise<void>
+  onNoteDrop: (draggedId: string, targetId: string, position: DropPosition, targetPinned: boolean) => Promise<void>
 }) {
   const { user } = useAuth()
   const setEditingNoteId = useUiStore((s) => s.setEditingNoteId)
   const setContextMenu = useUiStore((s) => s.setContextMenu)
   const [dropPosition, setDropPosition] = useState<DropPosition | null>(null)
   const titleOnly = viewMode === 'title'
-  const role = resolveAccessRole(note.userId, note.sharedWith, note.sharedPermissions, user?.uid, user?.email)
+  const role = useMemo(
+    () => resolveAccessRole(note.userId, note.sharedWith, note.sharedPermissions, user?.uid, user?.email),
+    [note.userId, note.sharedWith, note.sharedPermissions, user?.uid, user?.email],
+  )
+  const previewText = useMemo(
+    () => (titleOnly ? '' : extractHtmlPreview(note.content)),
+    [note.content, titleOnly],
+  )
   const isOwner = role === 'owner'
   const canEdit = canEditRole(role)
   const canDelete = canDeleteRole(role)
@@ -102,7 +105,7 @@ export default function NoteCard({
 
         const draggedId = e.dataTransfer.getData('application/x-note-id') || e.dataTransfer.getData('text/plain')
         if (!draggedId || draggedId === note.id) return
-        await onNoteDrop(draggedId, note.id, position)
+        await onNoteDrop(draggedId, note.id, position, note.isPinned)
       }}
       className={cn(
         'group flex min-w-0 cursor-pointer flex-col overflow-hidden rounded-xl border transition duration-200 hover:shadow-sm hover:scale-[1.01] active:scale-[0.99] animate-fade-in-up select-none',
@@ -181,7 +184,7 @@ export default function NoteCard({
       {!titleOnly && (
         <>
           <p
-            title={preview(note.content)}
+            title={previewText}
             className="mb-3 flex-1 overflow-hidden break-words text-sm text-ink-muted dark:text-gray-400"
             style={{
               display: '-webkit-box',
@@ -189,7 +192,7 @@ export default function NoteCard({
               WebkitLineClamp: 2,
             }}
           >
-            {preview(note.content) || 'No content yet...'}
+            {previewText || 'No content yet...'}
           </p>
 
           <div className="flex items-center justify-between text-xs text-ink-muted/80 dark:text-gray-500">
@@ -237,4 +240,4 @@ export default function NoteCard({
       )}
     </div>
   )
-}
+})

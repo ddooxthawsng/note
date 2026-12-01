@@ -220,10 +220,11 @@ export async function updateNote(noteId: string, patch: Partial<NoteDoc>) {
     const snap = await tx.get(ref)
     if (!snap.exists()) throw new Error('Note not found')
     const current = snap.data() as NoteDoc
+    const txData: Record<string, unknown> = { ...data }
     if (shouldSaveHistory(current, patch)) {
-      data.history = [historyEntry(current), ...(current.history ?? [])].slice(0, MAX_HISTORY)
+      txData.history = [historyEntry(current), ...(current.history ?? [])].slice(0, MAX_HISTORY)
     }
-    tx.update(ref, data)
+    tx.update(ref, txData)
   })
 }
 

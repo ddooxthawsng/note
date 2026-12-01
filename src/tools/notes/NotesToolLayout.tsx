@@ -96,7 +96,7 @@ export default function NotesToolLayout() {
   const currentSortLabel = sortOptions.find((o) => o.value === sortBy)?.label || 'Last modified'
 
   useEffect(() => {
-    if (user) {
+    if (user?.uid) {
       subscribeNotes(user.uid, user.email)
       subscribeFolders(user.uid, user.email)
       subscribeTasks(user.uid)
@@ -106,7 +106,7 @@ export default function NotesToolLayout() {
       unsubscribeFolders()
       unsubscribeTasks()
     }
-  }, [user, subscribeNotes, unsubscribeNotes, subscribeFolders, unsubscribeFolders, subscribeTasks, unsubscribeTasks])
+  }, [user?.uid, user?.email, subscribeNotes, unsubscribeNotes, subscribeFolders, unsubscribeFolders, subscribeTasks, unsubscribeTasks])
 
   useEffect(() => {
     if (!user || foldersLoading || restoredFolder.current) return

@@ -134,9 +134,15 @@ export default function ThreeBackground() {
     window.addEventListener('resize', handleResize)
 
     let rafId = 0
+    let disposed = false
     const clock = new THREE.Clock()
 
+    const shouldPause = () =>
+      document.hidden || useUiStore.getState().editingNoteId !== null
+
     function renderFrame() {
+      if (disposed) return
+      rafId = 0
       const t = clock.getElapsedTime()
       if (!reducedMotion) {
         for (const item of shapes) {
@@ -149,14 +155,37 @@ export default function ThreeBackground() {
         group.rotation.y += (targetRot.y - group.rotation.y) * 0.04
       }
       renderer?.render(scene, camera)
-      if (!reducedMotion) {
+      if (!reducedMotion && !shouldPause()) {
         rafId = window.requestAnimationFrame(renderFrame)
       }
     }
+
+    function syncPlayback() {
+      if (reducedMotion || disposed) return
+      if (shouldPause()) {
+        if (rafId) {
+          window.cancelAnimationFrame(rafId)
+          rafId = 0
+        }
+      } else if (!rafId) {
+        rafId = window.requestAnimationFrame(renderFrame)
+      }
+    }
+
+    const unsubUi = useUiStore.subscribe((state, prevState) => {
+      if ((state.editingNoteId !== null) !== (prevState.editingNoteId !== null)) {
+        syncPlayback()
+      }
+    })
+    document.addEventListener('visibilitychange', syncPlayback)
+
     renderFrame()
 
     return () => {
-      window.cancelAnimationFrame(rafId)
+      disposed = true
+      if (rafId) window.cancelAnimationFrame(rafId)
+      unsubUi()
+      document.removeEventListener('visibilitychange', syncPlayback)
       window.removeEventListener('pointermove', handlePointerMove)
       window.removeEventListener('resize', handleResize)
       icoGeo.dispose()
