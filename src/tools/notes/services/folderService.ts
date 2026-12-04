@@ -1,9 +1,10 @@
 import {
   collection,
   doc,
-  addDoc,
+  setDoc,
   deleteDoc,
   getDocs,
+  getDocsFromCache,
   updateDoc,
   query,
   where,
@@ -15,6 +16,8 @@ import {
   type QueryDocumentSnapshot,
 } from 'firebase/firestore'
 import { db } from '@/shared/lib/firebase'
+import { commitFirestoreWrite, isOfflineLikeError } from '@/shared/lib/offlineWrite'
+import { useNetworkStore } from '@/shared/store/networkStore'
 import { normalizeEmail, normalizeSharePayload, sortFoldersList } from '@/tools/notes/utils/noteCore'
 import type { Folder, FolderDoc } from '@/tools/notes/types/folder'
 import type { SharePermission } from '@/tools/notes/types/note'
@@ -31,7 +34,7 @@ function toMillis(t: unknown): number | null {
 }
 
 function fromSnapshot(snap: QueryDocumentSnapshot<DocumentData>): Folder {
-  const d = snap.data() as FolderDoc
+  const d = snap.data({ serverTimestamps: 'estimate' }) as FolderDoc
   return {
     id: snap.id,
     userId: d.userId,
@@ -70,7 +73,9 @@ export function subscribeToFolders(
   const ownQuery = query(collection(database, COLLECTION), where('userId', '==', userId))
   const unsubOwn = onSnapshot(
     ownQuery,
+    { includeMetadataChanges: true },
     (snap) => {
+      useNetworkStore.getState().setSourcePendingWrites('folders:own', snap.metadata.hasPendingWrites)
       ownFolders = snap.docs.map(fromSnapshot)
       emit()
     },
@@ -79,7 +84,10 @@ export function subscribeToFolders(
 
   const normalizedEmail = userEmail?.trim().toLowerCase()
   if (!normalizedEmail) {
-    return unsubOwn
+    return () => {
+      unsubOwn()
+      useNetworkStore.getState().setSourcePendingWrites('folders:own', false)
+    }
   }
 
   const sharedQuery = query(
@@ -88,7 +96,9 @@ export function subscribeToFolders(
   )
   const unsubShared = onSnapshot(
     sharedQuery,
+    { includeMetadataChanges: true },
     (snap) => {
+      useNetworkStore.getState().setSourcePendingWrites('folders:shared', snap.metadata.hasPendingWrites)
       sharedFolders = snap.docs.map(fromSnapshot)
       emit()
     },
@@ -98,6 +108,8 @@ export function subscribeToFolders(
   return () => {
     unsubOwn()
     unsubShared()
+    useNetworkStore.getState().setSourcePendingWrites('folders:own', false)
+    useNetworkStore.getState().setSourcePendingWrites('folders:shared', false)
   }
 }
 
@@ -118,7 +130,8 @@ export async function createFolder(
     sharedPermissions: {} as Record<string, SharePermission>,
     createdAt: serverTimestamp(),
   }
-  const ref = await addDoc(collection(database, COLLECTION), payload)
+  const ref = doc(collection(database, COLLECTION))
+  await commitFirestoreWrite(setDoc(ref, payload))
   return {
     id: ref.id,
     userId,
@@ -134,12 +147,12 @@ export async function createFolder(
 
 export async function updateFolderPosition(folderId: string, parentId: string | null, order: number) {
   const database = requireDb()
-  await updateDoc(doc(database, COLLECTION, folderId), { parentId, order })
+  await commitFirestoreWrite(updateDoc(doc(database, COLLECTION, folderId), { parentId, order }))
 }
 
 export async function updateFolder(folderId: string, name: string) {
   const database = requireDb()
-  await updateDoc(doc(database, COLLECTION, folderId), { name })
+  await commitFirestoreWrite(updateDoc(doc(database, COLLECTION, folderId), { name }))
 }
 
 /** Update folder collaborators + permissions and sync onto owner's notes inside that folder. */
@@ -159,17 +172,29 @@ export async function updateFolderShare(
   if (ownerEmail !== undefined) {
     folderPatch.ownerEmail = ownerEmail ? normalizeEmail(ownerEmail) || null : null
   }
-  await updateDoc(doc(database, COLLECTION, folderId), folderPatch)
+  await commitFirestoreWrite(updateDoc(doc(database, COLLECTION, folderId), folderPatch))
 
   // Sync sharedWith & sharedPermissions on notes inside this folder owned by folder owner
-  const notesSnap = await getDocs(
-    query(
-      collection(database, 'notes'),
-      where('folderId', '==', folderId),
-      where('userId', '==', ownerUid),
-    ),
+  const notesQuery = query(
+    collection(database, 'notes'),
+    where('folderId', '==', folderId),
+    where('userId', '==', ownerUid),
   )
-  if (!notesSnap.empty) {
+  let notesSnap = null
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    notesSnap = await getDocsFromCache(notesQuery).catch(() => null)
+  } else {
+    try {
+      notesSnap = await getDocs(notesQuery)
+    } catch (err) {
+      if (isOfflineLikeError(err)) {
+        notesSnap = await getDocsFromCache(notesQuery).catch(() => null)
+      } else {
+        throw err
+      }
+    }
+  }
+  if (notesSnap && !notesSnap.empty) {
     const batch = writeBatch(database)
     notesSnap.docs.forEach((d) => {
       batch.update(d.ref, {
@@ -177,11 +202,11 @@ export async function updateFolderShare(
         sharedPermissions: normalized.sharedPermissions,
       })
     })
-    await batch.commit()
+    await commitFirestoreWrite(batch.commit())
   }
 }
 
 export async function deleteFolder(folderId: string) {
   const database = requireDb()
-  await deleteDoc(doc(database, COLLECTION, folderId))
+  await commitFirestoreWrite(deleteDoc(doc(database, COLLECTION, folderId)))
 }

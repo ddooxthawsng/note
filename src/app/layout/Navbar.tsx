@@ -1,7 +1,8 @@
 import { NavLink, useNavigate } from 'react-router-dom'
-import { BarChart3, LayoutDashboard, LogOut, Moon, NotebookPen, Send, Settings, Smartphone, Sun, Users } from 'lucide-react'
+import { BarChart3, Check, LayoutDashboard, LogOut, Moon, NotebookPen, RefreshCw, Send, Settings, Smartphone, Sun, Users, WifiOff } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { useAuth } from '@/shared/hooks/useAuth'
+import { useNetworkStore } from '@/shared/store/networkStore'
 import { useUiStore } from '@/shared/store/uiStore'
 import { cn } from '@/shared/utils/cn'
 import { logOut } from '@/shared/services/authService'
@@ -18,6 +19,10 @@ export default function Navbar() {
   const navigate = useNavigate()
   const { user } = useAuth()
   const { theme, toggleTheme } = useUiStore()
+  const isOnline = useNetworkStore((s) => s.isOnline)
+  const syncStatus = useNetworkStore((s) => s.syncStatus)
+  const hasPendingWrites = useNetworkStore((s) => s.hasPendingWrites)
+  const syncNow = useNetworkStore((s) => s.syncNow)
 
   async function handleLogout() {
     try {
@@ -66,6 +71,43 @@ export default function Navbar() {
       </nav>
 
       <div className="flex items-center gap-1 sm:gap-2">
+        {!isOnline ? (
+          <span
+            title="Đang chạy Offline — thay đổi được lưu tại trình duyệt và tự đồng bộ khi có mạng"
+            className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/15 px-2.5 py-1 text-xs font-medium text-amber-600 dark:text-amber-400"
+          >
+            <WifiOff size={13} />
+            <span>Offline</span>
+            {hasPendingWrites && <span className="hidden sm:inline">· Chưa đồng bộ</span>}
+          </span>
+        ) : syncStatus === 'syncing' ? (
+          <span
+            title="Đang đồng bộ dữ liệu lên cloud..."
+            className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/15 px-2.5 py-1 text-xs font-medium text-primary"
+          >
+            <RefreshCw size={13} className="animate-spin" />
+            <span>Đang đồng bộ...</span>
+          </span>
+        ) : syncStatus === 'synced' ? (
+          <span
+            title="Dữ liệu đã đồng bộ lên cloud"
+            className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-600 dark:text-emerald-400"
+          >
+            <Check size={13} />
+            <span>Đã đồng bộ</span>
+          </span>
+        ) : hasPendingWrites ? (
+          <button
+            type="button"
+            onClick={() => void syncNow(true)}
+            title="Bấm để đồng bộ các thay đổi đang chờ lên cloud"
+            className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-600 transition hover:bg-amber-500/20 dark:text-amber-400"
+          >
+            <RefreshCw size={13} />
+            <span>Chờ đồng bộ</span>
+          </button>
+        ) : null}
+
         {/* Mobile quick admin shortcuts */}
         {user?.role === 'admin' && (
           <div className="flex items-center gap-1 md:hidden">

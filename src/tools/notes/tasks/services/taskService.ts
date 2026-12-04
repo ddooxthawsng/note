@@ -1,7 +1,7 @@
 import {
   collection,
   doc,
-  addDoc,
+  setDoc,
   updateDoc,
   deleteDoc,
   query,
@@ -14,6 +14,8 @@ import {
   type QueryDocumentSnapshot,
 } from 'firebase/firestore'
 import { db } from '@/shared/lib/firebase'
+import { commitFirestoreWrite } from '@/shared/lib/offlineWrite'
+import { useNetworkStore } from '@/shared/store/networkStore'
 import type { Task, TaskDoc, NewTaskInput } from '@/tools/notes/tasks/types/task'
 
 const COLLECTION = 'tasks'
@@ -28,7 +30,7 @@ function toMillis(t: unknown): number | null {
 }
 
 function fromSnapshot(snap: QueryDocumentSnapshot<DocumentData>): Task {
-  const d = snap.data() as TaskDoc
+  const d = snap.data({ serverTimestamps: 'estimate' }) as TaskDoc
   return {
     id: snap.id,
     userId: d.userId,
@@ -53,11 +55,19 @@ export function subscribeToTasks(
     where('userId', '==', userId),
     orderBy('createdAt', 'desc'),
   )
-  return onSnapshot(
+  const unsub = onSnapshot(
     q,
-    (snap) => cb(snap.docs.map(fromSnapshot)),
+    { includeMetadataChanges: true },
+    (snap) => {
+      useNetworkStore.getState().setSourcePendingWrites('tasks', snap.metadata.hasPendingWrites)
+      cb(snap.docs.map(fromSnapshot))
+    },
     (err) => onError?.(err),
   )
+  return () => {
+    unsub()
+    useNetworkStore.getState().setSourcePendingWrites('tasks', false)
+  }
 }
 
 export async function createTask(userId: string, input: NewTaskInput) {
@@ -71,7 +81,8 @@ export async function createTask(userId: string, input: NewTaskInput) {
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   }
-  const ref = await addDoc(collection(database, COLLECTION), payload)
+  const ref = doc(collection(database, COLLECTION))
+  await commitFirestoreWrite(setDoc(ref, payload))
   return ref.id
 }
 
@@ -80,10 +91,12 @@ export async function updateTask(
   patch: Partial<Pick<TaskDoc, 'title' | 'dueDate' | 'priority' | 'isCompleted'>>,
 ) {
   const database = requireDb()
-  await updateDoc(doc(database, COLLECTION, taskId), {
-    ...patch,
-    updatedAt: serverTimestamp(),
-  })
+  await commitFirestoreWrite(
+    updateDoc(doc(database, COLLECTION, taskId), {
+      ...patch,
+      updatedAt: serverTimestamp(),
+    }),
+  )
 }
 
 export async function toggleTaskCompletion(taskId: string, isCompleted: boolean) {
@@ -92,5 +105,5 @@ export async function toggleTaskCompletion(taskId: string, isCompleted: boolean)
 
 export async function deleteTask(taskId: string) {
   const database = requireDb()
-  await deleteDoc(doc(database, COLLECTION, taskId))
+  await commitFirestoreWrite(deleteDoc(doc(database, COLLECTION, taskId)))
 }

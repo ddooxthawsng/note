@@ -1,9 +1,11 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app'
 import { getAuth, type Auth } from 'firebase/auth'
 import {
+  getFirestore,
   initializeFirestore,
   persistentLocalCache,
   persistentMultipleTabManager,
+  persistentSingleTabManager,
   type Firestore,
 } from 'firebase/firestore'
 
@@ -21,17 +23,42 @@ export const isFirebaseConfigured = Boolean(
   firebaseConfig.apiKey && firebaseConfig.projectId,
 )
 
+function initFirestoreDb(firebaseApp: FirebaseApp): { db: Firestore; persistent: boolean } {
+  try {
+    return {
+      db: initializeFirestore(firebaseApp, {
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager(),
+        }),
+      }),
+      persistent: true,
+    }
+  } catch {
+    try {
+      return {
+        db: initializeFirestore(firebaseApp, {
+          localCache: persistentLocalCache({
+            tabManager: persistentSingleTabManager({}),
+          }),
+        }),
+        persistent: true,
+      }
+    } catch {
+      return { db: getFirestore(firebaseApp), persistent: false }
+    }
+  }
+}
+
 let app: FirebaseApp | undefined
 let auth: Auth | undefined
 let db: Firestore | undefined
+let isOfflinePersistenceEnabled = false
 if (isFirebaseConfigured) {
   app = initializeApp(firebaseConfig)
   auth = getAuth(app)
-  db = initializeFirestore(app, {
-    localCache: persistentLocalCache({
-      tabManager: persistentMultipleTabManager(),
-    }),
-  })
+  const initialized = initFirestoreDb(app)
+  db = initialized.db
+  isOfflinePersistenceEnabled = initialized.persistent
 } else {
   // eslint-disable-next-line no-console
   console.warn(
@@ -39,4 +66,4 @@ if (isFirebaseConfigured) {
   )
 }
 
-export { app, auth, db }
+export { app, auth, db, isOfflinePersistenceEnabled }

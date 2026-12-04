@@ -18,6 +18,7 @@ import {
 import { Capacitor } from '@capacitor/core'
 import { collection, doc, getDoc, onSnapshot, query, serverTimestamp, setDoc, where } from 'firebase/firestore'
 import { auth, db } from '@/shared/lib/firebase'
+import { commitFirestoreWrite } from '@/shared/lib/offlineWrite'
 import type { AppUser } from '@/shared/types/user'
 
 export const PRIMARY_ADMIN_EMAIL = 'ddooxthawsng@gmail.com'
@@ -86,7 +87,9 @@ export async function updateDisplayName(displayName: string) {
   if (!a.currentUser) throw new Error('Not signed in')
   await updateProfile(a.currentUser, { displayName })
   if (db) {
-    await setDoc(doc(db, 'users', a.currentUser.uid), { displayName, updatedAt: Date.now() }, { merge: true })
+    await commitFirestoreWrite(
+      setDoc(doc(db, 'users', a.currentUser.uid), { displayName, updatedAt: Date.now() }, { merge: true }),
+    )
   }
   return mapUser(a.currentUser)
 }
@@ -95,10 +98,12 @@ export async function updateGeminiApiKey(geminiApiKey: string) {
   const a = requireAuth()
   if (!a.currentUser) throw new Error('Not signed in')
   if (!db) throw new Error('Firebase not configured. Fill .env.local first.')
-  await setDoc(
-    doc(db, 'users', a.currentUser.uid),
-    { geminiApiKey: geminiApiKey || null, updatedAt: Date.now() },
-    { merge: true },
+  await commitFirestoreWrite(
+    setDoc(
+      doc(db, 'users', a.currentUser.uid),
+      { geminiApiKey: geminiApiKey || null, updatedAt: Date.now() },
+      { merge: true },
+    ),
   )
 }
 
@@ -107,14 +112,16 @@ export async function saveSharedGeminiConfig(geminiApiKey: string, updatedBy?: s
   if (cleanKey) localStorage.setItem('gemini_api_key', cleanKey)
   else localStorage.removeItem('gemini_api_key')
   if (!db) return
-  await setDoc(
-    doc(db, 'appConfig', 'gemini'),
-    {
-      apiKey: cleanKey || null,
-      updatedBy: updatedBy ?? null,
-      updatedAt: serverTimestamp(),
-    },
-    { merge: true },
+  await commitFirestoreWrite(
+    setDoc(
+      doc(db, 'appConfig', 'gemini'),
+      {
+        apiKey: cleanKey || null,
+        updatedBy: updatedBy ?? null,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true },
+    ),
   )
 }
 
@@ -145,7 +152,7 @@ export function subscribeToAuth(cb: (user: AppUser | null) => void) {
 }
 
 export async function ensureUserProfile(uid: string, email: string | null, displayName: string | null) {
-  if (!db) return
+  if (!db || (typeof navigator !== 'undefined' && !navigator.onLine)) return
   const userRef = doc(db, 'users', uid)
   const userSnap = await getDoc(userRef)
   const isPrimaryAdmin = email?.trim().toLowerCase() === PRIMARY_ADMIN_EMAIL

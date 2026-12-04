@@ -1,5 +1,6 @@
 import { doc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore'
 import { db } from '@/shared/lib/firebase'
+import { commitFirestoreWrite } from '@/shared/lib/offlineWrite'
 
 export {
   createManifest,
@@ -57,15 +58,17 @@ export async function saveSharedTelegramConfig(botToken: string, chatId: string,
   const cleanChatId = chatId.trim()
   setLocalTelegramSettings(cleanToken, cleanChatId)
   if (!db) return
-  await setDoc(
-    doc(db, 'appConfig', 'telegram'),
-    {
-      botToken: cleanToken,
-      chatId: cleanChatId,
-      updatedBy: updatedBy ?? null,
-      updatedAt: serverTimestamp(),
-    },
-    { merge: true },
+  await commitFirestoreWrite(
+    setDoc(
+      doc(db, 'appConfig', 'telegram'),
+      {
+        botToken: cleanToken,
+        chatId: cleanChatId,
+        updatedBy: updatedBy ?? null,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true },
+    ),
   )
 }
 

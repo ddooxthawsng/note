@@ -1,9 +1,10 @@
 import {
   collection,
   doc,
-  addDoc,
+  setDoc,
   updateDoc,
   getDoc,
+  getDocFromCache,
   query,
   where,
   onSnapshot,
@@ -15,6 +16,8 @@ import {
   type QueryDocumentSnapshot,
 } from 'firebase/firestore'
 import { db } from '@/shared/lib/firebase'
+import { commitFirestoreWrite, isOfflineLikeError } from '@/shared/lib/offlineWrite'
+import { useNetworkStore } from '@/shared/store/networkStore'
 import { rustCountWords } from '@/shared/wasm/rustCore'
 import { normalizeSharePayload } from '@/tools/notes/utils/noteCore'
 import type { Note, NoteDoc, NewNoteInput, NoteHistoryEntry } from '@/tools/notes/types/note'
@@ -34,7 +37,7 @@ function toMillis(t: unknown): number | null {
 }
 
 function fromSnapshot(snap: QueryDocumentSnapshot<DocumentData>): Note {
-  const d = snap.data() as NoteDoc
+  const d = snap.data({ serverTimestamps: 'estimate' }) as NoteDoc
   return {
     id: snap.id,
     userId: d.userId,
@@ -117,7 +120,9 @@ export function subscribeToNotes(
   )
   const unsubOwn = onSnapshot(
     ownQuery,
+    { includeMetadataChanges: true },
     (snap) => {
+      useNetworkStore.getState().setSourcePendingWrites('notes:own', snap.metadata.hasPendingWrites)
       ownNotes = snap.docs.map(fromSnapshot)
       emit()
     },
@@ -126,7 +131,10 @@ export function subscribeToNotes(
 
   const normalizedEmail = userEmail?.trim().toLowerCase()
   if (!normalizedEmail) {
-    return unsubOwn
+    return () => {
+      unsubOwn()
+      useNetworkStore.getState().setSourcePendingWrites('notes:own', false)
+    }
   }
 
   const sharedQuery = query(
@@ -136,7 +144,9 @@ export function subscribeToNotes(
   )
   const unsubShared = onSnapshot(
     sharedQuery,
+    { includeMetadataChanges: true },
     (snap) => {
+      useNetworkStore.getState().setSourcePendingWrites('notes:shared', snap.metadata.hasPendingWrites)
       sharedNotes = snap.docs.map(fromSnapshot)
       emit()
     },
@@ -146,6 +156,8 @@ export function subscribeToNotes(
   return () => {
     unsubOwn()
     unsubShared()
+    useNetworkStore.getState().setSourcePendingWrites('notes:own', false)
+    useNetworkStore.getState().setSourcePendingWrites('notes:shared', false)
   }
 }
 
@@ -196,15 +208,54 @@ export async function createNote(userId: string, input: NewNoteInput = {}) {
     history: [],
     attachments: input.attachments ?? [],
   }
-  const ref = await addDoc(collection(database, COLLECTION), payload)
+  const ref = doc(collection(database, COLLECTION))
+  await commitFirestoreWrite(setDoc(ref, payload))
   return ref.id
+}
+
+async function getDocOfflineAware(ref: ReturnType<typeof doc>) {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    try {
+      return await getDocFromCache(ref)
+    } catch {
+      return await getDoc(ref)
+    }
+  }
+  try {
+    return await getDoc(ref)
+  } catch (err) {
+    if (isOfflineLikeError(err)) {
+      return await getDocFromCache(ref)
+    }
+    throw err
+  }
 }
 
 export async function getNote(noteId: string): Promise<Note | null> {
   const database = requireDb()
-  const snap = await getDoc(doc(database, COLLECTION, noteId))
+  const snap = await getDocOfflineAware(doc(database, COLLECTION, noteId))
   if (!snap.exists()) return null
   return fromSnapshot(snap as QueryDocumentSnapshot<DocumentData>)
+}
+
+async function updateNoteWithoutTransaction(
+  ref: ReturnType<typeof doc>,
+  patch: Partial<NoteDoc>,
+  data: Record<string, unknown>,
+) {
+  const nextData: Record<string, unknown> = { ...data }
+  try {
+    const cachedSnap = await getDocFromCache(ref)
+    if (cachedSnap.exists()) {
+      const current = cachedSnap.data() as NoteDoc
+      if (shouldSaveHistory(current, patch)) {
+        nextData.history = [historyEntry(current), ...(current.history ?? [])].slice(0, MAX_HISTORY)
+      }
+    }
+  } catch {
+    // Cache miss when offline: still persist the patch to IndexedDB queue
+  }
+  await commitFirestoreWrite(updateDoc(ref, nextData))
 }
 
 export async function updateNote(noteId: string, patch: Partial<NoteDoc>) {
@@ -213,19 +264,31 @@ export async function updateNote(noteId: string, patch: Partial<NoteDoc>) {
   const data: Record<string, unknown> = { ...patch, updatedAt: serverTimestamp() }
   if (typeof patch.content === 'string') data.wordCount = countWords(patch.content)
   if (!HISTORY_FIELDS.some((key) => key in patch)) {
-    await updateDoc(ref, data)
+    await commitFirestoreWrite(updateDoc(ref, data))
     return
   }
-  await runTransaction(database, async (tx) => {
-    const snap = await tx.get(ref)
-    if (!snap.exists()) throw new Error('Note not found')
-    const current = snap.data() as NoteDoc
-    const txData: Record<string, unknown> = { ...data }
-    if (shouldSaveHistory(current, patch)) {
-      txData.history = [historyEntry(current), ...(current.history ?? [])].slice(0, MAX_HISTORY)
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    await updateNoteWithoutTransaction(ref, patch, data)
+    return
+  }
+  try {
+    await runTransaction(database, async (tx) => {
+      const snap = await tx.get(ref)
+      if (!snap.exists()) throw new Error('Note not found')
+      const current = snap.data() as NoteDoc
+      const txData: Record<string, unknown> = { ...data }
+      if (shouldSaveHistory(current, patch)) {
+        txData.history = [historyEntry(current), ...(current.history ?? [])].slice(0, MAX_HISTORY)
+      }
+      tx.update(ref, txData)
+    })
+  } catch (err) {
+    if (isOfflineLikeError(err)) {
+      await updateNoteWithoutTransaction(ref, patch, data)
+      return
     }
-    tx.update(ref, txData)
-  })
+    throw err
+  }
 }
 
 export async function saveNotesOrder(
@@ -237,17 +300,19 @@ export async function saveNotesOrder(
   positions.forEach(({ id, order, isPinned }) => {
     batch.update(doc(database, COLLECTION, id), { order, isPinned })
   })
-  await batch.commit()
+  await commitFirestoreWrite(batch.commit())
 }
 
 /** Soft delete: move to trash (recoverable). */
 export async function softDeleteNote(noteId: string) {
   const database = requireDb()
-  await updateDoc(doc(database, COLLECTION, noteId), {
-    isDeleted: true,
-    deletedAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  })
+  await commitFirestoreWrite(
+    updateDoc(doc(database, COLLECTION, noteId), {
+      isDeleted: true,
+      deletedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }),
+  )
 }
 
 export async function togglePin(noteId: string, isPinned: boolean) {
@@ -270,33 +335,48 @@ export function subscribeToTrash(
     where('userId', '==', userId),
     where('isDeleted', '==', true),
   )
-  return onSnapshot(
+  const unsub = onSnapshot(
     q,
-    (snap) => cb(snap.docs.map(fromSnapshot)),
+    { includeMetadataChanges: true },
+    (snap) => {
+      useNetworkStore.getState().setSourcePendingWrites('notes:trash', snap.metadata.hasPendingWrites)
+      cb(snap.docs.map(fromSnapshot))
+    },
     (err) => onError?.(err),
   )
+  return () => {
+    unsub()
+    useNetworkStore.getState().setSourcePendingWrites('notes:trash', false)
+  }
 }
 
 /** Restore a soft-deleted note back to the active list. */
 export async function restoreNote(noteId: string) {
   const database = requireDb()
-  await updateDoc(doc(database, COLLECTION, noteId), {
-    isDeleted: false,
-    deletedAt: null,
-    updatedAt: serverTimestamp(),
-  })
+  await commitFirestoreWrite(
+    updateDoc(doc(database, COLLECTION, noteId), {
+      isDeleted: false,
+      deletedAt: null,
+      updatedAt: serverTimestamp(),
+    }),
+  )
 }
 
 /** Permanently remove a note document. Irreversible. */
 export async function permanentDeleteNote(noteId: string) {
   const database = requireDb()
   const noteRef = doc(database, COLLECTION, noteId)
-  const snap = await getDoc(noteRef)
+  let snap = null
+  try {
+    snap = await getDocOfflineAware(noteRef)
+  } catch (err) {
+    if (!isOfflineLikeError(err)) throw err
+  }
   const batch = writeBatch(database)
   batch.delete(noteRef)
-  if (snap.exists()) {
+  if (snap?.exists()) {
     const attachments = (snap.data() as NoteDoc).attachments ?? []
     attachments.forEach((attachment) => batch.delete(doc(database, 'telegramFiles', attachment.id)))
   }
-  await batch.commit()
+  await commitFirestoreWrite(batch.commit())
 }

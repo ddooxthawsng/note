@@ -1,5 +1,7 @@
+import { useEffect } from 'react'
 import { Routes, Route, Navigate, useParams } from 'react-router-dom'
 import { useAuthInit, useAuth } from '@/shared/hooks/useAuth'
+import { useNetworkStore } from '@/shared/store/networkStore'
 import ProtectedRoute from '@/shared/components/ProtectedRoute'
 import AppLayout from '@/app/layout/AppLayout'
 import ToolsDashboardPage from '@/app/pages/ToolsDashboardPage'
@@ -33,6 +35,7 @@ function LegacyFolderRedirect() {
 export default function App() {
   useAuthInit()
   const { user } = useAuth()
+  useEffect(() => useNetworkStore.getState().init(), [])
 
   return (
     <Routes>
