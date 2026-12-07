@@ -1,180 +1,32 @@
-import {
-  createUserWithEmailAndPassword,
-  signInWithEmailAndPassword,
-  signOut,
-  sendPasswordResetEmail,
-  updateProfile,
-  GoogleAuthProvider,
-  EmailAuthProvider,
-  linkWithCredential,
-  reauthenticateWithCredential,
-  updatePassword,
-  signInWithPopup,
-  signInWithRedirect,
-  getRedirectResult,
-  onAuthStateChanged,
-  type User,
-} from 'firebase/auth'
-import { Capacitor } from '@capacitor/core'
-import { collection, doc, getDoc, onSnapshot, query, serverTimestamp, setDoc, where } from 'firebase/firestore'
-import { auth, db } from '@/shared/lib/firebase'
-import { commitFirestoreWrite } from '@/shared/lib/offlineWrite'
+import { AUTH_EXPIRED_EVENT, apiRequest, getAuthToken, setAuthToken } from '@/shared/lib/apiClient'
+import { getFreshSnapshot, getSnapshot, notifyDataChanged, onDataChanged, setSnapshot } from '@/shared/lib/localCache'
 import type { AppUser } from '@/shared/types/user'
+import type { Note } from '@/tools/notes/types/note'
+import type { Folder } from '@/tools/notes/types/folder'
+import type { Task } from '@/tools/notes/tasks/types/task'
 
 export const PRIMARY_ADMIN_EMAIL = 'ddooxthawsng@gmail.com'
+const CACHED_AUTH_USER_KEY = 'cached_auth_user'
+const POLL_INTERVAL_MS = 300_000
 
-function requireAuth() {
-  if (!auth) throw new Error('Firebase not configured. Fill .env.local first.')
-  return auth
+export interface StorageQuotaInfo {
+  usedBytes: number
+  limitBytes: number
+  remainingBytes: number
+  fileCount: number
+  maxFileBytes: number
+  backend: 'r2' | 'd1' | string
 }
 
-export function mapUser(u: User | null): AppUser | null {
-  if (!u) return null
-  return {
-    uid: u.uid,
-    email: u.email,
-    displayName: u.displayName,
-    photoURL: u.photoURL,
-  }
-}
-
-export async function signUp(email: string, password: string, displayName: string) {
-  const a = requireAuth()
-  const cred = await createUserWithEmailAndPassword(a, email, password)
-  if (displayName) await updateProfile(cred.user, { displayName })
-  return mapUser(cred.user)
-}
-
-export async function signIn(email: string, password: string) {
-  const a = requireAuth()
-  const cred = await signInWithEmailAndPassword(a, email, password)
-  return mapUser(cred.user)
-}
-
-export async function signInWithGoogle() {
-  const a = requireAuth()
-  const provider = new GoogleAuthProvider()
-  provider.setCustomParameters({ prompt: 'select_account' })
-  if (Capacitor.isNativePlatform()) {
-    await signInWithRedirect(a, provider)
-    return null
-  }
-  const cred = await signInWithPopup(a, provider)
-  return mapUser(cred.user)
-}
-
-export async function consumeRedirectResult() {
-  if (!auth) return null
-  try {
-    const res = await getRedirectResult(auth)
-    return res ? mapUser(res.user) : null
-  } catch (err) {
-    console.error('Redirect sign-in error:', err)
-    return null
-  }
-}
-
-export async function logOut() {
-  await signOut(requireAuth())
-}
-
-export async function resetPassword(email: string) {
-  await sendPasswordResetEmail(requireAuth(), email)
-}
-
-export async function updateDisplayName(displayName: string) {
-  const a = requireAuth()
-  if (!a.currentUser) throw new Error('Not signed in')
-  await updateProfile(a.currentUser, { displayName })
-  if (db) {
-    await commitFirestoreWrite(
-      setDoc(doc(db, 'users', a.currentUser.uid), { displayName, updatedAt: Date.now() }, { merge: true }),
-    )
-  }
-  return mapUser(a.currentUser)
-}
-
-export async function updateGeminiApiKey(geminiApiKey: string) {
-  const a = requireAuth()
-  if (!a.currentUser) throw new Error('Not signed in')
-  if (!db) throw new Error('Firebase not configured. Fill .env.local first.')
-  await commitFirestoreWrite(
-    setDoc(
-      doc(db, 'users', a.currentUser.uid),
-      { geminiApiKey: geminiApiKey || null, updatedAt: Date.now() },
-      { merge: true },
-    ),
-  )
-}
-
-export async function saveSharedGeminiConfig(geminiApiKey: string, updatedBy?: string | null) {
-  const cleanKey = geminiApiKey.trim()
-  if (cleanKey) localStorage.setItem('gemini_api_key', cleanKey)
-  else localStorage.removeItem('gemini_api_key')
-  if (!db) return
-  await commitFirestoreWrite(
-    setDoc(
-      doc(db, 'appConfig', 'gemini'),
-      {
-        apiKey: cleanKey || null,
-        updatedBy: updatedBy ?? null,
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true },
-    ),
-  )
-}
-
-export function subscribeToSharedGeminiConfig(cb?: (apiKey: string) => void) {
-  if (!db) return () => {}
-  return onSnapshot(
-    doc(db, 'appConfig', 'gemini'),
-    (snap) => {
-      if (!snap.exists()) return
-      const data = snap.data() as { apiKey?: string | null }
-      const key = typeof data.apiKey === 'string' ? data.apiKey : ''
-      if (key) localStorage.setItem('gemini_api_key', key)
-      else localStorage.removeItem('gemini_api_key')
-      cb?.(key)
-    },
-    () => {
-      // Ignore permission errors before approval
-    },
-  )
-}
-
-export function subscribeToAuth(cb: (user: AppUser | null) => void) {
-  if (!auth) {
-    cb(null)
-    return () => {}
-  }
-  return onAuthStateChanged(auth, (u) => cb(mapUser(u)))
-}
-
-export async function ensureUserProfile(uid: string, email: string | null, displayName: string | null) {
-  if (!db || (typeof navigator !== 'undefined' && !navigator.onLine)) return
-  const userRef = doc(db, 'users', uid)
-  const userSnap = await getDoc(userRef)
-  const isPrimaryAdmin = email?.trim().toLowerCase() === PRIMARY_ADMIN_EMAIL
-
-  if (!userSnap.exists()) {
-    const role = isPrimaryAdmin ? 'admin' : 'user'
-    const status = isPrimaryAdmin ? 'approved' : 'pending'
-
-    await setDoc(userRef, {
-      uid,
-      email: email?.trim().toLowerCase() ?? null,
-      displayName: displayName || email?.split('@')[0] || 'User',
-      role,
-      status,
-      createdAt: Date.now(),
-    })
-  } else if (isPrimaryAdmin) {
-    const data = userSnap.data()
-    if (data.role !== 'admin' || data.status !== 'approved') {
-      await setDoc(userRef, { role: 'admin', status: 'approved', updatedAt: Date.now() }, { merge: true })
-    }
-  }
+export interface BootstrapResponse {
+  user?: AppUser | null
+  notes?: Note[]
+  folders?: Folder[]
+  tasks?: Task[]
+  geminiApiKey?: string | null
+  geminiConfig?: { apiKey?: string | null } | null
+  storageQuota?: StorageQuotaInfo | null
+  quota?: StorageQuotaInfo | null
 }
 
 export interface ApprovedUser {
@@ -184,58 +36,310 @@ export interface ApprovedUser {
   role: 'admin' | 'user'
 }
 
-export function subscribeToApprovedUsers(cb: (users: ApprovedUser[]) => void) {
-  if (!db) {
-    cb([])
-    return () => {}
+type AuthListener = (user: AppUser | null) => void
+const authListeners = new Set<AuthListener>()
+let currentAuthUser: AppUser | null = readCachedAuthUser()
+
+function readCachedAuthUser(): AppUser | null {
+  if (!getAuthToken()) return null
+  try {
+    const raw = localStorage.getItem(CACHED_AUTH_USER_KEY)
+    return raw ? (JSON.parse(raw) as AppUser) : null
+  } catch {
+    return null
   }
-  const q = query(collection(db, 'users'), where('status', '==', 'approved'))
-  return onSnapshot(
-    q,
-    (snap) => {
-      const list = snap.docs
-        .map((d) => {
-          const data = d.data() as { email?: string; displayName?: string; role?: 'admin' | 'user' }
-          if (!data.email) return null
-          return {
-            uid: d.id,
-            email: data.email.trim().toLowerCase(),
-            displayName: data.displayName || data.email.split('@')[0] || 'User',
-            role: data.role || 'user',
-          } satisfies ApprovedUser
-        })
-        .filter((u): u is ApprovedUser => Boolean(u))
+}
+
+function writeCachedAuthUser(user: AppUser | null): void {
+  currentAuthUser = user
+  try {
+    if (user) localStorage.setItem(CACHED_AUTH_USER_KEY, JSON.stringify(user))
+    else localStorage.removeItem(CACHED_AUTH_USER_KEY)
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function notifyAuthListeners(user: AppUser | null): void {
+  writeCachedAuthUser(user)
+  for (const cb of authListeners) {
+    try {
+      cb(user)
+    } catch {
+      // Ignore listener errors
+    }
+  }
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener(AUTH_EXPIRED_EVENT, () => {
+    notifyAuthListeners(null)
+  })
+}
+
+export async function signUp(email: string, password: string, displayName: string): Promise<AppUser> {
+  const res = await apiRequest<{ token: string; user: AppUser }>('/api/auth/signup', {
+    method: 'POST',
+    body: JSON.stringify({ email, password, displayName }),
+  })
+  setAuthToken(res.token)
+  notifyAuthListeners(res.user)
+  return res.user
+}
+
+export async function signIn(email: string, password: string): Promise<AppUser> {
+  const res = await apiRequest<{ token: string; user: AppUser }>('/api/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ email, password }),
+  })
+  setAuthToken(res.token)
+  notifyAuthListeners(res.user)
+  return res.user
+}
+
+export async function logOut(): Promise<void> {
+  setAuthToken(null)
+  try {
+    localStorage.removeItem('gemini_api_key')
+  } catch {
+    // Ignore
+  }
+  notifyAuthListeners(null)
+}
+
+export async function updateDisplayName(displayName: string): Promise<AppUser> {
+  const res = await apiRequest<{ user: AppUser }>('/api/auth/profile', {
+    method: 'PATCH',
+    body: JSON.stringify({ displayName }),
+  })
+  notifyAuthListeners(res.user)
+  return res.user
+}
+
+export async function updateGeminiApiKey(geminiApiKey: string): Promise<void> {
+  const res = await apiRequest<{ user: AppUser }>('/api/auth/profile', {
+    method: 'PATCH',
+    body: JSON.stringify({ geminiApiKey: geminiApiKey || null }),
+  })
+  notifyAuthListeners(res.user)
+}
+
+export async function saveSharedGeminiConfig(geminiApiKey: string, updatedBy?: string | null): Promise<void> {
+  const cleanKey = geminiApiKey.trim()
+  if (cleanKey) localStorage.setItem('gemini_api_key', cleanKey)
+  else localStorage.removeItem('gemini_api_key')
+
+  await apiRequest('/api/config/gemini', {
+    method: 'PUT',
+    body: JSON.stringify({
+      apiKey: cleanKey || null,
+      updatedBy: updatedBy ?? null,
+    }),
+  })
+  notifyDataChanged('config:gemini')
+}
+
+export function subscribeToSharedGeminiConfig(cb?: (apiKey: string) => void): () => void {
+  let stopped = false
+
+  const load = async () => {
+    if (stopped || !getAuthToken()) return
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return
+    try {
+      const res = await apiRequest<{ data?: { apiKey?: string | null } | null }>('/api/config/gemini')
+      if (stopped || !res.data) return
+      const key = typeof res.data.apiKey === 'string' ? res.data.apiKey : ''
+      if (key) localStorage.setItem('gemini_api_key', key)
+      else localStorage.removeItem('gemini_api_key')
+      cb?.(key)
+    } catch {
+      // Ignore permission or network errors before approval / offline
+    }
+  }
+
+  void load()
+  const unsubEvent = onDataChanged('config:gemini', () => void load())
+  const timer = setInterval(() => {
+    if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+      void load()
+    }
+  }, POLL_INTERVAL_MS)
+
+  return () => {
+    stopped = true
+    unsubEvent()
+    clearInterval(timer)
+  }
+}
+
+export async function bootstrapWorkspace(): Promise<BootstrapResponse | null> {
+  if (!getAuthToken()) return null
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return null
+  try {
+    const res = await apiRequest<BootstrapResponse>('/api/bootstrap')
+    const uid = res.user?.uid ?? currentAuthUser?.uid
+    if (res.user && JSON.stringify(currentAuthUser) !== JSON.stringify(res.user)) {
+      notifyAuthListeners(res.user)
+    }
+
+    const writes: Promise<void>[] = []
+    if (uid) {
+      if (Array.isArray(res.notes)) {
+        writes.push(setSnapshot(`notes:${uid}`, res.notes))
+      }
+      if (Array.isArray(res.folders)) {
+        writes.push(setSnapshot(`folders:${uid}`, res.folders))
+      }
+      if (Array.isArray(res.tasks)) {
+        writes.push(setSnapshot(`tasks:${uid}`, res.tasks))
+      }
+    }
+
+    const quota = res.storageQuota ?? res.quota
+    if (quota) {
+      writes.push(setSnapshot('storageQuota', quota))
+    }
+
+    const geminiKey =
+      typeof res.geminiApiKey === 'string'
+        ? res.geminiApiKey
+        : typeof res.geminiConfig?.apiKey === 'string'
+          ? res.geminiConfig.apiKey
+          : null
+    try {
+      if (geminiKey) {
+        localStorage.setItem('gemini_api_key', geminiKey)
+      } else if (res.geminiApiKey === null || res.geminiConfig?.apiKey === null) {
+        localStorage.removeItem('gemini_api_key')
+      }
+    } catch {
+      // Ignore storage errors
+    }
+
+    await Promise.all(writes)
+    notifyDataChanged('notes')
+    notifyDataChanged('folders')
+    notifyDataChanged('tasks')
+    notifyDataChanged('storage')
+    return res
+  } catch {
+    return null
+  }
+}
+
+export async function refreshCurrentUser(): Promise<AppUser | null> {
+  const token = getAuthToken()
+  if (!token) {
+    notifyAuthListeners(null)
+    return null
+  }
+  const res = await apiRequest<{ user: AppUser }>('/api/auth/me')
+  notifyAuthListeners(res.user)
+  return res.user
+}
+
+export function subscribeToAuth(cb: (user: AppUser | null) => void): () => void {
+  authListeners.add(cb)
+  const token = getAuthToken()
+
+  if (!token) {
+    cb(null)
+  } else {
+    const cached = readCachedAuthUser()
+    if (cached) {
+      cb(cached)
+    }
+    if (typeof navigator === 'undefined' || navigator.onLine) {
+      void refreshCurrentUser().catch(() => {
+        if (!getAuthToken()) cb(null)
+        else if (!cached) cb(null)
+      })
+    } else if (!cached) {
+      cb(null)
+    }
+  }
+
+  return () => {
+    authListeners.delete(cb)
+  }
+}
+
+export async function ensureUserProfile(
+  _uid: string,
+  _email: string | null,
+  _displayName: string | null,
+): Promise<void> {
+  if (!getAuthToken() || (typeof navigator !== 'undefined' && !navigator.onLine)) return
+  await refreshCurrentUser()
+}
+
+export function subscribeToApprovedUsers(cb: (users: ApprovedUser[]) => void): () => void {
+  let stopped = false
+  const cacheKey = 'users:approved'
+
+  const load = async () => {
+    if (stopped || !getAuthToken()) return
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return
+    try {
+      const res = await apiRequest<{ users: ApprovedUser[] }>('/api/users/approved')
+      if (stopped) return
+      const list = (res.users ?? [])
+        .map((u) => ({
+          uid: u.uid,
+          email: u.email.trim().toLowerCase(),
+          displayName: u.displayName || u.email.split('@')[0] || 'User',
+          role: u.role || 'user',
+        }))
         .sort((a, b) => a.displayName.localeCompare(b.displayName))
+      void setSnapshot(cacheKey, list)
       cb(list)
-    },
-    () => cb([]),
-  )
-}
+    } catch {
+      // Keep cached users or empty fallback
+    }
+  }
 
-export function getAuthProviderInfo() {
-  const current = auth?.currentUser
-  if (!current) return { hasPassword: false, hasGoogle: false, email: null as string | null }
-  const providers = current.providerData.map((p) => p.providerId)
-  return {
-    hasPassword: providers.includes('password'),
-    hasGoogle: providers.includes('google.com'),
-    email: current.email,
+  void getFreshSnapshot<ApprovedUser[]>(cacheKey, 60_000).then(async (fresh) => {
+    if (stopped) return
+    if (fresh) {
+      cb(fresh)
+      return
+    }
+    const cached = await getSnapshot<ApprovedUser[]>(cacheKey)
+    if (!stopped && cached) cb(cached)
+    void load()
+  })
+  const unsubEvent = onDataChanged('users:approved', () => void load())
+  const timer = setInterval(() => {
+    if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+      void load()
+    }
+  }, POLL_INTERVAL_MS)
+
+  return () => {
+    stopped = true
+    unsubEvent()
+    clearInterval(timer)
   }
 }
 
-export async function linkEmailPassword(password: string) {
-  const a = requireAuth()
-  const current = a.currentUser
-  if (!current || !current.email) throw new Error('No signed-in account with an email address.')
-  const cred = EmailAuthProvider.credential(current.email, password)
-  await linkWithCredential(current, cred)
+export function getAuthProviderInfo(): {
+  hasPassword: boolean
+  hasGoogle: boolean
+  email: string | null
+} {
+  return {
+    hasPassword: true,
+    hasGoogle: false,
+    email: currentAuthUser?.email ?? null,
+  }
 }
 
-export async function changeEmailPassword(currentPassword: string, newPassword: string) {
-  const a = requireAuth()
-  const current = a.currentUser
-  if (!current || !current.email) throw new Error('No signed-in account with an email address.')
-  const cred = EmailAuthProvider.credential(current.email, currentPassword)
-  await reauthenticateWithCredential(current, cred)
-  await updatePassword(current, newPassword)
+export async function changeEmailPassword(currentPassword: string, newPassword: string): Promise<void> {
+  const res = await apiRequest<{ ok: boolean; user: AppUser }>('/api/auth/change-password', {
+    method: 'POST',
+    body: JSON.stringify({ currentPassword, newPassword }),
+  })
+  if (res.user) {
+    notifyAuthListeners(res.user)
+  }
 }

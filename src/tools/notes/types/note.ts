@@ -1,13 +1,15 @@
-import type { Timestamp } from 'firebase/firestore'
-import type { TelegramManifest } from '@/tools/telegram/telegramCore'
-
 export type NoteType = 'note' | 'list' | 'table' | 'sketch'
 export type SharePermission = 'view' | 'edit'
 export type AccessRole = 'owner' | 'edit' | 'view' | 'none'
 
 export interface NoteAttachment {
   id: string
-  manifest: TelegramManifest
+  fileKey?: string
+  fileName: string
+  mimeType: string
+  size: number
+  url?: string
+  manifest?: { fileName: string; mimeType: string; size: number } // legacy read-only compat
 }
 
 export interface NoteHistoryEntry {
@@ -23,7 +25,7 @@ export interface NoteHistoryEntry {
   savedAt: number
 }
 
-/** Firestore document shape (timestamps are Firestore Timestamps). */
+/** Stored note shape (timestamps are epoch milliseconds). */
 export interface NoteDoc {
   userId: string
   title: string
@@ -40,25 +42,17 @@ export interface NoteDoc {
   sharedWith?: string[]
   sharedPermissions?: Record<string, SharePermission>
   lastEditedBy?: string | null
-  createdAt: Timestamp | null
-  updatedAt: Timestamp | null
-  deletedAt: Timestamp | null
+  createdAt: number | null
+  updatedAt: number | null
+  deletedAt: number | null
   order?: number | null
   history?: NoteHistoryEntry[]
   attachments?: NoteAttachment[]
 }
 
 /** App-side note (id attached, timestamps normalized to millis). */
-export interface Note extends Omit<NoteDoc, 'createdAt' | 'updatedAt' | 'deletedAt'> {
+export interface Note extends NoteDoc {
   id: string
-  createdAt: number | null
-  updatedAt: number | null
-  deletedAt: number | null
-  order?: number | null
-  isShared?: boolean
-  sharedWith?: string[]
-  sharedPermissions?: Record<string, SharePermission>
-  lastEditedBy?: string | null
 }
 
 export type NewNoteInput = Partial<

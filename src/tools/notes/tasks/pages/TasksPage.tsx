@@ -9,8 +9,6 @@ import {
   Flag,
   ListTodo,
   Loader2,
-  Mic,
-  MicOff,
   Plus,
   Search,
   Sparkles,
@@ -25,10 +23,8 @@ import { useTaskStore, selectFilteredTasks, type TaskFilter } from '@/tools/note
 import { createTask, deleteTask, toggleTaskCompletion, updateTask } from '@/tools/notes/tasks/services/taskService'
 import type { Task, TaskPriority } from '@/tools/notes/tasks/types/task'
 import { cancelTaskNotification, scheduleTaskNotification } from '@/shared/utils/notifications'
-import { useSpeechToText } from '@/shared/hooks/useSpeechToText'
 import { askGeminiToParseTasks } from '@/shared/utils/ai'
 import { cn } from '@/shared/utils/cn'
-import { useUiStore } from '@/shared/store/uiStore'
 import CustomSelect from '@/shared/components/CustomSelect'
 
 const PRIORITY_STYLES: Record<TaskPriority, { label: string; badge: string }> = {
@@ -39,7 +35,6 @@ const PRIORITY_STYLES: Record<TaskPriority, { label: string; badge: string }> = 
 
 export default function TasksPage() {
   const { user } = useAuth()
-  const showMicControls = useUiStore((s) => s.showMicControls)
   const allTasks = useTaskStore((s) => s.tasks)
   const tasks = useTaskStore(selectFilteredTasks)
   const loading = useTaskStore((s) => s.loading)
@@ -64,22 +59,6 @@ export default function TasksPage() {
   const [aiPrompt, setAiPrompt] = useState('')
   const [aiGenerating, setAiGenerating] = useState(false)
   const [showAiBuilder, setShowAiBuilder] = useState(false)
-
-  const {
-    isListening,
-    toggleListening,
-    isSupported: speechSupported,
-  } = useSpeechToText((transcript) => {
-    setTitle((prev) => (prev ? prev + ' ' + transcript : transcript))
-  })
-
-  const {
-    isListening: isAiListening,
-    toggleListening: toggleAiListening,
-    isSupported: aiSpeechSupported,
-  } = useSpeechToText((transcript) => {
-    setAiPrompt((prev) => (prev ? prev + ' ' + transcript : transcript))
-  })
 
   const stats = useMemo(() => {
     const total = allTasks.length
@@ -356,30 +335,17 @@ export default function TasksPage() {
                 <Sparkles size={15} /> AI Task Builder
               </h3>
               <p className="mb-3 text-xs text-ink-muted">
-                Type or speak a prompt (e.g. "Design logo today at 3pm, review code tomorrow at 10am"). AI will parse and create tasks automatically.
+                Type a prompt (e.g. "Design logo today at 3pm, review code tomorrow at 10am"). AI will parse and create tasks automatically.
               </p>
               <div className="flex flex-col gap-3">
                 <div className="relative">
                   <textarea
                     value={aiPrompt}
                     onChange={(e) => setAiPrompt(e.target.value)}
-                    placeholder={isAiListening ? 'Listening...' : 'Tell AI what tasks you want to create...'}
+                    placeholder="Tell AI what tasks you want to create..."
                     rows={3}
-                    className="w-full rounded-xl border border-hairline bg-canvas px-4 py-2.5 pr-10 text-sm outline-none focus:border-primary dark:border-gray-800 dark:bg-dark"
+                    className="w-full rounded-xl border border-hairline bg-canvas px-4 py-2.5 text-sm outline-none focus:border-primary dark:border-gray-800 dark:bg-dark"
                   />
-                  {showMicControls && aiSpeechSupported && (
-                    <button
-                      type="button"
-                      onClick={toggleAiListening}
-                      className={cn(
-                        'absolute right-3 top-3 rounded-full p-1.5 transition-colors',
-                        isAiListening ? 'bg-error/10 text-error animate-pulse' : 'text-ink-muted hover:bg-canvas-card dark:hover:bg-dark-elevated',
-                      )}
-                      title="Talk to text"
-                    >
-                      {isAiListening ? <MicOff size={16} /> : <Mic size={16} />}
-                    </button>
-                  )}
                 </div>
                 <div className="flex justify-end">
                   <button
@@ -405,24 +371,11 @@ export default function TasksPage() {
           <div className="relative flex-1">
             <input
               type="text"
-              placeholder={isListening ? 'Listening...' : 'What needs to be done?'}
+              placeholder="What needs to be done?"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              className="w-full rounded-xl border border-hairline bg-canvas px-4 py-2.5 pr-10 text-sm outline-none focus:border-primary dark:border-gray-800 dark:bg-dark dark:text-gray-100"
+              className="w-full rounded-xl border border-hairline bg-canvas px-4 py-2.5 text-sm outline-none focus:border-primary dark:border-gray-800 dark:bg-dark dark:text-gray-100"
             />
-            {showMicControls && speechSupported && (
-              <button
-                type="button"
-                onClick={toggleListening}
-                className={cn(
-                  'absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1.5 transition-colors',
-                  isListening ? 'bg-error/10 text-error animate-pulse' : 'text-ink-muted hover:bg-canvas-soft dark:hover:bg-dark-elevated',
-                )}
-                title="Dictate task"
-              >
-                {isListening ? <MicOff size={16} /> : <Mic size={16} />}
-              </button>
-            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">

@@ -1,0 +1,18 @@
+[package]
+name = "tool-note-mobile"
+version = "2.1.0"
+description = "Tool — Notes, Chat, AI, Skills & Cloudflare Storage"
+authors = ["Thang Do"]
+edition = "2021"
+
+[lib]
+name = "tool_note_mobile_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

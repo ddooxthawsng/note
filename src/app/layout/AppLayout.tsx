@@ -3,24 +3,23 @@ import { Outlet } from 'react-router-dom'
 import Navbar, { MobileBottomNav } from './Navbar'
 import ThreeBackground from '@/shared/components/ThreeBackground'
 import { useAuth } from '@/shared/hooks/useAuth'
-import { subscribeToSharedGeminiConfig } from '@/shared/services/authService'
-import { subscribeToSharedTelegramConfig } from '@/tools/telegram/telegramApi'
+import { bootstrapWorkspace, subscribeToSharedGeminiConfig } from '@/shared/services/authService'
 
 export default function AppLayout() {
   const { user } = useAuth()
+  const uid = user?.uid
 
   useEffect(() => {
-    if (!user) return
-    const unsubTele = subscribeToSharedTelegramConfig()
+    if (!uid) return
+    void bootstrapWorkspace()
     const unsubGemini = subscribeToSharedGeminiConfig()
     return () => {
-      unsubTele()
       unsubGemini()
     }
-  }, [user])
+  }, [uid])
 
   return (
-    <div className="relative flex h-[100dvh] flex-col overflow-x-hidden">
+    <div className="relative flex h-[100dvh] w-full max-w-[100vw] flex-col overflow-x-hidden">
       <ThreeBackground />
       <div className="relative z-10 flex min-h-0 flex-1 flex-col">
         <Navbar />

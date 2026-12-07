@@ -3,64 +3,95 @@ import { Node, mergeAttributes } from '@tiptap/react'
 import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from '@tiptap/react'
 import { Check, ClipboardCopy, Download, FileArchive, Image as ImageIcon, Loader2, Trash2 } from 'lucide-react'
 import toast from 'react-hot-toast'
-import { formatBytes, getTelegramSettings, parseManifest, TelegramBrowserDownloadError } from '@/tools/telegram/telegramApi'
-import { downloadTelegramFile, openRemoteDownload, saveBlob } from '@/tools/telegram/telegramDriveService'
+import { getAuthToken, getFileDownloadUrl } from '@/shared/lib/apiClient'
+import { rustFormatBytes } from '@/shared/wasm/rustCore'
 import { getAttachmentPreviewUrl } from '@/tools/notes/components/Editor/NoteAttachments'
 import type { NoteAttachment } from '@/tools/notes/types/note'
 
+function formatBytes(bytes: number): string {
+  const wasm = rustFormatBytes(bytes)
+  if (wasm !== null) return wasm
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`
+}
+
+function saveBlob(blob: Blob, fileName: string) {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = fileName
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500)
+}
+
+function resolveNodeFileKey(attachmentId: string, fileKey?: string, manifestJson?: string): string {
+  if (fileKey) return fileKey
+  if (manifestJson) {
+    try {
+      const parsed = JSON.parse(manifestJson) as { fileKey?: string; key?: string }
+      if (parsed.fileKey) return parsed.fileKey
+      if (parsed.key) return parsed.key
+    } catch {
+      // ignore invalid legacy JSON
+    }
+  }
+  return attachmentId
+}
+
 function TelegramMediaView({ node, deleteNode, editor }: NodeViewProps) {
-  const { attachmentId, fileName, mimeType, size, manifestJson } = node.attrs as {
+  const { attachmentId, fileName, mimeType, size, manifestJson, fileKey } = node.attrs as {
     attachmentId: string
     fileName: string
     mimeType: string
     size: number
     manifestJson: string
+    fileKey?: string
   }
 
   const isImage = (mimeType || '').startsWith('image/')
-  const { botToken } = getTelegramSettings()
+  const resolvedKey = resolveNodeFileKey(attachmentId, fileKey, manifestJson)
   const [imageUrl, setImageUrl] = useState('')
   const [error, setError] = useState('')
   const [downloading, setDownloading] = useState(false)
 
   useEffect(() => {
-    if (!isImage || !botToken || !manifestJson) return
+    if (!isImage || !resolvedKey) return
     let active = true
-    try {
-      const manifest = parseManifest(manifestJson)
-      const attachment: NoteAttachment = { id: attachmentId, manifest }
-      void getAttachmentPreviewUrl(botToken, attachment)
-        .then((url) => {
-          if (active) setImageUrl(url)
-        })
-        .catch((err: Error) => {
-          if (active) setError(err.message)
-        })
-    } catch (err) {
-      setError((err as Error).message)
+    const attachment: NoteAttachment = {
+      id: attachmentId || resolvedKey,
+      fileKey: resolvedKey,
+      fileName: fileName || 'image',
+      mimeType: mimeType || 'image/png',
+      size: Number(size) || 0,
     }
+    void getAttachmentPreviewUrl(attachment)
+      .then((url) => {
+        if (active) setImageUrl(url)
+      })
+      .catch((err: Error) => {
+        if (active) setError(err.message)
+      })
     return () => {
       active = false
     }
-  }, [attachmentId, botToken, isImage, manifestJson])
+  }, [attachmentId, fileName, isImage, mimeType, resolvedKey, size])
 
   async function handleDownload() {
-    if (!botToken || !manifestJson || downloading) return
+    if (!resolvedKey || downloading) return
     setDownloading(true)
     try {
-      const manifest = parseManifest(manifestJson)
-      const blob = await downloadTelegramFile(botToken, manifest)
-      saveBlob(blob, manifest.fileName)
+      const token = getAuthToken()
+      const headers: HeadersInit = token ? { Authorization: `Bearer ${token}` } : {}
+      const res = await fetch(getFileDownloadUrl(resolvedKey), { headers })
+      if (!res.ok) throw new Error(`Không thể tải tệp (${res.status})`)
+      const blob = await res.blob()
+      saveBlob(blob, fileName || 'attachment')
     } catch (err) {
-      try {
-        const manifest = parseManifest(manifestJson)
-        if (err instanceof TelegramBrowserDownloadError && manifest.parts.length === 1) {
-          openRemoteDownload(err.url, manifest.fileName)
-          return
-        }
-      } catch {
-        // ignore parse error
-      }
       toast.error((err as Error).message)
     } finally {
       setDownloading(false)
@@ -74,14 +105,14 @@ function TelegramMediaView({ node, deleteNode, editor }: NodeViewProps) {
           <div className="relative flex min-h-32 items-center justify-center bg-black/5 dark:bg-black/25">
             {imageUrl ? (
               <img src={imageUrl} alt={fileName} className="max-h-[460px] w-auto max-w-full object-contain" />
-            ) : error || !botToken ? (
+            ) : error ? (
               <div className="flex flex-col items-center gap-1.5 p-6 text-center text-xs text-ink-muted">
                 <ImageIcon size={24} />
-                <span>{error || 'Telegram Drive chưa được cấu hình.'}</span>
+                <span>{error}</span>
               </div>
             ) : (
               <div className="flex items-center gap-2 p-6 text-xs text-ink-muted">
-                <Loader2 size={18} className="animate-spin text-primary" /> Đang tải ảnh từ Telegram...
+                <Loader2 size={18} className="animate-spin text-primary" /> Đang tải ảnh từ Cloudflare...
               </div>
             )}
           </div>
@@ -91,11 +122,11 @@ function TelegramMediaView({ node, deleteNode, editor }: NodeViewProps) {
           {!isImage && <FileArchive size={18} className="shrink-0 text-primary" />}
           <div className="min-w-0 flex-1">
             <p className="truncate text-xs font-semibold text-ink dark:text-gray-100">{fileName}</p>
-            <p className="text-[11px] text-ink-muted">{formatBytes(Number(size) || 0)} · Telegram Drive</p>
+            <p className="text-[11px] text-ink-muted">{formatBytes(Number(size) || 0)} · Kho lưu trữ Cloudflare</p>
           </div>
           <button
             type="button"
-            disabled={!botToken || downloading}
+            disabled={!resolvedKey || downloading}
             onClick={() => void handleDownload()}
             title="Download"
             className="rounded-lg p-1.5 text-ink-muted transition hover:bg-canvas hover:text-primary disabled:opacity-40 dark:hover:bg-dark"
@@ -130,6 +161,11 @@ export const TelegramMediaNode = Node.create({
         default: '',
         parseHTML: (el) => el.getAttribute('data-attachment-id') || '',
         renderHTML: (attrs) => ({ 'data-attachment-id': attrs.attachmentId }),
+      },
+      fileKey: {
+        default: '',
+        parseHTML: (el) => el.getAttribute('data-file-key') || '',
+        renderHTML: (attrs) => ({ 'data-file-key': attrs.fileKey }),
       },
       fileName: {
         default: '',

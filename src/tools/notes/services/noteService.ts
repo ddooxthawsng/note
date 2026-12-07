@@ -1,78 +1,45 @@
+import { ApiError, apiRequest, getAuthToken } from '@/shared/lib/apiClient'
 import {
-  collection,
-  doc,
-  setDoc,
-  updateDoc,
-  getDoc,
-  getDocFromCache,
-  query,
-  where,
-  onSnapshot,
-  runTransaction,
-  writeBatch,
-  serverTimestamp,
-  Timestamp,
-  type DocumentData,
-  type QueryDocumentSnapshot,
-} from 'firebase/firestore'
-import { db } from '@/shared/lib/firebase'
-import { commitFirestoreWrite, isOfflineLikeError } from '@/shared/lib/offlineWrite'
-import { useNetworkStore } from '@/shared/store/networkStore'
+  enqueueOp,
+  getFreshSnapshot,
+  getSnapshot,
+  isOfflineLikeError,
+  notifyDataChanged,
+  onDataChanged,
+  setSnapshot,
+} from '@/shared/lib/localCache'
 import { rustCountWords } from '@/shared/wasm/rustCore'
 import { normalizeSharePayload } from '@/tools/notes/utils/noteCore'
 import type { Note, NoteDoc, NewNoteInput, NoteHistoryEntry } from '@/tools/notes/types/note'
 
-const COLLECTION = 'notes'
-// ponytail: inline history; move to subcollection if Firestore 1MiB doc limit bites.
 const MAX_HISTORY = 30
 const HISTORY_FIELDS = ['title', 'content', 'type'] as const
+const POLL_INTERVAL_MS = 180_000
+const VISIBILITY_COOLDOWN_MS = 30_000
 
-function requireDb() {
-  if (!db) throw new Error('Firebase not configured. Fill .env.local first.')
-  return db
+let activeUserId: string | null = null
+
+function notesCacheKey(userId: string): string {
+  return `notes:${userId}`
 }
 
-function toMillis(t: unknown): number | null {
-  return t instanceof Timestamp ? t.toMillis() : null
+function trashCacheKey(userId: string): string {
+  return `trash:${userId}`
 }
 
-function fromSnapshot(snap: QueryDocumentSnapshot<DocumentData>): Note {
-  const d = snap.data({ serverTimestamps: 'estimate' }) as NoteDoc
-  return {
-    id: snap.id,
-    userId: d.userId,
-    title: d.title ?? '',
-    content: d.content ?? '',
-    folderId: d.folderId ?? null,
-    tags: d.tags ?? [],
-    isPinned: d.isPinned ?? false,
-    isFavorite: d.isFavorite ?? false,
-    type: d.type ?? 'note',
-    wordCount: d.wordCount ?? 0,
-    color: d.color ?? null,
-    isDeleted: d.isDeleted ?? false,
-    isShared: d.isShared ?? false,
-    sharedWith: d.sharedWith ?? [],
-    sharedPermissions: d.sharedPermissions ?? {},
-    lastEditedBy: d.lastEditedBy ?? null,
-    createdAt: toMillis(d.createdAt),
-    updatedAt: toMillis(d.updatedAt),
-    deletedAt: toMillis(d.deletedAt),
-    order: d.order ?? null,
-    history: d.history ?? [],
-    attachments: d.attachments ?? [],
-  }
+function noteCacheKey(noteId: string): string {
+  return `note:${noteId}`
 }
 
-function sameValue(a: unknown, b: unknown) {
+function sameValue(a: unknown, b: unknown): boolean {
   return Array.isArray(a) || Array.isArray(b) ? JSON.stringify(a ?? []) === JSON.stringify(b ?? []) : a === b
 }
 
-function shouldSaveHistory(current: NoteDoc, patch: Partial<NoteDoc>) {
+function shouldSaveHistory(current: Note, patch: Partial<NoteDoc>): boolean {
   return HISTORY_FIELDS.some((key) => key in patch && !sameValue(patch[key], current[key]))
 }
 
-function historyEntry(d: NoteDoc): NoteHistoryEntry {
+function historyEntry(d: Note): NoteHistoryEntry {
   return {
     title: d.title ?? '',
     content: d.content ?? '',
@@ -82,7 +49,7 @@ function historyEntry(d: NoteDoc): NoteHistoryEntry {
     wordCount: d.wordCount ?? countWords(d.content ?? ''),
     color: d.color ?? null,
     isShared: d.isShared ?? false,
-    updatedAt: toMillis(d.updatedAt),
+    updatedAt: d.updatedAt ?? null,
     savedAt: Date.now(),
   }
 }
@@ -98,66 +65,70 @@ export function countWords(html: string): number {
 /** Live subscription to a user's own non-deleted notes + notes shared with them. */
 export function subscribeToNotes(
   userId: string,
-  userEmail: string | null | undefined,
+  _userEmail: string | null | undefined,
   cb: (notes: Note[]) => void,
   onError?: (err: Error) => void,
-) {
-  const database = requireDb()
-  let ownNotes: Note[] = []
-  let sharedNotes: Note[] = []
+): () => void {
+  activeUserId = userId
+  let stopped = false
+  let lastFetchedAt = 0
+  const cacheKey = notesCacheKey(userId)
 
-  const emit = () => {
-    const merged = new Map<string, Note>()
-    for (const n of ownNotes) merged.set(n.id, n)
-    for (const n of sharedNotes) merged.set(n.id, n)
-    cb(Array.from(merged.values()))
-  }
-
-  const ownQuery = query(
-    collection(database, COLLECTION),
-    where('userId', '==', userId),
-    where('isDeleted', '==', false),
-  )
-  const unsubOwn = onSnapshot(
-    ownQuery,
-    { includeMetadataChanges: true },
-    (snap) => {
-      useNetworkStore.getState().setSourcePendingWrites('notes:own', snap.metadata.hasPendingWrites)
-      ownNotes = snap.docs.map(fromSnapshot)
-      emit()
-    },
-    (err) => onError?.(err),
-  )
-
-  const normalizedEmail = userEmail?.trim().toLowerCase()
-  if (!normalizedEmail) {
-    return () => {
-      unsubOwn()
-      useNetworkStore.getState().setSourcePendingWrites('notes:own', false)
+  const refresh = async (force = false) => {
+    if (stopped || !getAuthToken()) return
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return
+    if (!force && lastFetchedAt > 0 && Date.now() - lastFetchedAt < 5_000) return
+    try {
+      const res = await apiRequest<{ notes: Note[] }>('/api/notes')
+      if (stopped) return
+      lastFetchedAt = Date.now()
+      const notes = res.notes ?? []
+      void setSnapshot(cacheKey, notes)
+      cb(notes)
+    } catch (err) {
+      if (stopped || isOfflineLikeError(err)) return
+      onError?.(err as Error)
     }
   }
 
-  const sharedQuery = query(
-    collection(database, COLLECTION),
-    where('sharedWith', 'array-contains', normalizedEmail),
-    where('isDeleted', '==', false),
-  )
-  const unsubShared = onSnapshot(
-    sharedQuery,
-    { includeMetadataChanges: true },
-    (snap) => {
-      useNetworkStore.getState().setSourcePendingWrites('notes:shared', snap.metadata.hasPendingWrites)
-      sharedNotes = snap.docs.map(fromSnapshot)
-      emit()
-    },
-    (err) => onError?.(err),
-  )
+  void getFreshSnapshot<Note[]>(cacheKey, 20_000).then(async (fresh) => {
+    if (stopped) return
+    if (fresh) {
+      lastFetchedAt = Date.now()
+      cb(fresh)
+      return
+    }
+    const cached = await getSnapshot<Note[]>(cacheKey)
+    if (!stopped && cached) cb(cached)
+    void refresh(true)
+  })
+
+  const unsubEvent = onDataChanged('notes', () => void refresh(true))
+  const handleVisibility = () => {
+    if (
+      typeof document !== 'undefined' &&
+      document.visibilityState === 'visible' &&
+      Date.now() - lastFetchedAt >= VISIBILITY_COOLDOWN_MS
+    ) {
+      void refresh()
+    }
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibility)
+  }
+  const timer = setInterval(() => {
+    if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+      void refresh()
+    }
+  }, POLL_INTERVAL_MS)
 
   return () => {
-    unsubOwn()
-    unsubShared()
-    useNetworkStore.getState().setSourcePendingWrites('notes:own', false)
-    useNetworkStore.getState().setSourcePendingWrites('notes:shared', false)
+    stopped = true
+    unsubEvent()
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', handleVisibility)
+    }
+    clearInterval(timer)
   }
 }
 
@@ -166,27 +137,84 @@ export function subscribeToNote(
   noteId: string,
   cb: (note: Note | null) => void,
   onError?: (err: Error) => void,
-) {
-  const database = requireDb()
-  return onSnapshot(
-    doc(database, COLLECTION, noteId),
-    (snap) => {
-      if (!snap.exists()) {
+): () => void {
+  let stopped = false
+  let lastFetchedAt = 0
+  const singleKey = noteCacheKey(noteId)
+
+  void getSnapshot<Note>(singleKey).then(async (cached) => {
+    if (stopped) return
+    if (cached) {
+      cb(cached)
+      return
+    }
+    if (activeUserId) {
+      const list = await getSnapshot<Note[]>(notesCacheKey(activeUserId))
+      const found = list?.find((n) => n.id === noteId)
+      if (!stopped && found) cb(found)
+    }
+  })
+
+  const refresh = async () => {
+    if (stopped || !getAuthToken()) return
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return
+    try {
+      const res = await apiRequest<{ note: Note | null }>(`/api/notes/${encodeURIComponent(noteId)}`)
+      if (stopped) return
+      lastFetchedAt = Date.now()
+      if (res.note) void setSnapshot(singleKey, res.note)
+      cb(res.note ?? null)
+    } catch (err) {
+      if (stopped) return
+      if (err instanceof ApiError && err.status === 404) {
         cb(null)
         return
       }
-      cb(fromSnapshot(snap as QueryDocumentSnapshot<DocumentData>))
-    },
-    (err) => onError?.(err),
-  )
+      if (isOfflineLikeError(err)) return
+      onError?.(err as Error)
+    }
+  }
+
+  void refresh()
+  const unsubSingle = onDataChanged(singleKey, () => void refresh())
+  const unsubList = onDataChanged('notes', () => void refresh())
+  const handleVisibility = () => {
+    if (
+      typeof document !== 'undefined' &&
+      document.visibilityState === 'visible' &&
+      Date.now() - lastFetchedAt >= VISIBILITY_COOLDOWN_MS
+    ) {
+      void refresh()
+    }
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibility)
+  }
+  const timer = setInterval(() => {
+    if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+      void refresh()
+    }
+  }, POLL_INTERVAL_MS)
+
+  return () => {
+    stopped = true
+    unsubSingle()
+    unsubList()
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', handleVisibility)
+    }
+    clearInterval(timer)
+  }
 }
 
-export async function createNote(userId: string, input: NewNoteInput = {}) {
-  const database = requireDb()
+export async function createNote(userId: string, input: NewNoteInput = {}): Promise<string> {
+  activeUserId = userId
+  const id = crypto.randomUUID()
+  const now = Date.now()
   const content = input.content ?? ''
   const sharePayload = normalizeSharePayload(input.sharedWith ?? [], input.sharedPermissions ?? {})
-  const payload = {
-    userId,
+  const body = {
+    id,
     title: input.title ?? 'Untitled Note',
     content,
     folderId: input.folderId ?? null,
@@ -200,91 +228,154 @@ export async function createNote(userId: string, input: NewNoteInput = {}) {
     isShared: false,
     sharedWith: sharePayload.sharedWith,
     sharedPermissions: sharePayload.sharedPermissions,
-    lastEditedBy: null,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-    deletedAt: null,
-    order: Date.now(),
-    history: [],
+    order: now,
+    history: [] as NoteHistoryEntry[],
     attachments: input.attachments ?? [],
   }
-  const ref = doc(collection(database, COLLECTION))
-  await commitFirestoreWrite(setDoc(ref, payload))
-  return ref.id
-}
 
-async function getDocOfflineAware(ref: ReturnType<typeof doc>) {
-  if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    try {
-      return await getDocFromCache(ref)
-    } catch {
-      return await getDoc(ref)
-    }
+  const optimistic: Note = {
+    ...body,
+    userId,
+    lastEditedBy: null,
+    createdAt: now,
+    updatedAt: now,
+    deletedAt: null,
   }
+
+  const listKey = notesCacheKey(userId)
+  const cached = (await getSnapshot<Note[]>(listKey)) ?? []
+  await setSnapshot(listKey, [optimistic, ...cached])
+  await setSnapshot(noteCacheKey(id), optimistic)
+  notifyDataChanged('notes')
+
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    await enqueueOp({ channel: 'notes', method: 'POST', path: '/api/notes', body, tempId: id })
+    return id
+  }
+
   try {
-    return await getDoc(ref)
+    const res = await apiRequest<{ note?: Note | null }>('/api/notes', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    })
+    if (res.note) {
+      const current = (await getSnapshot<Note[]>(listKey)) ?? []
+      await setSnapshot(
+        listKey,
+        current.map((n) => (n.id === id ? res.note! : n)),
+      )
+      await setSnapshot(noteCacheKey(res.note.id), res.note)
+      notifyDataChanged('notes')
+      return res.note.id
+    }
+    return id
   } catch (err) {
     if (isOfflineLikeError(err)) {
-      return await getDocFromCache(ref)
+      await enqueueOp({ channel: 'notes', method: 'POST', path: '/api/notes', body, tempId: id })
+      return id
     }
     throw err
   }
 }
 
 export async function getNote(noteId: string): Promise<Note | null> {
-  const database = requireDb()
-  const snap = await getDocOfflineAware(doc(database, COLLECTION, noteId))
-  if (!snap.exists()) return null
-  return fromSnapshot(snap as QueryDocumentSnapshot<DocumentData>)
-}
-
-async function updateNoteWithoutTransaction(
-  ref: ReturnType<typeof doc>,
-  patch: Partial<NoteDoc>,
-  data: Record<string, unknown>,
-) {
-  const nextData: Record<string, unknown> = { ...data }
-  try {
-    const cachedSnap = await getDocFromCache(ref)
-    if (cachedSnap.exists()) {
-      const current = cachedSnap.data() as NoteDoc
-      if (shouldSaveHistory(current, patch)) {
-        nextData.history = [historyEntry(current), ...(current.history ?? [])].slice(0, MAX_HISTORY)
-      }
-    }
-  } catch {
-    // Cache miss when offline: still persist the patch to IndexedDB queue
-  }
-  await commitFirestoreWrite(updateDoc(ref, nextData))
-}
-
-export async function updateNote(noteId: string, patch: Partial<NoteDoc>) {
-  const database = requireDb()
-  const ref = doc(database, COLLECTION, noteId)
-  const data: Record<string, unknown> = { ...patch, updatedAt: serverTimestamp() }
-  if (typeof patch.content === 'string') data.wordCount = countWords(patch.content)
-  if (!HISTORY_FIELDS.some((key) => key in patch)) {
-    await commitFirestoreWrite(updateDoc(ref, data))
-    return
-  }
+  const singleKey = noteCacheKey(noteId)
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    await updateNoteWithoutTransaction(ref, patch, data)
+    const cached = await getSnapshot<Note>(singleKey)
+    if (cached) return cached
+    if (activeUserId) {
+      const list = await getSnapshot<Note[]>(notesCacheKey(activeUserId))
+      return list?.find((n) => n.id === noteId) ?? null
+    }
+    return null
+  }
+
+  try {
+    const res = await apiRequest<{ note?: Note | null }>(`/api/notes/${encodeURIComponent(noteId)}`)
+    if (res.note) await setSnapshot(singleKey, res.note)
+    return res.note ?? null
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) return null
+    if (isOfflineLikeError(err)) {
+      return (await getSnapshot<Note>(singleKey)) ?? null
+    }
+    throw err
+  }
+}
+
+async function applyOptimisticNotePatch(noteId: string, patch: Partial<NoteDoc>): Promise<void> {
+  const now = Date.now()
+  const singleKey = noteCacheKey(noteId)
+  const existingSingle = await getSnapshot<Note>(singleKey)
+  const listKey = activeUserId ? notesCacheKey(activeUserId) : null
+  const list = listKey ? ((await getSnapshot<Note[]>(listKey)) ?? []) : []
+  const existingInList = list.find((n) => n.id === noteId)
+  const current = existingSingle ?? existingInList
+
+  const wordCount =
+    typeof patch.content === 'string'
+      ? countWords(patch.content)
+      : (patch.wordCount ?? current?.wordCount ?? 0)
+
+  if (current) {
+    const nextHistory = shouldSaveHistory(current, patch)
+      ? [historyEntry(current), ...(current.history ?? [])].slice(0, MAX_HISTORY)
+      : current.history
+    const updated: Note = {
+      ...current,
+      ...patch,
+      wordCount,
+      history: nextHistory,
+      updatedAt: now,
+    }
+    await setSnapshot(singleKey, updated)
+    if (listKey) {
+      await setSnapshot(
+        listKey,
+        list.map((n) => (n.id === noteId ? updated : n)),
+      )
+    }
+  }
+
+  notifyDataChanged(singleKey)
+  notifyDataChanged('notes')
+}
+
+export async function updateNote(noteId: string, patch: Partial<NoteDoc>): Promise<void> {
+  const payload: Partial<NoteDoc> = { ...patch }
+  if (typeof patch.content === 'string') {
+    payload.wordCount = countWords(patch.content)
+  }
+
+  await applyOptimisticNotePatch(noteId, payload)
+
+  const path = `/api/notes/${encodeURIComponent(noteId)}`
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    await enqueueOp({ channel: 'notes', method: 'PATCH', path, body: payload })
     return
   }
+
   try {
-    await runTransaction(database, async (tx) => {
-      const snap = await tx.get(ref)
-      if (!snap.exists()) throw new Error('Note not found')
-      const current = snap.data() as NoteDoc
-      const txData: Record<string, unknown> = { ...data }
-      if (shouldSaveHistory(current, patch)) {
-        txData.history = [historyEntry(current), ...(current.history ?? [])].slice(0, MAX_HISTORY)
-      }
-      tx.update(ref, txData)
+    const res = await apiRequest<{ note?: Note | null }>(path, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
     })
+    if (res.note) {
+      await setSnapshot(noteCacheKey(noteId), res.note)
+      if (activeUserId) {
+        const listKey = notesCacheKey(activeUserId)
+        const list = (await getSnapshot<Note[]>(listKey)) ?? []
+        await setSnapshot(
+          listKey,
+          list.map((n) => (n.id === noteId ? res.note! : n)),
+        )
+      }
+      notifyDataChanged(noteCacheKey(noteId))
+      notifyDataChanged('notes')
+    }
   } catch (err) {
     if (isOfflineLikeError(err)) {
-      await updateNoteWithoutTransaction(ref, patch, data)
+      await enqueueOp({ channel: 'notes', method: 'PATCH', path, body: payload })
       return
     }
     throw err
@@ -293,33 +384,90 @@ export async function updateNote(noteId: string, patch: Partial<NoteDoc>) {
 
 export async function saveNotesOrder(
   positions: Array<{ id: string; order: number; isPinned: boolean }>,
-) {
-  const database = requireDb()
-  // ponytail: one batch is enough for the current UI; split if a view can exceed 500 notes.
-  const batch = writeBatch(database)
-  positions.forEach(({ id, order, isPinned }) => {
-    batch.update(doc(database, COLLECTION, id), { order, isPinned })
-  })
-  await commitFirestoreWrite(batch.commit())
+): Promise<void> {
+  if (activeUserId && positions.length > 0) {
+    const listKey = notesCacheKey(activeUserId)
+    const list = (await getSnapshot<Note[]>(listKey)) ?? []
+    const posMap = new Map(positions.map((p) => [p.id, p]))
+    await setSnapshot(
+      listKey,
+      list.map((n) => {
+        const pos = posMap.get(n.id)
+        return pos ? { ...n, order: pos.order, isPinned: pos.isPinned } : n
+      }),
+    )
+    notifyDataChanged('notes')
+  }
+
+  const body = { positions }
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    await enqueueOp({ channel: 'notes', method: 'POST', path: '/api/notes/reorder', body })
+    return
+  }
+
+  try {
+    await apiRequest('/api/notes/reorder', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    })
+    notifyDataChanged('notes')
+  } catch (err) {
+    if (isOfflineLikeError(err)) {
+      await enqueueOp({ channel: 'notes', method: 'POST', path: '/api/notes/reorder', body })
+      return
+    }
+    throw err
+  }
 }
 
 /** Soft delete: move to trash (recoverable). */
-export async function softDeleteNote(noteId: string) {
-  const database = requireDb()
-  await commitFirestoreWrite(
-    updateDoc(doc(database, COLLECTION, noteId), {
-      isDeleted: true,
-      deletedAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    }),
-  )
+export async function softDeleteNote(noteId: string): Promise<void> {
+  const now = Date.now()
+  if (activeUserId) {
+    const listKey = notesCacheKey(activeUserId)
+    const tKey = trashCacheKey(activeUserId)
+    const list = (await getSnapshot<Note[]>(listKey)) ?? []
+    const target = list.find((n) => n.id === noteId)
+    await setSnapshot(
+      listKey,
+      list.filter((n) => n.id !== noteId),
+    )
+    if (target) {
+      const trashed = (await getSnapshot<Note[]>(tKey)) ?? []
+      await setSnapshot(tKey, [{ ...target, isDeleted: true, deletedAt: now, updatedAt: now }, ...trashed])
+    }
+    notifyDataChanged('notes')
+    notifyDataChanged('trash')
+  }
+
+  const path = `/api/notes/${encodeURIComponent(noteId)}`
+  const body = { isDeleted: true, deletedAt: now }
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    await enqueueOp({ channel: 'notes', method: 'PATCH', path, body })
+    return
+  }
+
+  try {
+    await apiRequest(path, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    })
+    notifyDataChanged('notes')
+    notifyDataChanged('trash')
+  } catch (err) {
+    if (isOfflineLikeError(err)) {
+      await enqueueOp({ channel: 'notes', method: 'PATCH', path, body })
+      return
+    }
+    throw err
+  }
 }
 
-export async function togglePin(noteId: string, isPinned: boolean) {
+export async function togglePin(noteId: string, isPinned: boolean): Promise<void> {
   await updateNote(noteId, { isPinned })
 }
 
-export async function toggleFavorite(noteId: string, isFavorite: boolean) {
+export async function toggleFavorite(noteId: string, isFavorite: boolean): Promise<void> {
   await updateNote(noteId, { isFavorite })
 }
 
@@ -328,55 +476,139 @@ export function subscribeToTrash(
   userId: string,
   cb: (notes: Note[]) => void,
   onError?: (err: Error) => void,
-) {
-  const database = requireDb()
-  const q = query(
-    collection(database, COLLECTION),
-    where('userId', '==', userId),
-    where('isDeleted', '==', true),
-  )
-  const unsub = onSnapshot(
-    q,
-    { includeMetadataChanges: true },
-    (snap) => {
-      useNetworkStore.getState().setSourcePendingWrites('notes:trash', snap.metadata.hasPendingWrites)
-      cb(snap.docs.map(fromSnapshot))
-    },
-    (err) => onError?.(err),
-  )
+): () => void {
+  activeUserId = userId
+  let stopped = false
+  let lastFetchedAt = 0
+  const cacheKey = trashCacheKey(userId)
+
+  void getSnapshot<Note[]>(cacheKey).then((cached) => {
+    if (!stopped && cached) cb(cached)
+  })
+
+  const refresh = async () => {
+    if (stopped || !getAuthToken()) return
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return
+    try {
+      const res = await apiRequest<{ notes: Note[] }>('/api/notes?deleted=true')
+      if (stopped) return
+      lastFetchedAt = Date.now()
+      const notes = res.notes ?? []
+      void setSnapshot(cacheKey, notes)
+      cb(notes)
+    } catch (err) {
+      if (stopped || isOfflineLikeError(err)) return
+      onError?.(err as Error)
+    }
+  }
+
+  void refresh()
+  const unsubTrash = onDataChanged('trash', () => void refresh())
+  const unsubNotes = onDataChanged('notes', () => void refresh())
+  const handleVisibility = () => {
+    if (
+      typeof document !== 'undefined' &&
+      document.visibilityState === 'visible' &&
+      Date.now() - lastFetchedAt >= VISIBILITY_COOLDOWN_MS
+    ) {
+      void refresh()
+    }
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibility)
+  }
+  const timer = setInterval(() => {
+    if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+      void refresh()
+    }
+  }, POLL_INTERVAL_MS)
+
   return () => {
-    unsub()
-    useNetworkStore.getState().setSourcePendingWrites('notes:trash', false)
+    stopped = true
+    unsubTrash()
+    unsubNotes()
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', handleVisibility)
+    }
+    clearInterval(timer)
   }
 }
 
 /** Restore a soft-deleted note back to the active list. */
-export async function restoreNote(noteId: string) {
-  const database = requireDb()
-  await commitFirestoreWrite(
-    updateDoc(doc(database, COLLECTION, noteId), {
-      isDeleted: false,
-      deletedAt: null,
-      updatedAt: serverTimestamp(),
-    }),
-  )
+export async function restoreNote(noteId: string): Promise<void> {
+  const now = Date.now()
+  if (activeUserId) {
+    const listKey = notesCacheKey(activeUserId)
+    const tKey = trashCacheKey(activeUserId)
+    const trashed = (await getSnapshot<Note[]>(tKey)) ?? []
+    const target = trashed.find((n) => n.id === noteId)
+    await setSnapshot(
+      tKey,
+      trashed.filter((n) => n.id !== noteId),
+    )
+    if (target) {
+      const list = (await getSnapshot<Note[]>(listKey)) ?? []
+      await setSnapshot(listKey, [{ ...target, isDeleted: false, deletedAt: null, updatedAt: now }, ...list])
+    }
+    notifyDataChanged('notes')
+    notifyDataChanged('trash')
+  }
+
+  const path = `/api/notes/${encodeURIComponent(noteId)}`
+  const body = { isDeleted: false, deletedAt: null }
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    await enqueueOp({ channel: 'notes', method: 'PATCH', path, body })
+    return
+  }
+
+  try {
+    await apiRequest(path, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    })
+    notifyDataChanged('notes')
+    notifyDataChanged('trash')
+  } catch (err) {
+    if (isOfflineLikeError(err)) {
+      await enqueueOp({ channel: 'notes', method: 'PATCH', path, body })
+      return
+    }
+    throw err
+  }
 }
 
 /** Permanently remove a note document. Irreversible. */
-export async function permanentDeleteNote(noteId: string) {
-  const database = requireDb()
-  const noteRef = doc(database, COLLECTION, noteId)
-  let snap = null
+export async function permanentDeleteNote(noteId: string): Promise<void> {
+  if (activeUserId) {
+    const listKey = notesCacheKey(activeUserId)
+    const tKey = trashCacheKey(activeUserId)
+    const [list, trashed] = await Promise.all([
+      getSnapshot<Note[]>(listKey),
+      getSnapshot<Note[]>(tKey),
+    ])
+    if (list) await setSnapshot(listKey, list.filter((n) => n.id !== noteId))
+    if (trashed) await setSnapshot(tKey, trashed.filter((n) => n.id !== noteId))
+    notifyDataChanged('notes')
+    notifyDataChanged('trash')
+    notifyDataChanged('storage')
+  }
+
+  const path = `/api/notes/${encodeURIComponent(noteId)}`
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    await enqueueOp({ channel: 'notes', method: 'DELETE', path })
+    return
+  }
+
   try {
-    snap = await getDocOfflineAware(noteRef)
+    await apiRequest(path, { method: 'DELETE' })
+    notifyDataChanged('notes')
+    notifyDataChanged('trash')
+    notifyDataChanged('storage')
   } catch (err) {
-    if (!isOfflineLikeError(err)) throw err
+    if (isOfflineLikeError(err)) {
+      await enqueueOp({ channel: 'notes', method: 'DELETE', path })
+      return
+    }
+    throw err
   }
-  const batch = writeBatch(database)
-  batch.delete(noteRef)
-  if (snap?.exists()) {
-    const attachments = (snap.data() as NoteDoc).attachments ?? []
-    attachments.forEach((attachment) => batch.delete(doc(database, 'telegramFiles', attachment.id)))
-  }
-  await commitFirestoreWrite(batch.commit())
 }

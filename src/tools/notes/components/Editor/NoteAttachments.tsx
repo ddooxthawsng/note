@@ -1,34 +1,95 @@
 import { useEffect, useRef, useState } from 'react'
 import { Download, FileArchive, Image as ImageIcon, Loader2, Trash2 } from 'lucide-react'
 import toast from 'react-hot-toast'
-import { formatBytes } from '@/tools/telegram/telegramCore'
-import { getTelegramFileUrl, TelegramBrowserDownloadError } from '@/tools/telegram/telegramApi'
-import { downloadTelegramFile, openRemoteDownload, saveBlob } from '@/tools/telegram/telegramDriveService'
+import { getAuthToken, getFileDownloadUrl } from '@/shared/lib/apiClient'
 import type { NoteAttachment } from '@/tools/notes/types/note'
 
 const previewCache = new Map<string, Promise<string>>()
 
-function previewKey(botToken: string, attachment: NoteAttachment) {
-  return `${botToken}:${attachment.manifest.parts.map((part) => part.fileId).join(',')}`
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`
 }
 
-export function primeNoteAttachmentPreview(botToken: string, attachment: NoteAttachment, file: File) {
+function saveBlob(blob: Blob, fileName: string): void {
+  const objectUrl = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = objectUrl
+  anchor.download = fileName
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000)
+}
+
+function getAttachmentName(attachment: NoteAttachment): string {
+  return attachment.fileName || attachment.manifest?.fileName || 'attachment'
+}
+
+function getAttachmentMime(attachment: NoteAttachment): string {
+  return attachment.mimeType || attachment.manifest?.mimeType || 'application/octet-stream'
+}
+
+function getAttachmentSize(attachment: NoteAttachment): number {
+  return attachment.size ?? attachment.manifest?.size ?? 0
+}
+
+function getAttachmentDownloadTarget(attachment: NoteAttachment): string | null {
+  if (attachment.fileKey) return getFileDownloadUrl(attachment.fileKey)
+  if (attachment.url) return attachment.url
+  return null
+}
+
+function previewKey(attachment: NoteAttachment): string {
+  return attachment.fileKey || attachment.url || attachment.id
+}
+
+async function fetchAttachmentBlob(attachment: NoteAttachment): Promise<Blob> {
+  const targetUrl = getAttachmentDownloadTarget(attachment)
+  if (!targetUrl) {
+    throw new Error('Tệp đính kèm cũ không còn khả dụng.')
+  }
+  const token = getAuthToken()
+  const headers: HeadersInit = token ? { Authorization: `Bearer ${token}` } : {}
+  const response = await fetch(targetUrl, { headers })
+  if (!response.ok) {
+    throw new Error(`Không thể tải tệp (${response.status})`)
+  }
+  return await response.blob()
+}
+
+export function primeNoteAttachmentPreview(attachment: NoteAttachment, file: File): void {
   if (file.type.startsWith('image/')) {
-    previewCache.set(previewKey(botToken, attachment), Promise.resolve(URL.createObjectURL(file)))
+    previewCache.set(previewKey(attachment), Promise.resolve(URL.createObjectURL(file)))
   }
 }
 
-export function getAttachmentPreviewUrl(botToken: string, attachment: NoteAttachment) {
-  return previewUrl(botToken, attachment)
+export function getAttachmentPreviewUrl(attachment: NoteAttachment): Promise<string>
+export function getAttachmentPreviewUrl(
+  botTokenOrAttachment: string | NoteAttachment,
+  maybeAttachment?: NoteAttachment,
+): Promise<string>
+export function getAttachmentPreviewUrl(
+  botTokenOrAttachment: string | NoteAttachment,
+  maybeAttachment?: NoteAttachment,
+): Promise<string> {
+  const attachment = typeof botTokenOrAttachment === 'string' ? maybeAttachment : botTokenOrAttachment
+  if (!attachment) {
+    return Promise.reject(new Error('Missing attachment'))
+  }
+  return previewUrl(attachment)
 }
 
-function previewUrl(botToken: string, attachment: NoteAttachment) {
-  const key = previewKey(botToken, attachment)
+function previewUrl(attachment: NoteAttachment): Promise<string> {
+  const key = previewKey(attachment)
   const cached = previewCache.get(key)
   if (cached) return cached
-  const request = attachment.manifest.parts.length === 1
-    ? getTelegramFileUrl(botToken, attachment.manifest.parts[0].fileId)
-    : downloadTelegramFile(botToken, attachment.manifest).then((blob) => URL.createObjectURL(blob))
+
+  const request = fetchAttachmentBlob(attachment)
+    .then((blob) => URL.createObjectURL(blob))
     .catch((error) => {
       previewCache.delete(key)
       throw error
@@ -39,30 +100,24 @@ function previewUrl(botToken: string, attachment: NoteAttachment) {
 
 export default function NoteAttachments({
   attachments,
-  botToken,
   busy,
   canDelete = true,
   onDelete,
 }: {
   attachments: NoteAttachment[]
-  botToken: string
   busy: boolean
   canDelete?: boolean
   onDelete: (attachment: NoteAttachment) => void
 }) {
   if (!attachments.length) return null
-  const images = attachments.filter((item) => item.manifest.mimeType.startsWith('image/'))
-  const files = attachments.filter((item) => !item.manifest.mimeType.startsWith('image/'))
+  const images = attachments.filter((item) => getAttachmentMime(item).startsWith('image/'))
+  const files = attachments.filter((item) => !getAttachmentMime(item).startsWith('image/'))
 
   async function download(attachment: NoteAttachment) {
     try {
-      const blob = await downloadTelegramFile(botToken, attachment.manifest)
-      saveBlob(blob, attachment.manifest.fileName)
+      const blob = await fetchAttachmentBlob(attachment)
+      saveBlob(blob, getAttachmentName(attachment))
     } catch (error) {
-      if (error instanceof TelegramBrowserDownloadError && attachment.manifest.parts.length === 1) {
-        openRemoteDownload(error.url, attachment.manifest.fileName)
-        return
-      }
       toast.error((error as Error).message)
     }
   }
@@ -72,12 +127,23 @@ export default function NoteAttachments({
       {images.length > 0 && (
         <div>
           <div className="mb-3 flex items-center justify-between">
-            <h3 className="flex items-center gap-2 text-sm font-semibold text-ink dark:text-gray-100"><ImageIcon size={16} className="text-primary" /> Images ({images.length})</h3>
-            <span className="text-xs text-ink-muted">{formatBytes(images.reduce((sum, item) => sum + item.manifest.size, 0))}</span>
+            <h3 className="flex items-center gap-2 text-sm font-semibold text-ink dark:text-gray-100">
+              <ImageIcon size={16} className="text-primary" /> Images ({images.length})
+            </h3>
+            <span className="text-xs text-ink-muted">
+              {formatBytes(images.reduce((sum, item) => sum + getAttachmentSize(item), 0))}
+            </span>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             {images.map((attachment) => (
-              <AttachmentCard key={attachment.id} attachment={attachment} botToken={botToken} busy={busy} canDelete={canDelete} onDelete={() => onDelete(attachment)} onDownload={() => void download(attachment)} />
+              <AttachmentCard
+                key={attachment.id}
+                attachment={attachment}
+                busy={busy}
+                canDelete={canDelete}
+                onDelete={() => onDelete(attachment)}
+                onDownload={() => void download(attachment)}
+              />
             ))}
           </div>
         </div>
@@ -85,12 +151,23 @@ export default function NoteAttachments({
       {files.length > 0 && (
         <div>
           <div className="mb-3 flex items-center justify-between">
-            <h3 className="flex items-center gap-2 text-sm font-semibold text-ink dark:text-gray-100"><FileArchive size={16} className="text-primary" /> Attachments ({files.length})</h3>
-            <span className="text-xs text-ink-muted">{formatBytes(files.reduce((sum, item) => sum + item.manifest.size, 0))}</span>
+            <h3 className="flex items-center gap-2 text-sm font-semibold text-ink dark:text-gray-100">
+              <FileArchive size={16} className="text-primary" /> Attachments ({files.length})
+            </h3>
+            <span className="text-xs text-ink-muted">
+              {formatBytes(files.reduce((sum, item) => sum + getAttachmentSize(item), 0))}
+            </span>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             {files.map((attachment) => (
-              <AttachmentCard key={attachment.id} attachment={attachment} botToken={botToken} busy={busy} canDelete={canDelete} onDelete={() => onDelete(attachment)} onDownload={() => void download(attachment)} />
+              <AttachmentCard
+                key={attachment.id}
+                attachment={attachment}
+                busy={busy}
+                canDelete={canDelete}
+                onDelete={() => onDelete(attachment)}
+                onDownload={() => void download(attachment)}
+              />
             ))}
           </div>
         </div>
@@ -101,20 +178,22 @@ export default function NoteAttachments({
 
 function AttachmentCard({
   attachment,
-  botToken,
   busy,
   canDelete,
   onDelete,
   onDownload,
 }: {
   attachment: NoteAttachment
-  botToken: string
   busy: boolean
   canDelete: boolean
   onDelete: () => void
   onDownload: () => void
 }) {
-  const isImage = attachment.manifest.mimeType.startsWith('image/')
+  const fileName = getAttachmentName(attachment)
+  const mimeType = getAttachmentMime(attachment)
+  const size = getAttachmentSize(attachment)
+  const hasRemoteTarget = Boolean(attachment.fileKey || attachment.url)
+  const isImage = mimeType.startsWith('image/')
   const cardRef = useRef<HTMLDivElement>(null)
   const [visible, setVisible] = useState(false)
   const [imageUrl, setImageUrl] = useState('')
@@ -122,20 +201,23 @@ function AttachmentCard({
 
   useEffect(() => {
     if (!isImage || !cardRef.current) return
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting) {
-        setVisible(true)
-        observer.disconnect()
-      }
-    }, { rootMargin: '160px' })
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setVisible(true)
+          observer.disconnect()
+        }
+      },
+      { rootMargin: '160px' },
+    )
     observer.observe(cardRef.current)
     return () => observer.disconnect()
   }, [isImage])
 
   useEffect(() => {
-    if (!isImage || !botToken || !visible) return
+    if (!isImage || !hasRemoteTarget || !visible) return
     let active = true
-    void previewUrl(botToken, attachment)
+    void previewUrl(attachment)
       .then((url) => {
         if (active) setImageUrl(url)
       })
@@ -145,18 +227,21 @@ function AttachmentCard({
     return () => {
       active = false
     }
-  }, [attachment, botToken, isImage, visible])
+  }, [attachment, hasRemoteTarget, isImage, visible])
 
   return (
-    <div ref={cardRef} className="overflow-hidden rounded-md border border-hairline bg-canvas-card dark:border-gray-800 dark:bg-dark-elevated">
+    <div
+      ref={cardRef}
+      className="overflow-hidden rounded-md border border-hairline bg-canvas-card dark:border-gray-800 dark:bg-dark-elevated"
+    >
       {isImage && (
         <div className="flex min-h-36 items-center justify-center bg-black/5 dark:bg-black/20">
           {imageUrl ? (
-            <img src={imageUrl} alt={attachment.manifest.fileName} className="max-h-72 w-full object-contain" />
-          ) : error || !botToken ? (
+            <img src={imageUrl} alt={fileName} className="max-h-72 w-full object-contain" />
+          ) : error || !hasRemoteTarget ? (
             <div className="flex flex-col items-center gap-2 p-4 text-center text-xs text-ink-muted">
               <ImageIcon size={28} />
-              {error || 'Configure Telegram Drive to load this image.'}
+              {error || 'Tệp đính kèm cũ không còn khả dụng.'}
             </div>
           ) : (
             <Loader2 size={22} className="animate-spin text-primary" />
@@ -166,14 +251,28 @@ function AttachmentCard({
       <div className="flex items-center gap-3 p-3">
         {!isImage && <FileArchive size={20} className="shrink-0 text-primary" />}
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold text-ink dark:text-gray-100">{attachment.manifest.fileName}</p>
-          <p className="text-xs text-ink-muted">{formatBytes(attachment.manifest.size)} / {attachment.manifest.parts.length} part(s)</p>
+          <p className="truncate text-sm font-semibold text-ink dark:text-gray-100">{fileName}</p>
+          <p className="text-xs text-ink-muted">
+            {formatBytes(size)} · {hasRemoteTarget ? 'Cloudflare' : 'Legacy'}
+          </p>
         </div>
-        <button type="button" disabled={!botToken || busy} onClick={onDownload} title="Download" className="rounded-md p-2 text-ink-muted hover:bg-canvas hover:text-primary disabled:opacity-40 dark:hover:bg-dark">
+        <button
+          type="button"
+          disabled={!hasRemoteTarget || busy}
+          onClick={onDownload}
+          title="Download"
+          className="rounded-md p-2 text-ink-muted hover:bg-canvas hover:text-primary disabled:opacity-40 dark:hover:bg-dark"
+        >
           <Download size={16} />
         </button>
         {canDelete && (
-          <button type="button" disabled={busy} onClick={onDelete} title="Remove attachment" className="rounded-md p-2 text-ink-muted hover:bg-canvas hover:text-error disabled:opacity-40 dark:hover:bg-dark">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onDelete}
+            title="Remove attachment"
+            className="rounded-md p-2 text-ink-muted hover:bg-canvas hover:text-error disabled:opacity-40 dark:hover:bg-dark"
+          >
             <Trash2 size={16} />
           </button>
         )}

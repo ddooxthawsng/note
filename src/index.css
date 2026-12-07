@@ -10,6 +10,8 @@ html,
 body,
 #root {
   height: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
 }
 
 body {
@@ -163,6 +165,186 @@ h1, h2, h3, h4, h5, h6 {
 
 .animate-bounce-soft {
   animation: bounceSoft 3s ease-in-out infinite;
+}
+
+/* UI/UX Pro Max GPU-composited micro-animations */
+@keyframes floatSlow {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -6px, 0);
+  }
+}
+
+@keyframes shimmerGlow {
+  0%, 100% {
+    opacity: 0.72;
+    transform: scale3d(1, 1, 1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale3d(1.03, 1.03, 1);
+  }
+}
+
+@keyframes cardReveal {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale3d(0.985, 0.985, 1);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+
+@keyframes badgePulse {
+  0%, 100% {
+    opacity: 0.85;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+  50% {
+    opacity: 1;
+    transform: translate3d(0, -1px, 0) scale3d(1.02, 1.02, 1);
+  }
+}
+
+.animate-float-slow {
+  animation: floatSlow 5.5s ease-in-out infinite;
+}
+
+.animate-shimmer-glow {
+  animation: shimmerGlow 3.2s ease-in-out infinite;
+}
+
+.animate-badge-pulse {
+  animation: badgePulse 2.8s ease-in-out infinite;
+}
+
+.animate-stagger-1,
+.animate-stagger-2,
+.animate-stagger-3,
+.animate-stagger-4,
+.animate-stagger-5,
+.animate-stagger-6,
+.animate-stagger-7 {
+  opacity: 0;
+  animation: cardReveal 0.48s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-stagger-1 { animation-delay: 40ms; }
+.animate-stagger-2 { animation-delay: 100ms; }
+.animate-stagger-3 { animation-delay: 160ms; }
+.animate-stagger-4 { animation-delay: 220ms; }
+.animate-stagger-5 { animation-delay: 280ms; }
+.animate-stagger-6 { animation-delay: 340ms; }
+.animate-stagger-7 { animation-delay: 400ms; }
+
+/* Refined Thin Scrollbars (light + dark mode) */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(113, 113, 122, 0.32) transparent;
+}
+
+.dark * {
+  scrollbar-color: rgba(148, 163, 184, 0.28) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: rgba(113, 113, 122, 0.32);
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(204, 120, 92, 0.65);
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background-color: rgba(148, 163, 184, 0.28);
+}
+
+.dark ::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(204, 120, 92, 0.65);
+}
+
+/* Interactive Glass Card Pro with pointer spotlight & 3D tilt */
+.glass-card-pro {
+  position: relative;
+  overflow: hidden;
+  transform: perspective(950px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translate3d(0, 0, 0);
+  transition:
+    transform 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.glass-card-pro::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    360px circle at var(--mx, 50%) var(--my, 50%),
+    rgba(204, 120, 92, 0.16),
+    rgba(93, 184, 166, 0.08) 42%,
+    transparent 72%
+  );
+  transition: opacity 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.glass-card-pro:hover::before,
+.glass-card-pro:focus-within::before {
+  opacity: 1;
+}
+
+.glass-card-pro:hover {
+  transform: perspective(950px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translate3d(0, -3px, 0);
+}
+
+/* Accessible focus-visible ring */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid #cc785c;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .animate-stagger-1,
+  .animate-stagger-2,
+  .animate-stagger-3,
+  .animate-stagger-4,
+  .animate-stagger-5,
+  .animate-stagger-6,
+  .animate-stagger-7 {
+    opacity: 1 !important;
+  }
+
+  .glass-card-pro,
+  .glass-card-pro:hover {
+    transform: none !important;
+  }
 }
 
 /* Custom Highlights/Marks style matching theme */

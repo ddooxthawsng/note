@@ -1,0 +1,40 @@
+---
+status: active
+project: tool-note
+updated: 2026-12-07
+---
+
+# Project Index & Agent Rules (`tool-note`)
+
+## 1. Session Bootstrap Rule (Anti Re-Init)
+- **Do NOT re-initialize or re-scaffold** project structure, conventions, or wiki files that already exist here.
+- Read `docs/00-Index.md` first. Open only the specific `[[wikilinks]]` below that match the current task.
+- If a rule or convention is missing for a new module, append it to `[[conventions]]` and update the relevant `[[wikilinks]]` before writing code — never overwrite existing agreements silently.
+
+## 2. Ponytail & Self-Tooling Rules
+- **Respect structure, skip boilerplate:** Follow folder placement and naming rules below, but **do not** generate empty folders, unused interfaces/wrappers, speculative abstractions, or extra dependencies unless needed right now.
+- **Reuse before creating:** Check existing helpers in `src/shared/` (`confirmDialog`, `toast`, `rustSha256Hex`, `telegramDriveService`), `scripts/`, configs, and test utilities before adding new ones.
+- **Document reading:** Convert `.pdf`, `.docx`, `.xlsx`, `.pptx`, `.html` via `markitdown` locally when ingesting docs into agent context.
+- **Automate repeated tasks:** If a deterministic task repeats 2+ times, extract it into `scripts/` and log it in `[[runbook]]`.
+- **No silent shortcut on risk:** Keep validation at trust boundaries (auth, ACL, path sanitization, file size limits), error handling, security, and 1 focused test for risky logic (branches, loops, parsers, security, money).
+
+## 3. Repository Structure (Agreed Skeleton)
+- `src/app/` — App shell, router, layout, dashboard, settings, admin pages (`CloudflareMonitorPage`, `UserManagementPage`).
+- `src/features/auth/` — Email/password login, signup, password reset & change-password flows.
+- `src/shared/` — `apiClient`, `localCache` (IndexedDB offline cache & queue), Zustand stores, hooks, shared UI, Rust WASM core (`tool_core`).
+- `src/tools/notes/` — Notes, folders, tasks, sharing, 30-version history.
+- `src/tools/telegram/` — Telegram Drive chunked storage (retained as large-file fallback).
+- `src/tools/skills/` — *(Planned)* Agent Stack & GitHub Skills Builder / Exporter (`.zip` & local directory).
+- `src/tools/chat/` — *(Planned)* Realtime Chat & Quick File Drop (R2 primary + Telegram fallback).
+- `cloudflare/` — *(Planned)* Cloudflare Workers API, D1 SQLite migrations, R2 file handlers, Durable Objects WebSocket (`ChatRoomDO`).
+- `scripts/` — Deterministic local scripts (`telegram-core-selfcheck.mjs`, planned `export-firestore-to-d1.mjs`).
+- `docs/` — Obsidian knowledge base (`wiki/`, `plans/`, `architecture/`, `Task-Board.base`).
+
+## 4. Wiki Map
+- [[conventions]] — Naming, layering, code style, security & testing guardrails, and Ponytail boundaries.
+- [[architecture]] — Current & target 100% Cloudflare topology, core modules, and data flows.
+- [[adr-log]] — Architectural decisions (`ADR-001`..`ADR-004`) and rationale.
+- [[runbook]] — Build, Wrangler deploy, migration commands, reusable scripts, and known gotchas.
+- [[tooling-and-setup]] — Global agent tooling (`rtk`, `markitdown`, `caveman`, `ponytail`, `codegraph`, `obsidian-skills`, `wrangler`).
+- [[Task-Board.base]] — Obsidian Base tracking active and draft plan docs in `docs/plans/`.
+- [[2026-12-07-cloudflare-migration-skills-chat]] — Master migration & feature plan (100% Cloudflare + Skills Builder + Realtime Chat).

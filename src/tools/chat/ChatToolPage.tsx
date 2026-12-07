@@ -1,0 +1,1418 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import toast from 'react-hot-toast'
+import {
+  Bookmark,
+  Check,
+  Cloud,
+  Copy,
+  Download,
+  Edit3,
+  Eye,
+  File as FileIcon,
+  Loader2,
+  Menu,
+  MessageSquare,
+  Paperclip,
+  Plus,
+  Reply,
+  Save,
+  Send,
+  Settings,
+  Trash2,
+  UploadCloud,
+  User,
+  UserMinus,
+  UserPlus,
+  Users,
+  X,
+} from 'lucide-react'
+import { useAuth } from '@/shared/hooks/useAuth'
+import { onDataChanged } from '@/shared/lib/localCache'
+import { subscribeToApprovedUsers, type ApprovedUser } from '@/shared/services/authService'
+import { cn } from '@/shared/utils/cn'
+import { confirmDialog } from '@/shared/utils/dialog'
+import { hasFeaturePermission } from '@/shared/utils/permissions'
+import AttachmentPreviewModal from './AttachmentPreviewModal'
+import {
+  addRoomMembers,
+  connectRoomWebSocket,
+  createRoom,
+  deleteMessage,
+  deleteRoom,
+  listMessages,
+  listRooms,
+  removeRoomMember,
+  sendMessage,
+  updateMessage,
+  updateRoom,
+  type WsConnectionStatus,
+} from './chatService'
+import {
+  downloadChatAttachment,
+  fetchAttachmentBlob,
+  fetchStorageQuota,
+  formatChatBytes,
+  getCachedStorageQuota,
+  isPreviewableAttachment,
+  routeFileTarget,
+  uploadChatAttachment,
+  type StorageQuota,
+} from './fileTransferService'
+import NewChatModal from './NewChatModal'
+import type {
+  ChatAttachment,
+  ChatMessage,
+  ChatRoom,
+  ChatRoomType,
+  UploadProgressItem,
+} from './types'
+
+export default function ChatToolPage() {
+  const { user } = useAuth()
+  const isAdmin = user?.role === 'admin'
+  const canUploadFiles = hasFeaturePermission(user, 'storageUpload')
+  const [quota, setQuota] = useState<StorageQuota | null>(null)
+  const [rooms, setRooms] = useState<ChatRoom[]>([])
+  const [roomsLoading, setRoomsLoading] = useState(true)
+  const [activeRoomId, setActiveRoomId] = useState<string>('')
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const [newChatOpen, setNewChatOpen] = useState(false)
+
+  // Admin room CRUD & member management state
+  const [manageRoomOpen, setManageRoomOpen] = useState(false)
+  const [manageRoomName, setManageRoomName] = useState('')
+  const [approvedUsers, setApprovedUsers] = useState<ApprovedUser[]>([])
+  const [selectedAddUids, setSelectedAddUids] = useState<Set<string>>(new Set())
+  const [roomActionBusy, setRoomActionBusy] = useState(false)
+
+  // Admin message CRUD state
+  const [editingMsgId, setEditingMsgId] = useState<string | null>(null)
+  const [editingMsgText, setEditingMsgText] = useState('')
+  const [savingMsgEdit, setSavingMsgEdit] = useState(false)
+
+  const [messages, setMessages] = useState<ChatMessage[]>([])
+  const [messagesLoading, setMessagesLoading] = useState(false)
+  const [loadingOlder, setLoadingOlder] = useState(false)
+  const [hasMoreHistory, setHasMoreHistory] = useState(true)
+
+  const [wsStatus, setWsStatus] = useState<WsConnectionStatus>('connecting')
+  const [onlineCount, setOnlineCount] = useState(1)
+
+  const [draftText, setDraftText] = useState('')
+  const [replyTo, setReplyTo] = useState<ChatMessage | null>(null)
+  const [uploadQueue, setUploadQueue] = useState<UploadProgressItem[]>([])
+  const [sending, setSending] = useState(false)
+  const [draggingOver, setDraggingOver] = useState(false)
+
+  const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null)
+  const [downloadingIds, setDownloadingIds] = useState<Record<string, number>>({})
+
+  const [previewState, setPreviewState] = useState<{
+    attachment: ChatAttachment | null
+    url: string | null
+    kind: 'image' | 'pdf' | null
+  }>({ attachment: null, url: null, kind: null })
+
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const messageEndRef = useRef<HTMLDivElement>(null)
+  const dragDepthRef = useRef(0)
+
+  const activeRoom = useMemo(
+    () => rooms.find((r) => r.id === activeRoomId) ?? null,
+    [rooms, activeRoomId],
+  )
+
+  const sortedRooms = useMemo(() => {
+    const quick = rooms.filter((r) => r.type === 'quick_drop')
+    const others = rooms
+      .filter((r) => r.type !== 'quick_drop')
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+    return [...quick, ...others]
+  }, [rooms])
+
+  const loadRooms = useCallback(async () => {
+    setRoomsLoading(true)
+    try {
+      const list = await listRooms()
+      setRooms(list)
+      setActiveRoomId((prev) => {
+        if (prev && list.some((r) => r.id === prev)) return prev
+        const quick = list.find((r) => r.type === 'quick_drop')
+        return quick?.id ?? list[0]?.id ?? ''
+      })
+    } catch (err) {
+      toast.error((err as Error).message || 'Không thể tải danh sách phòng chat')
+    } finally {
+      setRoomsLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadRooms()
+  }, [loadRooms])
+
+  useEffect(() => {
+    let active = true
+    void getCachedStorageQuota().then((cached) => {
+      if (active && cached) setQuota(cached)
+    })
+    const refreshQuota = () => {
+      void fetchStorageQuota()
+        .then((q) => {
+          if (active) setQuota(q)
+        })
+        .catch(() => undefined)
+    }
+    refreshQuota()
+    const unsub = onDataChanged('storage', refreshQuota)
+    return () => {
+      active = false
+      unsub()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!activeRoomId) {
+      setMessages([])
+      return
+    }
+
+    let cancelled = false
+    setMessagesLoading(true)
+    setHasMoreHistory(true)
+    setReplyTo(null)
+
+    void listMessages(activeRoomId)
+      .then((list) => {
+        if (cancelled) return
+        setMessages(list)
+        setHasMoreHistory(list.length >= 30)
+        window.setTimeout(() => {
+          messageEndRef.current?.scrollIntoView({ behavior: 'auto' })
+        }, 40)
+      })
+      .catch((err: Error) => {
+        if (!cancelled) toast.error(err.message || 'Không thể tải tin nhắn')
+      })
+      .finally(() => {
+        if (!cancelled) setMessagesLoading(false)
+      })
+
+    const socket = connectRoomWebSocket(activeRoomId, {
+      onStatusChange: (status) => {
+        if (!cancelled) setWsStatus(status)
+      },
+      onPresence: (count) => {
+        if (!cancelled) setOnlineCount(count)
+      },
+      onError: (msg) => {
+        if (!cancelled) toast.error(msg)
+      },
+      onMessage: (incoming) => {
+        if (cancelled) return
+        setMessages((prev) => {
+          if (prev.some((m) => m.id === incoming.id)) return prev
+          return [...prev, incoming]
+        })
+        setRooms((prev) =>
+          prev.map((r) =>
+            r.id === incoming.roomId
+              ? {
+                  ...r,
+                  updatedAt: incoming.createdAt,
+                  lastMessage: {
+                    id: incoming.id,
+                    text:
+                      incoming.text ||
+                      (incoming.attachments[0]
+                        ? `[File] ${incoming.attachments[0].fileName}`
+                        : ''),
+                    senderName: incoming.senderName,
+                    createdAt: incoming.createdAt,
+                  },
+                }
+              : r,
+          ),
+        )
+        window.setTimeout(() => {
+          messageEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+        }, 50)
+      },
+      onMessageUpdated: (updated) => {
+        if (cancelled) return
+        setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)))
+        setRooms((prev) =>
+          prev.map((r) =>
+            r.id === updated.roomId && r.lastMessage?.id === updated.id
+              ? { ...r, lastMessage: { ...r.lastMessage, text: updated.text } }
+              : r,
+          ),
+        )
+      },
+      onMessageDeleted: (messageId) => {
+        if (cancelled) return
+        setMessages((prev) => prev.filter((m) => m.id !== messageId))
+      },
+      onRoomDeleted: (deletedRoomId) => {
+        if (cancelled) return
+        setRooms((prev) => prev.filter((r) => r.id !== deletedRoomId))
+        setActiveRoomId((prev) => (prev === deletedRoomId ? '' : prev))
+      },
+    })
+
+    return () => {
+      cancelled = true
+      socket.close()
+    }
+  }, [activeRoomId])
+
+  const stageFiles = useCallback(
+    (files: FileList | File[]) => {
+      if (!canUploadFiles) {
+        toast.error('Bạn chưa được Admin cấp quyền upload tài liệu.')
+        return
+      }
+      const incoming = Array.from(files).filter((f) => f.size > 0)
+      if (incoming.length === 0) return
+
+      const items: UploadProgressItem[] = incoming.map((file) => ({
+        id: crypto.randomUUID(),
+        file,
+        target: routeFileTarget(file.size, quota?.backend),
+        progress: 0,
+        status: 'staged',
+      }))
+      setUploadQueue((prev) => [...prev, ...items])
+    },
+    [canUploadFiles, quota?.backend],
+  )
+
+  // Global window Ctrl+V paste handler for instant screenshots / files
+  useEffect(() => {
+    function handleWindowPaste(e: ClipboardEvent) {
+      const files = e.clipboardData?.files
+      if (!files || files.length === 0) return
+      e.preventDefault()
+      if (!canUploadFiles) {
+        toast.error('Bạn chưa được Admin cấp quyền upload tài liệu.')
+        return
+      }
+      stageFiles(files)
+      toast.success(`Đã thêm ${files.length} file từ clipboard`)
+    }
+    window.addEventListener('paste', handleWindowPaste)
+    return () => window.removeEventListener('paste', handleWindowPaste)
+  }, [canUploadFiles, stageFiles])
+
+  // Revoke preview object URL on unmount/change
+  useEffect(() => {
+    const currentUrl = previewState.url
+    return () => {
+      if (currentUrl) URL.revokeObjectURL(currentUrl)
+    }
+  }, [previewState.url])
+
+  async function handleLoadOlder() {
+    if (!activeRoomId || messages.length === 0 || loadingOlder) return
+    setLoadingOlder(true)
+    try {
+      const oldestTs = messages[0].createdAt
+      const older = await listMessages(activeRoomId, oldestTs)
+      if (older.length === 0) {
+        setHasMoreHistory(false)
+      } else {
+        setMessages((prev) => {
+          const existing = new Set(prev.map((m) => m.id))
+          const uniqueOlder = older.filter((m) => !existing.has(m.id))
+          return [...uniqueOlder, ...prev]
+        })
+      }
+    } catch (err) {
+      toast.error((err as Error).message || 'Không thể tải thêm lịch sử')
+    } finally {
+      setLoadingOlder(false)
+    }
+  }
+
+  async function handleSend() {
+    if (!activeRoomId || sending) return
+    const trimmed = draftText.trim()
+    const pendingFiles = uploadQueue.filter((item) => item.status !== 'done')
+    const readyAttachments = uploadQueue
+      .filter((item) => item.status === 'done' && item.attachment)
+      .map((item) => item.attachment as ChatAttachment)
+
+    if (!trimmed && pendingFiles.length === 0 && readyAttachments.length === 0) {
+      return
+    }
+
+    setSending(true)
+    try {
+      const uploadedAttachments: ChatAttachment[] = [...readyAttachments]
+
+      for (const item of pendingFiles) {
+        setUploadQueue((prev) =>
+          prev.map((q) => (q.id === item.id ? { ...q, status: 'uploading', error: undefined } : q)),
+        )
+        try {
+          const attachment = await uploadChatAttachment(item.file, activeRoomId, (pct) => {
+            setUploadQueue((prev) =>
+              prev.map((q) => (q.id === item.id ? { ...q, progress: pct } : q)),
+            )
+          })
+          uploadedAttachments.push(attachment)
+          setUploadQueue((prev) =>
+            prev.map((q) =>
+              q.id === item.id ? { ...q, status: 'done', progress: 100, attachment } : q,
+            ),
+          )
+        } catch (err) {
+          const errMsg = (err as Error).message || 'Upload failed'
+          setUploadQueue((prev) =>
+            prev.map((q) => (q.id === item.id ? { ...q, status: 'error', error: errMsg } : q)),
+          )
+          toast.error(`${item.file.name}: ${errMsg}`)
+          setSending(false)
+          return
+        }
+      }
+
+      const created = await sendMessage(activeRoomId, {
+        text: trimmed,
+        replyToId: replyTo?.id ?? null,
+        attachments: uploadedAttachments,
+      })
+
+      setMessages((prev) => (prev.some((m) => m.id === created.id) ? prev : [...prev, created]))
+      setDraftText('')
+      setReplyTo(null)
+      setUploadQueue([])
+      window.setTimeout(() => {
+        messageEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+      }, 50)
+    } catch (err) {
+      toast.error((err as Error).message || 'Gửi tin nhắn thất bại')
+    } finally {
+      setSending(false)
+    }
+  }
+
+  useEffect(() => {
+    if (!manageRoomOpen || !isAdmin || !activeRoom) return
+    setManageRoomName(activeRoom.name)
+    setSelectedAddUids(new Set())
+    return subscribeToApprovedUsers((list) => {
+      setApprovedUsers(list)
+    })
+  }, [manageRoomOpen, isAdmin, activeRoom])
+
+  async function handleSaveMessageEdit(msg: ChatMessage) {
+    if (!isAdmin || !activeRoomId || savingMsgEdit) return
+    const trimmed = editingMsgText.trim()
+    if (!trimmed) {
+      toast.error('Nội dung tin nhắn không được trống')
+      return
+    }
+    setSavingMsgEdit(true)
+    try {
+      const updated = await updateMessage(activeRoomId, msg.id, trimmed)
+      setMessages((prev) => prev.map((m) => (m.id === msg.id ? updated : m)))
+      setEditingMsgId(null)
+      setEditingMsgText('')
+      toast.success('Đã cập nhật tin nhắn')
+    } catch (err) {
+      toast.error((err as Error).message || 'Không thể sửa tin nhắn')
+    } finally {
+      setSavingMsgEdit(false)
+    }
+  }
+
+  async function handleDeleteMessage(msg: ChatMessage) {
+    if (!isAdmin || !activeRoomId) return
+    const confirmed = await confirmDialog(
+      'Xóa tin nhắn này?',
+      'Hành động này sẽ xóa vĩnh viễn tin nhắn khỏi phòng chat.',
+      'Delete',
+    )
+    if (!confirmed) return
+    try {
+      await deleteMessage(activeRoomId, msg.id)
+      setMessages((prev) => prev.filter((m) => m.id !== msg.id))
+      toast.success('Đã xóa tin nhắn')
+    } catch (err) {
+      toast.error((err as Error).message || 'Không thể xóa tin nhắn')
+    }
+  }
+
+  async function handleRenameActiveRoom(e: React.FormEvent) {
+    e.preventDefault()
+    if (!isAdmin || !activeRoom || roomActionBusy) return
+    const trimmed = manageRoomName.trim()
+    if (!trimmed) {
+      toast.error('Tên phòng không được trống')
+      return
+    }
+    setRoomActionBusy(true)
+    try {
+      const updated = await updateRoom(activeRoom.id, trimmed)
+      setRooms((prev) => prev.map((r) => (r.id === updated.id ? updated : r)))
+      toast.success('Đã đổi tên phòng chat')
+    } catch (err) {
+      toast.error((err as Error).message || 'Không thể đổi tên phòng')
+    } finally {
+      setRoomActionBusy(false)
+    }
+  }
+
+  async function handleAddSelectedMembers() {
+    if (!isAdmin || !activeRoom || selectedAddUids.size === 0 || roomActionBusy) return
+    setRoomActionBusy(true)
+    try {
+      const updated = await addRoomMembers(activeRoom.id, Array.from(selectedAddUids))
+      setRooms((prev) => prev.map((r) => (r.id === updated.id ? updated : r)))
+      setSelectedAddUids(new Set())
+      toast.success('Đã thêm thành viên vào phòng')
+    } catch (err) {
+      toast.error((err as Error).message || 'Không thể thêm thành viên')
+    } finally {
+      setRoomActionBusy(false)
+    }
+  }
+
+  async function handleRemoveMember(memberUid: string) {
+    if (!isAdmin || !activeRoom || roomActionBusy) return
+    setRoomActionBusy(true)
+    try {
+      const updated = await removeRoomMember(activeRoom.id, memberUid)
+      setRooms((prev) => prev.map((r) => (r.id === updated.id ? updated : r)))
+      toast.success('Đã xóa thành viên khỏi phòng')
+    } catch (err) {
+      toast.error((err as Error).message || 'Không thể xóa thành viên')
+    } finally {
+      setRoomActionBusy(false)
+    }
+  }
+
+  async function handleDeleteActiveRoom() {
+    if (!isAdmin || !activeRoom || activeRoom.type === 'quick_drop' || roomActionBusy) return
+    const confirmed = await confirmDialog(
+      `Xóa phòng "${getRoomDisplayName(activeRoom)}"?`,
+      'Toàn bộ tin nhắn và thành viên của phòng sẽ bị xóa vĩnh viễn.',
+      'Delete',
+    )
+    if (!confirmed) return
+    setRoomActionBusy(true)
+    try {
+      const deletedId = activeRoom.id
+      await deleteRoom(deletedId)
+      const nextRooms = rooms.filter((r) => r.id !== deletedId)
+      setRooms(nextRooms)
+      const fallbackRoom =
+        nextRooms.find((r) => r.type === 'quick_drop') ?? nextRooms[0] ?? null
+      setActiveRoomId(fallbackRoom?.id ?? '')
+      setManageRoomOpen(false)
+      toast.success('Đã xóa phòng chat')
+    } catch (err) {
+      toast.error((err as Error).message || 'Không thể xóa phòng')
+    } finally {
+      setRoomActionBusy(false)
+    }
+  }
+
+  async function handleCreateRoom(input: {
+    type: ChatRoomType
+    name?: string
+    memberUids: string[]
+  }) {
+    const room = await createRoom(input)
+    setRooms((prev) => [room, ...prev.filter((r) => r.id !== room.id)])
+    setActiveRoomId(room.id)
+    setDrawerOpen(false)
+    toast.success(`Đã mở ${room.name}`)
+  }
+
+  async function handleCopyMessage(msg: ChatMessage) {
+    try {
+      await navigator.clipboard.writeText(msg.text)
+      setCopiedMsgId(msg.id)
+      window.setTimeout(() => setCopiedMsgId(null), 1500)
+    } catch {
+      toast.error('Không thể copy')
+    }
+  }
+
+  async function handleDownload(attachment: ChatAttachment) {
+    setDownloadingIds((prev) => ({ ...prev, [attachment.id]: 1 }))
+    try {
+      await downloadChatAttachment(attachment, (pct) => {
+        setDownloadingIds((prev) => ({ ...prev, [attachment.id]: pct }))
+      })
+      toast.success(`Đã tải ${attachment.fileName}`)
+    } catch (err) {
+      toast.error((err as Error).message || 'Tải file thất bại')
+    } finally {
+      setDownloadingIds((prev) => {
+        const next = { ...prev }
+        delete next[attachment.id]
+        return next
+      })
+    }
+  }
+
+  async function handlePreview(attachment: ChatAttachment) {
+    const kind = isPreviewableAttachment(attachment)
+    if (!kind) return
+    setDownloadingIds((prev) => ({ ...prev, [attachment.id]: 1 }))
+    try {
+      const blob = await fetchAttachmentBlob(attachment, (pct) => {
+        setDownloadingIds((prev) => ({ ...prev, [attachment.id]: pct }))
+      })
+      const url = URL.createObjectURL(blob)
+      setPreviewState({ attachment, url, kind })
+    } catch (err) {
+      toast.error((err as Error).message || 'Không thể xem trước file')
+    } finally {
+      setDownloadingIds((prev) => {
+        const next = { ...prev }
+        delete next[attachment.id]
+        return next
+      })
+    }
+  }
+
+  function handleDragEnter(e: DragEvent<HTMLDivElement>) {
+    e.preventDefault()
+    if (!e.dataTransfer.types.includes('Files')) return
+    dragDepthRef.current += 1
+    setDraggingOver(true)
+  }
+
+  function handleDragLeave(e: DragEvent<HTMLDivElement>) {
+    e.preventDefault()
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
+    if (dragDepthRef.current === 0) setDraggingOver(false)
+  }
+
+  function handleDrop(e: DragEvent<HTMLDivElement>) {
+    e.preventDefault()
+    dragDepthRef.current = 0
+    setDraggingOver(false)
+    if (e.dataTransfer.files?.length) {
+      if (!canUploadFiles) {
+        toast.error('Bạn chưa được Admin cấp quyền upload tài liệu.')
+        return
+      }
+      stageFiles(e.dataTransfer.files)
+    }
+  }
+
+  function getRoomDisplayName(room: ChatRoom): string {
+    if (room.type === 'quick_drop') return 'Quick Drop (Saved Messages)'
+    if (room.type === 'dm' && !room.name) {
+      const peer = room.members.find((m) => m.uid !== user?.uid)
+      return peer?.displayName || peer?.email || 'Direct Message'
+    }
+    return room.name || 'Chat Room'
+  }
+
+  return (
+    <div className="relative flex min-h-0 flex-1 overflow-hidden p-1.5 sm:p-2.5 animate-fade-in-up">
+      <div className="flex min-h-0 w-full flex-1 overflow-hidden rounded-2xl border border-hairline/80 bg-canvas-card/75 backdrop-blur-xl shadow-sm dark:border-gray-800/80 dark:bg-dark-elevated/75">
+        {/* Mobile drawer backdrop */}
+        {drawerOpen && (
+          <div
+            className="fixed inset-0 z-30 bg-black/40 md:hidden"
+            onClick={() => setDrawerOpen(false)}
+          />
+        )}
+
+        {/* Sidebar */}
+        <aside
+          className={cn(
+            'fixed inset-y-0 left-0 z-40 flex w-72 flex-col border-r border-hairline/80 bg-canvas/95 transition-transform duration-200 dark:border-gray-800 dark:bg-dark/95 md:static md:translate-x-0 md:bg-canvas/40 md:dark:bg-dark/40',
+            drawerOpen ? 'translate-x-0' : '-translate-x-full',
+          )}
+        >
+          <div className="flex items-center justify-between border-b border-hairline/80 px-4 py-3 dark:border-gray-800">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-primary">
+                Realtime Chat
+              </p>
+              <h2 className="font-serif text-xl font-normal text-ink dark:text-gray-100">
+                Quick Drop & Rooms
+              </h2>
+            </div>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setNewChatOpen(true)}
+                title="Tạo phòng chat (Admin)"
+                className="inline-flex items-center gap-1 rounded-xl bg-primary px-2.5 py-1.5 text-xs font-medium text-white shadow-sm transition hover:bg-primary-hover"
+              >
+                <Plus size={14} />
+                <span>New</span>
+              </button>
+            )}
+          </div>
+
+          <div className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2.5">
+            {!isAdmin && (
+              <div className="mb-2 rounded-xl border border-hairline/70 bg-canvas-soft/70 px-2.5 py-2 text-[11px] text-ink-muted dark:border-gray-800 dark:bg-dark-elevated/60">
+                Chỉ Admin mới có quyền tạo phòng &amp; thêm thành viên.
+              </div>
+            )}
+            {roomsLoading ? (
+              <div className="flex items-center justify-center py-8 text-xs text-ink-muted">
+                <Loader2 size={16} className="mr-2 animate-spin text-primary" />
+                Đang tải phòng...
+              </div>
+            ) : sortedRooms.length === 0 ? (
+              <div className="p-4 text-center text-xs text-ink-muted">
+                Chưa có phòng chat nào.
+              </div>
+            ) : (
+              sortedRooms.map((room) => {
+                const isActive = room.id === activeRoomId
+                return (
+                  <button
+                    key={room.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveRoomId(room.id)
+                      setDrawerOpen(false)
+                    }}
+                    className={cn(
+                      'flex w-full items-start gap-2.5 rounded-xl px-3 py-2.5 text-left transition',
+                      isActive
+                        ? 'bg-primary text-white shadow-sm'
+                        : 'text-ink-body hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark-elevated',
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg',
+                        isActive
+                          ? 'bg-white/20 text-white'
+                          : 'bg-primary/10 text-primary',
+                      )}
+                    >
+                      {room.type === 'quick_drop' ? (
+                        <Bookmark size={16} />
+                      ) : room.type === 'group' ? (
+                        <Users size={16} />
+                      ) : (
+                        <User size={16} />
+                      )}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="truncate text-sm font-semibold">
+                          {getRoomDisplayName(room)}
+                        </span>
+                        {room.type === 'quick_drop' && (
+                          <span
+                            className={cn(
+                              'rounded px-1.5 py-0.5 text-[10px] font-medium',
+                              isActive ? 'bg-white/20 text-white' : 'bg-primary/15 text-primary',
+                            )}
+                          >
+                            Pinned
+                          </span>
+                        )}
+                      </div>
+                      <p
+                        className={cn(
+                          'mt-0.5 truncate text-xs',
+                          isActive ? 'text-white/80' : 'text-ink-muted',
+                        )}
+                      >
+                        {room.lastMessage?.text || 'Drop files, links, or notes here'}
+                      </p>
+                    </div>
+                  </button>
+                )
+              })
+            )}
+          </div>
+        </aside>
+
+        {/* Main Chat Pane */}
+        <section
+          className="relative flex min-h-0 flex-1 flex-col"
+          onDragEnter={handleDragEnter}
+          onDragOver={(e) => e.preventDefault()}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+        >
+          {/* Drag & Drop Full-Area Overlay */}
+          {draggingOver && (
+            <div className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center bg-primary/15 backdrop-blur-sm border-2 border-dashed border-primary rounded-2xl m-2 animate-fade-in">
+              <UploadCloud size={44} className="text-primary" />
+              <p className="mt-2 font-serif text-2xl text-ink dark:text-gray-100">
+                {canUploadFiles ? 'Thả file để gửi ngay' : 'Chưa được cấp quyền upload'}
+              </p>
+              <p className="text-xs text-ink-muted">
+                {canUploadFiles
+                  ? `Upload lên Cloudflare (${quota ? `tối đa ${formatChatBytes(quota.maxFileBytes)} / file` : 'R2 / D1'})`
+                  : 'Bạn chưa được Admin cấp quyền upload tài liệu.'}
+              </p>
+            </div>
+          )}
+
+          {/* Header */}
+          <header className="flex shrink-0 items-center justify-between gap-2 border-b border-hairline/80 bg-canvas/50 px-3 py-3 sm:px-5 dark:border-gray-800 dark:bg-dark/40">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(true)}
+                aria-label="Open rooms"
+                className="rounded-lg p-1.5 text-ink-body hover:bg-canvas-card md:hidden dark:text-gray-300"
+              >
+                <Menu size={18} />
+              </button>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h1 className="truncate font-serif text-xl font-normal text-ink dark:text-gray-100">
+                    {activeRoom ? getRoomDisplayName(activeRoom) : 'Select a Room'}
+                  </h1>
+                  {activeRoom && (
+                    <span className="hidden sm:inline-flex items-center gap-1 rounded-full border border-hairline px-2 py-0.5 text-[11px] font-medium text-ink-muted dark:border-gray-700">
+                      <span
+                        className={cn(
+                          'h-2 w-2 rounded-full',
+                          wsStatus === 'connected'
+                            ? 'bg-emerald-500'
+                            : wsStatus === 'reconnecting' || wsStatus === 'connecting'
+                              ? 'bg-amber-500 animate-pulse'
+                              : 'bg-gray-400',
+                        )}
+                      />
+                      <span>
+                        {wsStatus === 'connected'
+                          ? `Connected · ${onlineCount} online`
+                          : wsStatus === 'reconnecting'
+                            ? 'Reconnecting...'
+                            : 'Connecting...'}
+                      </span>
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {isAdmin && activeRoom && activeRoom.type !== 'quick_drop' && (
+                <button
+                  type="button"
+                  onClick={() => setManageRoomOpen(true)}
+                  title="Quản lý phòng & thành viên (Admin)"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-hairline bg-canvas px-2.5 py-1.5 text-xs font-medium text-ink-body transition hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                >
+                  <Settings size={14} />
+                  <span className="hidden sm:inline">Quản lý phòng</span>
+                </button>
+              )}
+              {quota && (
+                <span
+                  title={`Đã dùng ${formatChatBytes(quota.usedBytes)} / ${formatChatBytes(quota.limitBytes)} (${(quota.backend || 'd1').toUpperCase()})`}
+                  className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-hairline bg-canvas-soft/80 px-2.5 py-1 text-[11px] font-medium text-ink-muted dark:border-gray-700 dark:bg-dark-elevated"
+                >
+                  <Cloud size={12} className="text-primary" />
+                  <span>Còn {formatChatBytes(quota.remainingBytes)}</span>
+                </span>
+              )}
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                className="hidden"
+                onChange={(e) => {
+                  if (e.target.files?.length) stageFiles(e.target.files)
+                  e.target.value = ''
+                }}
+              />
+              <button
+                type="button"
+                disabled={!activeRoom || !canUploadFiles}
+                title={
+                  canUploadFiles
+                    ? 'Upload File'
+                    : 'Bạn chưa được Admin cấp quyền upload tài liệu.'
+                }
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary transition hover:bg-primary/20 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <UploadCloud size={14} />
+                <span className="hidden sm:inline">Upload File</span>
+              </button>
+            </div>
+          </header>
+
+          {/* Message Stream */}
+          <div className="min-h-0 flex-1 space-y-3 overflow-x-hidden overflow-y-auto p-3 sm:p-5">
+            {hasMoreHistory && messages.length >= 30 && (
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  disabled={loadingOlder}
+                  onClick={() => void handleLoadOlder()}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-canvas/80 px-3 py-1 text-xs font-medium text-ink-muted transition hover:text-ink dark:border-gray-700 dark:bg-dark"
+                >
+                  {loadingOlder && <Loader2 size={12} className="animate-spin" />}
+                  <span>Load earlier messages</span>
+                </button>
+              </div>
+            )}
+
+            {messagesLoading ? (
+              <div className="flex h-full items-center justify-center text-sm text-ink-muted">
+                <Loader2 size={20} className="mr-2 animate-spin text-primary" />
+                Đang tải tin nhắn...
+              </div>
+            ) : messages.length === 0 ? (
+              <div className="flex h-full flex-col items-center justify-center text-center text-ink-muted">
+                <MessageSquare size={36} className="mb-2 text-primary/50" />
+                <p className="font-serif text-xl text-ink dark:text-gray-200">
+                  Chưa có tin nhắn nào
+                </p>
+                <p className="mt-1 max-w-sm text-xs">
+                  Kéo thả file vào đây, nhấn <kbd className="rounded border px-1">Ctrl+V</kbd> để dán ảnh chụp màn hình, hoặc nhập tin nhắn bên dưới.
+                </p>
+              </div>
+            ) : (
+              messages.map((msg) => {
+                const isMine = msg.senderId === user?.uid
+                const repliedMsg = msg.replyToId
+                  ? messages.find((m) => m.id === msg.replyToId)
+                  : null
+                return (
+                  <div
+                    key={msg.id}
+                    className={cn('group flex flex-col', isMine ? 'items-end' : 'items-start')}
+                  >
+                    <div className="mb-1 flex items-center gap-2 px-1 text-[11px] text-ink-muted">
+                      <span className="font-medium text-ink-body dark:text-gray-300">
+                        {isMine ? 'You' : msg.senderName}
+                      </span>
+                      <span>{formatTime(msg.createdAt)}</span>
+                    </div>
+
+                    <div
+                      className={cn(
+                        'relative max-w-[88%] sm:max-w-[75%] rounded-2xl border px-3.5 py-2.5 shadow-sm',
+                        isMine
+                          ? 'border-primary/30 bg-primary/10 text-ink dark:bg-primary/20 dark:text-gray-100'
+                          : 'border-hairline bg-canvas/90 text-ink dark:border-gray-800 dark:bg-dark/80 dark:text-gray-100',
+                      )}
+                    >
+                      {/* Hover Actions */}
+                      <div
+                        className={cn(
+                          'absolute -top-3 z-10 flex items-center gap-1 rounded-lg border border-hairline bg-canvas px-1 py-0.5 opacity-0 shadow-sm transition group-hover:opacity-100 dark:border-gray-700 dark:bg-dark-elevated',
+                          isMine ? 'right-1' : 'left-1',
+                        )}
+                      >
+                        <button
+                          type="button"
+                          title="Reply"
+                          onClick={() => setReplyTo(msg)}
+                          className="rounded p-1 text-ink-muted hover:text-primary"
+                        >
+                          <Reply size={13} />
+                        </button>
+                        {msg.text && (
+                          <button
+                            type="button"
+                            title="Copy text"
+                            onClick={() => void handleCopyMessage(msg)}
+                            className="rounded p-1 text-ink-muted hover:text-primary"
+                          >
+                            {copiedMsgId === msg.id ? <Check size={13} /> : <Copy size={13} />}
+                          </button>
+                        )}
+                        {isAdmin && (
+                          <>
+                            <button
+                              type="button"
+                              title="Sửa tin nhắn (Admin)"
+                              onClick={() => {
+                                setEditingMsgId(msg.id)
+                                setEditingMsgText(msg.text)
+                              }}
+                              className="rounded p-1 text-ink-muted hover:text-primary"
+                            >
+                              <Edit3 size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              title="Xóa tin nhắn (Admin)"
+                              onClick={() => void handleDeleteMessage(msg)}
+                              className="rounded p-1 text-ink-muted hover:text-error"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </>
+                        )}
+                      </div>
+
+                      {repliedMsg && (
+                        <div className="mb-2 rounded-lg border-l-2 border-primary bg-canvas-card/70 px-2.5 py-1 text-xs text-ink-muted dark:bg-dark-elevated/70">
+                          <span className="font-semibold">{repliedMsg.senderName}: </span>
+                          <span className="line-clamp-1">
+                            {repliedMsg.text || repliedMsg.attachments[0]?.fileName || 'Attachment'}
+                          </span>
+                        </div>
+                      )}
+
+                      {editingMsgId === msg.id ? (
+                        <div className="space-y-2 min-w-[220px]">
+                          <textarea
+                            rows={2}
+                            value={editingMsgText}
+                            onChange={(e) => setEditingMsgText(e.target.value)}
+                            className="w-full rounded-lg border border-primary/50 bg-canvas px-2.5 py-1.5 text-sm text-ink outline-none dark:bg-dark dark:text-gray-100"
+                          />
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              disabled={savingMsgEdit}
+                              onClick={() => {
+                                setEditingMsgId(null)
+                                setEditingMsgText('')
+                              }}
+                              className="rounded-lg border border-hairline px-2 py-1 text-xs text-ink-muted hover:bg-canvas-card dark:border-gray-700"
+                            >
+                              Hủy
+                            </button>
+                            <button
+                              type="button"
+                              disabled={savingMsgEdit || !editingMsgText.trim()}
+                              onClick={() => void handleSaveMessageEdit(msg)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-primary px-2.5 py-1 text-xs font-medium text-white hover:bg-primary-hover disabled:opacity-50"
+                            >
+                              {savingMsgEdit ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />}
+                              <span>Lưu</span>
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        msg.text && (
+                          <p className="select-text whitespace-pre-wrap break-words text-sm leading-relaxed">
+                            {msg.text}
+                          </p>
+                        )
+                      )}
+
+                      {msg.attachments.length > 0 && (
+                        <div className={cn('space-y-2', msg.text && 'mt-2.5')}>
+                          {msg.attachments.map((att) => {
+                            const previewKind = isPreviewableAttachment(att)
+                            const dlProgress = downloadingIds[att.id]
+                            return (
+                              <div
+                                key={att.id}
+                                className="flex items-center justify-between gap-3 rounded-xl border border-hairline/80 bg-canvas/90 p-2.5 dark:border-gray-700 dark:bg-dark-elevated/90"
+                              >
+                                <div className="flex min-w-0 items-center gap-2.5">
+                                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                                    <FileIcon size={17} />
+                                  </span>
+                                  <div className="min-w-0">
+                                    <div className="truncate text-xs font-semibold text-ink dark:text-gray-100">
+                                      {att.fileName}
+                                    </div>
+                                    <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-ink-muted">
+                                      <span>{formatChatBytes(att.sizeBytes)}</span>
+                                      <span>·</span>
+                                      <span
+                                        className={cn(
+                                          'inline-flex items-center gap-1 rounded-full px-1.5 py-0.2 font-medium',
+                                          att.storageType === 'r2'
+                                            ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                                            : 'bg-sky-500/10 text-sky-700 dark:text-sky-400',
+                                        )}
+                                      >
+                                        <Cloud size={10} />
+                                        <span>
+                                          {att.storageType === 'r2'
+                                            ? 'Cloudflare R2'
+                                            : att.storageType === 'd1'
+                                              ? 'Cloudflare D1'
+                                              : 'Cloudflare'}
+                                        </span>
+                                      </span>
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div className="flex shrink-0 items-center gap-1">
+                                  {previewKind && (
+                                    <button
+                                      type="button"
+                                      disabled={dlProgress !== undefined}
+                                      onClick={() => void handlePreview(att)}
+                                      title="Preview"
+                                      className="rounded-lg border border-hairline px-2 py-1 text-xs font-medium text-ink-body transition hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:text-gray-300"
+                                    >
+                                      <Eye size={13} />
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    disabled={dlProgress !== undefined}
+                                    onClick={() => void handleDownload(att)}
+                                    title="Download"
+                                    className="inline-flex items-center gap-1 rounded-lg bg-primary/15 px-2.5 py-1 text-xs font-medium text-primary transition hover:bg-primary/25 disabled:opacity-60"
+                                  >
+                                    {dlProgress !== undefined ? (
+                                      <>
+                                        <Loader2 size={12} className="animate-spin" />
+                                        <span>{dlProgress}%</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Download size={13} />
+                                        <span className="hidden sm:inline">Tải</span>
+                                      </>
+                                    )}
+                                  </button>
+                                </div>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )
+              })
+            )}
+            <div ref={messageEndRef} />
+          </div>
+
+          {/* Composer & Staging Queue */}
+          <div className="shrink-0 border-t border-hairline/80 bg-canvas/70 p-3 sm:px-5 dark:border-gray-800 dark:bg-dark/70">
+            {replyTo && (
+              <div className="mb-2 flex items-center justify-between rounded-xl border border-primary/30 bg-primary/5 px-3 py-1.5 text-xs">
+                <div className="min-w-0 truncate text-ink-body dark:text-gray-300">
+                  Replying to <span className="font-semibold">{replyTo.senderName}</span>:{' '}
+                  {replyTo.text || replyTo.attachments[0]?.fileName || 'Attachment'}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setReplyTo(null)}
+                  className="ml-2 rounded p-0.5 text-ink-muted hover:text-ink"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            )}
+
+            {uploadQueue.length > 0 && (
+              <div className="mb-2.5 flex flex-wrap gap-2">
+                {uploadQueue.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex min-w-[210px] max-w-xs flex-1 flex-col gap-1 rounded-xl border border-hairline bg-canvas/90 p-2 dark:border-gray-700 dark:bg-dark-elevated"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-xs font-medium text-ink dark:text-gray-100">
+                        {item.file.name}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={item.status === 'uploading'}
+                        onClick={() =>
+                          setUploadQueue((prev) => prev.filter((q) => q.id !== item.id))
+                        }
+                        className="rounded p-0.5 text-ink-muted hover:text-error disabled:opacity-40"
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-ink-muted">
+                      <span>{formatChatBytes(item.file.size)}</span>
+                      <span className="font-medium text-primary">
+                        {item.target === 'r2' ? 'Cloudflare R2' : 'Cloudflare D1'} ·{' '}
+                        {item.status === 'uploading'
+                          ? `${item.progress}%`
+                          : item.status === 'done'
+                            ? 'Ready'
+                            : item.status === 'error'
+                              ? 'Failed'
+                              : 'Queued'}
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-canvas-strong dark:bg-dark">
+                      <div
+                        className={cn(
+                          'h-full transition-all duration-200',
+                          item.status === 'error' ? 'bg-error' : 'bg-primary',
+                        )}
+                        style={{
+                          width: `${item.status === 'staged' ? 0 : item.progress}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="flex items-end gap-2">
+              <button
+                type="button"
+                disabled={!activeRoom || sending || !canUploadFiles}
+                onClick={() => fileInputRef.current?.click()}
+                title={
+                  canUploadFiles
+                    ? 'Attach files'
+                    : 'Bạn chưa được Admin cấp quyền upload tài liệu.'
+                }
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-hairline bg-canvas/90 text-ink-body transition hover:border-primary/50 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:bg-dark dark:text-gray-300"
+              >
+                <Paperclip size={17} />
+              </button>
+
+              <textarea
+                rows={1}
+                value={draftText}
+                disabled={!activeRoom}
+                onChange={(e) => setDraftText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault()
+                    void handleSend()
+                  }
+                }}
+                placeholder={
+                  activeRoom
+                    ? 'Nhập tin nhắn, kéo thả file hoặc Ctrl+V để dán ảnh...'
+                    : 'Chọn phòng chat để bắt đầu...'
+                }
+                className="max-h-32 min-h-[40px] flex-1 resize-none rounded-xl border border-hairline bg-canvas/90 px-3.5 py-2.5 text-sm text-ink outline-none transition focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+              />
+
+              <button
+                type="button"
+                disabled={
+                  !activeRoom ||
+                  sending ||
+                  (!draftText.trim() && uploadQueue.length === 0)
+                }
+                onClick={() => void handleSend()}
+                className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-primary px-4 text-sm font-medium text-white shadow-sm transition hover:bg-primary-hover active:scale-95 disabled:opacity-50"
+              >
+                {sending ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
+                <span className="hidden sm:inline">Send</span>
+              </button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      {isAdmin && (
+        <NewChatModal
+          open={newChatOpen}
+          currentUid={user?.uid ?? ''}
+          onClose={() => setNewChatOpen(false)}
+          onCreate={handleCreateRoom}
+        />
+      )}
+
+      {/* Admin Room & Member Management Modal */}
+      {isAdmin && manageRoomOpen && activeRoom && activeRoom.type !== 'quick_drop' && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm animate-fade-in"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !roomActionBusy) setManageRoomOpen(false)
+          }}
+        >
+          <div className="flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-hairline bg-canvas shadow-2xl dark:border-gray-800 dark:bg-dark-elevated animate-scale-in">
+            <div className="flex items-center justify-between border-b border-hairline px-5 py-3.5 dark:border-gray-800">
+              <div className="flex items-center gap-2">
+                <Settings size={18} className="text-primary" />
+                <h2 className="font-serif text-xl text-ink dark:text-gray-100">
+                  Quản lý phòng chat (Admin)
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setManageRoomOpen(false)}
+                className="rounded-lg p-1.5 text-ink-muted hover:bg-canvas-card dark:hover:bg-dark"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
+              {/* Rename Room */}
+              <form onSubmit={(e) => void handleRenameActiveRoom(e)} className="space-y-2">
+                <label className="block text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                  Tên phòng
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={manageRoomName}
+                    onChange={(e) => setManageRoomName(e.target.value)}
+                    className="flex-1 rounded-xl border border-hairline bg-canvas-soft px-3 py-2 text-sm text-ink outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                  />
+                  <button
+                    type="submit"
+                    disabled={roomActionBusy || !manageRoomName.trim()}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-semibold text-white hover:bg-primary-hover disabled:opacity-50"
+                  >
+                    <Save size={14} />
+                    <span>Đổi tên</span>
+                  </button>
+                </div>
+              </form>
+
+              {/* Current Members */}
+              <div className="space-y-2 border-t border-hairline pt-4 dark:border-gray-800">
+                <div className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                  Thành viên hiện tại ({activeRoom.members.length})
+                </div>
+                <div className="max-h-40 space-y-1.5 overflow-y-auto pr-1">
+                  {activeRoom.members.map((m) => (
+                    <div
+                      key={m.uid}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-hairline/70 bg-canvas-soft/70 px-3 py-2 text-xs dark:border-gray-800 dark:bg-dark/60"
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate font-semibold text-ink dark:text-gray-100">
+                          {m.displayName || m.email || m.uid}
+                        </div>
+                        {m.email && (
+                          <div className="truncate text-[11px] text-ink-muted">{m.email}</div>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={roomActionBusy}
+                        onClick={() => void handleRemoveMember(m.uid)}
+                        title="Xóa khỏi phòng"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-error/30 bg-error/10 px-2 py-1 text-[11px] font-medium text-error hover:bg-error/20 disabled:opacity-50"
+                      >
+                        <UserMinus size={12} />
+                        <span>Xóa</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Add Members */}
+              <div className="space-y-2 border-t border-hairline pt-4 dark:border-gray-800">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                    Thêm thành viên vào phòng
+                  </span>
+                  <button
+                    type="button"
+                    disabled={roomActionBusy || selectedAddUids.size === 0}
+                    onClick={() => void handleAddSelectedMembers()}
+                    className="inline-flex items-center gap-1 rounded-lg bg-accent-teal px-2.5 py-1 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50"
+                  >
+                    <UserPlus size={12} />
+                    <span>Thêm ({selectedAddUids.size})</span>
+                  </button>
+                </div>
+
+                {(() => {
+                  const memberIds = new Set(activeRoom.members.map((m) => m.uid))
+                  const addable = approvedUsers.filter((u) => !memberIds.has(u.uid))
+                  if (addable.length === 0) {
+                    return (
+                      <p className="text-xs text-ink-muted">
+                        Tất cả thành viên đã duyệt đều đang ở trong phòng này.
+                      </p>
+                    )
+                  }
+                  return (
+                    <div className="max-h-40 space-y-1.5 overflow-y-auto pr-1">
+                      {addable.map((u) => {
+                        const checked = selectedAddUids.has(u.uid)
+                        return (
+                          <button
+                            key={u.uid}
+                            type="button"
+                            onClick={() =>
+                              setSelectedAddUids((prev) => {
+                                const next = new Set(prev)
+                                if (next.has(u.uid)) next.delete(u.uid)
+                                else next.add(u.uid)
+                                return next
+                              })
+                            }
+                            className={cn(
+                              'flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left text-xs transition',
+                              checked
+                                ? 'border-primary bg-primary/10'
+                                : 'border-hairline/70 bg-canvas-soft/60 hover:border-primary/40 dark:border-gray-800 dark:bg-dark/60',
+                            )}
+                          >
+                            <div className="min-w-0">
+                              <div className="truncate font-medium text-ink dark:text-gray-100">
+                                {u.displayName}
+                              </div>
+                              <div className="truncate text-[11px] text-ink-muted">{u.email}</div>
+                            </div>
+                            <div
+                              className={cn(
+                                'flex h-4 w-4 shrink-0 items-center justify-center rounded-full border',
+                                checked
+                                  ? 'border-primary bg-primary text-white'
+                                  : 'border-hairline dark:border-gray-700',
+                              )}
+                            >
+                              {checked && <Check size={10} />}
+                            </div>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )
+                })()}
+              </div>
+
+              {/* Danger Zone */}
+              <div className="flex items-center justify-between border-t border-hairline pt-4 dark:border-gray-800">
+                <span className="text-xs text-ink-muted">Xóa vĩnh viễn phòng và lịch sử tin nhắn</span>
+                <button
+                  type="button"
+                  disabled={roomActionBusy}
+                  onClick={() => void handleDeleteActiveRoom()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-error/40 bg-error/10 px-3 py-2 text-xs font-semibold text-error hover:bg-error/20 disabled:opacity-50"
+                >
+                  <Trash2 size={13} />
+                  <span>Xóa phòng chat</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <AttachmentPreviewModal
+        attachment={previewState.attachment}
+        previewUrl={previewState.url}
+        kind={previewState.kind}
+        onClose={() => setPreviewState({ attachment: null, url: null, kind: null })}
+        onDownload={(att) => void handleDownload(att)}
+      />
+    </div>
+  )
+}
+
+function formatTime(epochMs: number): string {
+  try {
+    return new Date(epochMs).toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+  } catch {
+    return ''
+  }
+}

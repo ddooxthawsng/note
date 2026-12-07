@@ -21,8 +21,6 @@ import {
   Scissors,
   Copy,
   Clipboard,
-  Mic,
-  MicOff,
   Sparkles,
   Wand2,
   Loader2,
@@ -31,12 +29,13 @@ import {
   ListChecks,
   Paperclip,
   ClipboardCopy,
+  Bot,
+  Send,
 } from 'lucide-react'
 import { cn } from '@/shared/utils/cn'
 import toast from 'react-hot-toast'
 import { useUiStore } from '@/shared/store/uiStore'
-import { useSpeechToText } from '@/shared/hooks/useSpeechToText'
-import { askGeminiToFormat, askGeminiToSummarize } from '@/shared/utils/ai'
+import { askAiCustomNote, askGeminiToFormat, askGeminiToSummarize } from '@/shared/utils/ai'
 import { CopyBlockNode, TelegramMediaNode } from '@/tools/notes/components/Editor/EditorNodes'
 import type { NoteAttachment } from '@/tools/notes/types/note'
 
@@ -193,11 +192,12 @@ export default function TiptapEditor({
   onUploadFiles,
   uploading = false,
 }: Props) {
-  const showMicControls = useUiStore((s) => s.showMicControls)
   const [searchOpen, setSearchOpen] = useState(false)
   const [findText, setFindText] = useState('')
   const [replaceText, setReplaceText] = useState('')
   const [aiLoading, setAiLoading] = useState(false)
+  const [aiPromptOpen, setAiPromptOpen] = useState(false)
+  const [aiPromptText, setAiPromptText] = useState('')
   const fileInput = useRef<HTMLInputElement>(null)
   const uploadFiles = useRef(onUploadFiles)
   uploadFiles.current = onUploadFiles
@@ -264,26 +264,16 @@ export default function TiptapEditor({
       type: 'telegramMedia',
       attrs: {
         attachmentId: att.id,
-        fileName: att.manifest.fileName,
-        mimeType: att.manifest.mimeType,
-        size: att.manifest.size,
-        manifestJson: JSON.stringify(att.manifest),
+        fileKey: att.fileKey ?? '',
+        fileName: att.fileName || att.manifest?.fileName || 'attachment',
+        mimeType: att.mimeType || att.manifest?.mimeType || 'application/octet-stream',
+        size: att.size ?? att.manifest?.size ?? 0,
+        manifestJson: JSON.stringify({ fileKey: att.fileKey ?? '', url: att.url ?? '' }),
       },
     }))
     const targetPos = typeof pos === 'number' ? Math.min(pos, editor.state.doc.content.size) : editor.state.selection.from
     editor.chain().focus().insertContentAt(targetPos, nodes).run()
   }
-
-  // Speech to Text
-  const {
-    isListening,
-    toggleListening,
-    isSupported: speechSupported,
-  } = useSpeechToText((transcript) => {
-    if (editor) {
-      editor.chain().focus().insertContent(transcript).run()
-    }
-  })
 
   useEffect(() => {
     if (!getHtmlRef) return
@@ -524,16 +514,25 @@ export default function TiptapEditor({
 
   async function handleAiAssist(action: 'format' | 'summarize') {
     if (!editor || !editable) return
+    const { from, to } = editor.state.selection
+    const hasSelection = from !== to
+    const contentToProcess = hasSelection
+      ? editor.state.doc.textBetween(from, to, ' ')
+      : editor.getHTML()
+    const plain = editor.state.doc.textBetween(
+      hasSelection ? from : 0,
+      hasSelection ? to : editor.state.doc.content.size,
+      ' ',
+    ).trim()
+    if (!plain) {
+      toast.error('Ghi chú đang trống. Hãy nhập nội dung hoặc dùng "Hỏi AI" để tạo mới.')
+      return
+    }
+
     setAiLoading(true)
     setEditorMenuCoords(null)
     const toastId = toast.loading('AI is processing your request...')
     try {
-      const { from, to } = editor.state.selection
-      const hasSelection = from !== to
-      const contentToProcess = hasSelection
-        ? editor.state.doc.textBetween(from, to, ' ')
-        : editor.getHTML()
-
       let result = ''
       if (action === 'format') {
         result = await askGeminiToFormat(contentToProcess)
@@ -549,6 +548,43 @@ export default function TiptapEditor({
         to: hasSelection ? to : undefined,
       })
       toast.success('AI generation complete. Review changes to apply.', { id: toastId })
+    } catch (err) {
+      toast.error((err as Error).message, { id: toastId })
+    } finally {
+      setAiLoading(false)
+    }
+  }
+
+  async function handleAiCustomPrompt(e?: React.FormEvent) {
+    if (e) e.preventDefault()
+    if (!editor || !editable) return
+    const instruction = aiPromptText.trim()
+    if (!instruction) {
+      toast.error('Nhập yêu cầu cho AI (VD: Viết tiếp, Dịch sang tiếng Anh, Tạo checklist...)')
+      return
+    }
+    setAiLoading(true)
+    setEditorMenuCoords(null)
+    const toastId = toast.loading('AI đang xử lý ghi chú...')
+    try {
+      const { from, to } = editor.state.selection
+      const hasSelection = from !== to
+      const contentToProcess = hasSelection
+        ? editor.state.doc.textBetween(from, to, ' ')
+        : editor.getHTML()
+      const plainFull = editor.getText().trim()
+      const result = await askAiCustomNote(instruction, plainFull || hasSelection ? contentToProcess : '')
+
+      setComparisonData({
+        oldText: plainFull || hasSelection ? contentToProcess : '(Ghi chú trống)',
+        newText: result,
+        isSelectionOnly: hasSelection,
+        from: hasSelection ? from : undefined,
+        to: hasSelection ? to : undefined,
+      })
+      setAiPromptOpen(false)
+      setAiPromptText('')
+      toast.success('AI hoàn tất. Kiểm tra và nhấn Apply để áp dụng.', { id: toastId })
     } catch (err) {
       toast.error((err as Error).message, { id: toastId })
     } finally {
@@ -763,17 +799,8 @@ export default function TiptapEditor({
               <Search size={18} />
             </ToolbarButton>
 
-            {/* AI and Speech features */}
+            {/* AI features */}
             <span className="mx-1 h-5 w-px bg-hairline dark:bg-gray-850" />
-            {showMicControls && speechSupported && (
-              <ToolbarButton
-                label="Talk to Text"
-                active={isListening}
-                onClick={toggleListening}
-              >
-                {isListening ? <MicOff size={18} className="text-error animate-pulse" /> : <Mic size={18} />}
-              </ToolbarButton>
-            )}
             <ToolbarButton
               label="AI Assist (Clean & Format)"
               active={aiLoading}
@@ -787,6 +814,13 @@ export default function TiptapEditor({
               onClick={() => handleAiAssist('summarize')}
             >
               <Wand2 size={18} className="text-accent-teal" />
+            </ToolbarButton>
+            <ToolbarButton
+              label="Hỏi AI viết / sửa ghi chú"
+              active={aiPromptOpen}
+              onClick={() => setAiPromptOpen((prev) => !prev)}
+            >
+              <Bot size={18} className="text-primary" />
             </ToolbarButton>
 
             {/* AI History Dropdown */}
@@ -850,6 +884,40 @@ export default function TiptapEditor({
               </div>
             )}
           </div>
+
+          {/* Inline AI Custom Prompt Panel */}
+          {aiPromptOpen && (
+            <form
+              onSubmit={(e) => void handleAiCustomPrompt(e)}
+              className="flex flex-wrap items-center gap-2 border-t border-hairline py-2 animate-slide-down dark:border-gray-800"
+            >
+              <Bot size={16} className="shrink-0 text-primary" />
+              <input
+                type="text"
+                autoFocus
+                value={aiPromptText}
+                disabled={aiLoading}
+                onChange={(e) => setAiPromptText(e.target.value)}
+                placeholder="Hỏi AI (VD: Viết tiếp, Dịch tiếng Anh, Tạo checklist công việc...)"
+                className="min-w-[200px] flex-1 rounded-md border border-hairline bg-canvas px-2.5 py-1.5 text-sm outline-none focus:border-primary dark:border-gray-800 dark:bg-dark-elevated dark:text-gray-100"
+              />
+              <button
+                type="submit"
+                disabled={aiLoading || !aiPromptText.trim()}
+                className="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-primary-hover disabled:opacity-50"
+              >
+                {aiLoading ? <Loader2 size={12} className="animate-spin" /> : <Send size={12} />}
+                <span>Chạy AI</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setAiPromptOpen(false)}
+                className="rounded-md p-1 text-ink-muted hover:bg-canvas-card hover:text-ink dark:hover:bg-dark-elevated"
+              >
+                <X size={14} />
+              </button>
+            </form>
+          )}
 
           {/* Find & Replace Panel */}
           {searchOpen && (

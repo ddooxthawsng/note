@@ -1,3 +1,5 @@
+import type { UserPermissions } from '@/shared/utils/permissions'
+
 export interface AppUser {
   uid: string
   email: string | null
@@ -5,7 +7,10 @@ export interface AppUser {
   photoURL: string | null
   role?: 'admin' | 'user'
   status?: 'pending' | 'approved' | 'rejected'
+  canUpload?: boolean
+  permissions?: UserPermissions
   geminiApiKey?: string | null
+  mustChangePassword?: boolean
 }
 
 export interface UserProfile {

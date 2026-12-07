@@ -1,11 +1,17 @@
 import { useEffect } from 'react'
-import { Routes, Route, Navigate, useParams } from 'react-router-dom'
+import { Routes, Route, Navigate, Link, useParams } from 'react-router-dom'
+import { ArrowLeft, ShieldAlert } from 'lucide-react'
 import { useAuthInit, useAuth } from '@/shared/hooks/useAuth'
 import { useNetworkStore } from '@/shared/store/networkStore'
+import {
+  FEATURE_PERMISSION_META,
+  hasFeaturePermission,
+  type FeaturePermissionKey,
+} from '@/shared/utils/permissions'
 import ProtectedRoute from '@/shared/components/ProtectedRoute'
 import AppLayout from '@/app/layout/AppLayout'
 import ToolsDashboardPage from '@/app/pages/ToolsDashboardPage'
-import FirebaseMonitorPage from '@/app/pages/FirebaseMonitorPage'
+import CloudflareMonitorPage from '@/app/pages/CloudflareMonitorPage'
 import SettingsPage from '@/app/pages/SettingsPage'
 import UserManagementPage from '@/app/pages/UserManagementPage'
 import DownloadAppPage from '@/app/pages/DownloadAppPage'
@@ -18,13 +24,55 @@ import FavoritesPage from '@/tools/notes/pages/FavoritesPage'
 import TrashPage from '@/tools/notes/pages/TrashPage'
 import ShareNotePage from '@/tools/notes/pages/ShareNotePage'
 import TasksPage from '@/tools/notes/tasks/pages/TasksPage'
-import TelegramToolPage from '@/tools/telegram/TelegramToolPage'
+import StorageToolPage from '@/tools/storage/StorageToolPage'
+import SkillsToolPage from '@/tools/skills/SkillsToolPage'
+import ChatToolPage from '@/tools/chat/ChatToolPage'
+import TrendingToolPage from '@/tools/trending/TrendingToolPage'
+import AiChatToolPage from '@/tools/ai/AiChatToolPage'
+import DocumentToMarkdownPage from '@/tools/markdown/DocumentToMarkdownPage'
 
 /** Redirect already-authenticated users away from auth pages. */
 function PublicOnly({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth()
   if (loading) return null
   return user ? <Navigate to="/" replace /> : <>{children}</>
+}
+
+function FeatureGuard({
+  feature,
+  children,
+}: {
+  feature: FeaturePermissionKey
+  children: React.ReactNode
+}) {
+  const { user, loading } = useAuth()
+  if (loading) return null
+  if (!hasFeaturePermission(user, feature)) {
+    const meta = FEATURE_PERMISSION_META.find((item) => item.key === feature)
+    return (
+      <div className="flex flex-1 items-center justify-center p-6">
+        <div className="w-full max-w-md rounded-2xl border border-hairline bg-canvas-card p-6 text-center shadow-sm dark:border-gray-800 dark:bg-dark-elevated">
+          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400">
+            <ShieldAlert size={24} />
+          </div>
+          <h2 className="font-serif text-xl font-medium text-ink dark:text-gray-100">
+            Bạn chưa được Admin cấp quyền sử dụng chức năng này
+          </h2>
+          <p className="mt-2 text-sm text-ink-muted">
+            Chức năng <strong>{meta?.label ?? feature}</strong> hiện đang bị khóa đối với tài khoản của bạn. Vui lòng liên hệ Admin để được cấp quyền.
+          </p>
+          <Link
+            to="/"
+            className="mt-5 inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-medium text-white transition hover:bg-primary-hover"
+          >
+            <ArrowLeft size={16} />
+            Quay lại Dashboard
+          </Link>
+        </div>
+      </div>
+    )
+  }
+  return <>{children}</>
 }
 
 function LegacyFolderRedirect() {
@@ -55,14 +103,69 @@ export default function App() {
         }
       >
         <Route path="/" element={<ToolsDashboardPage />} />
-        <Route path="/tools/notes" element={<NotesToolLayout />}>
+        <Route
+          path="/tools/notes"
+          element={
+            <FeatureGuard feature="notes">
+              <NotesToolLayout />
+            </FeatureGuard>
+          }
+        >
           <Route index element={<NotesPage />} />
           <Route path="folder/:folderId" element={<NotesPage />} />
           <Route path="favorites" element={<FavoritesPage />} />
           <Route path="tasks" element={<TasksPage />} />
           <Route path="trash" element={<TrashPage />} />
         </Route>
-        <Route path="/tools/telegram" element={<TelegramToolPage />} />
+        <Route
+          path="/tools/storage"
+          element={
+            <FeatureGuard feature="storage">
+              <StorageToolPage />
+            </FeatureGuard>
+          }
+        />
+        <Route path="/tools/telegram" element={<Navigate to="/tools/storage" replace />} />
+        <Route
+          path="/tools/skills"
+          element={
+            <FeatureGuard feature="skills">
+              <SkillsToolPage />
+            </FeatureGuard>
+          }
+        />
+        <Route
+          path="/tools/chat"
+          element={
+            <FeatureGuard feature="chat">
+              <ChatToolPage />
+            </FeatureGuard>
+          }
+        />
+        <Route
+          path="/tools/ai"
+          element={
+            <FeatureGuard feature="ai">
+              <AiChatToolPage />
+            </FeatureGuard>
+          }
+        />
+        <Route
+          path="/tools/markdown"
+          element={
+            <FeatureGuard feature="docToMarkdown">
+              <DocumentToMarkdownPage />
+            </FeatureGuard>
+          }
+        />
+        <Route
+          path="/tools/trending"
+          element={
+            <FeatureGuard feature="githubTrending">
+              <TrendingToolPage />
+            </FeatureGuard>
+          }
+        />
         <Route path="/tools/tasks" element={<Navigate to="/tools/notes/tasks" replace />} />
         <Route path="/folder/:folderId" element={<LegacyFolderRedirect />} />
         <Route path="/favorites" element={<Navigate to="/tools/notes/favorites" replace />} />
@@ -75,9 +178,10 @@ export default function App() {
           element={user?.role === 'admin' ? <UserManagementPage /> : <Navigate to="/" replace />}
         />
         <Route
-          path="/admin/firebase"
-          element={user?.role === 'admin' ? <FirebaseMonitorPage /> : <Navigate to="/" replace />}
+          path="/admin/cloudflare"
+          element={user?.role === 'admin' ? <CloudflareMonitorPage /> : <Navigate to="/" replace />}
         />
+        <Route path="/admin/firebase" element={<Navigate to="/admin/cloudflare" replace />} />
       </Route>
 
       <Route path="*" element={<Navigate to="/" replace />} />

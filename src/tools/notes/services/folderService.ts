@@ -1,115 +1,92 @@
+import { apiRequest, getAuthToken } from '@/shared/lib/apiClient'
 import {
-  collection,
-  doc,
-  setDoc,
-  deleteDoc,
-  getDocs,
-  getDocsFromCache,
-  updateDoc,
-  query,
-  where,
-  onSnapshot,
-  serverTimestamp,
-  writeBatch,
-  Timestamp,
-  type DocumentData,
-  type QueryDocumentSnapshot,
-} from 'firebase/firestore'
-import { db } from '@/shared/lib/firebase'
-import { commitFirestoreWrite, isOfflineLikeError } from '@/shared/lib/offlineWrite'
-import { useNetworkStore } from '@/shared/store/networkStore'
+  enqueueOp,
+  getFreshSnapshot,
+  getSnapshot,
+  isOfflineLikeError,
+  notifyDataChanged,
+  onDataChanged,
+  setSnapshot,
+} from '@/shared/lib/localCache'
 import { normalizeEmail, normalizeSharePayload, sortFoldersList } from '@/tools/notes/utils/noteCore'
-import type { Folder, FolderDoc } from '@/tools/notes/types/folder'
+import type { Folder } from '@/tools/notes/types/folder'
 import type { SharePermission } from '@/tools/notes/types/note'
 
-const COLLECTION = 'folders'
+const POLL_INTERVAL_MS = 180_000
+const VISIBILITY_COOLDOWN_MS = 30_000
+let activeUserId: string | null = null
 
-function requireDb() {
-  if (!db) throw new Error('Firebase not configured. Fill .env.local first.')
-  return db
-}
-
-function toMillis(t: unknown): number | null {
-  return t instanceof Timestamp ? t.toMillis() : null
-}
-
-function fromSnapshot(snap: QueryDocumentSnapshot<DocumentData>): Folder {
-  const d = snap.data({ serverTimestamps: 'estimate' }) as FolderDoc
-  return {
-    id: snap.id,
-    userId: d.userId,
-    ownerEmail: d.ownerEmail ?? null,
-    name: d.name ?? '',
-    parentId: d.parentId ?? null,
-    order: d.order ?? null,
-    sharedWith: d.sharedWith ?? [],
-    sharedPermissions: d.sharedPermissions ?? {},
-    createdAt: toMillis(d.createdAt),
-  }
-}
-
-function sortFolders(list: Folder[]) {
-  return sortFoldersList(list)
+function foldersCacheKey(userId: string): string {
+  return `folders:${userId}`
 }
 
 /** Live subscription to a user's own folders + folders shared with them. */
 export function subscribeToFolders(
   userId: string,
-  userEmail: string | null | undefined,
+  _userEmail: string | null | undefined,
   cb: (folders: Folder[]) => void,
   onError?: (err: Error) => void,
-) {
-  const database = requireDb()
-  let ownFolders: Folder[] = []
-  let sharedFolders: Folder[] = []
+): () => void {
+  activeUserId = userId
+  let stopped = false
+  let lastFetchedAt = 0
+  const cacheKey = foldersCacheKey(userId)
 
-  const emit = () => {
-    const merged = new Map<string, Folder>()
-    for (const f of ownFolders) merged.set(f.id, f)
-    for (const f of sharedFolders) merged.set(f.id, f)
-    cb(sortFolders(Array.from(merged.values())))
-  }
-
-  const ownQuery = query(collection(database, COLLECTION), where('userId', '==', userId))
-  const unsubOwn = onSnapshot(
-    ownQuery,
-    { includeMetadataChanges: true },
-    (snap) => {
-      useNetworkStore.getState().setSourcePendingWrites('folders:own', snap.metadata.hasPendingWrites)
-      ownFolders = snap.docs.map(fromSnapshot)
-      emit()
-    },
-    (err) => onError?.(err),
-  )
-
-  const normalizedEmail = userEmail?.trim().toLowerCase()
-  if (!normalizedEmail) {
-    return () => {
-      unsubOwn()
-      useNetworkStore.getState().setSourcePendingWrites('folders:own', false)
+  const refresh = async (force = false) => {
+    if (stopped || !getAuthToken()) return
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return
+    if (!force && lastFetchedAt > 0 && Date.now() - lastFetchedAt < 5_000) return
+    try {
+      const res = await apiRequest<{ folders: Folder[] }>('/api/folders')
+      if (stopped) return
+      lastFetchedAt = Date.now()
+      const sorted = sortFoldersList(res.folders ?? [])
+      void setSnapshot(cacheKey, sorted)
+      cb(sorted)
+    } catch (err) {
+      if (stopped || isOfflineLikeError(err)) return
+      onError?.(err as Error)
     }
   }
 
-  const sharedQuery = query(
-    collection(database, COLLECTION),
-    where('sharedWith', 'array-contains', normalizedEmail),
-  )
-  const unsubShared = onSnapshot(
-    sharedQuery,
-    { includeMetadataChanges: true },
-    (snap) => {
-      useNetworkStore.getState().setSourcePendingWrites('folders:shared', snap.metadata.hasPendingWrites)
-      sharedFolders = snap.docs.map(fromSnapshot)
-      emit()
-    },
-    (err) => onError?.(err),
-  )
+  void getFreshSnapshot<Folder[]>(cacheKey, 20_000).then(async (fresh) => {
+    if (stopped) return
+    if (fresh) {
+      lastFetchedAt = Date.now()
+      cb(sortFoldersList(fresh))
+      return
+    }
+    const cached = await getSnapshot<Folder[]>(cacheKey)
+    if (!stopped && cached) cb(sortFoldersList(cached))
+    void refresh(true)
+  })
+
+  const unsubEvent = onDataChanged('folders', () => void refresh(true))
+  const handleVisibility = () => {
+    if (
+      typeof document !== 'undefined' &&
+      document.visibilityState === 'visible' &&
+      Date.now() - lastFetchedAt >= VISIBILITY_COOLDOWN_MS
+    ) {
+      void refresh()
+    }
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibility)
+  }
+  const timer = setInterval(() => {
+    if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+      void refresh()
+    }
+  }, POLL_INTERVAL_MS)
 
   return () => {
-    unsubOwn()
-    unsubShared()
-    useNetworkStore.getState().setSourcePendingWrites('folders:own', false)
-    useNetworkStore.getState().setSourcePendingWrites('folders:shared', false)
+    stopped = true
+    unsubEvent()
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', handleVisibility)
+    }
+    clearInterval(timer)
   }
 }
 
@@ -118,41 +95,103 @@ export async function createFolder(
   name: string,
   parentId: string | null = null,
   ownerEmail: string | null = null,
-) {
-  const database = requireDb()
-  const payload = {
-    userId,
-    ownerEmail: ownerEmail ? normalizeEmail(ownerEmail) || null : null,
+): Promise<Folder> {
+  activeUserId = userId
+  const id = crypto.randomUUID()
+  const now = Date.now()
+  const cleanEmail = ownerEmail ? normalizeEmail(ownerEmail) || null : null
+  const body = {
+    id,
     name,
     parentId,
-    order: Date.now(),
+    order: now,
+    ownerEmail: cleanEmail,
     sharedWith: [] as string[],
     sharedPermissions: {} as Record<string, SharePermission>,
-    createdAt: serverTimestamp(),
   }
-  const ref = doc(collection(database, COLLECTION))
-  await commitFirestoreWrite(setDoc(ref, payload))
-  return {
-    id: ref.id,
+  const optimistic: Folder = {
+    id,
     userId,
-    ownerEmail: payload.ownerEmail,
+    ownerEmail: cleanEmail,
     name,
     parentId,
-    order: payload.order,
+    order: now,
     sharedWith: [],
     sharedPermissions: {},
-    createdAt: Date.now(),
+    createdAt: now,
+  }
+
+  const cacheKey = foldersCacheKey(userId)
+  const cached = (await getSnapshot<Folder[]>(cacheKey)) ?? []
+  await setSnapshot(cacheKey, sortFoldersList([...cached, optimistic]))
+  notifyDataChanged('folders')
+
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    await enqueueOp({ channel: 'folders', method: 'POST', path: '/api/folders', body, tempId: id })
+    return optimistic
+  }
+
+  try {
+    const res = await apiRequest<{ folder?: Folder | null }>('/api/folders', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    })
+    const created = res.folder ?? optimistic
+    const current = (await getSnapshot<Folder[]>(cacheKey)) ?? []
+    await setSnapshot(
+      cacheKey,
+      sortFoldersList(current.map((f) => (f.id === id ? created : f))),
+    )
+    notifyDataChanged('folders')
+    return created
+  } catch (err) {
+    if (isOfflineLikeError(err)) {
+      await enqueueOp({ channel: 'folders', method: 'POST', path: '/api/folders', body, tempId: id })
+      return optimistic
+    }
+    throw err
   }
 }
 
-export async function updateFolderPosition(folderId: string, parentId: string | null, order: number) {
-  const database = requireDb()
-  await commitFirestoreWrite(updateDoc(doc(database, COLLECTION, folderId), { parentId, order }))
+async function patchFolder(folderId: string, patch: Record<string, unknown>, alsoNotifyNotes = false): Promise<void> {
+  if (activeUserId) {
+    const cacheKey = foldersCacheKey(activeUserId)
+    const list = (await getSnapshot<Folder[]>(cacheKey)) ?? []
+    await setSnapshot(
+      cacheKey,
+      sortFoldersList(list.map((f) => (f.id === folderId ? { ...f, ...patch } : f))),
+    )
+    notifyDataChanged('folders')
+  }
+
+  const path = `/api/folders/${encodeURIComponent(folderId)}`
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    await enqueueOp({ channel: 'folders', method: 'PATCH', path, body: patch })
+    return
+  }
+
+  try {
+    await apiRequest(path, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    })
+    notifyDataChanged('folders')
+    if (alsoNotifyNotes) notifyDataChanged('notes')
+  } catch (err) {
+    if (isOfflineLikeError(err)) {
+      await enqueueOp({ channel: 'folders', method: 'PATCH', path, body: patch })
+      return
+    }
+    throw err
+  }
 }
 
-export async function updateFolder(folderId: string, name: string) {
-  const database = requireDb()
-  await commitFirestoreWrite(updateDoc(doc(database, COLLECTION, folderId), { name }))
+export async function updateFolderPosition(folderId: string, parentId: string | null, order: number): Promise<void> {
+  await patchFolder(folderId, { parentId, order })
+}
+
+export async function updateFolder(folderId: string, name: string): Promise<void> {
+  await patchFolder(folderId, { name })
 }
 
 /** Update folder collaborators + permissions and sync onto owner's notes inside that folder. */
@@ -162,8 +201,8 @@ export async function updateFolderShare(
   sharedWith: string[],
   sharedPermissions: Record<string, SharePermission>,
   ownerEmail?: string | null,
-) {
-  const database = requireDb()
+): Promise<void> {
+  activeUserId = ownerUid
   const normalized = normalizeSharePayload(sharedWith, sharedPermissions, ownerEmail)
   const folderPatch: Record<string, unknown> = {
     sharedWith: normalized.sharedWith,
@@ -172,41 +211,34 @@ export async function updateFolderShare(
   if (ownerEmail !== undefined) {
     folderPatch.ownerEmail = ownerEmail ? normalizeEmail(ownerEmail) || null : null
   }
-  await commitFirestoreWrite(updateDoc(doc(database, COLLECTION, folderId), folderPatch))
-
-  // Sync sharedWith & sharedPermissions on notes inside this folder owned by folder owner
-  const notesQuery = query(
-    collection(database, 'notes'),
-    where('folderId', '==', folderId),
-    where('userId', '==', ownerUid),
-  )
-  let notesSnap = null
-  if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    notesSnap = await getDocsFromCache(notesQuery).catch(() => null)
-  } else {
-    try {
-      notesSnap = await getDocs(notesQuery)
-    } catch (err) {
-      if (isOfflineLikeError(err)) {
-        notesSnap = await getDocsFromCache(notesQuery).catch(() => null)
-      } else {
-        throw err
-      }
-    }
-  }
-  if (notesSnap && !notesSnap.empty) {
-    const batch = writeBatch(database)
-    notesSnap.docs.forEach((d) => {
-      batch.update(d.ref, {
-        sharedWith: normalized.sharedWith,
-        sharedPermissions: normalized.sharedPermissions,
-      })
-    })
-    await commitFirestoreWrite(batch.commit())
-  }
+  await patchFolder(folderId, folderPatch, true)
 }
 
-export async function deleteFolder(folderId: string) {
-  const database = requireDb()
-  await commitFirestoreWrite(deleteDoc(doc(database, COLLECTION, folderId)))
+export async function deleteFolder(folderId: string): Promise<void> {
+  if (activeUserId) {
+    const cacheKey = foldersCacheKey(activeUserId)
+    const list = (await getSnapshot<Folder[]>(cacheKey)) ?? []
+    await setSnapshot(
+      cacheKey,
+      list.filter((f) => f.id !== folderId),
+    )
+    notifyDataChanged('folders')
+  }
+
+  const path = `/api/folders/${encodeURIComponent(folderId)}`
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    await enqueueOp({ channel: 'folders', method: 'DELETE', path })
+    return
+  }
+
+  try {
+    await apiRequest(path, { method: 'DELETE' })
+    notifyDataChanged('folders')
+  } catch (err) {
+    if (isOfflineLikeError(err)) {
+      await enqueueOp({ channel: 'folders', method: 'DELETE', path })
+      return
+    }
+    throw err
+  }
 }

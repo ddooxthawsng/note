@@ -10,8 +10,8 @@ export default function DownloadAppPage() {
   }
 
   return (
-    <div className="w-full flex-1 overflow-y-auto p-4 sm:p-6 animate-fade-in-up">
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
+    <div className="w-full flex-1 overflow-y-auto p-4 sm:p-6 lg:px-8 animate-fade-in-up">
+      <div className="flex w-full flex-col gap-6">
         <section className="rounded-2xl border border-hairline/80 bg-canvas-card/85 p-6 sm:p-8 backdrop-blur-xl shadow-lg dark:border-gray-800/80 dark:bg-dark-elevated/85">
           <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-4">
@@ -20,13 +20,13 @@ export default function DownloadAppPage() {
               </div>
               <div>
                 <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-semibold text-primary">
-                  <Sparkles size={11} /> Android APK · v1.0
+                  <Sparkles size={11} /> Android APK (100% Rust · Tauri v2) · v2.1.0
                 </span>
                 <h1 className="mt-1.5 text-2xl sm:text-3xl font-serif font-normal text-ink dark:text-gray-100">
                   Tool Mobile App
                 </h1>
                 <p className="mt-1 text-sm text-ink-muted">
-                  Đồng bộ Notes thời gian thực, Tasks thông minh, Khối Copy Nhanh và Telegram Drive ngay trên điện thoại Android.
+                  Shell Android viết hoàn toàn bằng Rust + Tauri v2, đồng bộ đầy đủ toàn bộ tính năng web mới nhất (Notes, Chat, AI đa nguồn, Doc → MD, Kho lưu trữ Telegram Fallback &amp; fix thanh trạng thái Android).
                 </p>
               </div>
             </div>
@@ -60,10 +60,10 @@ export default function DownloadAppPage() {
               <CheckCircle2 size={18} className="text-success" /> Tính năng nổi bật
             </h2>
             <ul className="space-y-2 text-sm text-ink-body dark:text-gray-300">
-              <li>• Ghi chú cộng tác thời gian thực giữa nhiều tài khoản</li>
-              <li>• Dán ảnh/file trực tiếp vào đúng vị trí con trỏ & lưu Telegram Drive</li>
-              <li>• Khối Copy Nhanh 1 chạm & Lịch sử 30 phiên bản</li>
-              <li>• Nhận diện giọng nói offline (Moonshine) & AI Task Builder</li>
+              <li>• Chuẩn Android WindowInsets: thanh thông báo &amp; thanh điều hướng không còn đè lên giao diện app</li>
+              <li>• AI Workspace đa nguồn (7 providers, Ping nhanh &amp; xếp hạng), dán ảnh phân tích &amp; sửa code đồng bộ</li>
+              <li>• Chuyển tài liệu Doc → Markdown (PDF/Word/Excel/ZIP), Ghi chú &amp; Chat realtime</li>
+              <li>• Kho lưu trữ Cloudflare + Telegram Fallback file lớn, xem trước Office/PDF/Ảnh/Video qua Rust WASM</li>
             </ul>
           </section>
 
@@ -75,7 +75,7 @@ export default function DownloadAppPage() {
               <li>1. Bấm <strong>Tải APK cho Android</strong> để tải file <code className="rounded bg-canvas-soft px-1.5 py-0.5 text-xs dark:bg-dark">Tool-debug.apk</code>.</li>
               <li>2. Mở file APK vừa tải trên điện thoại Android.</li>
               <li>3. Nếu được hỏi, bật quyền <strong>Cho phép cài đặt từ nguồn này</strong>.</li>
-              <li>4. Đăng nhập bằng Google hoặc Email/Mật khẩu đã được duyệt.</li>
+              <li>4. Đăng nhập bằng Email/Mật khẩu đã được Admin cấp duyệt.</li>
             </ol>
           </section>
         </div>

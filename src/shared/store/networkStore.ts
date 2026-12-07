@@ -1,7 +1,6 @@
 import { create } from 'zustand'
-import { enableNetwork, waitForPendingWrites } from 'firebase/firestore'
 import toast from 'react-hot-toast'
-import { db } from '@/shared/lib/firebase'
+import { flushPendingOps, subscribePendingOpsCount } from '@/shared/lib/localCache'
 
 export type SyncStatus = 'online' | 'offline' | 'syncing' | 'synced'
 
@@ -34,7 +33,7 @@ function computeHasPending(pendingWrites: number, pendingSources: Record<string,
   return pendingWrites > 0 || Object.values(pendingSources).some(Boolean)
 }
 
-/** Tracks browser online/offline state and Firestore IndexedDB pending write synchronization. */
+/** Tracks browser online/offline state and IndexedDB pending write synchronization. */
 export const useNetworkStore = create<NetworkState>((set, get) => ({
   isOnline: initialOnline,
   pendingWrites: 0,
@@ -76,19 +75,25 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
   },
 
   syncNow: (notifyOnComplete = true) => {
-    if (!db || !get().isOnline) return Promise.resolve()
+    if (!get().isOnline) return Promise.resolve()
     if (syncInFlight) return syncInFlight
 
     clearSyncedTimer()
     set({ syncStatus: 'syncing' })
 
-    const database = db
     syncInFlight = (async () => {
       try {
-        await enableNetwork(database).catch(() => undefined)
-        await waitForPendingWrites(database)
+        const result = await flushPendingOps()
+        get().setSourcePendingWrites('localCache:pendingOps', result.remaining > 0)
         if (!get().isOnline) {
           set({ syncStatus: 'offline' })
+          return
+        }
+        if (result.remaining > 0) {
+          set({ syncStatus: 'online' })
+          if (notifyOnComplete) {
+            toast.error(`Còn ${result.remaining} thao tác chưa thể đồng bộ lên server.`)
+          }
           return
         }
         set({ syncStatus: 'synced', lastSyncedAt: Date.now() })
@@ -122,6 +127,10 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
   init: () => {
     if (typeof window === 'undefined') return () => {}
 
+    const unsubPending = subscribePendingOpsCount((count) => {
+      get().setSourcePendingWrites('localCache:pendingOps', count > 0)
+    })
+
     const handleOffline = () => {
       clearSyncedTimer()
       set({ isOnline: false, syncStatus: 'offline' })
@@ -140,7 +149,12 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       set({ isOnline: navigator.onLine, syncStatus: navigator.onLine ? 'online' : 'offline' })
     }
 
+    if (navigator.onLine) {
+      void flushPendingOps().catch(() => undefined)
+    }
+
     return () => {
+      unsubPending()
       window.removeEventListener('online', handleOnline)
       window.removeEventListener('offline', handleOffline)
       clearSyncedTimer()

@@ -1,5 +1,4 @@
 import { NotebookPen } from 'lucide-react'
-import { isFirebaseConfigured } from '@/shared/lib/firebase'
 import ThreeBackground from '@/shared/components/ThreeBackground'
 
 export default function AuthShell({
@@ -22,13 +21,6 @@ export default function AuthShell({
           <h1 className="text-2xl font-bold text-stone-900 dark:text-stone-100">{title}</h1>
           <p className="mt-1 text-sm text-stone-600 dark:text-stone-400">{subtitle}</p>
         </div>
-
-        {!isFirebaseConfigured && (
-          <div className="mb-4 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm text-warning">
-            Firebase not configured. Fill <code className="font-mono">.env.local</code> with your
-            Firebase keys, then restart the dev server.
-          </div>
-        )}
 
         {children}
       </div>

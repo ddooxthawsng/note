@@ -6,6 +6,7 @@ import { cn } from '@/shared/utils/cn'
 export interface SelectOption {
   value: string
   label: string
+  disabled?: boolean
 }
 
 interface CustomSelectProps {
@@ -17,6 +18,7 @@ interface CustomSelectProps {
   title?: string
   className?: string
   size?: 'sm' | 'md'
+  disabled?: boolean
 }
 
 export default function CustomSelect({
@@ -28,6 +30,7 @@ export default function CustomSelect({
   title,
   className,
   size = 'md',
+  disabled = false,
 }: CustomSelectProps) {
   const [open, setOpen] = useState(false)
   const [coords, setCoords] = useState<{ top: number; left: number; width: number }>({ top: 0, left: 0, width: 160 })
@@ -88,13 +91,16 @@ export default function CustomSelect({
       <button
         ref={buttonRef}
         type="button"
+        disabled={disabled}
         aria-label={ariaLabel}
         title={title}
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={() => {
+          if (!disabled) setOpen((prev) => !prev)
+        }}
         className={cn(
-          'inline-flex items-center justify-between gap-2 rounded-xl border border-hairline bg-canvas/90 text-left font-medium text-ink transition hover:border-primary/60 focus:border-primary focus:outline-none dark:border-gray-800 dark:bg-dark/90 dark:text-gray-200',
+          'inline-flex items-center justify-between gap-2 rounded-xl border border-hairline bg-canvas/90 text-left font-medium text-ink transition hover:border-primary/60 focus:border-primary focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-800 dark:bg-dark/90 dark:text-gray-200',
           size === 'sm' ? 'px-2.5 py-1.5 text-xs' : 'px-3 py-2 text-sm',
-          open && 'border-primary ring-2 ring-primary/15',
+          open && !disabled && 'border-primary ring-2 ring-primary/15',
           className,
         )}
       >
@@ -102,7 +108,7 @@ export default function CustomSelect({
         <ChevronDown size={size === 'sm' ? 13 : 15} className={cn('shrink-0 text-ink-muted transition-transform', open && 'rotate-180 text-primary')} />
       </button>
 
-      {open &&
+      {open && !disabled &&
         createPortal(
           <div
             ref={menuRef}
@@ -115,12 +121,14 @@ export default function CustomSelect({
                 <button
                   key={opt.value}
                   type="button"
+                  disabled={opt.disabled}
                   onClick={() => {
+                    if (opt.disabled) return
                     onChange(opt.value)
                     setOpen(false)
                   }}
                   className={cn(
-                    'flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition',
+                    'flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-45',
                     active
                       ? 'bg-primary text-white'
                       : 'text-ink-body hover:bg-canvas-card hover:text-ink dark:text-gray-300 dark:hover:bg-dark',

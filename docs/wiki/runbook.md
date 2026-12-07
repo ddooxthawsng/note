@@ -1,0 +1,52 @@
+---
+status: active
+tags: [runbook, ops, cloudflare, rust]
+updated: 2026-12-07
+---
+
+# Runbook, Reusable Scripts & Gotchas
+
+## Frontend Commands (Windows PowerShell: use `.cmd`)
+- **Install:** `npm.cmd install`
+- **Dev server:** `npm.cmd run dev`
+- **Build:** `npm.cmd run build` (`tsc -b && vite build`)
+- **Deploy Pages:** `.\cloudflare\node_modules\.bin\wrangler.cmd pages deploy dist --project-name thangdo-note --branch main`
+
+## Rust Client WASM Core (`rust-core/`)
+- **Unit tests:** `cd rust-core && cargo test`
+- **Build WASM package:** `cd rust-core && wasm-pack.cmd build --target web --out-dir ../src/shared/wasm/tool_core`
+
+## Pure Rust Cloudflare Worker (`cloudflare/`)
+- **Unit tests (Windows GNU host):**
+  `$env:RUSTFLAGS = "-C dlltool=$env:LOCALAPPDATA\w64devkit\bin\dlltool.exe"; cd cloudflare && cargo test --lib`
+- **Build WASM Worker:** `cd cloudflare && worker-build --release`
+- **Apply D1 migrations (remote):** `cd cloudflare && .\node_modules\.bin\wrangler.cmd d1 execute tool-note-db --remote --file=migrations/0007_telegram_ai_sync_rbac_quota.sql`
+- **Apply NotebookLM migration (`0008`):** `cd cloudflare && .\node_modules\.bin\wrangler.cmd d1 execute tool-note-db --remote --file=migrations/0008_notebooklm_kb.sql`
+- **Telegram Fallback >X MB Secrets (Worker hoặc Admin UI):**
+  - Nhập trực tiếp tại **Settings → Kho, Nén ảnh & Telegram** (Admin) hoặc set secret CLI ưu tiên cao hơn:
+  - `cd cloudflare && .\node_modules\.bin\wrangler.cmd secret put TELEGRAM_BOT_TOKEN`
+  - `cd cloudflare && .\node_modules\.bin\wrangler.cmd secret put TELEGRAM_CHAT_ID`
+  *(Ghi chú: Channel Private cần thêm Bot làm Admin với quyền Post & Delete Messages; `CHAT_ID` dạng `-100xxxxxxxxxx`.)*
+- **Cloudflare GraphQL Analytics (`/admin/cloudflare`):** Tạo API Token quyền `Account · Account Analytics · Read` tại CF Dashboard và lưu cùng `Account ID` trong phần **Cấu hình GraphQL API** (hoặc secret `CF_ACCOUNT_ID` / `CF_API_TOKEN`).
+- **Deploy Worker API:** `$env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"; cd cloudflare && .\node_modules\.bin\wrangler.cmd deploy`
+
+## Gỡ App Firebase Hosting cũ
+- Các tệp Firebase sót trong repo (`.firebase/`, `scripts/export-firestore-to-d1.mjs`) đã được gỡ bỏ.
+- Để tắt trang Firebase Hosting live trên tài khoản Google: `npx firebase-tools login; npx firebase-tools hosting:disable --project <PROJECT_ID>`
+
+## Reusable Scripts (`scripts/`)
+- **Fetch & seed 10 famous GitHub skills:** `node scripts/fetch-famous-skills.mjs` (writes `cloudflare/migrations/0006_seed_famous_skills.sql` and `src/tools/skills/famousSkillsData.ts`)
+
+## Rust Android APK (`src-tauri/`, Tauri v2)
+- **Prerequisite:** `rustup target add aarch64-linux-android` + `ANDROID_HOME`, `NDK_HOME`, `JAVA_HOME`.
+- **Init Android project (first time):** `npx.cmd tauri android init --ci`
+- **Build Debug APK:** `npx.cmd tauri android build --apk --debug --target aarch64`
+- **Output artifact:** `src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk` (or `arm64-v8a/debug/*.apk`) -> copy to `Tool-debug.apk`.
+
+## Known Gotchas
+- **Windows PowerShell Execution Policy:** Always invoke `npm.cmd`, `npx.cmd`, `wasm-pack.cmd`, `gcloud.cmd`, and `wrangler.cmd`.
+- **Windows `x86_64-pc-windows-gnu` `cargo test`:** Rustup's bundled `dlltool.exe` lacks `as.exe`; pass `$env:RUSTFLAGS = "-C dlltool=$env:LOCALAPPDATA\w64devkit\bin\dlltool.exe"` when running host unit tests.
+- **Windows `x86_64-pc-windows-gnu` `tauri android build`:** Cross-compiling host build-scripts (`windows-sys`) needs `dlltool.exe` + `as.exe` on `PATH`, while adding full `w64devkit\bin` breaks linking (`cannot find -lgcc_eh`). Prepend an isolated temp directory containing only `dlltool.exe` + `as.exe` (never `gcc`/`ld.exe`) to `PATH` before `tauri.cmd android build`.
+- **D1 Nullable Columns in `worker 0.9.0`:** Always map nullable SQLite columns to `Option<T>` (`Option<String>`, `Option<i64>`, `Option<f64>`) with `#[serde(default)]` to avoid D1 row deserialization errors.
+- **D1 Statement Size Limit:** D1 remote SQL files cap individual raw SQL statements around 100 KB; `scripts/export-firestore-to-d1.mjs` chunks large `content` / `history_json` fields into `35 KB` `UPDATE ... || ...` statements.
+- **Secrets safety:** Never commit `scripts/firestore-backup.json`, `cloudflare/migrations/0003_*.sql`, or `cloudflare/.dev.vars`.

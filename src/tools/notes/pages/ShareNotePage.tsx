@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { doc, getDoc } from 'firebase/firestore'
-import { db } from '@/shared/lib/firebase'
-import type { Note, NoteDoc } from '@/tools/notes/types/note'
+import { ApiError, apiRequest } from '@/shared/lib/apiClient'
+import type { Note } from '@/tools/notes/types/note'
 import { NotebookPen, Loader2, FileWarning } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { cn } from '@/shared/utils/cn'
@@ -23,51 +22,41 @@ export default function ShareNotePage() {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!noteId || !db) {
+    if (!noteId) {
       setError('Invalid share link.')
       setLoading(false)
       return
     }
 
+    let cancelled = false
+
     async function fetchSharedNote() {
       try {
-        const snap = await getDoc(doc(db!, 'notes', noteId!))
-        if (!snap.exists()) {
-          setError('Note not found.')
-          return
-        }
-        const data = snap.data() as NoteDoc
-        if (!data.isShared || data.isDeleted) {
+        const res = await apiRequest<{ note: Note | null }>(`/api/notes/shared/${encodeURIComponent(noteId!)}`)
+        if (cancelled) return
+        const data = res.note
+        if (!data || !data.isShared || data.isDeleted) {
           setError('This note is not shared or has been deleted.')
           return
         }
-        setNote({
-          id: snap.id,
-          userId: data.userId,
-          title: data.title ?? '',
-          content: data.content ?? '',
-          folderId: data.folderId ?? null,
-          tags: data.tags ?? [],
-          isPinned: data.isPinned ?? false,
-          isFavorite: data.isFavorite ?? false,
-          type: data.type ?? 'note',
-          wordCount: data.wordCount ?? 0,
-          color: data.color ?? null,
-          isDeleted: data.isDeleted ?? false,
-          isShared: data.isShared ?? false,
-          createdAt: data.createdAt ? data.createdAt.toMillis() : null,
-          updatedAt: data.updatedAt ? data.updatedAt.toMillis() : null,
-          deletedAt: data.deletedAt ? data.deletedAt.toMillis() : null,
-        })
+        setNote(data)
       } catch (err) {
-        console.error('Error fetching shared note:', err)
-        setError('Failed to fetch the shared note.')
+        if (cancelled) return
+        if (err instanceof ApiError && err.status === 404) {
+          setError('Note not found or no longer shared.')
+        } else {
+          console.error('Error fetching shared note:', err)
+          setError('Failed to fetch the shared note.')
+        }
       } finally {
-        setLoading(false)
+        if (!cancelled) setLoading(false)
       }
     }
 
-    fetchSharedNote()
+    void fetchSharedNote()
+    return () => {
+      cancelled = true
+    }
   }, [noteId])
 
   useEffect(() => {
@@ -98,7 +87,7 @@ export default function ShareNotePage() {
     item.setAttribute('data-checked', input.checked ? 'true' : 'false')
     item.classList.toggle('is-checked', input.checked)
     const checkedIndexes = Array.from(contentRef.current.querySelectorAll('[data-type="check-item"]'))
-      .map((taskItem, index) => taskItem.getAttribute('data-checked') === 'true' ? index : -1)
+      .map((taskItem, index) => (taskItem.getAttribute('data-checked') === 'true' ? index : -1))
       .filter((index) => index >= 0)
     localStorage.setItem(`shared-note-checks:${note.id}`, JSON.stringify(checkedIndexes))
   }
@@ -125,7 +114,6 @@ export default function ShareNotePage() {
 
   return (
     <div className="min-h-screen flex flex-col bg-canvas dark:bg-dark">
-      {/* Shared Header Brand */}
       <header className="flex h-14 items-center justify-between border-b border-hairline/80 bg-canvas/90 px-6 backdrop-blur dark:border-gray-850 dark:bg-dark/95">
         <div className="flex items-center gap-2 font-serif text-lg font-normal text-ink dark:text-gray-100">
           <NotebookPen size={18} className="text-primary" />
@@ -134,20 +122,19 @@ export default function ShareNotePage() {
         <div className="text-xs font-semibold text-ink-muted">Public Quick View</div>
       </header>
 
-      {/* Main Container */}
       <main className="flex-1 flex justify-center p-6 md:p-12 overflow-y-auto">
         <div
           className={cn(
-            "w-full max-w-3xl rounded-2xl border p-8 md:p-10 shadow-lg select-text",
+            'w-full max-w-3xl rounded-2xl border p-8 md:p-10 shadow-lg select-text',
             note.color
               ? cardColors[note.color]
-              : "border-hairline bg-canvas-card dark:border-gray-800 dark:bg-dark-elevated text-ink-body dark:text-gray-300"
+              : 'border-hairline bg-canvas-card dark:border-gray-800 dark:bg-dark-elevated text-ink-body dark:text-gray-300',
           )}
         >
           <h1 className="mb-3 font-serif text-3xl md:text-4xl font-normal text-ink dark:text-gray-100 tracking-tight leading-tight">
             {note.title || 'Untitled Note'}
           </h1>
-          
+
           <div className="mb-6 flex flex-wrap items-center gap-3 border-b border-hairline/40 pb-4 text-xs text-ink-muted font-medium dark:border-gray-850">
             <span>
               {note.updatedAt
@@ -174,12 +161,11 @@ export default function ShareNotePage() {
             )}
           </div>
 
-          {/* Formatted HTML Content */}
           <div
             ref={contentRef}
             onClick={handleSharedContentClick}
             className="shared-note-content prose dark:prose-invert max-w-none text-base leading-relaxed break-words outline-none"
-            dangerouslySetInnerHTML={{ __html: note.content || '<p className="italic text-ink-muted">No content yet…</p>' }}
+            dangerouslySetInnerHTML={{ __html: note.content || '<p class="italic text-ink-muted">No content yet…</p>' }}
           />
         </div>
       </main>

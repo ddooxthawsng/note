@@ -1,0 +1,1248 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import toast from 'react-hot-toast'
+import {
+  AlertTriangle,
+  Cloud,
+  Copy,
+  Download,
+  HardDrive,
+  Loader2,
+  Menu,
+  RefreshCw,
+  Settings,
+  X,
+} from 'lucide-react'
+import { useAuth } from '@/shared/hooks/useAuth'
+import { invalidateApiCachePrefix } from '@/shared/lib/apiClient'
+import { cn } from '@/shared/utils/cn'
+import { confirmDialog } from '@/shared/utils/dialog'
+import { hasFeaturePermission } from '@/shared/utils/permissions'
+import { rustPreviewOffice, type OfficePreviewData } from '@/shared/wasm/rustCore'
+import StorageDriveView from './components/StorageDriveView'
+import StorageSettingsTab from './components/StorageSettingsTab'
+import StorageSidebar from './components/StorageSidebar'
+import {
+  batchStorageFiles,
+  createStorageFolder,
+  DEFAULT_STORAGE_CONFIG,
+  deleteStorageFile,
+  deleteStorageFolder,
+  downloadStorageFile,
+  emptyStorageTrash,
+  fetchStorageBlob,
+  formatStorageBytes,
+  getStorageConfig,
+  isPreviewableStorageFile,
+  listStorageFiles,
+  listStorageFolders,
+  listStorageMachines,
+  moveStorageFile,
+  renameStorageFile,
+  renameStorageFolder,
+  restoreStorageFile,
+  toggleStarStorageFile,
+  uploadStorageFile,
+} from './storageService'
+import type { StoragePreviewKind } from './storageService'
+import type {
+  BatchStorageAction,
+  StorageCompressionConfig,
+  StorageDriveViewMode,
+  StorageFile,
+  StorageFolder,
+  StorageMachineSummary,
+  StorageQuota,
+  StorageUploadItem,
+  WinSyncDirection,
+} from './types'
+
+function parseCsvRows(raw: string, delimiter = ',', maxRows = 200, maxCols = 30): string[][] {
+  const rows: string[][] = []
+  let row: string[] = []
+  let cell = ''
+  let inQuotes = false
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i]
+    if (inQuotes) {
+      if (ch === '"' && raw[i + 1] === '"') {
+        cell += '"'
+        i += 1
+      } else if (ch === '"') {
+        inQuotes = false
+      } else {
+        cell += ch
+      }
+      continue
+    }
+    if (ch === '"') {
+      inQuotes = true
+    } else if (ch === delimiter) {
+      if (row.length < maxCols) row.push(cell)
+      cell = ''
+    } else if (ch === '\r' || ch === '\n') {
+      if (ch === '\r' && raw[i + 1] === '\n') i += 1
+      if (row.length < maxCols) row.push(cell)
+      if (row.some((c) => c.length > 0)) rows.push(row)
+      row = []
+      cell = ''
+      if (rows.length >= maxRows) return rows
+    } else {
+      cell += ch
+    }
+  }
+  if (cell.length > 0 || row.length > 0) {
+    if (row.length < maxCols) row.push(cell)
+    if (row.some((c) => c.length > 0)) rows.push(row)
+  }
+  return rows
+}
+import {
+  appendWindowsSyncHistory,
+  getOrCreateMachineIdentity,
+  syncWithWindowsDirectory,
+  type WinDirectoryHandle,
+  type WinSyncProgress,
+} from './windowsSyncService'
+
+const DEFAULT_QUOTA: StorageQuota = {
+  backend: 'r2',
+  usedBytes: 0,
+  limitBytes: 0,
+  remainingBytes: 0,
+  usedPercent: 0,
+  fileCount: 0,
+  maxFileBytes: 26_214_400,
+  canUpload: false,
+}
+
+export default function StorageToolPage() {
+  const { user } = useAuth()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const activeTab: 'drive' | 'settings' =
+    searchParams.get('tab') === 'settings' ? 'settings' : 'drive'
+
+  const [quota, setQuota] = useState<StorageQuota>(DEFAULT_QUOTA)
+  const [folders, setFolders] = useState<StorageFolder[]>([])
+  const [activeFiles, setActiveFiles] = useState<StorageFile[]>([])
+  const [trashFiles, setTrashFiles] = useState<StorageFile[]>([])
+  const [loading, setLoading] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
+
+  const [activeView, setActiveView] = useState<StorageDriveViewMode>('all')
+  const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null)
+  const [storageScope, setStorageScope] = useState<'all' | 'manual' | 'sync'>('all')
+  const [selectedMachineId, setSelectedMachineId] = useState<string | null>(null)
+  const [machines, setMachines] = useState<StorageMachineSummary[]>([])
+  const [machineIdentity, setMachineIdentity] = useState(() => getOrCreateMachineIdentity())
+  const [expandedFolderIds, setExpandedFolderIds] = useState<Set<string>>(new Set())
+  const [searchQuery, setSearchQuery] = useState('')
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
+
+  const [uploadQueue, setUploadQueue] = useState<StorageUploadItem[]>([])
+  const [downloadingIds, setDownloadingIds] = useState<Set<string>>(new Set())
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
+
+  // Signals from Sidebar into DriveView modals
+  const [createFolderSignal, setCreateFolderSignal] = useState<{
+    parentId: string | null
+    nonce: number
+  } | null>(null)
+  const [renameFolderSignal, setRenameFolderSignal] = useState<{
+    folder: StorageFolder
+    nonce: number
+  } | null>(null)
+
+  // Preview Modal state
+  const [previewState, setPreviewState] = useState<{
+    file: StorageFile | null
+    url: string | null
+    kind: StoragePreviewKind | null
+    loading: boolean
+    textContent?: string | null
+    csvRows?: string[][] | null
+    officeData?: OfficePreviewData | null
+    activeSheetIdx?: number
+    truncated?: boolean
+  }>({ file: null, url: null, kind: null, loading: false })
+
+  function closePreviewModal() {
+    setPreviewState((prev) => {
+      if (prev.url) URL.revokeObjectURL(prev.url)
+      return { file: null, url: null, kind: null, loading: false }
+    })
+  }
+
+  // Rust Squoosh Compression Config
+  const [compressionConfig, setCompressionConfig] =
+    useState<StorageCompressionConfig>(DEFAULT_STORAGE_CONFIG)
+  const [sessionAutoCompress, setSessionAutoCompress] = useState<boolean>(
+    DEFAULT_STORAGE_CONFIG.autoCompress,
+  )
+
+  // Windows Sync runner state
+  const [syncingWin, setSyncingWin] = useState(false)
+  const [winProgress, setWinProgress] = useState<WinSyncProgress | null>(null)
+  const [syncHistoryRefreshNonce, setSyncHistoryRefreshNonce] = useState(0)
+
+  const loadStorageData = useCallback(async (silent = false) => {
+    if (silent) {
+      invalidateApiCachePrefix('/api/storage')
+      setRefreshing(true)
+    } else {
+      setLoading(true)
+    }
+
+    try {
+      const scopeParams =
+        storageScope === 'manual'
+          ? { scope: 'manual' as const }
+          : storageScope === 'sync'
+            ? { scope: 'sync' as const, machineId: selectedMachineId ?? undefined }
+            : {}
+
+      const [allRes, trashRes, foldersRes, machinesRes, configRes] = await Promise.all([
+        listStorageFiles({ view: 'all', ...scopeParams }),
+        listStorageFiles({ view: 'trash', ...scopeParams }),
+        listStorageFolders(scopeParams),
+        listStorageMachines().catch(() => [] as StorageMachineSummary[]),
+        getStorageConfig(),
+      ])
+      setActiveFiles(allRes.files.map((f) => ({ ...f, isDeleted: false })))
+      setTrashFiles(trashRes.files.map((f) => ({ ...f, isDeleted: true })))
+      setQuota(allRes.quota)
+      setFolders(foldersRes)
+      setMachines(machinesRes)
+      setCompressionConfig(configRes)
+      setSessionAutoCompress((prev) => (silent ? prev : configRes.autoCompress))
+    } catch (err) {
+      toast.error((err as Error).message || 'Không thể tải dữ liệu kho lưu trữ.')
+    } finally {
+      setLoading(false)
+      setRefreshing(false)
+    }
+  }, [storageScope, selectedMachineId])
+
+  useEffect(() => {
+    void loadStorageData(false)
+  }, [loadStorageData])
+
+  // Cleanup preview object URL on unmount or replacement
+  useEffect(() => {
+    const currentUrl = previewState.url
+    return () => {
+      if (currentUrl) URL.revokeObjectURL(currentUrl)
+    }
+  }, [previewState.url])
+
+  const canUpload =
+    quota.canUpload && hasFeaturePermission(user, 'storageUpload')
+  const canWindowsSync =
+    quota.canWindowsSync !== false && hasFeaturePermission(user, 'windowsSync')
+
+  const allCombinedFiles = useMemo(
+    () => [...activeFiles, ...trashFiles],
+    [activeFiles, trashFiles],
+  )
+
+  const fileCountByFolder = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const file of activeFiles) {
+      if (file.folderId) {
+        map.set(file.folderId, (map.get(file.folderId) ?? 0) + 1)
+      }
+    }
+    return map
+  }, [activeFiles])
+
+  const viewCounts = useMemo(
+    () => ({
+      all: activeFiles.length,
+      recent: Math.min(50, activeFiles.length),
+      starred: activeFiles.filter((f) => Boolean(f.isStarred)).length,
+      trash: trashFiles.length,
+    }),
+    [activeFiles, trashFiles],
+  )
+
+  function switchTab(tab: 'drive' | 'settings') {
+    const next = new URLSearchParams(searchParams)
+    if (tab === 'settings') next.set('tab', 'settings')
+    else next.delete('tab')
+    setSearchParams(next, { replace: true })
+  }
+
+  function handleSelectView(view: StorageDriveViewMode, folderId: string | null = null) {
+    setActiveView(view)
+    setSelectedFolderId(view === 'all' ? folderId : null)
+  }
+
+  function handleToggleExpandFolder(folderId: string) {
+    setExpandedFolderIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(folderId)) next.delete(folderId)
+      else next.add(folderId)
+      return next
+    })
+  }
+
+  async function handleCreateFolder(name: string, parentId: string | null) {
+    if (!canUpload) {
+      toast.error('Tài khoản chỉ có quyền xem & tải.')
+      return
+    }
+    try {
+      const isSyncScope = storageScope === 'sync'
+      const created = await createStorageFolder(
+        name,
+        parentId,
+        isSyncScope
+          ? {
+              scope: 'sync',
+              machineId: selectedMachineId || machineIdentity.machineId,
+              machineName: machineIdentity.machineName,
+            }
+          : { scope: 'manual' },
+      )
+      setFolders((prev) => [...prev, created])
+      if (parentId) {
+        setExpandedFolderIds((prev) => new Set(prev).add(parentId))
+      }
+      setActiveView('all')
+      setSelectedFolderId(created.id)
+      toast.success(`Đã tạo thư mục "${created.name}"`)
+    } catch (err) {
+      toast.error((err as Error).message || 'Không thể tạo thư mục.')
+      throw err
+    }
+  }
+
+  async function handleRenameFolder(folder: StorageFolder, nextName: string) {
+    if (!canUpload) {
+      toast.error('Tài khoản chỉ có quyền xem & tải.')
+      return
+    }
+    try {
+      const updated = await renameStorageFolder(folder.id, nextName)
+      setFolders((prev) => prev.map((f) => (f.id === folder.id ? updated : f)))
+      toast.success('Đã đổi tên thư mục.')
+    } catch (err) {
+      toast.error((err as Error).message || 'Không thể đổi tên thư mục.')
+      throw err
+    }
+  }
+
+  async function handleDeleteFolder(folder: StorageFolder) {
+    if (!canUpload) {
+      toast.error('Tài khoản chỉ có quyền xem & tải.')
+      return
+    }
+    const confirmed = await confirmDialog(
+      `Xóa thư mục "${folder.name}"?`,
+      'Tệp bên trong sẽ được chuyển về ngoài thư mục gốc.',
+      'Xóa thư mục',
+    )
+    if (!confirmed) return
+    try {
+      const res = await deleteStorageFolder(folder.id)
+      if (res.quota) setQuota(res.quota)
+      if (selectedFolderId === folder.id) {
+        setSelectedFolderId(folder.parentId ?? null)
+      }
+      await loadStorageData(true)
+      toast.success(`Đã xóa thư mục "${folder.name}"`)
+    } catch (err) {
+      toast.error((err as Error).message || 'Không thể xóa thư mục.')
+    }
+  }
+
+  async function handleUploadFiles(selected: FileList | File[]) {
+    const fileArray = Array.from(selected)
+    if (fileArray.length === 0) return
+
+    if (!canUpload) {
+      toast.error('Tài khoản hiện ở chế độ chỉ xem & tải (Chưa cấp quyền Upload).')
+      return
+    }
+
+    if (quota.quotaStatus === 'blocked' || quota.usedPercent >= 95) {
+      toast.error('Kho đã đạt >= 95% giới hạn Free Tier Cloudflare. Thao tác upload bị chặn.')
+      return
+    }
+
+    const canTelegram =
+      hasFeaturePermission(user, 'telegramStorage') && quota.telegramConfigured !== false
+    const telegramThreshold =
+      quota.telegramThresholdBytes ?? (compressionConfig.telegramThresholdMb ?? 5) * 1024 * 1024
+
+    const targetFolderId = activeView === 'all' ? selectedFolderId : null
+    const effectiveCompression: StorageCompressionConfig = {
+      ...compressionConfig,
+      autoCompress: sessionAutoCompress,
+    }
+
+    for (const file of fileArray) {
+      const itemId = crypto.randomUUID()
+      if (file.size <= 0) {
+        setUploadQueue((prev) => [
+          {
+            id: itemId,
+            fileName: file.name,
+            sizeBytes: file.size,
+            progress: 0,
+            status: 'error',
+            error: 'Tệp rỗng (0 bytes).',
+          },
+          ...prev,
+        ])
+        continue
+      }
+      if (file.size > telegramThreshold && !canTelegram) {
+        const msg =
+          quota.telegramConfigured === false
+            ? `Tệp > ${formatStorageBytes(telegramThreshold)} cần cấu hình TELEGRAM_BOT_TOKEN trên Worker.`
+            : 'Bạn chưa được cấp quyền Telegram Fallback cho tệp lớn.'
+        setUploadQueue((prev) => [
+          {
+            id: itemId,
+            fileName: file.name,
+            sizeBytes: file.size,
+            progress: 0,
+            status: 'error',
+            error: msg,
+          },
+          ...prev,
+        ])
+        continue
+      }
+      if (file.size <= telegramThreshold && quota.maxFileBytes > 0 && file.size > quota.maxFileBytes) {
+        setUploadQueue((prev) => [
+          {
+            id: itemId,
+            fileName: file.name,
+            sizeBytes: file.size,
+            progress: 0,
+            status: 'error',
+            error: `Vượt giới hạn ${formatStorageBytes(quota.maxFileBytes)}/file.`,
+          },
+          ...prev,
+        ])
+        continue
+      }
+
+      setUploadQueue((prev) => [
+        {
+          id: itemId,
+          fileName: file.name,
+          sizeBytes: file.size,
+          progress: 0,
+          status: sessionAutoCompress && /\.(jpe?g|png|webp)$/i.test(file.name)
+            ? 'compressing'
+            : 'uploading',
+        },
+        ...prev,
+      ])
+
+      try {
+        const isSyncScope = storageScope === 'sync'
+        const res = await uploadStorageFile(
+          file,
+          targetFolderId,
+          (percent) => {
+            setUploadQueue((prev) =>
+              prev.map((q) =>
+                q.id === itemId ? { ...q, status: 'uploading', progress: percent } : q,
+              ),
+            )
+          },
+          {
+            compression: effectiveCompression,
+            telegramThresholdBytes: telegramThreshold,
+            uploadScope: isSyncScope ? 'sync' : 'manual',
+            machineId: isSyncScope ? (selectedMachineId || machineIdentity.machineId) : undefined,
+            machineName: isSyncScope ? machineIdentity.machineName : undefined,
+          },
+        )
+        setActiveFiles((prev) => [
+          { ...res.file, isDeleted: false },
+          ...prev.filter((f) => f.id !== res.file.id),
+        ])
+        setQuota(res.quota)
+        setUploadQueue((prev) =>
+          prev.map((q) =>
+            q.id === itemId
+              ? {
+                  ...q,
+                  progress: 100,
+                  status: 'done',
+                  compressedFromBytes: res.file.compressedFromBytes ?? undefined,
+                }
+              : q,
+          ),
+        )
+      } catch (err) {
+        const msg = (err as Error).message || 'Upload thất bại.'
+        setUploadQueue((prev) =>
+          prev.map((q) =>
+            q.id === itemId ? { ...q, status: 'error', error: msg } : q,
+          ),
+        )
+        toast.error(`${file.name}: ${msg}`)
+      }
+    }
+  }
+
+  async function handlePreviewFile(file: StorageFile) {
+    const kind = isPreviewableStorageFile(file)
+    if (!kind) return
+
+    setPreviewState((prev) => {
+      if (prev.url) URL.revokeObjectURL(prev.url)
+      return { file, url: null, kind, loading: true, activeSheetIdx: 0 }
+    })
+
+    try {
+      const blob = await fetchStorageBlob(file)
+      if (kind === 'image' || kind === 'pdf' || kind === 'video' || kind === 'audio') {
+        const objectUrl = URL.createObjectURL(blob)
+        setPreviewState({ file, url: objectUrl, kind, loading: false })
+        return
+      }
+      if (kind === 'text') {
+        const maxBytes = 256 * 1024
+        const truncated = blob.size > maxBytes
+        const textContent = await (truncated ? blob.slice(0, maxBytes) : blob).text()
+        setPreviewState({ file, url: null, kind, loading: false, textContent, truncated })
+        return
+      }
+      if (kind === 'csv') {
+        const maxBytes = 512 * 1024
+        const text = await (blob.size > maxBytes ? blob.slice(0, maxBytes) : blob).text()
+        const delimiter = file.fileName.toLowerCase().endsWith('.tsv') ? '\t' : ','
+        const csvRows = parseCsvRows(text, delimiter)
+        setPreviewState({
+          file,
+          url: null,
+          kind,
+          loading: false,
+          csvRows,
+          truncated: blob.size > maxBytes || csvRows.length >= 200,
+        })
+        return
+      }
+      const bytes = new Uint8Array(await blob.arrayBuffer())
+      const officeData = await rustPreviewOffice(bytes, kind)
+      setPreviewState({
+        file,
+        url: null,
+        kind,
+        loading: false,
+        officeData,
+        activeSheetIdx: 0,
+        truncated: officeData.truncated,
+      })
+    } catch (err) {
+      toast.error((err as Error).message || 'Không thể xem trước tệp.')
+      closePreviewModal()
+    }
+  }
+
+  async function handleDownloadFile(file: StorageFile) {
+    setDownloadingIds((prev) => new Set(prev).add(file.id))
+    try {
+      await downloadStorageFile(file)
+    } catch (err) {
+      toast.error((err as Error).message || 'Không thể tải xuống tệp.')
+    } finally {
+      setDownloadingIds((prev) => {
+        const next = new Set(prev)
+        next.delete(file.id)
+        return next
+      })
+    }
+  }
+
+  async function handleToggleStarFile(file: StorageFile) {
+    if (!canUpload) {
+      toast.error('Tài khoản chỉ có quyền xem & tải.')
+      return
+    }
+    const nextStar = !file.isStarred
+    setActiveFiles((prev) =>
+      prev.map((f) => (f.id === file.id ? { ...f, isStarred: nextStar } : f)),
+    )
+    try {
+      const res = await toggleStarStorageFile(file.id, nextStar)
+      if (res.file) {
+        setActiveFiles((prev) =>
+          prev.map((f) => (f.id === file.id ? { ...res.file!, isDeleted: false } : f)),
+        )
+      }
+    } catch (err) {
+      setActiveFiles((prev) =>
+        prev.map((f) => (f.id === file.id ? { ...f, isStarred: file.isStarred } : f)),
+      )
+      toast.error((err as Error).message || 'Không thể cập nhật gắn sao.')
+    }
+  }
+
+  async function handleRenameFile(file: StorageFile, nextName: string) {
+    if (!canUpload) return
+    try {
+      const res = await renameStorageFile(file.id, nextName)
+      if (res.quota) setQuota(res.quota)
+      setActiveFiles((prev) =>
+        prev.map((f) =>
+          f.id === file.id ? (res.file ? { ...res.file, isDeleted: false } : { ...f, fileName: nextName }) : f,
+        ),
+      )
+      toast.success('Đã đổi tên tệp.')
+    } catch (err) {
+      toast.error((err as Error).message || 'Không thể đổi tên tệp.')
+      throw err
+    }
+  }
+
+  async function handleMoveFiles(ids: string[], targetFolderId: string | null) {
+    if (!canUpload || ids.length === 0) return
+    try {
+      if (ids.length === 1) {
+        const res = await moveStorageFile(ids[0], targetFolderId)
+        if (res.quota) setQuota(res.quota)
+        setActiveFiles((prev) =>
+          prev.map((f) =>
+            f.id === ids[0]
+              ? res.file
+                ? { ...res.file, isDeleted: false }
+                : { ...f, folderId: targetFolderId }
+              : f,
+          ),
+        )
+      } else {
+        const res = await batchStorageFiles(ids, 'move', targetFolderId)
+        if (res.quota) setQuota(res.quota)
+        const idSet = new Set(ids)
+        setActiveFiles((prev) =>
+          prev.map((f) => (idSet.has(f.id) ? { ...f, folderId: targetFolderId } : f)),
+        )
+      }
+      toast.success(`Đã di chuyển ${ids.length} tệp.`)
+    } catch (err) {
+      toast.error((err as Error).message || 'Không thể di chuyển tệp.')
+    }
+  }
+
+  async function handleTrashOrDeleteFile(file: StorageFile, permanent: boolean) {
+    if (!canUpload) return
+    if (permanent) {
+      const confirmed = await confirmDialog(
+        `Xóa vĩnh viễn "${file.fileName}"?`,
+        'Hành động này không thể hoàn tác và sẽ xóa dữ liệu khỏi Cloudflare.',
+        'Xóa vĩnh viễn',
+      )
+      if (!confirmed) return
+    }
+
+    try {
+      const res = await deleteStorageFile(file.id, permanent)
+      if (res.quota) setQuota(res.quota)
+      if (permanent) {
+        setActiveFiles((prev) => prev.filter((f) => f.id !== file.id))
+        setTrashFiles((prev) => prev.filter((f) => f.id !== file.id))
+        toast.success(`Đã xóa vĩnh viễn "${file.fileName}"`)
+      } else {
+        setActiveFiles((prev) => prev.filter((f) => f.id !== file.id))
+        setTrashFiles((prev) => [{ ...file, isDeleted: true, deletedAt: Date.now() }, ...prev])
+        toast.success(`Đã chuyển "${file.fileName}" vào Thùng rác`)
+      }
+    } catch (err) {
+      toast.error((err as Error).message || 'Không thể xóa tệp.')
+    }
+  }
+
+  async function handleRestoreFile(file: StorageFile) {
+    if (!canUpload) return
+    try {
+      const res = await restoreStorageFile(file.id)
+      setTrashFiles((prev) => prev.filter((f) => f.id !== file.id))
+      const restored = res.file
+        ? { ...res.file, isDeleted: false, deletedAt: null }
+        : { ...file, isDeleted: false, deletedAt: null }
+      setActiveFiles((prev) => [restored, ...prev])
+      toast.success(`Đã khôi phục "${file.fileName}"`)
+    } catch (err) {
+      toast.error((err as Error).message || 'Không thể khôi phục tệp.')
+    }
+  }
+
+  async function handleBatchAction(
+    ids: string[],
+    action: BatchStorageAction,
+    folderId?: string | null,
+  ) {
+    if (!canUpload || ids.length === 0) return
+    if (action === 'delete') {
+      const confirmed = await confirmDialog(
+        `Xóa vĩnh viễn ${ids.length} tệp đã chọn?`,
+        'Dữ liệu sẽ bị xóa hoàn toàn khỏi Cloudflare và không thể khôi phục.',
+        'Xóa vĩnh viễn',
+      )
+      if (!confirmed) return
+    }
+
+    try {
+      const res = await batchStorageFiles(ids, action, folderId)
+      if (res.quota) setQuota(res.quota)
+      await loadStorageData(true)
+      const labelMap: Record<BatchStorageAction, string> = {
+        move: 'di chuyển',
+        star: 'gắn sao',
+        unstar: 'bỏ sao',
+        trash: 'chuyển vào thùng rác',
+        restore: 'khôi phục',
+        delete: 'xóa vĩnh viễn',
+      }
+      toast.success(`Đã ${labelMap[action]} ${res.affected} tệp.`)
+    } catch (err) {
+      toast.error((err as Error).message || 'Thao tác hàng loạt thất bại.')
+    }
+  }
+
+  async function handleEmptyTrash() {
+    if (!canUpload || trashFiles.length === 0) return
+    const confirmed = await confirmDialog(
+      `Dọn sạch Thùng rác (${trashFiles.length} tệp)?`,
+      'Tất cả tệp trong Thùng rác sẽ bị xóa vĩnh viễn khỏi Cloudflare.',
+      'Dọn sạch',
+    )
+    if (!confirmed) return
+    try {
+      const res = await emptyStorageTrash()
+      setTrashFiles([])
+      if (res.quota) setQuota(res.quota)
+      toast.success(`Đã xóa vĩnh viễn ${res.deletedCount} tệp trong Thùng rác.`)
+    } catch (err) {
+      toast.error((err as Error).message || 'Không thể dọn sạch thùng rác.')
+    }
+  }
+
+  const runWindowsSync = useCallback(
+    async (handle: WinDirectoryHandle, direction: WinSyncDirection, quiet = false) => {
+      if (syncingWin) return
+      if (!user?.uid) {
+        toast.error('Vui lòng đăng nhập để đồng bộ Windows.')
+        return
+      }
+      setSyncingWin(true)
+      setWinProgress(null)
+      try {
+        const curMachine = getOrCreateMachineIdentity()
+        setMachineIdentity(curMachine)
+        const latestFilesRes = await listStorageFiles({
+          view: 'all',
+          scope: 'sync',
+          machineId: curMachine.machineId,
+        })
+        const latestFolders = await listStorageFolders({
+          scope: 'sync',
+          machineId: curMachine.machineId,
+        })
+        setQuota(latestFilesRes.quota)
+
+        if (latestFilesRes.quota.quotaStatus === 'blocked' || latestFilesRes.quota.usedPercent >= 95) {
+          throw new Error('Kho đạt >= 95% giới hạn Free Tier Cloudflare. Đồng bộ đẩy lên bị chặn.')
+        }
+
+        const effectiveCanUpload =
+          latestFilesRes.quota.canUpload && hasFeaturePermission(user, 'storageUpload')
+        const effectiveCanWinSync =
+          latestFilesRes.quota.canWindowsSync !== false &&
+          hasFeaturePermission(user, 'windowsSync')
+
+        const summary = await syncWithWindowsDirectory({
+          handle,
+          direction,
+          folders: latestFolders,
+          files: latestFilesRes.files,
+          canWindowsSync: effectiveCanWinSync,
+          canUpload: effectiveCanUpload,
+          machineId: curMachine.machineId,
+          machineName: curMachine.machineName,
+          telegramThresholdBytes: latestFilesRes.quota.telegramThresholdBytes,
+          maxFileBytes: latestFilesRes.quota.maxFileBytes,
+          compression: {
+            ...compressionConfig,
+            autoCompress: sessionAutoCompress,
+          },
+          onProgress: (p) => setWinProgress(p),
+        })
+
+        appendWindowsSyncHistory(user.uid, {
+          id: crypto.randomUUID(),
+          userId: user.uid,
+          userEmail: user.email ?? user.uid,
+          direction,
+          folderName: handle.name,
+          downloaded: summary.downloaded,
+          uploaded: summary.uploaded,
+          foldersCreated: summary.foldersCreated,
+          skipped: summary.skipped,
+          errors: summary.errors,
+          syncedAt: summary.syncedAt,
+        })
+        setSyncHistoryRefreshNonce((n) => n + 1)
+
+        if (summary.uploaded > 0 || summary.foldersCreated > 0) {
+          await loadStorageData(true)
+        }
+
+        if (!quiet) {
+          if (summary.errors.length > 0) {
+            toast.error(
+              `Đồng bộ xong với ${summary.errors.length} lưu ý. Tải về: ${summary.downloaded} · Đẩy lên: ${summary.uploaded}`,
+            )
+          } else {
+            toast.success(
+              `Đồng bộ thành công! Kéo về: ${summary.downloaded} · Đẩy lên: ${summary.uploaded} · Thư mục mới: ${summary.foldersCreated}`,
+            )
+          }
+        }
+      } catch (err) {
+        if (!quiet) {
+          toast.error((err as Error).message || 'Đồng bộ Windows thất bại.')
+        }
+      } finally {
+        setSyncingWin(false)
+        setWinProgress(null)
+      }
+    },
+    [syncingWin, user, compressionConfig, sessionAutoCompress, loadStorageData],
+  )
+
+  return (
+    <div className="w-full min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6 sm:py-5 animate-fade-in">
+      <div className="flex w-full flex-col gap-5 pb-8">
+        {/* Hidden multi-file input */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          if (e.target.files?.length) {
+            void handleUploadFiles(e.target.files)
+          }
+          e.target.value = ''
+        }}
+      />
+
+      {/* Clean Drive Header */}
+      <header className="glass-card-pro flex flex-col gap-3 rounded-2xl border border-hairline bg-canvas-soft/85 px-4 py-3.5 shadow-xs dark:border-gray-800 dark:bg-dark-elevated/85 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {activeTab === 'drive' && (
+            <button
+              type="button"
+              aria-label="Mở menu thư mục"
+              onClick={() => setMobileSidebarOpen(true)}
+              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-hairline bg-canvas text-ink-body hover:bg-canvas-card lg:hidden dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+            >
+              <Menu size={18} />
+            </button>
+          )}
+
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/15 text-primary">
+            <HardDrive size={20} />
+          </div>
+
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="font-serif text-xl font-normal tracking-tight text-ink dark:text-gray-100 sm:text-2xl">
+                Kho lưu trữ Cloudflare
+              </h1>
+              <span
+                className={cn(
+                  'inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium',
+                  quota.backend === 'r2'
+                    ? 'border-accent-teal/30 bg-accent-teal/15 text-accent-teal'
+                    : 'border-warning/30 bg-warning/15 text-warning',
+                )}
+              >
+                <Cloud size={12} />
+                {quota.backend === 'r2' ? 'R2' : 'D1'}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Tab Switcher + Refresh */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center rounded-xl border border-hairline bg-canvas p-1 dark:border-gray-700 dark:bg-dark">
+            <button
+              type="button"
+              onClick={() => switchTab('drive')}
+              className={cn(
+                'inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition',
+                activeTab === 'drive'
+                  ? 'bg-primary text-white shadow-xs'
+                  : 'text-ink-body hover:text-ink dark:text-gray-300 dark:hover:text-gray-100',
+              )}
+            >
+              <HardDrive size={14} />
+              <span>Drive</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => switchTab('settings')}
+              className={cn(
+                'inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition',
+                activeTab === 'settings'
+                  ? 'bg-primary text-white shadow-xs'
+                  : 'text-ink-body hover:text-ink dark:text-gray-300 dark:hover:text-gray-100',
+              )}
+            >
+              <Settings size={14} />
+              <span>Cấu hình &amp; Đồng bộ</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void loadStorageData(true)}
+            disabled={refreshing || loading}
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-hairline bg-canvas px-3 py-1.5 text-xs font-medium text-ink-body transition hover:bg-canvas-card disabled:opacity-50 dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+          >
+            <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} />
+            <span className="hidden sm:inline">Làm mới</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Free Tier Quota Guardrail Banner (80% warning / 95% blocked) */}
+      {(quota.quotaStatus === 'warn' || quota.quotaStatus === 'blocked' || quota.usedPercent >= 80) && (
+        <div
+          className={cn(
+            'flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-3 text-xs font-medium',
+            quota.usedPercent >= 95 || quota.quotaStatus === 'blocked'
+              ? 'border-error/50 bg-error/15 text-error'
+              : 'border-amber-400/50 bg-amber-500/15 text-amber-700 dark:text-amber-300',
+          )}
+        >
+          <span className="flex items-center gap-2">
+            <AlertTriangle size={16} className="shrink-0" />
+            {quota.usedPercent >= 95 || quota.quotaStatus === 'blocked'
+              ? `Kho lưu trữ đã đạt ${quota.usedPercent}% (>=95%) giới hạn Free Tier (${quota.backend.toUpperCase()}). Thao tác tải lên đã bị chặn để tránh phát sinh phí.`
+              : `Cảnh báo dung lượng: Kho lưu trữ đã dùng ${quota.usedPercent}% (${formatStorageBytes(quota.usedBytes)}/${formatStorageBytes(quota.limitBytes)}).`}
+          </span>
+        </div>
+      )}
+
+      {/* Body */}
+      {activeTab === 'drive' ? (
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
+          <StorageSidebar
+            activeView={activeView}
+            selectedFolderId={selectedFolderId}
+            storageScope={storageScope}
+            selectedMachineId={selectedMachineId}
+            currentMachineId={machineIdentity.machineId}
+            currentMachineName={machineIdentity.machineName}
+            machines={machines}
+            folders={folders}
+            expandedFolderIds={expandedFolderIds}
+            quota={quota}
+            canUpload={canUpload && quota.usedPercent < 95}
+            counts={viewCounts}
+            fileCountByFolder={fileCountByFolder}
+            mobileOpen={mobileSidebarOpen}
+            onCloseMobile={() => setMobileSidebarOpen(false)}
+            onSelectScope={(nextScope, nextMid) => {
+              setStorageScope(nextScope)
+              setSelectedMachineId(nextMid ?? null)
+              setSelectedFolderId(null)
+              setActiveView('all')
+            }}
+            onSelectView={handleSelectView}
+            onToggleExpandFolder={handleToggleExpandFolder}
+            onTriggerUpload={() => fileInputRef.current?.click()}
+            onRequestCreateFolder={(parentId) =>
+              setCreateFolderSignal({ parentId, nonce: Date.now() })
+            }
+            onRequestRenameFolder={(folder) =>
+              setRenameFolderSignal({ folder, nonce: Date.now() })
+            }
+            onDeleteFolder={(folder) => void handleDeleteFolder(folder)}
+            onDropFilesToFolder={(ids, targetId) => void handleMoveFiles(ids, targetId)}
+            onOpenSettings={() => switchTab('settings')}
+          />
+
+          <StorageDriveView
+            activeView={activeView}
+            selectedFolderId={selectedFolderId}
+            folders={folders}
+            files={allCombinedFiles}
+            loading={loading}
+            quota={quota}
+            canUpload={canUpload}
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            uploadQueue={uploadQueue}
+            onClearFinishedUploads={() =>
+              setUploadQueue((prev) =>
+                prev.filter((item) => item.status === 'uploading' || item.status === 'compressing'),
+              )
+            }
+            downloadingIds={downloadingIds}
+            onSelectFolder={(folderId) => {
+              setActiveView('all')
+              setSelectedFolderId(folderId)
+            }}
+            onUploadFiles={(picked) => void handleUploadFiles(picked)}
+            onTriggerUploadPicker={() => fileInputRef.current?.click()}
+            onCreateFolder={handleCreateFolder}
+            onRenameFolder={handleRenameFolder}
+            onDeleteFolder={handleDeleteFolder}
+            onPreviewFile={(file) => void handlePreviewFile(file)}
+            onDownloadFile={(file) => void handleDownloadFile(file)}
+            onToggleStarFile={(file) => void handleToggleStarFile(file)}
+            onRenameFile={handleRenameFile}
+            onMoveFiles={handleMoveFiles}
+            onTrashOrDeleteFile={handleTrashOrDeleteFile}
+            onRestoreFile={handleRestoreFile}
+            onBatchAction={handleBatchAction}
+            onEmptyTrash={handleEmptyTrash}
+            externalCreateFolderModalSignal={createFolderSignal}
+            externalRenameFolderModal={renameFolderSignal}
+          />
+        </div>
+      ) : (
+        <StorageSettingsTab
+          user={user}
+          quota={quota}
+          canUpload={canUpload}
+          canWindowsSync={canWindowsSync}
+          compressionConfig={compressionConfig}
+          sessionAutoCompress={sessionAutoCompress}
+          onSessionAutoCompressChange={setSessionAutoCompress}
+          onCompressionConfigSaved={(saved) => {
+            setCompressionConfig(saved)
+            setSessionAutoCompress(saved.autoCompress)
+          }}
+          onRunWindowsSync={runWindowsSync}
+          syncingWin={syncingWin}
+          winProgress={winProgress}
+          syncHistoryRefreshNonce={syncHistoryRefreshNonce}
+          onDriveUpdated={() => loadStorageData(true)}
+        />
+      )}
+
+      {/* Preview Modal (Rich Multi-Format Preview) */}
+      {previewState.file && previewState.kind && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 backdrop-blur-xs sm:p-6 animate-fade-in"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) {
+              closePreviewModal()
+            }
+          }}
+        >
+          <div className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-hairline bg-canvas shadow-2xl dark:border-gray-800 dark:bg-dark-elevated animate-scale-in">
+            <div className="flex items-center justify-between gap-3 border-b border-hairline px-4 py-3 dark:border-gray-800">
+              <div className="min-w-0">
+                <div className="truncate text-sm font-semibold text-ink dark:text-gray-100">
+                  {previewState.file.fileName}
+                </div>
+                <div className="text-xs text-ink-muted">
+                  {formatStorageBytes(previewState.file.sizeBytes)} ·{' '}
+                  {quota.backend === 'r2' ? 'Cloudflare R2' : 'Cloudflare D1'}
+                  {previewState.truncated ? ' · Đã rút gọn để xem nhanh' : ''}
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                {previewState.kind === 'text' && previewState.textContent != null && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard
+                        .writeText(previewState.textContent ?? '')
+                        .then(() => toast.success('Đã chép nội dung'))
+                        .catch(() => toast.error('Không thể sao chép'))
+                    }}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-hairline px-3 py-1.5 text-xs font-medium text-ink transition hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:text-gray-200"
+                  >
+                    <Copy size={14} />
+                    <span>Copy</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => previewState.file && void handleDownloadFile(previewState.file)}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-primary px-3 py-1.5 text-xs font-medium text-white transition hover:bg-primary-hover"
+                >
+                  <Download size={14} />
+                  <span>Tải xuống</span>
+                </button>
+                <button
+                  type="button"
+                  aria-label="Đóng xem trước"
+                  onClick={closePreviewModal}
+                  className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-lg text-ink-muted transition hover:bg-canvas-card hover:text-ink dark:hover:bg-dark"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex min-h-[300px] flex-1 flex-col items-center justify-center overflow-auto bg-black/10 p-3 dark:bg-black/40">
+              {previewState.loading ? (
+                <div className="flex items-center gap-2 text-sm text-white/80">
+                  <Loader2 size={18} className="animate-spin" />
+                  <span>Đang tải xem trước...</span>
+                </div>
+              ) : previewState.kind === 'image' && previewState.url ? (
+                <img
+                  src={previewState.url}
+                  alt={previewState.file.fileName}
+                  className="max-h-[75vh] max-w-full rounded-lg object-contain shadow-md"
+                />
+              ) : previewState.kind === 'pdf' && previewState.url ? (
+                <iframe
+                  src={previewState.url}
+                  title={previewState.file.fileName}
+                  className="h-[75vh] w-full rounded-lg border border-hairline bg-white dark:border-gray-800"
+                />
+              ) : previewState.kind === 'video' && previewState.url ? (
+                <video
+                  controls
+                  playsInline
+                  src={previewState.url}
+                  className="max-h-[75vh] max-w-full rounded-lg bg-black shadow-md"
+                />
+              ) : previewState.kind === 'audio' && previewState.url ? (
+                <div className="w-full max-w-md rounded-2xl border border-hairline bg-canvas p-6 text-center shadow-md dark:border-gray-800 dark:bg-dark-elevated">
+                  <p className="mb-3 truncate text-sm font-semibold text-ink dark:text-gray-100">
+                    {previewState.file.fileName}
+                  </p>
+                  <audio controls src={previewState.url} className="w-full" />
+                </div>
+              ) : previewState.kind === 'text' ? (
+                <pre className="h-[72vh] w-full overflow-auto whitespace-pre-wrap break-words rounded-xl border border-hairline bg-canvas p-4 font-mono text-xs leading-relaxed text-ink dark:border-gray-800 dark:bg-dark dark:text-gray-100">
+                  {previewState.textContent || '(Tệp trống)'}
+                </pre>
+              ) : previewState.kind === 'csv' && previewState.csvRows ? (
+                <div className="h-[72vh] w-full overflow-auto rounded-xl border border-hairline bg-canvas dark:border-gray-800 dark:bg-dark">
+                  <table className="w-full border-collapse text-left text-xs">
+                    <tbody>
+                      {previewState.csvRows.map((row, rIdx) => (
+                        <tr
+                          key={rIdx}
+                          className={cn(
+                            'border-b border-hairline/60 dark:border-gray-800',
+                            rIdx === 0 && 'bg-canvas-soft font-semibold dark:bg-dark-elevated',
+                          )}
+                        >
+                          <td className="select-none border-r border-hairline/60 px-2 py-1.5 font-mono text-[10px] text-ink-muted dark:border-gray-800">
+                            {rIdx + 1}
+                          </td>
+                          {row.map((cell, cIdx) => (
+                            <td
+                              key={cIdx}
+                              className="max-w-[260px] truncate border-r border-hairline/50 px-2.5 py-1.5 text-ink dark:border-gray-800 dark:text-gray-200"
+                            >
+                              {cell}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : previewState.kind === 'xlsx' && previewState.officeData ? (
+                <div className="flex h-[74vh] w-full flex-col gap-2">
+                  {previewState.officeData.sheets.length > 1 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {previewState.officeData.sheets.map((sheet, idx) => (
+                        <button
+                          key={`${sheet.name}-${idx}`}
+                          type="button"
+                          onClick={() =>
+                            setPreviewState((prev) => ({ ...prev, activeSheetIdx: idx }))
+                          }
+                          className={cn(
+                            'rounded-lg px-3 py-1.5 text-xs font-medium transition',
+                            (previewState.activeSheetIdx ?? 0) === idx
+                              ? 'bg-primary text-white shadow-xs'
+                              : 'border border-hairline bg-canvas text-ink-body hover:border-primary/40 dark:border-gray-800 dark:bg-dark dark:text-gray-300',
+                          )}
+                        >
+                          {sheet.name}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {(() => {
+                    const sheet =
+                      previewState.officeData.sheets[previewState.activeSheetIdx ?? 0] ??
+                      previewState.officeData.sheets[0]
+                    if (!sheet || sheet.rows.length === 0) {
+                      return (
+                        <div className="flex flex-1 items-center justify-center rounded-xl border border-hairline bg-canvas text-xs text-ink-muted dark:border-gray-800 dark:bg-dark">
+                          Sheet trống.
+                        </div>
+                      )
+                    }
+                    return (
+                      <div className="flex-1 overflow-auto rounded-xl border border-hairline bg-canvas dark:border-gray-800 dark:bg-dark">
+                        <table className="w-full border-collapse text-left text-xs">
+                          <tbody>
+                            {sheet.rows.map((row, rIdx) => (
+                              <tr
+                                key={rIdx}
+                                className={cn(
+                                  'border-b border-hairline/60 dark:border-gray-800',
+                                  rIdx === 0 && 'bg-canvas-soft font-semibold dark:bg-dark-elevated',
+                                )}
+                              >
+                                <td className="select-none border-r border-hairline/60 px-2 py-1.5 font-mono text-[10px] text-ink-muted dark:border-gray-800">
+                                  {rIdx + 1}
+                                </td>
+                                {row.map((cell, cIdx) => (
+                                  <td
+                                    key={cIdx}
+                                    className="max-w-[260px] truncate border-r border-hairline/50 px-2.5 py-1.5 text-ink dark:border-gray-800 dark:text-gray-200"
+                                  >
+                                    {cell}
+                                  </td>
+                                ))}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )
+                  })()}
+                </div>
+              ) : previewState.kind === 'docx' && previewState.officeData ? (
+                <div className="h-[72vh] w-full max-w-3xl overflow-auto rounded-xl border border-hairline bg-canvas p-6 shadow-sm dark:border-gray-800 dark:bg-dark">
+                  {previewState.officeData.paragraphs.length === 0 ? (
+                    <p className="text-xs text-ink-muted">Tài liệu không có đoạn văn bản.</p>
+                  ) : (
+                    <div className="space-y-3 text-sm leading-relaxed text-ink dark:text-gray-100">
+                      {previewState.officeData.paragraphs.map((p, idx) => (
+                        <p key={idx} className="whitespace-pre-wrap break-words">
+                          {p}
+                        </p>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <p className="text-xs text-ink-muted">Không có dữ liệu xem trước.</p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+      </div>
+    </div>
+  )
+}

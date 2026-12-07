@@ -1,9 +1,17 @@
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use std::cmp::Ordering;
 use std::collections::HashSet;
 use wasm_bindgen::prelude::*;
+
+pub mod chat;
+pub mod compress;
+pub mod history;
+pub mod markdown_convert;
+pub mod office_preview;
+pub mod skills;
 
 pub const MAX_TELEGRAM_PART_BYTES: u64 = 20 * 1024 * 1024;
 
@@ -581,6 +589,115 @@ pub fn sha256_hex(input: &str) -> String {
     hasher.update(input.as_bytes());
     let result = hasher.finalize();
     result.iter().map(|b| format!("{:02x}", b)).collect()
+}
+
+#[wasm_bindgen]
+pub fn parse_github_skill_url_json(url: &str) -> String {
+    skills::parse_github_skill_url(url)
+}
+
+#[wasm_bindgen]
+pub fn sanitize_relative_path(path: &str) -> Result<String, JsValue> {
+    skills::sanitize_relative_path(path).map_err(|e| JsValue::from_str(&e))
+}
+
+#[wasm_bindgen]
+pub fn generate_agent_stack_json(options_json: &str) -> Result<String, JsValue> {
+    skills::generate_agent_stack(options_json).map_err(|e| JsValue::from_str(&e))
+}
+
+#[wasm_bindgen]
+pub fn build_zip_bytes(files_json: &str) -> Result<Vec<u8>, JsValue> {
+    skills::build_zip_bytes(files_json).map_err(|e| JsValue::from_str(&e))
+}
+
+#[wasm_bindgen]
+pub fn plan_chat_upload_target(size_bytes: f64, threshold_bytes: Option<f64>) -> String {
+    let size = if size_bytes.is_finite() && size_bytes > 0.0 {
+        size_bytes as u64
+    } else {
+        0
+    };
+    let threshold = threshold_bytes
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .map(|v| v as u64)
+        .unwrap_or(chat::DEFAULT_CHAT_UPLOAD_THRESHOLD_BYTES);
+    chat::plan_chat_upload_target(size, threshold)
+}
+
+#[wasm_bindgen]
+pub fn sanitize_file_name(name: &str) -> String {
+    chat::sanitize_file_name(name)
+}
+
+#[wasm_bindgen]
+pub fn append_note_history_json(
+    current_json: &str,
+    patch_json: &str,
+    max_entries: u32,
+    now_ms: f64,
+) -> String {
+    let limit = if max_entries == 0 {
+        history::DEFAULT_MAX_HISTORY_ENTRIES
+    } else {
+        max_entries as usize
+    };
+    let ts = if now_ms.is_finite() { now_ms as i64 } else { 0 };
+    history::append_note_history(current_json, patch_json, limit, ts)
+}
+
+#[wasm_bindgen]
+pub fn preview_office_json(input: &[u8], kind: &str) -> Result<String, JsValue> {
+    let result = office_preview::preview_office_bytes(input, kind)
+        .map_err(|e| JsValue::from_str(&e))?;
+    serde_json::to_string(&result).map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+#[wasm_bindgen]
+pub fn convert_document_to_markdown_json(
+    input: &[u8],
+    file_name: &str,
+    mime_type: &str,
+) -> Result<String, JsValue> {
+    let result = markdown_convert::convert_document_to_markdown(input, file_name, mime_type)
+        .map_err(|e| JsValue::from_str(&e))?;
+    serde_json::to_string(&result).map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CompressImageJsonResponse {
+    mime_type: String,
+    original_bytes: usize,
+    compressed_bytes: usize,
+    width: u32,
+    height: u32,
+    compressed: bool,
+    saved_percent: f64,
+    data_base64: String,
+}
+
+#[wasm_bindgen]
+pub fn compress_image_json(
+    input: &[u8],
+    mime_type: &str,
+    quality: u8,
+    max_dimension: u32,
+    format: &str,
+) -> Result<String, JsValue> {
+    let out = compress::compress_image_bytes(input, mime_type, quality, max_dimension, format)
+        .map_err(|e| JsValue::from_str(&e))?;
+    let payload = CompressImageJsonResponse {
+        mime_type: out.mime_type,
+        original_bytes: out.original_bytes,
+        compressed_bytes: out.compressed_bytes,
+        width: out.width,
+        height: out.height,
+        compressed: out.compressed,
+        saved_percent: out.saved_percent,
+        data_base64: STANDARD.encode(&out.bytes),
+    };
+    serde_json::to_string(&payload).map_err(|e| JsValue::from_str(&e.to_string()))
 }
 
 #[cfg(test)]

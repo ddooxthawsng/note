@@ -1,0 +1,32 @@
+---
+status: active
+tags: [architecture, cloudflare, rust, notes, chat, skills, storage]
+updated: 2026-12-07
+---
+
+# Architecture Overview
+
+> [!success] Live 100% Cloudflare + Rust Architecture
+> - **Frontend:** https://thangdo-note.pages.dev (Cloudflare Pages + Capacitor Android APK)
+> - **API & WebSockets:** https://tool-note-api.thangdo-note.workers.dev (Pure Rust `worker 0.9.0` + D1 + Durable Objects)
+> - See [[adr-log]] and [[system-topology.canvas]].
+
+## System Type
+- **Frontend (`src/`):** React 18 + Vite + TypeScript + Zustand + Tiptap + Three.js (`ThreeBackground`) + Tailwind + Rust/WASM client core (`rust-core`).
+- **Backend (`cloudflare/`):** Pure Rust Cloudflare Worker (`tool-note-api`, `worker 0.9.0` + `worker-build 0.9.0`) with Smart Placement, D1 SQLite (`tool-note-db`), optional R2 (`FILES_BUCKET`) with D1 chunked blob fallback, and Durable Object WebSocket Hibernation (`ChatRoomDO`).
+
+## Core Modules
+- `features/auth` — Custom Email/Password authentication (`PBKDF2-SHA256` 100k iter + `HS256` JWT Bearer, 8 granular feature permissions).
+- `tools/notes` — Notes (lazy-loaded 24/batch), folders, tasks, sharing ACLs (`owner` / `edit` / `view` / public), 30-entry history, and `NotesQuickChat`.
+- `tools/storage` — **Kho lưu trữ (Drive UI)** 100% Cloudflare: `StorageSidebar`, `StorageDriveView` (My Drive / Recent / Starred / Trash, batch move/star/delete, drag-drop, details drawer), `StorageSettingsTab`, Rust Squoosh compression (`rust-core` WASM + `/api/images/compress`), and per-user **Windows Folder Sync** (`win-sync-dir:<uid>` + per-user `.ps1`).
+- `tools/trending` — **GitHub Trending**: `/api/github/trending` with `h4ckf0r0day/obscura` pinned #1 (`trending_pins`), language/since filters, and Save to Note.
+- `tools/skills` — Agent Stack & GitHub Skills catalog (`obra/superpowers` + `ui-ux-pro-max` + global stack), `SKILL.md` fetcher, pure-Rust `.zip` & local folder export.
+- `tools/chat` — Realtime chat rooms (`Quick Drop`, DM, groups) over `ChatRoomDO` WebSockets with Cloudflare file attachments (`Ctrl+V` / drag-drop).
+- `cloudflare/src/*.rs` — Rust router (`lib.rs`), `auth.rs` (5s `USER_CACHE`), `bootstrap.rs`, `notes.rs` (`ETag`/`304`), `folders.rs`, `tasks.rs`, `config.rs`, `skills.rs`, `storage.rs`, `compress.rs`, `ai.rs` (Cloudflare Workers AI `[ai]`), `trending.rs`, `chat.rs`, `chat_room_do.rs`.
+
+## Key Data Flows
+1. **SPA / APK → Pure Rust Worker:** `GET /api/bootstrap` hydrates `user`, `notes`, `folders`, `tasks`, and `storageQuota` in 1 D1 batch; `apiClient` deduplicates concurrent `GET`s and sends `If-None-Match` (`304`).
+2. **Offline Notes/Tasks:** IndexedDB `localCache` emits cached snapshots immediately and queues offline writes.
+3. **Storage & Squoosh Uploads:** Client Rust WASM pre-compresses raster images (zero Worker CPU cost for large files) or Worker `compress.rs` auto-compresses `<= 2.5 MB` images before storing in R2 (`<= 25 MB`) or D1 `file_blobs` (`<= 10 MB`), enforcing per-user isolation + `storageUpload`/`windowsSync` ACLs.
+4. **Free AI:** `POST /api/ai/generate` invokes Cloudflare Workers AI (`env.ai("AI")`, `@cf/meta/llama-3.1-8b-instruct-fast`) free tier or optional Groq/OpenRouter fallback.
+5. **Skills Stack Export:** Rust WASM (`rust-core`) generates the `agent-global-stack-and-wiki-v2` tree and builds `.zip` archives directly in memory; `showDirectoryPicker()` writes straight to disk.

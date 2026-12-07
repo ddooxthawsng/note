@@ -1,0 +1,37 @@
+filters:
+  and:
+    - 'file.inFolder("docs/plans")'
+    - 'file.ext == "md"'
+
+properties:
+  note.status:
+    displayName: "Status"
+  note.module:
+    displayName: "Module"
+  note.updated:
+    displayName: "Updated"
+
+views:
+  - type: table
+    name: "Plans Table"
+    sort:
+      - property: note.updated
+        direction: DESC
+    order:
+      - file.name
+      - note.status
+      - note.module
+      - note.updated
+  - type: kanban
+    name: "Plans Kanban"
+    groupBy:
+      property: note.status
+      direction: ASC
+    groupOrder:
+      - draft
+      - in-progress
+      - done
+    order:
+      - file.name
+      - note.module
+      - note.updated

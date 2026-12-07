@@ -1,8 +1,10 @@
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, Edit3, Eye, Menu, Plus, Search, SlidersHorizontal } from 'lucide-react'
+import { ChevronDown, Edit3, Eye, Loader2, Menu, NotebookPen, Plus, Search, SlidersHorizontal, Sparkles, X } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { useAuth } from '@/shared/hooks/useAuth'
+import { aiSearchWorkspace, type AiSearchResult } from '@/shared/utils/ai'
+import { hasFeaturePermission } from '@/shared/utils/permissions'
 import { useFolderStore } from '@/tools/notes/store/folderStore'
 import { selectVisibleNotes, useNoteStore } from '@/tools/notes/store/noteStore'
 import { useTaskStore } from '@/tools/notes/tasks/store/taskStore'
@@ -11,7 +13,7 @@ import { buildInheritedFolderShare, resolveAccessRole } from '@/tools/notes/util
 import ContextMenu from '@/tools/notes/components/ContextMenu'
 import EditorModal from '@/tools/notes/components/Editor/EditorModal'
 import NotesSidebar from '@/tools/notes/components/NotesSidebar'
-import QuickCapture from '@/tools/notes/components/QuickCapture'
+import NotesQuickChat from '@/tools/notes/components/NotesQuickChat'
 import { useUiStore } from '@/shared/store/uiStore'
 import { cn } from '@/shared/utils/cn'
 import type { NoteViewMode } from '@/tools/notes/components/NoteCard'
@@ -44,6 +46,9 @@ export default function NotesToolLayout() {
   const [sortOpen, setSortOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
+  const [aiSearching, setAiSearching] = useState(false)
+  const [aiSearchResult, setAiSearchResult] = useState<AiSearchResult | null>(null)
+  const canUseAi = hasFeaturePermission(user, 'ai')
   const restoredFolder = useRef(false)
   const [sidebarDefaultCollapsed, setSidebarDefaultCollapsed] = useState(() => (
     localStorage.getItem(SIDEBAR_DEFAULT_COLLAPSED_KEY) === 'true'
@@ -138,6 +143,24 @@ export default function NotesToolLayout() {
     localStorage.setItem(SIDEBAR_DEFAULT_COLLAPSED_KEY, String(sidebarDefaultCollapsed))
   }, [sidebarDefaultCollapsed])
 
+  async function handleAiSearch() {
+    if (!canUseAi || aiSearching) return
+    const q = search.trim()
+    if (!q) {
+      toast.error('Nhập từ khóa hoặc câu hỏi vào ô tìm kiếm trước')
+      return
+    }
+    setAiSearching(true)
+    try {
+      const res = await aiSearchWorkspace(q, { scope: 'notes', folderId })
+      setAiSearchResult(res)
+    } catch (err) {
+      toast.error((err as Error).message || 'Tìm kiếm AI thất bại')
+    } finally {
+      setAiSearching(false)
+    }
+  }
+
   async function handleNew() {
     if (!user) return
     try {
@@ -207,14 +230,38 @@ export default function NotesToolLayout() {
                 <p className="text-xs text-ink-muted">{countLabel}</p>
               </div>
             )}
-            <div className="relative min-w-[160px] flex-1 max-w-xl">
-            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search notes..."
-              className="w-full rounded-md border border-hairline bg-canvas-soft py-1.5 pl-9 pr-3 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary/20 dark:border-gray-800 dark:bg-dark-elevated dark:text-gray-200 dark:focus:border-primary"
-            />
+            <div className="relative flex min-w-[190px] flex-1 max-w-xl items-center gap-1.5">
+              <div className="relative flex-1">
+                <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted" />
+                <input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && e.ctrlKey && canUseAi) {
+                      e.preventDefault()
+                      void handleAiSearch()
+                    }
+                  }}
+                  placeholder="Search notes... (Ctrl+Enter: Tìm AI)"
+                  className="w-full rounded-md border border-hairline bg-canvas-soft py-1.5 pl-9 pr-3 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary/20 dark:border-gray-800 dark:bg-dark-elevated dark:text-gray-200 dark:focus:border-primary"
+                />
+              </div>
+              {canUseAi && (
+                <button
+                  type="button"
+                  disabled={aiSearching}
+                  onClick={() => void handleAiSearch()}
+                  title="Tìm kiếm ngữ nghĩa & tóm tắt bằng AI miễn phí"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-primary/40 bg-primary/10 px-2.5 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary/20 disabled:opacity-50"
+                >
+                  {aiSearching ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : (
+                    <Sparkles size={14} />
+                  )}
+                  <span className="hidden sm:inline">Tìm AI</span>
+                </button>
+              )}
             </div>
 
             {showNoteActions && (
@@ -339,11 +386,61 @@ export default function NotesToolLayout() {
             )}
           </div>
         </div>
+        {aiSearchResult && (
+          <div className="border-b border-hairline/80 bg-primary/5 px-4 py-3 dark:border-gray-800 dark:bg-dark-elevated/90 animate-slide-down">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0 flex-1 space-y-2">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-primary">
+                  <Sparkles size={14} />
+                  <span>Kết quả Tìm AI ({aiSearchResult.model})</span>
+                </div>
+                <p className="text-sm leading-relaxed text-ink dark:text-gray-100">
+                  {aiSearchResult.answer}
+                </p>
+                {aiSearchResult.matches.length > 0 && (
+                  <div className="grid gap-2 pt-1 sm:grid-cols-2 xl:grid-cols-3">
+                    {aiSearchResult.matches.map((match) => (
+                      <button
+                        key={match.id}
+                        type="button"
+                        onClick={() => setEditingNoteId(match.id)}
+                        className="flex flex-col gap-1 rounded-xl border border-hairline bg-canvas/90 p-2.5 text-left transition hover:border-primary/60 dark:border-gray-700 dark:bg-dark/80"
+                      >
+                        <div className="flex items-center gap-1.5 text-xs font-semibold text-ink dark:text-gray-100">
+                          <NotebookPen size={13} className="shrink-0 text-primary" />
+                          <span className="truncate">{match.title}</span>
+                        </div>
+                        {match.reason && (
+                          <span className="text-[11px] font-medium text-accent-teal">
+                            {match.reason}
+                          </span>
+                        )}
+                        {match.snippet && (
+                          <span className="line-clamp-2 text-[11px] text-ink-muted">
+                            {match.snippet}
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                aria-label="Đóng kết quả Tìm AI"
+                onClick={() => setAiSearchResult(null)}
+                className="rounded-lg p-1 text-ink-muted hover:bg-canvas-card hover:text-ink dark:hover:bg-dark"
+              >
+                <X size={16} />
+              </button>
+            </div>
+          </div>
+        )}
         <Outlet context={{ viewMode, columns }} />
       </section>
       <EditorModal />
       <ContextMenu />
-      <QuickCapture />
+      <NotesQuickChat />
     </div>
   )
 }

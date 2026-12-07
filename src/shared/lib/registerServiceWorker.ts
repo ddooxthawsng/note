@@ -1,7 +1,6 @@
-import { Capacitor } from '@capacitor/core'
-
 export function registerServiceWorker() {
-  if (!import.meta.env.PROD || Capacitor.isNativePlatform() || !('serviceWorker' in navigator)) {
+  const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+  if (!import.meta.env.PROD || isTauri || !('serviceWorker' in navigator)) {
     return
   }
 

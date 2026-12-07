@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { X, Trash2, Check, Loader2, Save, FolderOpen, Share2, ListChecks, History, RotateCcw, Link2, Eye, Edit3 } from 'lucide-react'
+import { X, Trash2, Check, Loader2, Save, FolderOpen, Share2, ListChecks, History, RotateCcw, Link2, Eye, Edit3, Paperclip } from 'lucide-react'
 import toast from 'react-hot-toast'
 import TiptapEditor, { toChecklistHtml } from '@/tools/notes/components/Editor/TiptapEditor'
 import NoteAttachments, { primeNoteAttachmentPreview } from '@/tools/notes/components/Editor/NoteAttachments'
@@ -16,9 +16,8 @@ import type { Note, NoteAttachment, NoteDoc, NoteHistoryEntry, SharePermission }
 import { cn } from '@/shared/utils/cn'
 import { confirmDialog } from '@/shared/utils/dialog'
 import CustomSelect from '@/shared/components/CustomSelect'
-import { getTelegramSettings } from '@/tools/telegram/telegramApi'
-import { uploadTelegramFile } from '@/tools/telegram/telegramDriveService'
-import { deleteTelegramFile, saveTelegramFile, telegramFileId } from '@/tools/telegram/telegramLibraryService'
+import { ApiError, apiRequest, apiUpload } from '@/shared/lib/apiClient'
+import { notifyDataChanged } from '@/shared/lib/localCache'
 
 type SaveState = 'idle' | 'saving' | 'saved'
 const AUTOSAVE_MS = 1500
@@ -70,7 +69,8 @@ function EditorModalSession({ noteId }: { noteId: string }) {
   const isOwner = role === 'owner'
   const canEdit = canEditRole(role)
   const canDelete = canDeleteRole(role)
-  const botToken = useMemo(() => getTelegramSettings().botToken, [])
+  const canUploadFiles = user?.role === 'admin' || Boolean(user?.canUpload)
+  const attachmentInputRef = useRef<HTMLInputElement>(null)
 
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const wordTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -454,9 +454,8 @@ function EditorModalSession({ noteId }: { noteId: string }) {
 
   async function handleUploadFiles(files: File[]): Promise<NoteAttachment[]> {
     if (!user || attachmentBusy || !canEdit) return []
-    const { botToken: liveBotToken, chatId } = getTelegramSettings()
-    if (!liveBotToken || !chatId) {
-      toast.error('Configure Bot token and Chat ID in Telegram Drive first.')
+    if (!canUploadFiles) {
+      toast.error('Bạn chưa được Admin cấp quyền upload tài liệu.')
       return []
     }
 
@@ -466,31 +465,52 @@ function EditorModalSession({ noteId }: { noteId: string }) {
     try {
       for (let fileIndex = 0; fileIndex < files.length; fileIndex += 1) {
         const file = files[fileIndex]
-        const manifest = await uploadTelegramFile(
-          liveBotToken,
-          chatId,
-          file,
-          (part, total) => setAttachmentProgress(`Uploading ${fileIndex + 1}/${files.length}: part ${part}/${total}`),
+        const formData = new FormData()
+        formData.append('file', file, file.name)
+        formData.append('sourceType', 'note')
+        formData.append('noteId', noteId)
+
+        const res = await apiUpload<{
+          key?: string
+          r2Key?: string
+          fileName?: string
+          mimeType?: string
+          sizeBytes?: number
+          url?: string
+        }>('/api/files/upload', formData, (pct) =>
+          setAttachmentProgress(`Uploading ${fileIndex + 1}/${files.length}: ${pct}%`),
         )
-        const id = await telegramFileId(user.uid, manifest)
-        const attachment = { id, manifest }
-        primeNoteAttachmentPreview(liveBotToken, attachment, file)
+
+        const fileKey = res.key ?? res.r2Key
+        if (!fileKey) {
+          throw new Error('Upload failed: missing file key.')
+        }
+
+        const attachment: NoteAttachment = {
+          id: crypto.randomUUID(),
+          fileKey,
+          fileName: res.fileName || file.name,
+          mimeType: res.mimeType || file.type || 'application/octet-stream',
+          size: res.sizeBytes ?? file.size,
+          url: res.url,
+        }
+        primeNoteAttachmentPreview(attachment, file)
         uploaded.push(attachment)
         next = [...next, attachment]
         await updateNote(noteId, { attachments: next })
         if (!mountedRef.current) return uploaded
         setAttachments(next)
         syncSavedNote({ attachments: next })
-        try {
-          await saveTelegramFile(user.uid, manifest, { type: 'note', noteId })
-        } catch (error) {
-          toast.error(`Attached, but Drive registry sync failed: ${(error as Error).message}`)
-        }
+        notifyDataChanged('storage')
       }
-      toast.success(`${files.length} attachment(s) uploaded to Telegram`)
+      toast.success(`${files.length} attachment(s) uploaded to Cloudflare`)
       return uploaded
     } catch (error) {
-      toast.error((error as Error).message)
+      if (error instanceof ApiError && error.status === 403) {
+        toast.error('Bạn chưa được Admin cấp quyền upload tài liệu.')
+      } else {
+        toast.error((error as Error).message)
+      }
       return uploaded
     } finally {
       if (mountedRef.current) {
@@ -504,7 +524,7 @@ function EditorModalSession({ noteId }: { noteId: string }) {
     if (attachmentBusy || !canEdit) return
     const confirmed = await confirmDialog(
       'Remove attachment',
-      'Remove it from this note and Telegram Drive library? The Telegram chat message is kept for recovery.',
+      'Remove this attachment from the note?',
       'Remove',
     )
     if (!confirmed) return
@@ -515,7 +535,12 @@ function EditorModalSession({ noteId }: { noteId: string }) {
       if (!mountedRef.current) return
       setAttachments(next)
       syncSavedNote({ attachments: next })
-      await deleteTelegramFile(attachment.id).catch(() => undefined)
+      if (attachment.fileKey) {
+        await apiRequest(`/api/files/${encodeURIComponent(attachment.fileKey)}`, {
+          method: 'DELETE',
+        }).catch(() => undefined)
+        notifyDataChanged('storage')
+      }
       toast.success('Attachment removed')
     } catch (error) {
       toast.error((error as Error).message)
@@ -944,9 +969,42 @@ function EditorModalSession({ noteId }: { noteId: string }) {
               </div>
 
               <div className="flex-1">
+                {canEdit && (
+                  <div className="mb-3 flex flex-wrap items-center gap-2">
+                    <input
+                      ref={attachmentInputRef}
+                      type="file"
+                      multiple
+                      className="hidden"
+                      onChange={(e) => {
+                        const files = Array.from(e.target.files ?? [])
+                        if (files.length) void handleUploadFiles(files)
+                        e.target.value = ''
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={!canUploadFiles || attachmentBusy}
+                      onClick={() => attachmentInputRef.current?.click()}
+                      title={
+                        canUploadFiles
+                          ? 'Đính kèm tài liệu lên Cloudflare'
+                          : 'Bạn chưa được Admin cấp quyền upload tài liệu.'
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-canvas-soft px-2.5 py-1 text-xs font-medium text-ink-body transition hover:border-primary/50 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-800 dark:bg-dark-elevated dark:text-gray-300"
+                    >
+                      {attachmentBusy ? <Loader2 size={13} className="animate-spin" /> : <Paperclip size={13} />}
+                      <span>Đính kèm tài liệu</span>
+                    </button>
+                    {!canUploadFiles && (
+                      <span className="text-xs text-amber-600 dark:text-amber-400">
+                        Bạn chưa được Admin cấp quyền upload tài liệu.
+                      </span>
+                    )}
+                  </div>
+                )}
                 <NoteAttachments
                   attachments={attachments}
-                  botToken={botToken}
                   busy={attachmentBusy}
                   canDelete={canEdit}
                   onDelete={(attachment) => void handleDeleteAttachment(attachment)}

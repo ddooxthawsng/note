@@ -1,0 +1,35 @@
+name = "tool-note-api"
+main = "build/worker/shim.mjs"
+compatibility_date = "2024-12-01"
+
+[build]
+command = "worker-build --release"
+
+[placement]
+mode = "smart"
+
+# Set JWT_SECRET via `npx wrangler secret put JWT_SECRET` for production,
+# or place `JWT_SECRET=...` in `cloudflare/.dev.vars` for local `wrangler dev`.
+
+[[d1_databases]]
+binding = "DB"
+database_name = "tool-note-db"
+database_id = "6abb30b3-3b88-46e1-8ff7-11a1da7bcdb3"
+migrations_dir = "migrations"
+
+# Uncomment after enabling R2 in the Cloudflare Dashboard (`wrangler r2 bucket create tool-note-files`)
+# [[r2_buckets]]
+# binding = "FILES_BUCKET"
+# bucket_name = "tool-note-files"
+
+[durable_objects]
+bindings = [
+  { name = "CHAT_ROOM", class_name = "ChatRoomDO" }
+]
+
+[ai]
+binding = "AI"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["ChatRoomDO"]

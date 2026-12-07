@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import AuthShell from '@/features/auth/components/AuthShell'
-import { signIn, signInWithGoogle } from '@/shared/services/authService'
+import { signIn } from '@/shared/services/authService'
 import { signInSchema, firstError } from '@/shared/utils/validators'
 import { useAuth } from '@/shared/hooks/useAuth'
 
@@ -32,19 +32,6 @@ export default function LoginPage() {
     } catch (e) {
       toast.error((e as Error).message)
     } finally {
-      setLoading(false)
-    }
-  }
-
-  async function handleGoogle() {
-    setLoading(true)
-    try {
-      const signedIn = await signInWithGoogle()
-      if (signedIn) {
-        navigate(from, { replace: true })
-      }
-    } catch (e) {
-      toast.error((e as Error).message)
       setLoading(false)
     }
   }
@@ -87,20 +74,6 @@ export default function LoginPage() {
           {loading ? 'Signing in…' : 'Sign in'}
         </button>
       </form>
-
-      <div className="my-4 flex items-center gap-3 text-xs font-medium text-stone-500 dark:text-stone-400">
-        <span className="h-px flex-1 bg-stone-200 dark:bg-stone-700" />
-        OR
-        <span className="h-px flex-1 bg-stone-200 dark:bg-stone-700" />
-      </div>
-
-      <button
-        onClick={handleGoogle}
-        disabled={loading}
-        className="flex w-full items-center justify-center gap-2 rounded-xl border border-stone-300 bg-white py-2.5 text-sm font-semibold text-stone-800 shadow-sm transition hover:bg-stone-50 active:scale-95 disabled:opacity-60 dark:border-stone-600 dark:bg-stone-800 dark:text-stone-100 dark:hover:bg-stone-700"
-      >
-        Continue with Google
-      </button>
 
       <p className="mt-6 text-center text-sm text-stone-600 dark:text-stone-400">
         No account?{' '}

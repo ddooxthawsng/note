@@ -1,0 +1,808 @@
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use worker::{D1Database, Env, Method, Request, Response};
+
+use crate::crypto::{
+    hash_password, sign_jwt, verify_jwt, verify_password, PRIMARY_ADMIN_EMAIL,
+};
+use crate::domain::{
+    apply_permissions_map, generate_id, map_user_row, normalize_email, AuthUser, CountRow,
+    UserPermissions, UserRow,
+};
+use crate::error::AppError;
+use crate::http::{
+    d1_i64, d1_opt_str, d1_str, decode_uri_component, json_response, now_ms, read_json_body,
+};
+use crate::storage::compute_storage_quota;
+
+pub const USER_CACHE_TTL_MS: i64 = 5_000;
+
+struct CachedUser {
+    user: AuthUser,
+    exp: i64,
+}
+
+thread_local! {
+    static USER_CACHE: RefCell<HashMap<String, CachedUser>> = RefCell::new(HashMap::new());
+}
+
+pub fn invalidate_user_cache(uid: Option<&str>) {
+    USER_CACHE.with(|cache| {
+        let mut map = cache.borrow_mut();
+        match uid {
+            Some(id) => {
+                map.remove(id);
+            }
+            None => map.clear(),
+        }
+    });
+}
+
+fn get_jwt_secret(env: &Env) -> Result<String, AppError> {
+    let secret = env
+        .secret("JWT_SECRET")
+        .or_else(|_| env.var("JWT_SECRET"))
+        .map(|s| s.to_string())
+        .unwrap_or_default();
+    let trimmed = secret.trim().to_string();
+    if trimmed.is_empty() {
+        return Err(AppError::Internal(
+            "Server misconfiguration: JWT_SECRET is not set".to_string(),
+        ));
+    }
+    Ok(trimmed)
+}
+
+pub fn extract_bearer_token(req: &Request, allow_query_token: bool) -> Option<String> {
+    if let Ok(Some(auth)) = req.headers().get("Authorization") {
+        if let Some(rest) = auth.strip_prefix("Bearer ") {
+            let token = rest.trim();
+            if !token.is_empty() {
+                return Some(token.to_string());
+            }
+        }
+    }
+    if allow_query_token {
+        if let Ok(url) = req.url() {
+            for (k, v) in url.query_pairs() {
+                if k == "token" {
+                    let token = v.trim();
+                    if !token.is_empty() {
+                        return Some(token.to_string());
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+pub async fn authenticate(
+    req: &Request,
+    env: &Env,
+    allow_query_token: bool,
+    require_approved: bool,
+    require_admin: bool,
+) -> Result<AuthUser, AppError> {
+    let token = extract_bearer_token(req, allow_query_token)
+        .ok_or_else(|| AppError::Unauthorized("Missing authentication token".to_string()))?;
+
+    let secret = get_jwt_secret(env)?;
+    let claims = verify_jwt(&token, &secret)
+        .ok_or_else(|| AppError::Unauthorized("Invalid or expired token".to_string()))?;
+
+    let now = now_ms();
+    let cached_user = USER_CACHE.with(|cache| {
+        let mut map = cache.borrow_mut();
+        if let Some(entry) = map.get(&claims.uid) {
+            if entry.exp > now {
+                return Some(entry.user.clone());
+            }
+            map.remove(&claims.uid);
+        }
+        None
+    });
+
+    let user = if let Some(u) = cached_user {
+        u
+    } else {
+        let db = env.d1("DB")?;
+        let row = db
+            .prepare("SELECT * FROM users WHERE uid = ?")
+            .bind(&[d1_str(&claims.uid)])?
+            .first::<UserRow>(None)
+            .await?
+            .ok_or_else(|| AppError::Unauthorized("User not found".to_string()))?;
+        let mapped = map_user_row(row);
+        USER_CACHE.with(|cache| {
+            cache.borrow_mut().insert(
+                claims.uid.clone(),
+                CachedUser {
+                    user: mapped.clone(),
+                    exp: now + USER_CACHE_TTL_MS,
+                },
+            );
+        });
+        mapped
+    };
+
+    if require_approved && user.status != "approved" {
+        return Err(AppError::Forbidden("Account is not approved".to_string()));
+    }
+    if require_admin && user.role != "admin" {
+        return Err(AppError::Forbidden("Admin access required".to_string()));
+    }
+    Ok(user)
+}
+
+pub async fn try_authenticate(
+    req: &Request,
+    env: &Env,
+    allow_query_token: bool,
+) -> Option<AuthUser> {
+    extract_bearer_token(req, allow_query_token)?;
+    authenticate(req, env, allow_query_token, false, false)
+        .await
+        .ok()
+}
+
+fn issue_token(user: &AuthUser, secret: &str) -> Result<String, AppError> {
+    sign_jwt(
+        &user.uid,
+        &user.email,
+        &user.role,
+        &user.status,
+        Some(user.can_upload),
+        user.display_name.clone(),
+        secret,
+        None,
+    )
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LoginBody {
+    #[serde(default)]
+    email: Option<String>,
+    #[serde(default)]
+    password: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SignupBody {
+    #[serde(default)]
+    email: Option<String>,
+    #[serde(default)]
+    password: Option<String>,
+    #[serde(default)]
+    display_name: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ChangePasswordBody {
+    #[serde(default)]
+    current_password: Option<String>,
+    #[serde(default)]
+    new_password: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct UidOnlyRow {
+    #[allow(dead_code)]
+    uid: String,
+}
+
+#[derive(Deserialize)]
+struct ApprovedUserRow {
+    uid: String,
+    email: String,
+    #[serde(default)]
+    display_name: Option<String>,
+    #[serde(default)]
+    photo_url: Option<String>,
+    #[serde(default)]
+    role: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ApprovedUserDto {
+    uid: String,
+    email: String,
+    display_name: String,
+    #[serde(rename = "photoURL")]
+    photo_url: Option<String>,
+    role: String,
+}
+
+#[derive(Deserialize)]
+struct BlobSummaryRow {
+    #[serde(default)]
+    cnt: Option<i64>,
+    #[serde(default)]
+    bytes: Option<i64>,
+}
+
+#[derive(Deserialize)]
+struct RecentBlobRow {
+    key: String,
+    #[serde(default)]
+    size_bytes: Option<i64>,
+    #[serde(default)]
+    created_at: Option<i64>,
+}
+
+fn opt_trimmed_str(map: &Map<String, Value>, key: &str) -> Option<Option<String>> {
+    map.get(key).map(|v| {
+        v.as_str()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string())
+    })
+}
+
+async fn fetch_user_by_uid(db: &D1Database, uid: &str) -> Result<Option<UserRow>, AppError> {
+    Ok(db
+        .prepare("SELECT * FROM users WHERE uid = ?")
+        .bind(&[d1_str(uid)])?
+        .first::<UserRow>(None)
+        .await?)
+}
+
+pub async fn handle_auth_routes(
+    req: &mut Request,
+    env: &Env,
+    pathname: &str,
+) -> Result<Option<Response>, AppError> {
+    let method = req.method();
+
+    if pathname == "/api/auth/login" && method == Method::Post {
+        let body: LoginBody = read_json_body(req).await.unwrap_or(LoginBody {
+            email: None,
+            password: None,
+        });
+        let email = normalize_email(body.email.as_deref());
+        let password = body.password.unwrap_or_default();
+        if email.is_empty() || password.is_empty() {
+            return Err(AppError::BadRequest(
+                "Email and password are required".to_string(),
+            ));
+        }
+
+        let db = env.d1("DB")?;
+        let row = db
+            .prepare("SELECT * FROM users WHERE email = ?")
+            .bind(&[d1_str(&email)])?
+            .first::<UserRow>(None)
+            .await?
+            .ok_or_else(|| AppError::Unauthorized("Invalid email or password".to_string()))?;
+
+        let valid = verify_password(
+            &password,
+            row.password_salt.as_deref().unwrap_or(""),
+            row.password_hash.as_deref().unwrap_or(""),
+        );
+        if !valid {
+            return Err(AppError::Unauthorized(
+                "Invalid email or password".to_string(),
+            ));
+        }
+
+        let user = map_user_row(row);
+        let token = issue_token(&user, &get_jwt_secret(env)?)?;
+        return Ok(Some(json_response(
+            &serde_json::json!({ "token": token, "user": user }),
+            200,
+        )?));
+    }
+
+    if pathname == "/api/auth/signup" && method == Method::Post {
+        let body: SignupBody = read_json_body(req).await.unwrap_or(SignupBody {
+            email: None,
+            password: None,
+            display_name: None,
+        });
+        let email = normalize_email(body.email.as_deref());
+        let password = body.password.unwrap_or_default();
+        let display_name = body.display_name.unwrap_or_default().trim().to_string();
+        if email.is_empty() || !email.contains('@') {
+            return Err(AppError::BadRequest("Valid email is required".to_string()));
+        }
+        if password.len() < 6 {
+            return Err(AppError::BadRequest(
+                "Password must be at least 6 characters".to_string(),
+            ));
+        }
+
+        let db = env.d1("DB")?;
+        let existing = db
+            .prepare("SELECT uid FROM users WHERE email = ?")
+            .bind(&[d1_str(&email)])?
+            .first::<UidOnlyRow>(None)
+            .await?;
+        if existing.is_some() {
+            return Err(AppError::Conflict("Email already registered".to_string()));
+        }
+
+        let now = now_ms();
+        let uid = generate_id();
+        let is_primary = email == PRIMARY_ADMIN_EMAIL;
+        let role = if is_primary { "admin" } else { "user" };
+        let status = if is_primary { "approved" } else { "pending" };
+        let final_name = if !display_name.is_empty() {
+            display_name
+        } else {
+            email
+                .split('@')
+                .next()
+                .filter(|s| !s.is_empty())
+                .unwrap_or("User")
+                .to_string()
+        };
+        let (salt_hex, hash_hex) = hash_password(&password, None)?;
+        let initial_can_upload: i64 = if is_primary { 1 } else { 0 };
+        let initial_perms = if is_primary {
+            UserPermissions::all_true()
+        } else {
+            UserPermissions::from_legacy(false)
+        };
+        let permissions_json = serde_json::to_string(&initial_perms)?;
+
+        db.prepare(
+            "INSERT INTO users (uid, email, password_hash, password_salt, must_change_password, display_name, photo_url, role, status, can_upload, permissions_json, gemini_api_key, created_at, updated_at)
+             VALUES (?, ?, ?, ?, 0, ?, NULL, ?, ?, ?, ?, NULL, ?, ?)",
+        )
+        .bind(&[
+            d1_str(&uid),
+            d1_str(&email),
+            d1_str(&hash_hex),
+            d1_str(&salt_hex),
+            d1_str(&final_name),
+            d1_str(role),
+            d1_str(status),
+            d1_i64(initial_can_upload),
+            d1_str(&permissions_json),
+            d1_i64(now),
+            d1_i64(now),
+        ])?
+        .run()
+        .await?;
+
+        let row = fetch_user_by_uid(&db, &uid)
+            .await?
+            .ok_or_else(|| AppError::Internal("Failed to create user".to_string()))?;
+        let user = map_user_row(row);
+        let token = issue_token(&user, &get_jwt_secret(env)?)?;
+        return Ok(Some(json_response(
+            &serde_json::json!({ "token": token, "user": user }),
+            201,
+        )?));
+    }
+
+    if pathname == "/api/auth/me" && method == Method::Get {
+        let user = authenticate(req, env, false, false, false).await?;
+        return Ok(Some(json_response(
+            &serde_json::json!({ "user": user }),
+            200,
+        )?));
+    }
+
+    if pathname == "/api/auth/change-password" && method == Method::Post {
+        let auth_user = authenticate(req, env, false, false, false).await?;
+        let body: ChangePasswordBody = read_json_body(req).await.unwrap_or(ChangePasswordBody {
+            current_password: None,
+            new_password: None,
+        });
+        let current_password = body.current_password.unwrap_or_default();
+        let new_password = body.new_password.unwrap_or_default();
+        if new_password.len() < 6 {
+            return Err(AppError::BadRequest(
+                "New password must be at least 6 characters".to_string(),
+            ));
+        }
+
+        let db = env.d1("DB")?;
+        let row = fetch_user_by_uid(&db, &auth_user.uid)
+            .await?
+            .ok_or_else(|| AppError::NotFound("User not found".to_string()))?;
+
+        let valid = verify_password(
+            &current_password,
+            row.password_salt.as_deref().unwrap_or(""),
+            row.password_hash.as_deref().unwrap_or(""),
+        );
+        if !valid {
+            return Err(AppError::Unauthorized(
+                "Current password is incorrect".to_string(),
+            ));
+        }
+
+        let (salt_hex, hash_hex) = hash_password(&new_password, None)?;
+        let now = now_ms();
+        db.prepare(
+            "UPDATE users SET password_hash = ?, password_salt = ?, must_change_password = 0, updated_at = ? WHERE uid = ?",
+        )
+        .bind(&[
+            d1_str(&hash_hex),
+            d1_str(&salt_hex),
+            d1_i64(now),
+            d1_str(&auth_user.uid),
+        ])?
+        .run()
+        .await?;
+
+        invalidate_user_cache(Some(&auth_user.uid));
+        let updated = fetch_user_by_uid(&db, &auth_user.uid).await?;
+        let out_user = updated.map(map_user_row).unwrap_or(auth_user);
+        return Ok(Some(json_response(
+            &serde_json::json!({ "ok": true, "user": out_user }),
+            200,
+        )?));
+    }
+
+    if pathname == "/api/auth/profile" && method == Method::Patch {
+        let auth_user = authenticate(req, env, false, false, false).await?;
+        let body: Map<String, Value> = read_json_body(req).await?;
+
+        let db = env.d1("DB")?;
+        let row = fetch_user_by_uid(&db, &auth_user.uid)
+            .await?
+            .ok_or_else(|| AppError::NotFound("User not found".to_string()))?;
+
+        let display_name = opt_trimmed_str(&body, "displayName").unwrap_or(row.display_name);
+        let photo_url = opt_trimmed_str(&body, "photoURL").unwrap_or(row.photo_url);
+        let gemini_api_key = opt_trimmed_str(&body, "geminiApiKey").unwrap_or(row.gemini_api_key);
+        let now = now_ms();
+
+        db.prepare(
+            "UPDATE users SET display_name = ?, photo_url = ?, gemini_api_key = ?, updated_at = ? WHERE uid = ?",
+        )
+        .bind(&[
+            d1_opt_str(display_name.as_deref()),
+            d1_opt_str(photo_url.as_deref()),
+            d1_opt_str(gemini_api_key.as_deref()),
+            d1_i64(now),
+            d1_str(&auth_user.uid),
+        ])?
+        .run()
+        .await?;
+
+        invalidate_user_cache(Some(&auth_user.uid));
+        let updated = fetch_user_by_uid(&db, &auth_user.uid).await?;
+        let out_user = updated.map(map_user_row).unwrap_or(auth_user);
+        return Ok(Some(json_response(
+            &serde_json::json!({ "user": out_user }),
+            200,
+        )?));
+    }
+
+    if pathname == "/api/users/approved" && method == Method::Get {
+        authenticate(req, env, false, true, false).await?;
+        let db = env.d1("DB")?;
+        let res = db
+            .prepare(
+                "SELECT uid, email, display_name, photo_url, role, status FROM users WHERE status = 'approved' ORDER BY COALESCE(display_name, email) ASC",
+            )
+            .all()
+            .await?;
+        let rows: Vec<ApprovedUserRow> = res.results()?;
+        let users: Vec<ApprovedUserDto> = rows
+            .into_iter()
+            .map(|u| {
+                let email = normalize_email(Some(&u.email));
+                let display_name = u
+                    .display_name
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| {
+                        email
+                            .split('@')
+                            .next()
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or("User")
+                            .to_string()
+                    });
+                let role = if email == PRIMARY_ADMIN_EMAIL {
+                    "admin".to_string()
+                } else {
+                    u.role.unwrap_or_else(|| "user".to_string())
+                };
+                ApprovedUserDto {
+                    uid: u.uid,
+                    email,
+                    display_name,
+                    photo_url: u.photo_url,
+                    role,
+                }
+            })
+            .collect();
+        return Ok(Some(json_response(
+            &serde_json::json!({ "users": users }),
+            200,
+        )?));
+    }
+
+    if pathname == "/api/admin/users" && method == Method::Get {
+        authenticate(req, env, false, true, true).await?;
+        let db = env.d1("DB")?;
+        let res = db
+            .prepare("SELECT * FROM users ORDER BY created_at DESC")
+            .all()
+            .await?;
+        let rows: Vec<UserRow> = res.results()?;
+        let users: Vec<AuthUser> = rows.into_iter().map(map_user_row).collect();
+        return Ok(Some(json_response(
+            &serde_json::json!({ "users": users }),
+            200,
+        )?));
+    }
+
+    if let Some(raw_uid) = pathname.strip_prefix("/api/admin/users/") {
+        if !raw_uid.is_empty() && !raw_uid.contains('/') {
+            let target_uid = decode_uri_component(raw_uid);
+            let admin = authenticate(req, env, false, true, true).await?;
+            let db = env.d1("DB")?;
+
+            if method == Method::Patch {
+                let body: Map<String, Value> = read_json_body(req).await?;
+                let target = fetch_user_by_uid(&db, &target_uid)
+                    .await?
+                    .ok_or_else(|| AppError::NotFound("User not found".to_string()))?;
+
+                let is_primary = normalize_email(Some(&target.email)) == PRIMARY_ADMIN_EMAIL;
+                let mut next_role = match body.get("role").and_then(|v| v.as_str()) {
+                    Some("admin") => "admin".to_string(),
+                    Some("user") => "user".to_string(),
+                    _ => target.role.clone().unwrap_or_else(|| "user".to_string()),
+                };
+                let mut next_status = match body.get("status").and_then(|v| v.as_str()) {
+                    Some("pending") => "pending".to_string(),
+                    Some("approved") => "approved".to_string(),
+                    Some("rejected") => "rejected".to_string(),
+                    _ => target.status.clone().unwrap_or_else(|| "pending".to_string()),
+                };
+
+                let explicit_can_upload = body.get("canUpload").and_then(|v| v.as_bool());
+                let mut next_perms = if is_primary || next_role == "admin" {
+                    UserPermissions::all_true()
+                } else {
+                    let legacy = target.can_upload.unwrap_or(0) != 0;
+                    let mut p = UserPermissions::from_legacy(legacy);
+                    if let Some(serde_json::Value::Object(existing_map)) = target
+                        .permissions_json
+                        .as_deref()
+                        .filter(|s| !s.trim().is_empty())
+                        .and_then(|s| serde_json::from_str::<Value>(s).ok())
+                    {
+                        apply_permissions_map(&mut p, &existing_map);
+                    }
+                    if let Some(b) = explicit_can_upload {
+                        p.storage_upload = b;
+                    }
+                    if let Some(Value::Object(patch_map)) = body.get("permissions") {
+                        apply_permissions_map(&mut p, patch_map);
+                    }
+                    p
+                };
+
+                if is_primary {
+                    next_role = "admin".to_string();
+                    next_status = "approved".to_string();
+                    next_perms = UserPermissions::all_true();
+                } else if next_role == "admin" {
+                    next_perms = UserPermissions::all_true();
+                }
+
+                let next_can_upload: i64 = if next_perms.storage_upload { 1 } else { 0 };
+                let next_permissions_json = serde_json::to_string(&next_perms)?;
+
+                let next_display_name =
+                    opt_trimmed_str(&body, "displayName").unwrap_or(target.display_name);
+                let now = now_ms();
+
+                if body.get("resetPassword").and_then(|v| v.as_bool()) == Some(true) {
+                    let (salt_hex, hash_hex) = hash_password("12345678", None)?;
+                    db.prepare(
+                        "UPDATE users
+                         SET role = ?, status = ?, can_upload = ?, permissions_json = ?, display_name = ?, password_hash = ?, password_salt = ?, must_change_password = 1, updated_at = ?
+                         WHERE uid = ?",
+                    )
+                    .bind(&[
+                        d1_str(&next_role),
+                        d1_str(&next_status),
+                        d1_i64(next_can_upload),
+                        d1_str(&next_permissions_json),
+                        d1_opt_str(next_display_name.as_deref()),
+                        d1_str(&hash_hex),
+                        d1_str(&salt_hex),
+                        d1_i64(now),
+                        d1_str(&target_uid),
+                    ])?
+                    .run()
+                    .await?;
+                } else {
+                    db.prepare(
+                        "UPDATE users SET role = ?, status = ?, can_upload = ?, permissions_json = ?, display_name = ?, updated_at = ? WHERE uid = ?",
+                    )
+                    .bind(&[
+                        d1_str(&next_role),
+                        d1_str(&next_status),
+                        d1_i64(next_can_upload),
+                        d1_str(&next_permissions_json),
+                        d1_opt_str(next_display_name.as_deref()),
+                        d1_i64(now),
+                        d1_str(&target_uid),
+                    ])?
+                    .run()
+                    .await?;
+                }
+
+                invalidate_user_cache(Some(&target_uid));
+                let updated = fetch_user_by_uid(&db, &target_uid).await?.map(map_user_row);
+                return Ok(Some(json_response(
+                    &serde_json::json!({ "user": updated }),
+                    200,
+                )?));
+            }
+
+            if method == Method::Delete {
+                if target_uid == admin.uid {
+                    return Err(AppError::BadRequest(
+                        "Cannot delete your own account".to_string(),
+                    ));
+                }
+                let target = fetch_user_by_uid(&db, &target_uid)
+                    .await?
+                    .ok_or_else(|| AppError::NotFound("User not found".to_string()))?;
+                if normalize_email(Some(&target.email)) == PRIMARY_ADMIN_EMAIL {
+                    return Err(AppError::Forbidden(
+                        "Cannot delete primary admin".to_string(),
+                    ));
+                }
+                db.prepare("DELETE FROM users WHERE uid = ?")
+                    .bind(&[d1_str(&target_uid)])?
+                    .run()
+                    .await?;
+                invalidate_user_cache(Some(&target_uid));
+                return Ok(Some(json_response(
+                    &serde_json::json!({ "ok": true, "uid": target_uid }),
+                    200,
+                )?));
+            }
+        }
+    }
+
+    if pathname == "/api/admin/metrics" && method == Method::Get {
+        let admin = authenticate(req, env, false, true, true).await?;
+        let db = env.d1("DB")?;
+
+        let counts = db
+            .batch(vec![
+                db.prepare("SELECT COUNT(*) as c FROM users"),
+                db.prepare("SELECT COUNT(*) as c FROM users WHERE status = 'pending'"),
+                db.prepare("SELECT COUNT(*) as c FROM notes WHERE is_deleted = 0"),
+                db.prepare("SELECT COUNT(*) as c FROM notes WHERE is_deleted = 1"),
+                db.prepare("SELECT COUNT(*) as c FROM folders"),
+                db.prepare("SELECT COUNT(*) as c FROM tasks"),
+                db.prepare("SELECT COUNT(*) as c FROM skills"),
+                db.prepare("SELECT COUNT(*) as c FROM chat_rooms"),
+                db.prepare("SELECT COUNT(*) as c FROM chat_messages"),
+                db.prepare("SELECT COUNT(*) as c FROM storage_folders"),
+            ])
+            .await?;
+
+        let cnt = |idx: usize| -> i64 {
+            counts
+                .get(idx)
+                .and_then(|r| r.results::<CountRow>().ok())
+                .and_then(|mut v| v.pop())
+                .and_then(|r| r.c)
+                .unwrap_or(0)
+        };
+
+        let bucket = env.bucket("FILES_BUCKET").ok();
+        let quota = compute_storage_quota(env, &db, bucket.is_some(), &admin).await?;
+
+        let mut r2_object_count: i64 = 0;
+        let mut r2_total_bytes: i64 = 0;
+        let mut r2_truncated = false;
+        let mut r2_sample_keys: Vec<Value> = Vec::new();
+
+        if let Some(r2) = bucket {
+            let mut cursor: Option<String> = None;
+            let mut pages = 0;
+            loop {
+                let mut builder = r2.list().limit(1000);
+                if let Some(ref c) = cursor {
+                    builder = builder.cursor(c);
+                }
+                let listed = builder.execute().await?;
+                for obj in listed.objects() {
+                    r2_object_count += 1;
+                    r2_total_bytes += obj.size() as i64;
+                    if r2_sample_keys.len() < 25 {
+                        let iso = js_sys::Date::from(obj.uploaded())
+                            .to_iso_string()
+                            .as_string()
+                            .unwrap_or_default();
+                        r2_sample_keys.push(serde_json::json!({
+                            "key": obj.key(),
+                            "size": obj.size(),
+                            "uploaded": iso,
+                        }));
+                    }
+                }
+                r2_truncated = listed.truncated();
+                cursor = if r2_truncated { listed.cursor() } else { None };
+                pages += 1;
+                if cursor.is_none() || pages >= 5 {
+                    break;
+                }
+            }
+        } else {
+            let summary = db
+                .prepare("SELECT COUNT(*) AS cnt, COALESCE(SUM(size_bytes), 0) AS bytes FROM file_blobs")
+                .first::<BlobSummaryRow>(None)
+                .await?;
+            r2_object_count = summary.as_ref().and_then(|s| s.cnt).unwrap_or(0);
+            r2_total_bytes = summary.as_ref().and_then(|s| s.bytes).unwrap_or(0);
+
+            let recent = db
+                .prepare("SELECT key, size_bytes, created_at FROM file_blobs ORDER BY created_at DESC LIMIT 25")
+                .all()
+                .await?;
+            for b in recent.results::<RecentBlobRow>()? {
+                let ms = b.created_at.unwrap_or(0) as f64;
+                let iso = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(ms))
+                    .to_iso_string()
+                    .as_string()
+                    .unwrap_or_default();
+                r2_sample_keys.push(serde_json::json!({
+                    "key": b.key,
+                    "size": b.size_bytes.unwrap_or(0),
+                    "uploaded": iso,
+                }));
+            }
+        }
+
+        return Ok(Some(json_response(
+            &serde_json::json!({
+                "d1": {
+                    "users": cnt(0),
+                    "pendingUsers": cnt(1),
+                    "notesActive": cnt(2),
+                    "notesTrashed": cnt(3),
+                    "folders": cnt(4),
+                    "tasks": cnt(5),
+                    "skills": cnt(6),
+                    "chatRooms": cnt(7),
+                    "chatMessages": cnt(8),
+                    "storageFolders": cnt(9),
+                },
+                "storageFiles": {
+                    "count": quota.file_count,
+                    "totalBytes": quota.used_bytes,
+                },
+                "storageQuota": {
+                    "usedBytes": quota.used_bytes,
+                    "limitBytes": quota.limit_bytes,
+                    "remainingBytes": quota.remaining_bytes,
+                    "backend": quota.backend,
+                },
+                "r2": {
+                    "objectCount": r2_object_count,
+                    "totalBytes": r2_total_bytes,
+                    "truncated": r2_truncated,
+                    "recentObjects": r2_sample_keys,
+                }
+            }),
+            200,
+        )?));
+    }
+
+    Ok(None)
+}

@@ -1,46 +1,21 @@
+import { apiRequest, getAuthToken } from '@/shared/lib/apiClient'
 import {
-  collection,
-  doc,
-  setDoc,
-  updateDoc,
-  deleteDoc,
-  query,
-  where,
-  orderBy,
-  onSnapshot,
-  serverTimestamp,
-  Timestamp,
-  type DocumentData,
-  type QueryDocumentSnapshot,
-} from 'firebase/firestore'
-import { db } from '@/shared/lib/firebase'
-import { commitFirestoreWrite } from '@/shared/lib/offlineWrite'
-import { useNetworkStore } from '@/shared/store/networkStore'
+  enqueueOp,
+  getFreshSnapshot,
+  getSnapshot,
+  isOfflineLikeError,
+  notifyDataChanged,
+  onDataChanged,
+  setSnapshot,
+} from '@/shared/lib/localCache'
 import type { Task, TaskDoc, NewTaskInput } from '@/tools/notes/tasks/types/task'
 
-const COLLECTION = 'tasks'
+const POLL_INTERVAL_MS = 180_000
+const VISIBILITY_COOLDOWN_MS = 30_000
+let activeUserId: string | null = null
 
-function requireDb() {
-  if (!db) throw new Error('Firebase not configured. Fill .env.local first.')
-  return db
-}
-
-function toMillis(t: unknown): number | null {
-  return t instanceof Timestamp ? t.toMillis() : null
-}
-
-function fromSnapshot(snap: QueryDocumentSnapshot<DocumentData>): Task {
-  const d = snap.data({ serverTimestamps: 'estimate' }) as TaskDoc
-  return {
-    id: snap.id,
-    userId: d.userId,
-    title: d.title ?? '',
-    isCompleted: d.isCompleted ?? false,
-    dueDate: d.dueDate ?? null,
-    priority: d.priority ?? 'medium',
-    createdAt: toMillis(d.createdAt),
-    updatedAt: toMillis(d.updatedAt),
-  }
+function tasksCacheKey(userId: string): string {
+  return `tasks:${userId}`
 }
 
 /** Live subscription to a user's tasks, newest first. */
@@ -48,62 +23,187 @@ export function subscribeToTasks(
   userId: string,
   cb: (tasks: Task[]) => void,
   onError?: (err: Error) => void,
-) {
-  const database = requireDb()
-  const q = query(
-    collection(database, COLLECTION),
-    where('userId', '==', userId),
-    orderBy('createdAt', 'desc'),
-  )
-  const unsub = onSnapshot(
-    q,
-    { includeMetadataChanges: true },
-    (snap) => {
-      useNetworkStore.getState().setSourcePendingWrites('tasks', snap.metadata.hasPendingWrites)
-      cb(snap.docs.map(fromSnapshot))
-    },
-    (err) => onError?.(err),
-  )
+): () => void {
+  activeUserId = userId
+  let stopped = false
+  let lastFetchedAt = 0
+  const cacheKey = tasksCacheKey(userId)
+
+  const refresh = async (force = false) => {
+    if (stopped || !getAuthToken()) return
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return
+    if (!force && lastFetchedAt > 0 && Date.now() - lastFetchedAt < 5_000) return
+    try {
+      const res = await apiRequest<{ tasks: Task[] }>('/api/tasks')
+      if (stopped) return
+      lastFetchedAt = Date.now()
+      const tasks = res.tasks ?? []
+      void setSnapshot(cacheKey, tasks)
+      cb(tasks)
+    } catch (err) {
+      if (stopped || isOfflineLikeError(err)) return
+      onError?.(err as Error)
+    }
+  }
+
+  void getFreshSnapshot<Task[]>(cacheKey, 20_000).then(async (fresh) => {
+    if (stopped) return
+    if (fresh) {
+      lastFetchedAt = Date.now()
+      cb(fresh)
+      return
+    }
+    const cached = await getSnapshot<Task[]>(cacheKey)
+    if (!stopped && cached) cb(cached)
+    void refresh(true)
+  })
+
+  const unsubEvent = onDataChanged('tasks', () => void refresh(true))
+  const handleVisibility = () => {
+    if (
+      typeof document !== 'undefined' &&
+      document.visibilityState === 'visible' &&
+      Date.now() - lastFetchedAt >= VISIBILITY_COOLDOWN_MS
+    ) {
+      void refresh()
+    }
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibility)
+  }
+  const timer = setInterval(() => {
+    if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+      void refresh()
+    }
+  }, POLL_INTERVAL_MS)
+
   return () => {
-    unsub()
-    useNetworkStore.getState().setSourcePendingWrites('tasks', false)
+    stopped = true
+    unsubEvent()
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', handleVisibility)
+    }
+    clearInterval(timer)
   }
 }
 
-export async function createTask(userId: string, input: NewTaskInput) {
-  const database = requireDb()
-  const payload = {
-    userId,
+export async function createTask(userId: string, input: NewTaskInput): Promise<string> {
+  activeUserId = userId
+  const id = crypto.randomUUID()
+  const now = Date.now()
+  const body = {
+    id,
     title: input.title,
     isCompleted: false,
     dueDate: input.dueDate ?? null,
-    priority: input.priority ?? 'medium',
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
+    priority: input.priority ?? ('medium' as const),
   }
-  const ref = doc(collection(database, COLLECTION))
-  await commitFirestoreWrite(setDoc(ref, payload))
-  return ref.id
+  const optimistic: Task = {
+    ...body,
+    userId,
+    createdAt: now,
+    updatedAt: now,
+  }
+
+  const cacheKey = tasksCacheKey(userId)
+  const cached = (await getSnapshot<Task[]>(cacheKey)) ?? []
+  await setSnapshot(cacheKey, [optimistic, ...cached])
+  notifyDataChanged('tasks')
+
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    await enqueueOp({ channel: 'tasks', method: 'POST', path: '/api/tasks', body, tempId: id })
+    return id
+  }
+
+  try {
+    const res = await apiRequest<{ task?: Task | null }>('/api/tasks', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    })
+    if (res.task) {
+      const current = (await getSnapshot<Task[]>(cacheKey)) ?? []
+      await setSnapshot(
+        cacheKey,
+        current.map((t) => (t.id === id ? res.task! : t)),
+      )
+      notifyDataChanged('tasks')
+      return res.task.id
+    }
+    return id
+  } catch (err) {
+    if (isOfflineLikeError(err)) {
+      await enqueueOp({ channel: 'tasks', method: 'POST', path: '/api/tasks', body, tempId: id })
+      return id
+    }
+    throw err
+  }
 }
 
 export async function updateTask(
   taskId: string,
   patch: Partial<Pick<TaskDoc, 'title' | 'dueDate' | 'priority' | 'isCompleted'>>,
-) {
-  const database = requireDb()
-  await commitFirestoreWrite(
-    updateDoc(doc(database, COLLECTION, taskId), {
-      ...patch,
-      updatedAt: serverTimestamp(),
-    }),
-  )
+): Promise<void> {
+  const now = Date.now()
+  if (activeUserId) {
+    const cacheKey = tasksCacheKey(activeUserId)
+    const list = (await getSnapshot<Task[]>(cacheKey)) ?? []
+    await setSnapshot(
+      cacheKey,
+      list.map((t) => (t.id === taskId ? { ...t, ...patch, updatedAt: now } : t)),
+    )
+    notifyDataChanged('tasks')
+  }
+
+  const path = `/api/tasks/${encodeURIComponent(taskId)}`
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    await enqueueOp({ channel: 'tasks', method: 'PATCH', path, body: patch })
+    return
+  }
+
+  try {
+    await apiRequest(path, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    })
+    notifyDataChanged('tasks')
+  } catch (err) {
+    if (isOfflineLikeError(err)) {
+      await enqueueOp({ channel: 'tasks', method: 'PATCH', path, body: patch })
+      return
+    }
+    throw err
+  }
 }
 
-export async function toggleTaskCompletion(taskId: string, isCompleted: boolean) {
+export async function toggleTaskCompletion(taskId: string, isCompleted: boolean): Promise<void> {
   await updateTask(taskId, { isCompleted })
 }
 
-export async function deleteTask(taskId: string) {
-  const database = requireDb()
-  await commitFirestoreWrite(deleteDoc(doc(database, COLLECTION, taskId)))
+export async function deleteTask(taskId: string): Promise<void> {
+  if (activeUserId) {
+    const cacheKey = tasksCacheKey(activeUserId)
+    const list = (await getSnapshot<Task[]>(cacheKey)) ?? []
+    await setSnapshot(
+      cacheKey,
+      list.filter((t) => t.id !== taskId),
+    )
+    notifyDataChanged('tasks')
+  }
+
+  const path = `/api/tasks/${encodeURIComponent(taskId)}`
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    await enqueueOp({ channel: 'tasks', method: 'DELETE', path })
+    return
+  }
+
+  try {
+    await apiRequest(path, { method: 'DELETE' })
+    notifyDataChanged('tasks')
+  } catch (err) {
+    if (isOfflineLikeError(err)) {
+      await enqueueOp({ channel: 'tasks', method: 'DELETE', path })
+      return
+    }
+    throw err
+  }
 }

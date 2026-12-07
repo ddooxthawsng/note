@@ -1,13 +1,16 @@
 import type { Note } from '@/tools/notes/types/note'
 import NoteCard, { type NoteViewMode } from './NoteCard'
-import { FileText, Pin } from 'lucide-react'
+import { ChevronDown, FileText, Pin } from 'lucide-react'
 import { saveNotesOrder } from '@/tools/notes/services/noteService'
 import toast from 'react-hot-toast'
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useLocation, useParams } from 'react-router-dom'
 import { useNoteStore } from '@/tools/notes/store/noteStore'
 import { useAuth } from '@/shared/hooks/useAuth'
 import { canEditRole, resolveAccessRole } from '@/tools/notes/utils/noteCore'
 import { cn } from '@/shared/utils/cn'
+
+const BATCH_SIZE = 24
 
 export default function NotesList({
   notes,
@@ -23,6 +26,14 @@ export default function NotesList({
   columns?: number
 }) {
   const { user } = useAuth()
+  const { folderId } = useParams<{ folderId?: string }>()
+  const location = useLocation()
+  const search = useNoteStore((s) => s.search)
+  const isFavorites = location.pathname.endsWith('/favorites')
+  const isTrash = location.pathname.endsWith('/trash')
+
+  const [visibleCount, setVisibleCount] = useState(BATCH_SIZE)
+  const sentinelRef = useRef<HTMLDivElement | null>(null)
   const [dragOverSection, setDragOverSection] = useState<'pinned' | 'others' | null>(null)
   const moveNoteRef = useRef<
     (draggedId: string, targetId: string | null, position: 'before' | 'after', targetPinned: boolean) => Promise<void>
@@ -32,7 +43,36 @@ export default function NotesList({
       moveNoteRef.current(draggedId, targetId, position, targetPinned),
     [],
   )
-  const gridClass = viewMode === 'title' ? "grid gap-2" : "grid gap-3"
+
+  useEffect(() => {
+    setVisibleCount(BATCH_SIZE)
+  }, [folderId, search, isFavorites, isTrash])
+
+  const pinnedNotes = notes.filter((n) => n.isPinned)
+  const otherNotes = notes.filter((n) => !n.isPinned)
+  const allOrderedCount = pinnedNotes.length + otherNotes.length
+  const renderedCount = Math.min(visibleCount, allOrderedCount)
+  const visiblePinnedNotes = pinnedNotes.slice(0, renderedCount)
+  const visibleOtherNotes = otherNotes.slice(0, Math.max(0, renderedCount - visiblePinnedNotes.length))
+  const hasMore = !loading && renderedCount < allOrderedCount
+
+  useEffect(() => {
+    if (!hasMore) return
+    const el = sentinelRef.current
+    if (!el || typeof IntersectionObserver === 'undefined') return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisibleCount((c) => c + BATCH_SIZE)
+        }
+      },
+      { rootMargin: '240px' },
+    )
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [hasMore, renderedCount])
+
+  const gridClass = viewMode === 'title' ? 'grid gap-2' : 'grid gap-3'
   const gridStyle = { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }
   const dropAxis = viewMode === 'title' || columns === 1 ? 'vertical' : 'horizontal'
 
@@ -42,7 +82,10 @@ export default function NotesList({
         {Array.from({ length: 6 }).map((_, i) => (
           <div
             key={i}
-            className={cn("animate-pulse rounded-xl border border-hairline bg-canvas-card/60 dark:border-gray-800 dark:bg-dark-elevated/50", viewMode === 'title' ? "h-14" : "h-40")}
+            className={cn(
+              'animate-pulse rounded-xl border border-hairline bg-canvas-card/60 dark:border-gray-800 dark:bg-dark-elevated/50',
+              viewMode === 'title' ? 'h-14' : 'h-40',
+            )}
           />
         ))}
       </div>
@@ -58,9 +101,6 @@ export default function NotesList({
       </div>
     )
   }
-
-  const pinnedNotes = notes.filter((n) => n.isPinned)
-  const otherNotes = notes.filter((n) => !n.isPinned)
 
   function noteOrder(note: Note) {
     return note.order ?? note.updatedAt ?? note.createdAt ?? 0
@@ -114,9 +154,13 @@ export default function NotesList({
 
     try {
       await persistOrder(reordered)
-      toast.success(targetPinned !== dragged.isPinned
-        ? targetPinned ? 'Pinned note' : 'Unpinned note'
-        : 'Notes reordered!')
+      toast.success(
+        targetPinned !== dragged.isPinned
+          ? targetPinned
+            ? 'Pinned note'
+            : 'Unpinned note'
+          : 'Notes reordered!',
+      )
     } catch (err) {
       toast.error((err as Error).message)
     }
@@ -145,7 +189,7 @@ export default function NotesList({
   return (
     <div className="space-y-5">
       {/* Pinned Section */}
-      {pinnedNotes.length > 0 && (
+      {visiblePinnedNotes.length > 0 && (
         <div
           onDragOver={(e) => {
             e.preventDefault()
@@ -154,52 +198,70 @@ export default function NotesList({
           onDragLeave={() => setDragOverSection(null)}
           onDrop={(e) => handleSectionDrop(e, true)}
           className={cn(
-            "flow-root rounded-xl p-2 transition-all duration-200 border border-transparent min-h-[60px]",
-            dragOverSection === 'pinned' && "border-dashed border-primary bg-primary/5 scale-[1.005]",
+            'flow-root rounded-xl p-2 transition-all duration-200 border border-transparent min-h-[60px]',
+            dragOverSection === 'pinned' && 'border-dashed border-primary bg-primary/5 scale-[1.005]',
           )}
         >
           <div className="mb-3 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-ink-muted">
             <Pin size={13} className="text-primary fill-primary/10" />
             <span>Pinned</span>
           </div>
-          
+
           <div className={gridClass} style={gridStyle}>
-            {pinnedNotes.map(renderNote)}
+            {visiblePinnedNotes.map(renderNote)}
           </div>
         </div>
       )}
 
       {/* Others Section */}
-      <div
-        onDragOver={(e) => {
-          e.preventDefault()
-          setDragOverSection('others')
-        }}
-        onDragLeave={() => setDragOverSection(null)}
-        onDrop={(e) => handleSectionDrop(e, false)}
-        className={cn(
-          "flow-root rounded-xl p-2 transition-all duration-200 border border-transparent min-h-[250px]",
-          dragOverSection === 'others' && "border-dashed border-primary bg-primary/5 scale-[1.005]"
-        )}
-      >
-        {pinnedNotes.length > 0 && (
-          <div className="mb-3 text-xs font-semibold uppercase tracking-wider text-ink-muted">
-            <span>Others</span>
-          </div>
-        )}
+      {(visibleOtherNotes.length > 0 || otherNotes.length === 0) && (
+        <div
+          onDragOver={(e) => {
+            e.preventDefault()
+            setDragOverSection('others')
+          }}
+          onDragLeave={() => setDragOverSection(null)}
+          onDrop={(e) => handleSectionDrop(e, false)}
+          className={cn(
+            'flow-root rounded-xl p-2 transition-all duration-200 border border-transparent min-h-[250px]',
+            dragOverSection === 'others' && 'border-dashed border-primary bg-primary/5 scale-[1.005]',
+          )}
+        >
+          {visiblePinnedNotes.length > 0 && (
+            <div className="mb-3 text-xs font-semibold uppercase tracking-wider text-ink-muted">
+              <span>Others</span>
+            </div>
+          )}
 
-        {otherNotes.length > 0 ? (
-          <div className={gridClass} style={gridStyle}>
-            {otherNotes.map(renderNote)}
-          </div>
-        ) : pinnedNotes.length > 0 ? (
-          <div className="flex min-h-[100px] items-center justify-center rounded-xl border border-dashed border-hairline text-xs font-medium text-ink-muted/80 dark:border-gray-800">
-            Drag here to unpin notes
-          </div>
-        ) : (
-          <div className={gridClass} style={gridStyle}>
-            {notes.map(renderNote)}
-          </div>
+          {visibleOtherNotes.length > 0 ? (
+            <div className={gridClass} style={gridStyle}>
+              {visibleOtherNotes.map(renderNote)}
+            </div>
+          ) : pinnedNotes.length > 0 ? (
+            <div className="flex min-h-[100px] items-center justify-center rounded-xl border border-dashed border-hairline text-xs font-medium text-ink-muted/80 dark:border-gray-800">
+              Drag here to unpin notes
+            </div>
+          ) : null}
+        </div>
+      )}
+
+      {/* Progressive Lazy Load Footer & Sentinel */}
+      <div className="flex flex-col items-center gap-2 pt-1 pb-4">
+        <p className="text-xs text-ink-muted">
+          Hiển thị {renderedCount} / {allOrderedCount} ghi chú
+        </p>
+        {hasMore && (
+          <>
+            <div ref={sentinelRef} className="h-4 w-full" aria-hidden="true" />
+            <button
+              type="button"
+              onClick={() => setVisibleCount((c) => c + BATCH_SIZE)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-canvas-card px-3.5 py-1.5 text-xs font-medium text-ink-body transition hover:border-primary/50 hover:text-primary dark:border-gray-800 dark:bg-dark-elevated dark:text-gray-300"
+            >
+              <ChevronDown size={14} />
+              Tải thêm ghi chú
+            </button>
+          </>
         )}
       </div>
     </div>
