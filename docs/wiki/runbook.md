@@ -32,7 +32,7 @@ updated: 2026-12-07
 
 ## Gỡ App Firebase Hosting cũ
 - Các tệp Firebase sót trong repo (`.firebase/`, `scripts/export-firestore-to-d1.mjs`, `pnpm-lock.yaml`, route `/admin/firebase`) đã được gỡ bỏ.
-- Legacy Firebase Hosting (`https://random-note-6c0e3.web.app/`) chỉ giữ 1 trang HTML tĩnh thông báo ngừng hoạt động và dẫn link sang `https://thangdo-note.pages.dev/`.
+- Legacy Firebase Hosting (`https://thangdo-note.web.app/` và `https://random-note-6c0e3.web.app/`, đều thuộc project `random-note-6c0e3`) chỉ giữ 1 trang HTML tĩnh thông báo ngừng hoạt động, tự hủy Service Worker cũ và dẫn link sang `https://thangdo-note.pages.dev/`.
 - Để tắt hoàn toàn Firebase Hosting nếu cần: `npx.cmd firebase-tools hosting:disable --project random-note-6c0e3`
 
 ## Reusable Scripts (`scripts/`)
