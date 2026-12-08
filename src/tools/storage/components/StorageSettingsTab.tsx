@@ -13,6 +13,7 @@ import {
   Lock,
   Monitor,
   Play,
+  RotateCcw,
   Save,
   ShieldCheck,
   Sparkles,
@@ -46,11 +47,16 @@ import {
   clearSavedWindowsSyncFolder,
   clearWindowsSyncHistory,
   downloadWindowsSyncScript,
+  formatIgnorePatterns,
   getOrCreateMachineIdentity,
   getSavedWindowsSyncFolder,
   getWindowsSyncHistory,
+  getWindowsSyncIgnorePatterns,
   isWindowsSyncSupported,
+  parseIgnorePatterns,
   pickOrCreateWindowsSyncFolder,
+  resetWindowsSyncIgnorePatterns,
+  saveWindowsSyncIgnorePatterns,
   setMachineName,
   type WinDirectoryHandle,
   type WinSyncProgress,
@@ -163,7 +169,9 @@ export default function StorageSettingsTab({
     readStoredAutoSyncInterval(profileUid),
   )
   const [history, setHistory] = useState<WinSyncHistoryEntry[]>([])
+  const [ignoreText, setIgnoreText] = useState('')
   const autoSyncRunningRef = useRef(false)
+  const parsedIgnoreRules = useMemo(() => parseIgnorePatterns(ignoreText), [ignoreText])
 
   function updateAutoSyncInterval(nextSec: number) {
     const cleanSec = ALLOWED_AUTO_SYNC_SECS.has(nextSec) ? nextSec : 0
@@ -186,9 +194,11 @@ export default function StorageSettingsTab({
       setLinkedWinDir(null)
       setAutoSyncIntervalSec(0)
       setHistory([])
+      setIgnoreText('')
       return
     }
     setAutoSyncIntervalSec(readStoredAutoSyncInterval(profileUid))
+    setIgnoreText(formatIgnorePatterns(getWindowsSyncIgnorePatterns(profileUid)))
     if (winSupported) {
       void getSavedWindowsSyncFolder(profileUid).then((saved) => {
         if (active) setLinkedWinDir(saved)
@@ -258,12 +268,31 @@ export default function StorageSettingsTab({
       toast.error('Tài khoản chưa được cấp quyền Đồng bộ Windows.')
       return
     }
-    downloadWindowsSyncScript(getApiBaseUrl(), getAuthToken(), {
-      uid: profileUid,
-      email: user?.email,
-      displayName: user?.displayName,
-    })
+    downloadWindowsSyncScript(
+      getApiBaseUrl(),
+      getAuthToken(),
+      {
+        uid: profileUid,
+        email: user?.email,
+        displayName: user?.displayName,
+      },
+      parsedIgnoreRules,
+    )
     toast.success(`Đã tải sync-kho-luu-tru-${profileSlug}.ps1`)
+  }
+
+  function handleSaveIgnorePatterns() {
+    if (!profileUid) return
+    const saved = saveWindowsSyncIgnorePatterns(profileUid, parsedIgnoreRules)
+    setIgnoreText(formatIgnorePatterns(saved))
+    toast.success(`Đã lưu ${saved.length} quy tắc bỏ qua (Ignore).`)
+  }
+
+  function handleResetIgnorePatterns() {
+    if (!profileUid) return
+    const defaults = resetWindowsSyncIgnorePatterns(profileUid)
+    setIgnoreText(formatIgnorePatterns(defaults))
+    toast.success('Đã khôi phục danh sách Ignore mặc định.')
   }
 
   function handleClearHistory() {
@@ -580,7 +609,13 @@ export default function StorageSettingsTab({
                   <button
                     type="button"
                     disabled={syncingWin || (direction === 'push' && !canUpload)}
-                    onClick={() => void onRunWindowsSync(linkedWinDir.handle, direction, false)}
+                    onClick={() => {
+                      if (profileUid) {
+                        const saved = saveWindowsSyncIgnorePatterns(profileUid, parsedIgnoreRules)
+                        setIgnoreText(formatIgnorePatterns(saved))
+                      }
+                      void onRunWindowsSync(linkedWinDir.handle, direction, false)
+                    }}
                     className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-accent-teal px-4 py-2 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
                   >
                     {syncingWin ? (
@@ -647,6 +682,57 @@ export default function StorageSettingsTab({
                 <strong>Chọn / Tạo thư mục Windows</strong> để bắt đầu.
               </div>
             )}
+
+            {/* Configurable Ignore Rules & No-Compression Notice */}
+            <div className="mt-4 rounded-xl border border-hairline bg-canvas/75 p-4 dark:border-gray-800 dark:bg-dark/50">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="flex items-center gap-2 text-sm font-semibold text-ink dark:text-gray-100">
+                    <span>Quy tắc bỏ qua khi đồng bộ (Ignore)</span>
+                    <span className="rounded-full border border-hairline bg-canvas-soft px-2 py-0.5 font-mono text-[11px] font-medium text-ink-muted dark:border-gray-700 dark:bg-dark-elevated">
+                      {parsedIgnoreRules.length} mẫu
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-ink-muted">
+                    Đồng bộ Windows luôn giữ nguyên tệp gốc (tắt nén ảnh) để tránh lệch kích thước và ghi đè ngược.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleResetIgnorePatterns}
+                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-hairline bg-canvas px-3 py-1 text-xs font-medium text-ink-body hover:bg-canvas-card dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                  >
+                    <RotateCcw size={13} />
+                    <span>Khôi phục mặc định</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSaveIgnorePatterns}
+                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-primary px-3 py-1 text-xs font-semibold text-white hover:bg-primary-hover"
+                  >
+                    <Save size={13} />
+                    <span>Lưu Ignore</span>
+                  </button>
+                </div>
+              </div>
+
+              <textarea
+                aria-label="Quy tắc bỏ qua khi đồng bộ Windows"
+                rows={5}
+                value={ignoreText}
+                onChange={(e) => setIgnoreText(e.target.value)}
+                placeholder={'node_modules\n.git\n*.tmp\ncache/\ntemp/secret'}
+                spellCheck={false}
+                className="mt-3 w-full rounded-xl border border-hairline bg-canvas px-3 py-2 font-mono text-xs leading-relaxed text-ink outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+              />
+              <p className="mt-1.5 text-[11px] text-ink-muted">
+                Mỗi dòng 1 mẫu: <code>node_modules</code>, <code>*.mp4</code>, <code>*.log</code>,{' '}
+                <code>cache/</code>, <code>temp/secret</code>. Hỗ trợ <code>*</code>, <code>?</code>{' '}
+                và comment <code>#</code>.
+              </p>
+            </div>
 
             {/* Per-User Sync History */}
             <div className="mt-5 border-t border-hairline pt-4 dark:border-gray-800">

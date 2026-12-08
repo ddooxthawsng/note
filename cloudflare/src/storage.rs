@@ -396,6 +396,8 @@ async fn store_uploaded_file(
             compressed_from_bytes = Some(orig);
         }
     } else if compress_flag.as_deref() != Some("false")
+        && upload_scope != "sync"
+        && source_type != "windows-sync"
         && matches!(
             mime_type.to_lowercase().as_str(),
             "image/jpeg" | "image/jpg" | "image/png" | "image/webp"

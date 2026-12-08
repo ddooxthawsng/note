@@ -181,7 +181,6 @@ export default function App() {
           path="/admin/cloudflare"
           element={user?.role === 'admin' ? <CloudflareMonitorPage /> : <Navigate to="/" replace />}
         />
-        <Route path="/admin/firebase" element={<Navigate to="/admin/cloudflare" replace />} />
       </Route>
 
       <Route path="*" element={<Navigate to="/" replace />} />

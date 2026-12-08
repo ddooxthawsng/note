@@ -100,6 +100,7 @@ function parseCsvRows(raw: string, delimiter = ',', maxRows = 200, maxCols = 30)
 import {
   appendWindowsSyncHistory,
   getOrCreateMachineIdentity,
+  getWindowsSyncIgnorePatterns,
   syncWithWindowsDirectory,
   type WinDirectoryHandle,
   type WinSyncProgress,
@@ -759,6 +760,7 @@ export default function StorageToolPage() {
           latestFilesRes.quota.canWindowsSync !== false &&
           hasFeaturePermission(user, 'windowsSync')
 
+        const ignorePatterns = getWindowsSyncIgnorePatterns(user.uid)
         const summary = await syncWithWindowsDirectory({
           handle,
           direction,
@@ -770,10 +772,7 @@ export default function StorageToolPage() {
           machineName: curMachine.machineName,
           telegramThresholdBytes: latestFilesRes.quota.telegramThresholdBytes,
           maxFileBytes: latestFilesRes.quota.maxFileBytes,
-          compression: {
-            ...compressionConfig,
-            autoCompress: sessionAutoCompress,
-          },
+          ignorePatterns,
           onProgress: (p) => setWinProgress(p),
         })
 
@@ -816,7 +815,7 @@ export default function StorageToolPage() {
         setWinProgress(null)
       }
     },
-    [syncingWin, user, compressionConfig, sessionAutoCompress, loadStorageData],
+    [syncingWin, user, loadStorageData],
   )
 
   return (

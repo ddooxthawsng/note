@@ -31,8 +31,9 @@ updated: 2026-12-07
 - **Deploy Worker API:** `$env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"; cd cloudflare && .\node_modules\.bin\wrangler.cmd deploy`
 
 ## Gỡ App Firebase Hosting cũ
-- Các tệp Firebase sót trong repo (`.firebase/`, `scripts/export-firestore-to-d1.mjs`) đã được gỡ bỏ.
-- Để tắt trang Firebase Hosting live trên tài khoản Google: `npx firebase-tools login; npx firebase-tools hosting:disable --project <PROJECT_ID>`
+- Các tệp Firebase sót trong repo (`.firebase/`, `scripts/export-firestore-to-d1.mjs`, `pnpm-lock.yaml`, route `/admin/firebase`) đã được gỡ bỏ.
+- Legacy Firebase Hosting (`https://random-note-6c0e3.web.app/`) chỉ giữ 1 trang HTML tĩnh thông báo ngừng hoạt động và dẫn link sang `https://thangdo-note.pages.dev/`.
+- Để tắt hoàn toàn Firebase Hosting nếu cần: `npx.cmd firebase-tools hosting:disable --project random-note-6c0e3`
 
 ## Reusable Scripts (`scripts/`)
 - **Fetch & seed 10 famous GitHub skills:** `node scripts/fetch-famous-skills.mjs` (writes `cloudflare/migrations/0006_seed_famous_skills.sql` and `src/tools/skills/famousSkillsData.ts`)

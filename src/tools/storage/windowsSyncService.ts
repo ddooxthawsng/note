@@ -4,14 +4,26 @@ import {
   saveStorageBlob,
   uploadStorageFile,
 } from './storageService'
+import {
+  compileSyncIgnoreMatcher,
+  DEFAULT_WIN_SYNC_IGNORE_PATTERNS,
+  formatIgnorePatterns,
+  parseIgnorePatterns,
+} from './syncIgnore'
 import type {
-  StorageCompressionConfig,
   StorageFile,
   StorageFolder,
   WinSyncDirection,
   WinSyncHistoryEntry,
   WinSyncSummary,
 } from './types'
+
+export {
+  compileSyncIgnoreMatcher,
+  DEFAULT_WIN_SYNC_IGNORE_PATTERNS,
+  formatIgnorePatterns,
+  parseIgnorePatterns,
+}
 
 const IDB_NAME = 'tool-win-sync-db'
 const IDB_STORE = 'directory_handles'
@@ -178,7 +190,7 @@ export interface SyncWithWindowsOptions {
   machineName?: string
   telegramThresholdBytes?: number
   maxFileBytes?: number
-  compression?: Partial<StorageCompressionConfig>
+  ignorePatterns?: string[]
   onProgress?: (progress: WinSyncProgress) => void
 }
 
@@ -196,6 +208,45 @@ function getStorageKey(userId: string): string {
 
 function getHistoryStorageKey(userId: string): string {
   return `win-sync-history:${normalizeSyncProfileId(userId)}`
+}
+
+function getIgnoreStorageKey(userId: string): string {
+  return `win-sync-ignore:${normalizeSyncProfileId(userId)}`
+}
+
+export function getWindowsSyncIgnorePatterns(userId: string): string[] {
+  try {
+    const key = getIgnoreStorageKey(userId)
+    const raw = localStorage.getItem(key)
+    if (raw === null) return [...DEFAULT_WIN_SYNC_IGNORE_PATTERNS]
+    const parsed = JSON.parse(raw) as unknown
+    if (!Array.isArray(parsed)) return [...DEFAULT_WIN_SYNC_IGNORE_PATTERNS]
+    const cleanLines = parsed.filter((item): item is string => typeof item === 'string')
+    return parseIgnorePatterns(cleanLines.join('\n'))
+  } catch {
+    return [...DEFAULT_WIN_SYNC_IGNORE_PATTERNS]
+  }
+}
+
+export function saveWindowsSyncIgnorePatterns(userId: string, patterns: string[]): string[] {
+  const normalized = parseIgnorePatterns(patterns.join('\n'))
+  try {
+    const key = getIgnoreStorageKey(userId)
+    localStorage.setItem(key, JSON.stringify(normalized))
+  } catch {
+    // Ignore storage quota / private mode errors
+  }
+  return normalized
+}
+
+export function resetWindowsSyncIgnorePatterns(userId: string): string[] {
+  try {
+    const key = getIgnoreStorageKey(userId)
+    localStorage.removeItem(key)
+  } catch {
+    // Ignore missing/invalid userId or storage errors
+  }
+  return [...DEFAULT_WIN_SYNC_IGNORE_PATTERNS]
 }
 
 export function buildProfileFolderSlug(email?: string | null, uid?: string): string {
@@ -495,20 +546,19 @@ async function walkLocalDirectory(
   dirHandle: WinDirectoryHandle,
   prefix: string[] = [],
   acc: LocalWalkResult = { dirs: [], files: [] },
+  isIgnored: (relPath: string, isDir: boolean) => boolean = () => false,
 ): Promise<LocalWalkResult> {
   for await (const [entryName, entryHandle] of dirHandle.entries()) {
-    const lower = entryName.toLowerCase()
-    if (entryHandle.kind === 'directory') {
-      if (IGNORED_WIN_DIRS.has(lower) || entryName.startsWith('.')) {
-        continue
-      }
+    const entryRelPath = [...prefix, entryName].join('/')
+    const isDir = entryHandle.kind === 'directory'
+    if (isIgnored(entryRelPath, isDir)) {
+      continue
+    }
+    if (isDir) {
       const nextPrefix = [...prefix, entryName]
       acc.dirs.push(nextPrefix)
-      await walkLocalDirectory(entryHandle, nextPrefix, acc)
+      await walkLocalDirectory(entryHandle, nextPrefix, acc, isIgnored)
     } else {
-      if (IGNORED_WIN_FILES.has(lower) || entryName.startsWith('~$')) {
-        continue
-      }
       acc.files.push({
         dirSegments: prefix,
         fileName: entryName,
@@ -539,9 +589,12 @@ export async function syncWithWindowsDirectory(
     machineName: rawMachineName,
     telegramThresholdBytes,
     maxFileBytes = DEFAULT_MAX_FILE_BYTES,
-    compression,
+    ignorePatterns,
     onProgress,
   } = options
+  const isIgnored = compileSyncIgnoreMatcher(
+    ignorePatterns ?? DEFAULT_WIN_SYNC_IGNORE_PATTERNS,
+  )
   const machineIdentity = getOrCreateMachineIdentity()
   const machineId = rawMachineId || machineIdentity.machineId
   const machineName = rawMachineName || machineIdentity.machineName
@@ -614,6 +667,7 @@ export async function syncWithWindowsDirectory(
     for (const folder of sortedFolders) {
       const segs = folderSegmentsMap.get(folder.id)
       if (!segs || segs.length === 0) continue
+      if (isIgnored(segs.join('/'), true)) continue
       try {
         const res = await ensureLocalDirPath(handle, segs, localDirCache)
         summary.foldersCreated += res.createdCount
@@ -630,12 +684,18 @@ export async function syncWithWindowsDirectory(
       const file = activeFiles[i]
       const dirSegs = file.folderId ? (folderSegmentsMap.get(file.folderId) ?? []) : []
       const safeName = safeSegmentOrFallback(file.fileName, `${file.id}.bin`)
+      const fileRelPath = [...dirSegs, safeName].join('/')
       onProgress?.({
         phase: 'pull',
         current: i + 1,
         total: totalPull,
         itemName: file.fileName,
       })
+
+      if (isIgnored(fileRelPath, false)) {
+        summary.skipped += 1
+        continue
+      }
 
       try {
         const dirResult = await ensureLocalDirPath(handle, dirSegs, localDirCache)
@@ -684,7 +744,7 @@ export async function syncWithWindowsDirectory(
       itemName: handle.name,
     })
 
-    const localWalk = await walkLocalDirectory(handle)
+    const localWalk = await walkLocalDirectory(handle, [], { dirs: [], files: [] }, isIgnored)
 
     if (!canUpload) {
       let localOnlyCount = 0
@@ -794,7 +854,7 @@ export async function syncWithWindowsDirectory(
             : null
 
         const uploaded = await uploadStorageFile(localFile, targetFolderId, undefined, {
-          compression,
+          compression: { autoCompress: false },
           syncClient: 'windows',
           uploadScope: 'sync',
           machineId,
@@ -821,9 +881,15 @@ export function downloadWindowsSyncScript(
   apiBaseUrl: string,
   token: string | null,
   profile: { uid: string; email?: string | null; displayName?: string | null },
+  ignorePatterns: readonly string[] = DEFAULT_WIN_SYNC_IGNORE_PATTERNS,
 ): void {
   normalizeSyncProfileId(profile.uid)
   const slug = buildProfileFolderSlug(profile.email, profile.uid)
+  const normalizedIgnore = parseIgnorePatterns(ignorePatterns.join('\n'))
+  const psIgnoreLiteral =
+    normalizedIgnore.length > 0
+      ? `@(${normalizedIgnore.map((p) => `'${escapePsSingleQuoted(p)}'`).join(', ')})`
+      : '@()'
 
   const resolvedBase = (
     apiBaseUrl || (typeof window !== 'undefined' ? window.location.origin : '')
@@ -866,6 +932,73 @@ function Sanitize-Segment([string]$Name) {
   $clean = ($Name.Trim() -replace '[\\\\/:*?"<>|]', '_') -replace '[. ]+$', ''
   if ([string]::IsNullOrWhiteSpace($clean) -or $clean -eq '.' -or $clean -eq '..') { return '_' }
   return $clean
+}
+
+$IgnorePatterns = ${psIgnoreLiteral}
+
+function Convert-GlobToRegex([string]$Glob) {
+  $sb = New-Object System.Text.StringBuilder
+  [void]$sb.Append('^')
+  for ($i = 0; $i -lt $Glob.Length; $i++) {
+    $ch = $Glob[$i]
+    if ($ch -eq '*') {
+      if ($i + 1 -lt $Glob.Length -and $Glob[$i + 1] -eq '*') {
+        [void]$sb.Append('.*')
+        $i++
+      } else {
+        [void]$sb.Append('[^/]*')
+      }
+    } elseif ($ch -eq '?') {
+      [void]$sb.Append('[^/]')
+    } else {
+      [void]$sb.Append([regex]::Escape([string]$ch))
+    }
+  }
+  [void]$sb.Append('$')
+  return $sb.ToString()
+}
+
+$CompiledIgnoreRules = @()
+foreach ($rawPat in $IgnorePatterns) {
+  $trimmed = ([string]$rawPat).Trim()
+  if ([string]::IsNullOrWhiteSpace($trimmed) -or $trimmed.StartsWith('#')) { continue }
+  $norm = ((($trimmed -replace '\\\\', '/') -replace '^(\\./)+', '') -replace '^/+', '') -replace '/{2,}', '/'
+  if ([string]::IsNullOrWhiteSpace($norm) -or $norm -eq '/') { continue }
+  $dirOnly = $norm.EndsWith('/')
+  $body = $norm.TrimEnd('/').ToLowerInvariant()
+  if (-not $body) { continue }
+  $CompiledIgnoreRules += [pscustomobject]@{
+    DirOnly  = $dirOnly
+    HasSlash = $body.Contains('/')
+    Regex    = [regex]::new((Convert-GlobToRegex $body))
+  }
+}
+
+function Test-SyncIgnored([string]$RelPath, [bool]$IsDir) {
+  if ($CompiledIgnoreRules.Count -eq 0 -or [string]::IsNullOrWhiteSpace($RelPath)) { return $false }
+  $norm = (($RelPath -replace '\\\\', '/').Trim('/') -replace '/{2,}', '/').ToLowerInvariant()
+  if (-not $norm) { return $false }
+  $segments = $norm.Split('/')
+  $lastIdx = $segments.Length - 1
+  $ancestorNames = if ($lastIdx -gt 0) { $segments[0..($lastIdx - 1)] } else { @() }
+  $ancestorPrefixes = @()
+  for ($i = 1; $i -le $lastIdx; $i++) {
+    $ancestorPrefixes += ($segments[0..($i - 1)] -join '/')
+  }
+  foreach ($rule in $CompiledIgnoreRules) {
+    if ($rule.HasSlash) {
+      if ($rule.DirOnly) {
+        if (($IsDir -and $rule.Regex.IsMatch($norm)) -or ($ancestorPrefixes | Where-Object { $rule.Regex.IsMatch($_) })) { return $true }
+      } else {
+        if ($rule.Regex.IsMatch($norm) -or ($ancestorPrefixes | Where-Object { $rule.Regex.IsMatch($_) })) { return $true }
+      }
+    } elseif ($rule.DirOnly) {
+      if (($IsDir -and $rule.Regex.IsMatch($segments[$lastIdx])) -or ($ancestorNames | Where-Object { $rule.Regex.IsMatch($_) })) { return $true }
+    } else {
+      if ($segments | Where-Object { $rule.Regex.IsMatch($_) }) { return $true }
+    }
+  }
+  return $false
 }
 
 if (-not (Test-Path -LiteralPath $SyncDir)) {
@@ -913,7 +1046,7 @@ function Resolve-FolderRelPath([string]$Id, [System.Collections.Generic.HashSet[
 foreach ($f in $folders) {
   $visited = New-Object 'System.Collections.Generic.HashSet[string]'
   $rel = Resolve-FolderRelPath $f.id $visited
-  if ($rel) {
+  if ($rel -and -not (Test-SyncIgnored $rel $true)) {
     $fullDir = Join-Path $SyncDir $rel
     if (-not (Test-Path -LiteralPath $fullDir)) {
       New-Item -ItemType Directory -Force -Path $fullDir | Out-Null
@@ -932,6 +1065,10 @@ foreach ($file in $files) {
   $safeName = Sanitize-Segment $file.fileName
   $relPath = if ($relDir) { Join-Path $relDir $safeName } else { $safeName }
   [void]$cloudRelSet.Add($relPath)
+  if (Test-SyncIgnored $relPath $false) {
+    $skipped++
+    continue
+  }
 
   $localDir = if ($relDir) { Join-Path $SyncDir $relDir } else { $SyncDir }
   if (-not (Test-Path -LiteralPath $localDir)) {
@@ -981,6 +1118,7 @@ if ($quota.canWindowsSync -ne $false -and $quota.canUpload -eq $true) {
   foreach ($d in $localDirs) {
     $relDir = $d.FullName.Substring($SyncDir.Length).TrimStart('\\')
     if (-not $relDir) { continue }
+    if (Test-SyncIgnored $relDir $true) { continue }
     $key = $relDir.ToLowerInvariant()
     if (-not $cloudFolderByRel.ContainsKey($key)) {
       $parentRel = Split-Path -Path $relDir -Parent
@@ -994,8 +1132,8 @@ if ($quota.canWindowsSync -ne $false -and $quota.canUpload -eq $true) {
 
   $localFiles = Get-ChildItem -LiteralPath $SyncDir -File -Recurse
   foreach ($lf in $localFiles) {
-    if ($lf.Name -in @('desktop.ini', 'Thumbs.db', '.DS_Store') -or $lf.Name.StartsWith('~$')) { continue }
     $relPath = $lf.FullName.Substring($SyncDir.Length).TrimStart('\\')
+    if (Test-SyncIgnored $relPath $false) { continue }
     if ($cloudRelSet.Contains($relPath)) { continue }
     if ($lf.Length -le 0 -or $lf.Length -gt [long]$quota.maxFileBytes) {
       Write-Warning "Bo qua $relPath (kich thuoc khong hop le: $($lf.Length) bytes)"
@@ -1015,6 +1153,7 @@ if ($quota.canWindowsSync -ne $false -and $quota.canUpload -eq $true) {
       $multipart.Add((New-Object System.Net.Http.StringContent('sync')), 'uploadScope')
       $multipart.Add((New-Object System.Net.Http.StringContent($MachineId)), 'machineId')
       $multipart.Add((New-Object System.Net.Http.StringContent($MachineName)), 'machineName')
+      $multipart.Add((New-Object System.Net.Http.StringContent('false')), 'compress')
       if ($targetFolderId) {
         $multipart.Add((New-Object System.Net.Http.StringContent($targetFolderId)), 'folderId')
       }
