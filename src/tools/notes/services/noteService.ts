@@ -14,8 +14,8 @@ import type { Note, NoteDoc, NewNoteInput, NoteHistoryEntry } from '@/tools/note
 
 const MAX_HISTORY = 30
 const HISTORY_FIELDS = ['title', 'content', 'type'] as const
-const POLL_INTERVAL_MS = 180_000
-const VISIBILITY_COOLDOWN_MS = 30_000
+const POLL_INTERVAL_MS = 600_000
+const VISIBILITY_COOLDOWN_MS = 120_000
 
 let activeUserId: string | null = null
 
@@ -103,7 +103,17 @@ export function subscribeToNotes(
     void refresh(true)
   })
 
-  const unsubEvent = onDataChanged('notes', () => void refresh(true))
+  const unsubEvent = onDataChanged('notes', () => {
+    void getFreshSnapshot<Note[]>(cacheKey, 5_000).then((fresh) => {
+      if (stopped) return
+      if (fresh) {
+        lastFetchedAt = Date.now()
+        cb(fresh)
+        return
+      }
+      void refresh(true)
+    })
+  })
   const handleVisibility = () => {
     if (
       typeof document !== 'undefined' &&

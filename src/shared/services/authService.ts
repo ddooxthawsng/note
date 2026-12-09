@@ -7,7 +7,7 @@ import type { Task } from '@/tools/notes/tasks/types/task'
 
 export const PRIMARY_ADMIN_EMAIL = 'ddooxthawsng@gmail.com'
 const CACHED_AUTH_USER_KEY = 'cached_auth_user'
-const POLL_INTERVAL_MS = 300_000
+const POLL_INTERVAL_MS = 600_000
 
 export interface StorageQuotaInfo {
   usedBytes: number

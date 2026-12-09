@@ -1,3 +1,5 @@
+use std::cell::RefCell;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use worker::{Env, Fetch, Headers, Method, Request, RequestInit, Response};
@@ -6,6 +8,18 @@ use crate::auth::authenticate;
 use crate::domain::{safe_json_parse, AppConfigRow};
 use crate::error::AppError;
 use crate::http::{d1_i64, d1_str, json_response, now_ms, read_json_body};
+
+const TELEGRAM_CFG_CACHE_TTL_MS: i64 = 60_000;
+
+thread_local! {
+    static TG_CFG_CACHE: RefCell<Option<(TelegramDbConfig, i64)>> = const { RefCell::new(None) };
+}
+
+pub fn invalidate_telegram_config_cache() {
+    TG_CFG_CACHE.with(|c| {
+        *c.borrow_mut() = None;
+    });
+}
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -73,6 +87,16 @@ fn get_env_telegram_creds(env: &Env) -> Option<(String, String)> {
 }
 
 async fn load_db_telegram_config(env: &Env) -> TelegramDbConfig {
+    let now = now_ms();
+    if let Some(cached) = TG_CFG_CACHE.with(|c| {
+        c.borrow()
+            .as_ref()
+            .filter(|(_, exp)| *exp > now)
+            .map(|(cfg, _)| cfg.clone())
+    }) {
+        return cached;
+    }
+
     let Ok(db) = env.d1("DB") else {
         return TelegramDbConfig::default();
     };
@@ -82,9 +106,14 @@ async fn load_db_telegram_config(env: &Env) -> TelegramDbConfig {
         .await
         .ok()
         .flatten();
-    row.and_then(|r| r.data_json)
+    let cfg = row
+        .and_then(|r| r.data_json)
         .map(|raw| safe_json_parse::<TelegramDbConfig>(Some(&raw), TelegramDbConfig::default()))
-        .unwrap_or_default()
+        .unwrap_or_default();
+    TG_CFG_CACHE.with(|c| {
+        *c.borrow_mut() = Some((cfg.clone(), now + TELEGRAM_CFG_CACHE_TTL_MS));
+    });
+    cfg
 }
 
 pub async fn get_telegram_creds(env: &Env) -> Option<(String, String)> {
@@ -187,6 +216,7 @@ pub async fn handle_telegram_admin_routes(
         .run()
         .await?;
 
+        invalidate_telegram_config_cache();
         crate::storage::invalidate_quota_cache(None);
 
         let env_pair = get_env_telegram_creds(env);

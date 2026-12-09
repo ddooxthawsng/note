@@ -18,7 +18,7 @@ use crate::http::{
 };
 use crate::storage::compute_storage_quota;
 
-pub const USER_CACHE_TTL_MS: i64 = 5_000;
+pub const USER_CACHE_TTL_MS: i64 = 60_000;
 
 struct CachedUser {
     user: AuthUser,

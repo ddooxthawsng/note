@@ -6,6 +6,7 @@ import {
   Cloud,
   Download,
   FolderPlus,
+  GitMerge,
   HardDrive,
   History,
   Image as ImageIcon,
@@ -38,9 +39,13 @@ import {
 import type {
   ImageCompressApiResult,
   StorageCompressionConfig,
+  StorageFolder,
+  StorageMachineSummary,
   StorageQuota,
   WinSyncDirection,
   WinSyncHistoryEntry,
+  WinSyncScopeMode,
+  WinSyncTargetConfig,
 } from '../types'
 import {
   buildProfileFolderSlug,
@@ -52,11 +57,13 @@ import {
   getSavedWindowsSyncFolder,
   getWindowsSyncHistory,
   getWindowsSyncIgnorePatterns,
+  getWindowsSyncTargetConfig,
   isWindowsSyncSupported,
   parseIgnorePatterns,
   pickOrCreateWindowsSyncFolder,
   resetWindowsSyncIgnorePatterns,
   saveWindowsSyncIgnorePatterns,
+  saveWindowsSyncTargetConfig,
   setMachineName,
   type WinDirectoryHandle,
   type WinSyncProgress,
@@ -65,6 +72,8 @@ import {
 interface StorageSettingsTabProps {
   user: AppUser | null
   quota: StorageQuota
+  folders: StorageFolder[]
+  machines: StorageMachineSummary[]
   canUpload: boolean
   canWindowsSync: boolean
   compressionConfig: StorageCompressionConfig
@@ -75,7 +84,9 @@ interface StorageSettingsTabProps {
     handle: WinDirectoryHandle,
     direction: WinSyncDirection,
     quiet?: boolean,
+    targetOverride?: WinSyncTargetConfig,
   ) => Promise<void>
+  onMergeMachine?: (machineId: string, machineName: string) => void
   syncingWin: boolean
   winProgress: WinSyncProgress | null
   syncHistoryRefreshNonce: number
@@ -108,14 +119,12 @@ function base64ToBlob(base64: string, mimeType: string): Blob {
 
 const AUTO_SYNC_INTERVAL_OPTIONS = [
   { value: '0', label: 'Tắt tự động' },
-  { value: '30', label: 'Mỗi 30 giây' },
-  { value: '60', label: 'Mỗi 1 phút' },
   { value: '300', label: 'Mỗi 5 phút' },
   { value: '900', label: 'Mỗi 15 phút' },
   { value: '1800', label: 'Mỗi 30 phút' },
   { value: '3600', label: 'Mỗi 1 giờ' },
 ]
-const ALLOWED_AUTO_SYNC_SECS = new Set([0, 30, 60, 300, 900, 1800, 3600])
+const ALLOWED_AUTO_SYNC_SECS = new Set([0, 300, 900, 1800, 3600])
 
 function getAutoSyncStorageKey(uid: string): string {
   return `storage_win_autosync_sec:${uid}`
@@ -134,6 +143,8 @@ function readStoredAutoSyncInterval(uid: string): number {
 export default function StorageSettingsTab({
   user,
   quota,
+  folders,
+  machines,
   canUpload,
   canWindowsSync,
   compressionConfig,
@@ -141,6 +152,7 @@ export default function StorageSettingsTab({
   onSessionAutoCompressChange,
   onCompressionConfigSaved,
   onRunWindowsSync,
+  onMergeMachine,
   syncingWin,
   winProgress,
   syncHistoryRefreshNonce,
@@ -165,6 +177,9 @@ export default function StorageSettingsTab({
   } | null>(null)
   const [linkingWin, setLinkingWin] = useState(false)
   const [direction, setDirection] = useState<WinSyncDirection>('two-way')
+  const [syncTarget, setSyncTarget] = useState<WinSyncTargetConfig>(() =>
+    profileUid ? getWindowsSyncTargetConfig(profileUid) : { mode: 'machine', cloudFolderId: null },
+  )
   const [autoSyncIntervalSec, setAutoSyncIntervalSec] = useState<number>(() =>
     readStoredAutoSyncInterval(profileUid),
   )
@@ -172,6 +187,39 @@ export default function StorageSettingsTab({
   const [ignoreText, setIgnoreText] = useState('')
   const autoSyncRunningRef = useRef(false)
   const parsedIgnoreRules = useMemo(() => parseIgnorePatterns(ignoreText), [ignoreText])
+
+  const syncFolderOptions = useMemo(() => {
+    const eligible =
+      syncTarget.mode === 'unified'
+        ? folders
+        : folders.filter(
+            (f) => (f.scope ?? 'manual') === 'sync' && f.machineId === machineIdentity.machineId,
+          )
+    const byId = new Map<string, StorageFolder>()
+    for (const f of eligible) byId.set(f.id, f)
+    const buildLabel = (folder: StorageFolder): string => {
+      const parts: string[] = []
+      const seen = new Set<string>()
+      let cur: StorageFolder | undefined = folder
+      while (cur && !seen.has(cur.id)) {
+        seen.add(cur.id)
+        parts.unshift(cur.name)
+        cur = cur.parentId ? byId.get(cur.parentId) : undefined
+      }
+      return parts.join(' / ')
+    }
+    const items = eligible
+      .map((f) => ({ value: f.id, label: buildLabel(f) }))
+      .sort((a, b) => a.label.localeCompare(b.label, 'vi'))
+    return [{ value: '__root__', label: 'Toàn bộ thư mục gốc (Root)' }, ...items]
+  }, [folders, syncTarget.mode, machineIdentity.machineId])
+
+  function updateSyncTarget(next: WinSyncTargetConfig) {
+    setSyncTarget(next)
+    if (profileUid) {
+      saveWindowsSyncTargetConfig(profileUid, next)
+    }
+  }
 
   function updateAutoSyncInterval(nextSec: number) {
     const cleanSec = ALLOWED_AUTO_SYNC_SECS.has(nextSec) ? nextSec : 0
@@ -198,6 +246,7 @@ export default function StorageSettingsTab({
       return
     }
     setAutoSyncIntervalSec(readStoredAutoSyncInterval(profileUid))
+    setSyncTarget(getWindowsSyncTargetConfig(profileUid))
     setIgnoreText(formatIgnorePatterns(getWindowsSyncIgnorePatterns(profileUid)))
     if (winSupported) {
       void getSavedWindowsSyncFolder(profileUid).then((saved) => {
@@ -218,14 +267,14 @@ export default function StorageSettingsTab({
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
       if (autoSyncRunningRef.current) return
       autoSyncRunningRef.current = true
-      void Promise.resolve(onRunWindowsSync(linkedWinDir.handle, effectiveDirection, true)).finally(
-        () => {
-          autoSyncRunningRef.current = false
-        },
-      )
+      void Promise.resolve(
+        onRunWindowsSync(linkedWinDir.handle, effectiveDirection, true, syncTarget),
+      ).finally(() => {
+        autoSyncRunningRef.current = false
+      })
     }, autoSyncIntervalSec * 1000)
     return () => window.clearInterval(timer)
-  }, [autoSyncIntervalSec, linkedWinDir, canWindowsSync, canUpload, direction, onRunWindowsSync])
+  }, [autoSyncIntervalSec, linkedWinDir, canWindowsSync, canUpload, direction, syncTarget, onRunWindowsSync])
 
   async function handlePickOrCreateWindowsFolder() {
     if (!profileUid) {
@@ -277,6 +326,7 @@ export default function StorageSettingsTab({
         displayName: user?.displayName,
       },
       parsedIgnoreRules,
+      syncTarget,
     )
     toast.success(`Đã tải sync-kho-luu-tru-${profileSlug}.ps1`)
   }
@@ -527,6 +577,86 @@ export default function StorageSettingsTab({
               </div>
             </div>
 
+            {/* Sync Target: Unified vs Per-Machine + Cloud Folder Selection */}
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              <div className="rounded-xl border border-hairline bg-canvas/70 p-3 dark:border-gray-800 dark:bg-dark/40">
+                <div className="mb-1.5 text-xs font-medium text-ink-muted">
+                  Chế độ lưu trữ khi đồng bộ
+                </div>
+                <CustomSelect
+                  ariaLabel="Chế độ lưu trữ khi đồng bộ"
+                  size="sm"
+                  value={syncTarget.mode}
+                  onChange={(val) =>
+                    updateSyncTarget({
+                      mode: val as WinSyncScopeMode,
+                      cloudFolderId: null,
+                    })
+                  }
+                  options={[
+                    { value: 'unified', label: 'Ghép chung vào Kho chung (Unified)' },
+                    { value: 'machine', label: `Tách riêng theo máy (${machineIdentity.machineName})` },
+                  ]}
+                  className="w-full"
+                />
+                <p className="mt-1.5 text-[11px] text-ink-muted">
+                  {syncTarget.mode === 'unified'
+                    ? 'Đồng bộ trực tiếp với Kho chung — gộp chung tệp thủ công và tệp đồng bộ.'
+                    : 'Giữ dữ liệu đồng bộ tách riêng trong phân vùng của máy tính này.'}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-hairline bg-canvas/70 p-3 dark:border-gray-800 dark:bg-dark/40">
+                <div className="mb-1.5 text-xs font-medium text-ink-muted">
+                  Thư mục Cloud gốc để đồng bộ
+                </div>
+                <CustomSelect
+                  ariaLabel="Thư mục Cloud gốc để đồng bộ"
+                  size="sm"
+                  value={
+                    syncTarget.cloudFolderId &&
+                    syncFolderOptions.some((o) => o.value === syncTarget.cloudFolderId)
+                      ? syncTarget.cloudFolderId
+                      : '__root__'
+                  }
+                  onChange={(val) =>
+                    updateSyncTarget({
+                      ...syncTarget,
+                      cloudFolderId: val === '__root__' ? null : val,
+                    })
+                  }
+                  options={syncFolderOptions}
+                  className="w-full"
+                />
+                <p className="mt-1.5 text-[11px] text-ink-muted">
+                  Chỉ đồng bộ tệp &amp; thư mục con bên trong thư mục Cloud đã chọn.
+                </p>
+              </div>
+            </div>
+
+            {canUpload && onMergeMachine && machines.length > 0 && (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-hairline bg-canvas/60 px-3.5 py-2.5 text-xs dark:border-gray-800 dark:bg-dark/40">
+                <span className="text-ink-muted">
+                  Đang có <strong>{machines.length}</strong> máy tính tách riêng. Bạn có thể gộp vào Kho chung:
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {machines.map((m) => (
+                    <button
+                      key={m.machineId}
+                      type="button"
+                      onClick={() => onMergeMachine(m.machineId, m.machineName)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-primary/30 bg-primary/10 px-2.5 py-1 text-[11px] font-medium text-primary transition hover:bg-primary/20"
+                    >
+                      <GitMerge size={12} />
+                      <span>
+                        Gộp {m.machineName} ({m.fileCount})
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div className="mt-4 flex flex-col gap-3 xl:flex-row xl:items-end">
               <div className="min-w-0 flex-1">
                 <label
@@ -614,7 +744,7 @@ export default function StorageSettingsTab({
                         const saved = saveWindowsSyncIgnorePatterns(profileUid, parsedIgnoreRules)
                         setIgnoreText(formatIgnorePatterns(saved))
                       }
-                      void onRunWindowsSync(linkedWinDir.handle, direction, false)
+                      void onRunWindowsSync(linkedWinDir.handle, direction, false, syncTarget)
                     }}
                     className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-accent-teal px-4 py-2 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
                   >

@@ -89,6 +89,12 @@ export interface StorageFile {
 }
 
 export type WinSyncDirection = 'two-way' | 'pull' | 'push'
+export type WinSyncScopeMode = 'machine' | 'unified'
+
+export interface WinSyncTargetConfig {
+  mode: WinSyncScopeMode
+  cloudFolderId: string | null
+}
 
 export interface WinSyncSummary {
   direction: WinSyncDirection

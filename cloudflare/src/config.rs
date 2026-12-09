@@ -126,6 +126,7 @@ pub async fn handle_config_routes(
         .await?;
 
         if doc_id == "storage" || doc_id == "telegram" {
+            crate::telegram::invalidate_telegram_config_cache();
             crate::storage::invalidate_quota_cache(None);
         }
 

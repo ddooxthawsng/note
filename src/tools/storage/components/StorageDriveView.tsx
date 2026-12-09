@@ -46,7 +46,11 @@ import {
 import CustomSelect from '@/shared/components/CustomSelect'
 import { getFileDownloadUrl } from '@/shared/lib/apiClient'
 import { cn } from '@/shared/utils/cn'
-import { formatStorageBytes, isPreviewableStorageFile } from '../storageService'
+import {
+  formatStorageBytes,
+  isPreviewableStorageFile,
+  type BatchZipProgress,
+} from '../storageService'
 import type {
   BatchStorageAction,
   StorageDriveViewMode,
@@ -86,14 +90,17 @@ interface StorageDriveViewProps {
   uploadQueue: StorageUploadItem[]
   onClearFinishedUploads: () => void
   downloadingIds: Set<string>
+  zipProgress?: BatchZipProgress | null
   onSelectFolder: (folderId: string | null) => void
   onUploadFiles: (files: FileList | File[]) => void
   onTriggerUploadPicker: () => void
   onCreateFolder: (name: string, parentId: string | null) => Promise<void>
   onRenameFolder: (folder: StorageFolder, nextName: string) => Promise<void>
   onDeleteFolder: (folder: StorageFolder) => Promise<void>
+  onDownloadFolderZip?: (folder: StorageFolder) => void
   onPreviewFile: (file: StorageFile) => void
   onDownloadFile: (file: StorageFile) => void
+  onDownloadFilesZip?: (files: StorageFile[]) => void
   onToggleStarFile: (file: StorageFile) => void
   onRenameFile: (file: StorageFile, nextName: string) => Promise<void>
   onMoveFiles: (ids: string[], targetFolderId: string | null) => Promise<void>
@@ -173,14 +180,17 @@ export default function StorageDriveView({
   uploadQueue,
   onClearFinishedUploads,
   downloadingIds,
+  zipProgress,
   onSelectFolder,
   onUploadFiles,
   onTriggerUploadPicker,
   onCreateFolder,
   onRenameFolder,
   onDeleteFolder,
+  onDownloadFolderZip,
   onPreviewFile,
   onDownloadFile,
+  onDownloadFilesZip,
   onToggleStarFile,
   onRenameFile,
   onMoveFiles,
@@ -527,10 +537,17 @@ export default function StorageDriveView({
     }
   }
 
-  async function handleBatchDownload() {
+  function handleBatchDownload() {
     const picked = visibleFiles.filter((f) => selectedIds.has(f.id))
-    for (const file of picked) {
-      await onDownloadFile(file)
+    if (picked.length === 0) return
+    if (picked.length === 1) {
+      onDownloadFile(picked[0])
+      return
+    }
+    if (onDownloadFilesZip) {
+      onDownloadFilesZip(picked)
+    } else {
+      onDownloadFile(picked[0])
     }
   }
 
@@ -845,11 +862,22 @@ export default function StorageDriveView({
               <>
                 <button
                   type="button"
-                  onClick={() => void handleBatchDownload()}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-hairline bg-canvas-soft px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-canvas-card dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                  disabled={Boolean(zipProgress)}
+                  onClick={() => handleBatchDownload()}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-hairline bg-canvas-soft px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-canvas-card disabled:opacity-60 dark:border-gray-700 dark:bg-dark dark:text-gray-200"
                 >
-                  <Download size={14} />
-                  <span>Tải xuống</span>
+                  {zipProgress ? (
+                    <Loader2 size={14} className="animate-spin text-primary" />
+                  ) : (
+                    <Download size={14} />
+                  )}
+                  <span>
+                    {zipProgress
+                      ? `Đang nén ZIP (${zipProgress.completed}/${zipProgress.total})...`
+                      : selectedIds.size > 1
+                        ? 'Tải xuống (.zip)'
+                        : 'Tải xuống'}
+                  </span>
                 </button>
                 {canUpload && (
                   <>
@@ -976,32 +1004,45 @@ export default function StorageDriveView({
                           {folder.name}
                         </span>
                       </button>
-                      {canUpload && (
-                        <div className="flex items-center gap-0.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100">
+                      <div className="flex items-center gap-0.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100">
+                        {onDownloadFolderZip && (
                           <button
                             type="button"
-                            title="Đổi tên thư mục"
-                            onClick={() =>
-                              setRenameFolderModal({
-                                folder,
-                                name: folder.name,
-                                submitting: false,
-                              })
-                            }
-                            className="rounded-lg p-1 text-ink-muted hover:bg-canvas-card hover:text-ink dark:hover:bg-dark-soft dark:hover:text-gray-100"
+                            title="Tải thư mục (.zip)"
+                            disabled={Boolean(zipProgress)}
+                            onClick={() => onDownloadFolderZip(folder)}
+                            className="rounded-lg p-1 text-ink-muted hover:bg-canvas-card hover:text-accent-teal disabled:opacity-40 dark:hover:bg-dark-soft"
                           >
-                            <Edit3 size={13} />
+                            <Download size={13} />
                           </button>
-                          <button
-                            type="button"
-                            title="Xóa thư mục"
-                            onClick={() => void onDeleteFolder(folder)}
-                            className="rounded-lg p-1 text-ink-muted hover:bg-error/10 hover:text-error"
-                          >
-                            <Trash2 size={13} />
-                          </button>
-                        </div>
-                      )}
+                        )}
+                        {canUpload && (
+                          <>
+                            <button
+                              type="button"
+                              title="Đổi tên thư mục"
+                              onClick={() =>
+                                setRenameFolderModal({
+                                  folder,
+                                  name: folder.name,
+                                  submitting: false,
+                                })
+                              }
+                              className="rounded-lg p-1 text-ink-muted hover:bg-canvas-card hover:text-ink dark:hover:bg-dark-soft dark:hover:text-gray-100"
+                            >
+                              <Edit3 size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              title="Xóa thư mục"
+                              onClick={() => void onDeleteFolder(folder)}
+                              className="rounded-lg p-1 text-ink-muted hover:bg-error/10 hover:text-error"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </div>
                   )
                 })}

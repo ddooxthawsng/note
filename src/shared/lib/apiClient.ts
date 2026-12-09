@@ -37,15 +37,17 @@ function resolveGetTtlMs(path: string): number {
     clean === '/api/ai/config' ||
     clean === '/api/ai/retention'
   ) {
-    return 120_000
+    return 300_000
   }
   if (clean === '/api/storage/machines' || clean.startsWith('/api/github/trending')) {
-    return 60_000
+    return 120_000
+  }
+  if (clean === '/api/bootstrap') {
+    return 15_000
   }
   if (
     clean.startsWith('/api/admin/') ||
     clean === '/api/auth/me' ||
-    clean === '/api/bootstrap' ||
     clean === '/api/ai/quota' ||
     clean === '/api/health'
   ) {
@@ -60,7 +62,7 @@ function resolveGetTtlMs(path: string): number {
     clean.startsWith('/api/chat/') ||
     clean.startsWith('/api/ai/')
   ) {
-    return 20_000
+    return 60_000
   }
   return 0
 }

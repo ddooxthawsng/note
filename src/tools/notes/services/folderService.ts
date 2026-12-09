@@ -12,8 +12,8 @@ import { normalizeEmail, normalizeSharePayload, sortFoldersList } from '@/tools/
 import type { Folder } from '@/tools/notes/types/folder'
 import type { SharePermission } from '@/tools/notes/types/note'
 
-const POLL_INTERVAL_MS = 180_000
-const VISIBILITY_COOLDOWN_MS = 30_000
+const POLL_INTERVAL_MS = 600_000
+const VISIBILITY_COOLDOWN_MS = 120_000
 let activeUserId: string | null = null
 
 function foldersCacheKey(userId: string): string {
@@ -61,7 +61,17 @@ export function subscribeToFolders(
     void refresh(true)
   })
 
-  const unsubEvent = onDataChanged('folders', () => void refresh(true))
+  const unsubEvent = onDataChanged('folders', () => {
+    void getFreshSnapshot<Folder[]>(cacheKey, 5_000).then((fresh) => {
+      if (stopped) return
+      if (fresh) {
+        lastFetchedAt = Date.now()
+        cb(sortFoldersList(fresh))
+        return
+      }
+      void refresh(true)
+    })
+  })
   const handleVisibility = () => {
     if (
       typeof document !== 'undefined' &&

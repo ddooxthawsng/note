@@ -25,6 +25,17 @@ pub const NOTE_LIST_COLUMNS: &str = "
   attachments_json, created_at, updated_at, deleted_at
 ";
 
+pub fn notes_accessible_sql(limit: Option<usize>) -> String {
+    let limit_clause = limit.map(|n| format!(" LIMIT {n}")).unwrap_or_default();
+    format!(
+        "SELECT * FROM (
+            SELECT {NOTE_LIST_COLUMNS} FROM notes WHERE is_deleted = 0 AND user_id = ?
+            UNION
+            SELECT {NOTE_LIST_COLUMNS} FROM notes WHERE is_deleted = 0 AND shared_with_json IS NOT NULL AND shared_with_json != '[]' AND LOWER(shared_with_json) LIKE ?
+        ) ORDER BY updated_at DESC{limit_clause}"
+    )
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ReorderBody {
@@ -85,9 +96,7 @@ pub async fn handle_notes_routes(
         }
 
         let email_like = format!("%{}%", normalize_email(Some(&user.email)));
-        let sql = format!(
-            "SELECT {NOTE_LIST_COLUMNS} FROM notes WHERE is_deleted = 0 AND (user_id = ? OR LOWER(shared_with_json) LIKE ?) ORDER BY updated_at DESC"
-        );
+        let sql = notes_accessible_sql(None);
         let res = db
             .prepare(sql)
             .bind(&[d1_str(&user.uid), d1_str(&email_like)])?

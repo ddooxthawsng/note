@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use worker::{
     D1Database, D1PreparedStatement, Env, FormEntry, Headers, HttpMetadata, Method, Request,
@@ -14,7 +14,7 @@ use crate::compress::{compress_image_bytes, extension_for_mime};
 use crate::domain::{
     build_storage_quota_dto, generate_id, js_truthy, map_storage_file_row, map_storage_folder_row,
     require_feature_permission, safe_json_parse, sanitize_filename, AppConfigRow, AuthUser,
-    FeaturePermission, QuotaStatsRow, StorageFileDto, StorageFileRow, StorageFolderDto,
+    FeaturePermission, StorageFileDto, StorageFileRow, StorageFolderDto,
     StorageFolderRow, StorageQuotaDto, D1_CHUNK_BYTES, DEFAULT_TELEGRAM_THRESHOLD_BYTES,
     MAX_D1_FALLBACK_BYTES, MAX_R2_UPLOAD_BYTES, QUOTA_BLOCK_PERCENT, TELEGRAM_CHUNK_BYTES,
 };
@@ -25,9 +25,9 @@ use crate::http::{
 };
 
 const AUTO_COMPRESS_MAX_BYTES: usize = 2_500_000;
-const QUOTA_CACHE_TTL_MS: i64 = 15_000;
+const QUOTA_CACHE_TTL_MS: i64 = 300_000;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct CachedQuotaStats {
     used_bytes: i64,
     file_count: i64,
@@ -144,6 +144,36 @@ async fn load_storage_compress_config(db: &D1Database) -> StorageCompressConfig 
         .unwrap_or_default()
 }
 
+pub async fn invalidate_quota_cache_db(db: &D1Database, uid: Option<&str>) {
+    invalidate_quota_cache(uid);
+    if let Some(id) = uid {
+        let key = format!("quota_cache_{id}");
+        if let Ok(stmt) = db
+            .prepare("DELETE FROM app_config WHERE doc_id = ?")
+            .bind(&[d1_str(&key)])
+        {
+            let _ = stmt.run().await;
+        }
+    } else {
+        let _ = db
+            .prepare("DELETE FROM app_config WHERE doc_id LIKE 'quota_cache_%'")
+            .run()
+            .await;
+    }
+}
+
+#[derive(Deserialize)]
+struct CombinedQuotaRow {
+    #[serde(default)]
+    used_bytes: Option<i64>,
+    #[serde(default)]
+    file_count: Option<i64>,
+    #[serde(default)]
+    user_used_bytes: Option<i64>,
+    #[serde(default)]
+    user_file_count: Option<i64>,
+}
+
 pub async fn compute_storage_quota(
     env: &Env,
     db: &D1Database,
@@ -164,73 +194,114 @@ pub async fn compute_storage_quota(
         ));
     }
 
+    let d1_cache_key = format!("quota_cache_{}", user.uid);
+    if let Ok(Some(row)) = db
+        .prepare("SELECT doc_id, data_json, updated_by, updated_at FROM app_config WHERE doc_id = ? LIMIT 1")
+        .bind(&[d1_str(&d1_cache_key)])?
+        .first::<AppConfigRow>(None)
+        .await
+    {
+        if row.updated_at.unwrap_or(0) + QUOTA_CACHE_TTL_MS > now {
+            if let Some(raw) = row.data_json.as_deref() {
+                if let Ok(mut cached) = serde_json::from_str::<CachedQuotaStats>(raw) {
+                    cached.exp = now + QUOTA_CACHE_TTL_MS;
+                    put_cached_quota_stats(&user.uid, cached.clone());
+                    return Ok(build_storage_quota_dto(
+                        cached.used_bytes,
+                        cached.file_count,
+                        cached.user_used_bytes,
+                        cached.user_file_count,
+                        has_r2,
+                        cached.threshold_bytes,
+                        cached.tg_configured,
+                        user,
+                    ));
+                }
+            }
+        }
+    }
+
     let tg_configured = crate::telegram::is_telegram_configured(env).await;
 
-    let res = db
-        .batch(vec![
+    let mut stmts = vec![
+        db.prepare(
+            "SELECT
+                COALESCE(SUM(CASE WHEN storage_provider IS NULL OR storage_provider != 'telegram' THEN size_bytes ELSE 0 END), 0) AS used_bytes,
+                COALESCE(SUM(CASE WHEN storage_provider IS NULL OR storage_provider != 'telegram' THEN 1 ELSE 0 END), 0) AS file_count,
+                COALESCE(SUM(CASE WHEN user_id = ? AND is_deleted = 0 AND (storage_provider IS NULL OR storage_provider != 'telegram') THEN size_bytes ELSE 0 END), 0) AS user_used_bytes,
+                COALESCE(SUM(CASE WHEN user_id = ? AND is_deleted = 0 AND (storage_provider IS NULL OR storage_provider != 'telegram') THEN 1 ELSE 0 END), 0) AS user_file_count
+             FROM storage_files",
+        )
+        .bind(&[d1_str(&user.uid), d1_str(&user.uid)])?,
+        db.prepare("SELECT doc_id, data_json, updated_by, updated_at FROM app_config WHERE doc_id = 'storage' LIMIT 1"),
+    ];
+    if !has_r2 {
+        stmts.push(
             db.prepare(
-                "SELECT COALESCE(SUM(size_bytes), 0) AS used_bytes, COUNT(*) AS file_count FROM storage_files WHERE COALESCE(storage_provider, 'd1') != 'telegram'",
-            ),
-            db.prepare(
-                "SELECT COALESCE(SUM(size_bytes), 0) AS used_bytes, COUNT(*) AS file_count
+                "SELECT
+                    COALESCE(SUM(size_bytes), 0) AS used_bytes,
+                    COUNT(*) AS file_count,
+                    COALESCE(SUM(CASE WHEN uploaded_by = ? THEN size_bytes ELSE 0 END), 0) AS user_used_bytes,
+                    COALESCE(SUM(CASE WHEN uploaded_by = ? THEN 1 ELSE 0 END), 0) AS user_file_count
                  FROM file_blobs fb
                  WHERE NOT EXISTS (SELECT 1 FROM storage_files sf WHERE sf.file_key = fb.key)",
-            ),
-            db.prepare(
-                "SELECT COALESCE(SUM(size_bytes), 0) AS used_bytes, COUNT(*) AS file_count
-                 FROM storage_files WHERE user_id = ? AND is_deleted = 0 AND COALESCE(storage_provider, 'd1') != 'telegram'",
             )
-            .bind(&[d1_str(&user.uid)])?,
-            db.prepare(
-                "SELECT COALESCE(SUM(size_bytes), 0) AS used_bytes, COUNT(*) AS file_count
-                 FROM file_blobs fb
-                 WHERE uploaded_by = ? AND NOT EXISTS (SELECT 1 FROM storage_files sf WHERE sf.file_key = fb.key)",
-            )
-            .bind(&[d1_str(&user.uid)])?,
-            db.prepare("SELECT doc_id, data_json, updated_by, updated_at FROM app_config WHERE doc_id = 'storage' LIMIT 1"),
-        ])
-        .await?;
+            .bind(&[d1_str(&user.uid), d1_str(&user.uid)])?,
+        );
+    }
 
-    let sf_stats = res[0].results::<QuotaStatsRow>()?.into_iter().next();
-    let orphan_stats = res[1].results::<QuotaStatsRow>()?.into_iter().next();
-    let user_sf_stats = res[2].results::<QuotaStatsRow>()?.into_iter().next();
-    let user_orphan_stats = res[3].results::<QuotaStatsRow>()?.into_iter().next();
+    let res = db.batch(stmts).await?;
+    let sf = res[0].results::<CombinedQuotaRow>()?.into_iter().next();
     let cfg = res
-        .get(4)
+        .get(1)
         .and_then(|r| r.results::<AppConfigRow>().ok())
         .and_then(|mut v| v.pop())
         .and_then(|r| r.data_json)
         .map(|raw| safe_json_parse::<StorageCompressConfig>(Some(&raw), StorageCompressConfig::default()))
         .unwrap_or_default();
+    let orphan = if !has_r2 {
+        res.get(2)
+            .and_then(|r| r.results::<CombinedQuotaRow>().ok())
+            .and_then(|mut v| v.pop())
+    } else {
+        None
+    };
     let threshold_bytes = resolve_telegram_threshold_bytes(&cfg);
 
-    let used_bytes = sf_stats.as_ref().and_then(|s| s.used_bytes).unwrap_or(0)
-        + orphan_stats.as_ref().and_then(|s| s.used_bytes).unwrap_or(0);
-    let file_count = sf_stats.as_ref().and_then(|s| s.file_count).unwrap_or(0)
-        + orphan_stats.as_ref().and_then(|s| s.file_count).unwrap_or(0);
-    let user_used_bytes = user_sf_stats.as_ref().and_then(|s| s.used_bytes).unwrap_or(0)
-        + user_orphan_stats
-            .as_ref()
-            .and_then(|s| s.used_bytes)
-            .unwrap_or(0);
-    let user_file_count = user_sf_stats.as_ref().and_then(|s| s.file_count).unwrap_or(0)
-        + user_orphan_stats
-            .as_ref()
-            .and_then(|s| s.file_count)
-            .unwrap_or(0);
+    let used_bytes = sf.as_ref().and_then(|s| s.used_bytes).unwrap_or(0)
+        + orphan.as_ref().and_then(|s| s.used_bytes).unwrap_or(0);
+    let file_count = sf.as_ref().and_then(|s| s.file_count).unwrap_or(0)
+        + orphan.as_ref().and_then(|s| s.file_count).unwrap_or(0);
+    let user_used_bytes = sf.as_ref().and_then(|s| s.user_used_bytes).unwrap_or(0)
+        + orphan.as_ref().and_then(|s| s.user_used_bytes).unwrap_or(0);
+    let user_file_count = sf.as_ref().and_then(|s| s.user_file_count).unwrap_or(0)
+        + orphan.as_ref().and_then(|s| s.user_file_count).unwrap_or(0);
 
-    put_cached_quota_stats(
-        &user.uid,
-        CachedQuotaStats {
-            used_bytes,
-            file_count,
-            user_used_bytes,
-            user_file_count,
-            threshold_bytes,
-            tg_configured,
-            exp: now + QUOTA_CACHE_TTL_MS,
-        },
-    );
+    let cached_stats = CachedQuotaStats {
+        used_bytes,
+        file_count,
+        user_used_bytes,
+        user_file_count,
+        threshold_bytes,
+        tg_configured,
+        exp: now + QUOTA_CACHE_TTL_MS,
+    };
+    put_cached_quota_stats(&user.uid, cached_stats.clone());
+
+    if let Ok(payload) = serde_json::to_string(&cached_stats) {
+        let _ = db
+            .prepare(
+                "INSERT OR REPLACE INTO app_config (doc_id, data_json, updated_by, updated_at) VALUES (?, ?, ?, ?)",
+            )
+            .bind(&[
+                d1_str(&d1_cache_key),
+                d1_str(&payload),
+                d1_str(&user.uid),
+                d1_i64(now),
+            ])?
+            .run()
+            .await;
+    }
 
     Ok(build_storage_quota_dto(
         used_bytes,
@@ -350,6 +421,10 @@ async fn store_uploaded_file(
                 "manual".to_string()
             }
         });
+    let replace_file_id = form_data
+        .get_field("replaceFileId")
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
 
     let client_original_bytes = form_data
         .get_field("originalBytes")
@@ -429,30 +504,79 @@ async fn store_uploaded_file(
     }
 
     let file_size = bytes.len() as i64;
-    let quota_before = compute_storage_quota(env, db, has_r2, user).await?;
-    if quota_before.used_percent >= QUOTA_BLOCK_PERCENT {
-        return Err(AppError::TooManyRequests(
-            "Đã đạt >= 95% giới hạn Free Tier (D1/R2). Upload bị chặn để tránh phát sinh chi phí.".to_string(),
-        ));
+    let mut replaced_existing: Option<StorageFileRow> = None;
+    if let Some(ref target_id) = replace_file_id {
+        if let Some(row) = db
+            .prepare("SELECT * FROM storage_files WHERE id = ? LIMIT 1")
+            .bind(&[d1_str(target_id)])?
+            .first::<StorageFileRow>(None)
+            .await?
+        {
+            if row.user_id == user.uid || user.role == "admin" {
+                replaced_existing = Some(row);
+            }
+        }
     }
-    let projected_pct = if quota_before.limit_bytes > 0 {
-        ((quota_before.used_bytes + file_size) as f64 / quota_before.limit_bytes as f64) * 100.0
-    } else {
-        0.0
-    };
-    if projected_pct >= QUOTA_BLOCK_PERCENT || quota_before.used_bytes + file_size > quota_before.limit_bytes {
-        return Err(AppError::TooManyRequests(
-            "File này sẽ vượt ngưỡng an toàn 95% Free Tier (D1/R2). Vui lòng dùng Telegram fallback hoặc dọn rác.".to_string(),
-        ));
+    let old_size = replaced_existing
+        .as_ref()
+        .and_then(|r| r.size_bytes)
+        .unwrap_or(0);
+    let delta_bytes = file_size - old_size;
+    let delta_count: i64 = if replaced_existing.is_some() { 0 } else { 1 };
+
+    let quota_before = compute_storage_quota(env, db, has_r2, user).await?;
+    if delta_bytes > 0 {
+        if quota_before.used_percent >= QUOTA_BLOCK_PERCENT {
+            return Err(AppError::TooManyRequests(
+                "Đã đạt >= 95% giới hạn Free Tier (D1/R2). Upload bị chặn để tránh phát sinh chi phí.".to_string(),
+            ));
+        }
+        let projected_pct = if quota_before.limit_bytes > 0 {
+            ((quota_before.used_bytes + delta_bytes) as f64 / quota_before.limit_bytes as f64) * 100.0
+        } else {
+            0.0
+        };
+        if projected_pct >= QUOTA_BLOCK_PERCENT
+            || quota_before.used_bytes + delta_bytes > quota_before.limit_bytes
+        {
+            return Err(AppError::TooManyRequests(
+                "File này sẽ vượt ngưỡng an toàn 95% Free Tier (D1/R2). Vui lòng dùng Telegram fallback hoặc dọn rác.".to_string(),
+            ));
+        }
     }
 
     let safe_name = sanitize_filename(&final_name);
     let key = format!("{}/{id}-{safe_name}", user.uid);
     let now = now_ms();
     let provider_str = if has_r2 { "r2" } else { "d1" };
+    let final_record_id = replaced_existing
+        .as_ref()
+        .map(|r| r.id.clone())
+        .unwrap_or_else(|| id.clone());
+    let final_created_at = replaced_existing
+        .as_ref()
+        .and_then(|r| r.created_at)
+        .unwrap_or(now);
 
-    let insert_file_stmt = db
-        .prepare(
+    let write_file_stmt = if replaced_existing.is_some() {
+        db.prepare(
+            "UPDATE storage_files
+             SET file_key = ?, file_name = ?, mime_type = ?, size_bytes = ?, storage_provider = ?,
+                 compressed_from_bytes = ?, is_deleted = 0, deleted_at = NULL, updated_at = ?
+             WHERE id = ?",
+        )
+        .bind(&[
+            d1_str(&key),
+            d1_str(&final_name),
+            d1_str(&mime_type),
+            d1_i64(file_size),
+            d1_str(provider_str),
+            d1_opt_i64(compressed_from_bytes),
+            d1_i64(now),
+            d1_str(&final_record_id),
+        ])?
+    } else {
+        db.prepare(
             "INSERT INTO storage_files (
                 id, user_id, folder_id, file_key, file_name, mime_type, size_bytes, source_type,
                 storage_provider, machine_id, machine_name, upload_scope, note_id,
@@ -460,7 +584,7 @@ async fn store_uploaded_file(
              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, NULL, ?, ?, ?)",
         )
         .bind(&[
-            d1_str(&id),
+            d1_str(&final_record_id),
             d1_str(&user.uid),
             d1_opt_str(folder_id.as_deref()),
             d1_str(&key),
@@ -476,7 +600,8 @@ async fn store_uploaded_file(
             d1_opt_i64(compressed_from_bytes),
             d1_i64(now),
             d1_i64(now),
-        ])?;
+        ])?
+    };
 
     if let Some(ref r2) = bucket {
         let mut custom = HashMap::new();
@@ -491,7 +616,7 @@ async fn store_uploaded_file(
             .execute()
             .await?;
 
-        if let Err(err) = insert_file_stmt.run().await {
+        if let Err(err) = write_file_stmt.run().await {
             let _ = r2.delete(&key).await;
             return Err(err.into());
         }
@@ -522,39 +647,71 @@ async fn store_uploaded_file(
                 .bind(&[d1_str(&key), d1_i64(idx as i64), d1_str(&b64)])?,
             );
         }
-        stmts.push(insert_file_stmt);
+        stmts.push(write_file_stmt);
         db.batch(stmts).await?;
     }
 
+    if let Some(ref old_row) = replaced_existing {
+        let _ = delete_blob_object(env, db, &old_row.file_key).await;
+    }
+
     let file_dto = map_storage_file_row(StorageFileRow {
-        id,
+        id: final_record_id,
         user_id: user.uid.clone(),
-        folder_id,
+        folder_id: replaced_existing
+            .as_ref()
+            .map(|r| r.folder_id.clone())
+            .unwrap_or(folder_id),
         file_key: key,
         file_name: final_name,
         mime_type,
         size_bytes: Some(file_size),
         source_type: Some(source_type),
         storage_provider: Some(provider_str.to_string()),
-        machine_id,
-        machine_name,
-        upload_scope: Some(upload_scope),
+        machine_id: replaced_existing
+            .as_ref()
+            .map(|r| r.machine_id.clone())
+            .unwrap_or(machine_id),
+        machine_name: replaced_existing
+            .as_ref()
+            .map(|r| r.machine_name.clone())
+            .unwrap_or(machine_name),
+        upload_scope: replaced_existing
+            .as_ref()
+            .and_then(|r| r.upload_scope.clone())
+            .or(Some(upload_scope)),
         note_id,
-        is_starred: Some(0),
+        is_starred: replaced_existing.as_ref().and_then(|r| r.is_starred).or(Some(0)),
         is_deleted: Some(0),
         deleted_at: None,
         compressed_from_bytes,
-        created_at: Some(now),
+        created_at: Some(final_created_at),
         updated_at: Some(now),
     });
 
-    invalidate_quota_cache(None);
+    let next_used = (quota_before.used_bytes + delta_bytes).max(0);
+    let next_count = (quota_before.file_count + delta_count).max(0);
+    let next_user_used = (quota_before.user_used_bytes + delta_bytes).max(0);
+    let next_user_count = (quota_before.user_file_count + delta_count).max(0);
+
+    put_cached_quota_stats(
+        &user.uid,
+        CachedQuotaStats {
+            used_bytes: next_used,
+            file_count: next_count,
+            user_used_bytes: next_user_used,
+            user_file_count: next_user_count,
+            threshold_bytes: quota_before.telegram_threshold_bytes,
+            tg_configured: quota_before.telegram_configured,
+            exp: now + QUOTA_CACHE_TTL_MS,
+        },
+    );
 
     let next_quota = build_storage_quota_dto(
-        quota_before.used_bytes + file_size,
-        quota_before.file_count + 1,
-        quota_before.user_used_bytes + file_size,
-        quota_before.user_file_count + 1,
+        next_used,
+        next_count,
+        next_user_used,
+        next_user_count,
         has_r2,
         quota_before.telegram_threshold_bytes,
         quota_before.telegram_configured,
@@ -670,6 +827,14 @@ struct BatchFilesBody {
     folder_id: Option<String>,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MergeMachineBody {
+    machine_id: String,
+    #[serde(default)]
+    target_folder_id: Option<String>,
+}
+
 pub async fn handle_storage_routes(
     req: &mut Request,
     env: &Env,
@@ -678,6 +843,224 @@ pub async fn handle_storage_routes(
     let method = req.method();
     let db = env.d1("DB")?;
     let has_r2 = env.bucket("FILES_BUCKET").is_ok();
+
+    if pathname == "/api/storage/overview" && method == Method::Get {
+        let user = authenticate(req, env, false, true, false).await?;
+        require_feature_permission(&user, FeaturePermission::Storage)?;
+        check_windows_sync(req, &user)?;
+
+        let batch_res = db
+            .batch(vec![
+                db.prepare("SELECT * FROM storage_files WHERE user_id = ? ORDER BY created_at DESC")
+                    .bind(&[d1_str(&user.uid)])?,
+                db.prepare("SELECT * FROM storage_folders WHERE user_id = ? ORDER BY name ASC")
+                    .bind(&[d1_str(&user.uid)])?,
+                db.prepare(
+                    "SELECT doc_id, data_json, updated_by, updated_at FROM app_config WHERE doc_id = 'storage' LIMIT 1",
+                ),
+            ])
+            .await?;
+
+        let all_files: Vec<StorageFileDto> = batch_res[0]
+            .results::<StorageFileRow>()?
+            .into_iter()
+            .map(map_storage_file_row)
+            .collect();
+        let folders: Vec<StorageFolderDto> = batch_res[1]
+            .results::<StorageFolderRow>()?
+            .into_iter()
+            .map(map_storage_folder_row)
+            .collect();
+        let config_data: Value = batch_res[2]
+            .results::<AppConfigRow>()?
+            .into_iter()
+            .next()
+            .and_then(|r| r.data_json)
+            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+            .unwrap_or(Value::Null);
+
+        let mut active_files: Vec<StorageFileDto> = Vec::with_capacity(all_files.len());
+        let mut trash_files: Vec<StorageFileDto> = Vec::new();
+        let mut machine_map: HashMap<String, (String, i64, i64, i64)> = HashMap::new();
+
+        for folder in &folders {
+            if folder.scope == "sync" {
+                if let Some(mid) = folder.machine_id.as_deref().filter(|s| !s.is_empty()) {
+                    let entry = machine_map.entry(mid.to_string()).or_insert_with(|| {
+                        (
+                            folder
+                                .machine_name
+                                .clone()
+                                .unwrap_or_else(|| "Windows PC".to_string()),
+                            0,
+                            0,
+                            0,
+                        )
+                    });
+                    if folder.updated_at > entry.3 {
+                        entry.3 = folder.updated_at;
+                        if let Some(ref mn) = folder.machine_name {
+                            if !mn.is_empty() {
+                                entry.0 = mn.clone();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        for file in all_files {
+            if file.is_deleted {
+                trash_files.push(file);
+            } else {
+                if file.upload_scope == "sync" {
+                    if let Some(mid) = file.machine_id.as_deref().filter(|s| !s.is_empty()) {
+                        let entry = machine_map.entry(mid.to_string()).or_insert_with(|| {
+                            (
+                                file.machine_name
+                                    .clone()
+                                    .unwrap_or_else(|| "Windows PC".to_string()),
+                                0,
+                                0,
+                                0,
+                            )
+                        });
+                        entry.1 += 1;
+                        entry.2 += file.size_bytes;
+                        if file.updated_at > entry.3 {
+                            entry.3 = file.updated_at;
+                            if let Some(ref mn) = file.machine_name {
+                                if !mn.is_empty() {
+                                    entry.0 = mn.clone();
+                                }
+                            }
+                        }
+                    }
+                }
+                active_files.push(file);
+            }
+        }
+
+        let mut machines: Vec<Value> = machine_map
+            .into_iter()
+            .map(|(mid, (mname, count, bytes, updated))| {
+                serde_json::json!({
+                    "machineId": mid,
+                    "machineName": mname,
+                    "fileCount": count,
+                    "totalBytes": bytes,
+                    "lastUpdatedAt": updated,
+                })
+            })
+            .collect();
+        machines.sort_by(|a, b| {
+            let ta = a.get("lastUpdatedAt").and_then(|v| v.as_i64()).unwrap_or(0);
+            let tb = b.get("lastUpdatedAt").and_then(|v| v.as_i64()).unwrap_or(0);
+            tb.cmp(&ta)
+        });
+
+        let quota = compute_storage_quota(env, &db, has_r2, &user).await?;
+        return Ok(Some(json_response(
+            &serde_json::json!({
+                "files": active_files,
+                "trashFiles": trash_files,
+                "folders": folders,
+                "machines": machines,
+                "config": config_data,
+                "quota": quota,
+            }),
+            200,
+        )?));
+    }
+
+    if pathname == "/api/storage/machines/merge" && method == Method::Post {
+        let user = authenticate(req, env, false, true, false).await?;
+        require_feature_permission(&user, FeaturePermission::StorageUpload)?;
+        check_windows_sync(req, &user)?;
+
+        let body: MergeMachineBody = read_json_body(req).await?;
+        let mid = body.machine_id.trim();
+        if mid.is_empty() {
+            return Err(AppError::BadRequest("machineId is required".to_string()));
+        }
+        let target_folder = body
+            .target_folder_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && *s != "root" && *s != "null");
+        if let Some(tf_id) = target_folder {
+            let folder_exists = db
+                .prepare("SELECT id FROM storage_folders WHERE id = ? AND user_id = ? LIMIT 1")
+                .bind(&[d1_str(tf_id), d1_str(&user.uid)])?
+                .first::<Value>(None)
+                .await?
+                .is_some();
+            if !folder_exists {
+                return Err(AppError::NotFound(
+                    "Thư mục đích không tồn tại".to_string(),
+                ));
+            }
+        }
+
+        let now = now_ms();
+        let mut stmts: Vec<D1PreparedStatement> = Vec::new();
+        if let Some(tf_id) = target_folder {
+            stmts.push(
+                db.prepare(
+                    "UPDATE storage_folders
+                     SET parent_id = ?, scope = 'manual', machine_id = NULL, machine_name = NULL, updated_at = ?
+                     WHERE user_id = ? AND machine_id = ? AND parent_id IS NULL AND id != ?",
+                )
+                .bind(&[
+                    d1_str(tf_id),
+                    d1_i64(now),
+                    d1_str(&user.uid),
+                    d1_str(mid),
+                    d1_str(tf_id),
+                ])?,
+            );
+            stmts.push(
+                db.prepare(
+                    "UPDATE storage_folders
+                     SET scope = 'manual', machine_id = NULL, machine_name = NULL, updated_at = ?
+                     WHERE user_id = ? AND machine_id = ?",
+                )
+                .bind(&[d1_i64(now), d1_str(&user.uid), d1_str(mid)])?,
+            );
+            stmts.push(
+                db.prepare(
+                    "UPDATE storage_files
+                     SET folder_id = COALESCE(folder_id, ?), upload_scope = 'manual', machine_id = NULL, machine_name = NULL, updated_at = ?
+                     WHERE user_id = ? AND machine_id = ?",
+                )
+                .bind(&[
+                    d1_str(tf_id),
+                    d1_i64(now),
+                    d1_str(&user.uid),
+                    d1_str(mid),
+                ])?,
+            );
+        } else {
+            stmts.push(
+                db.prepare(
+                    "UPDATE storage_folders
+                     SET scope = 'manual', machine_id = NULL, machine_name = NULL, updated_at = ?
+                     WHERE user_id = ? AND machine_id = ?",
+                )
+                .bind(&[d1_i64(now), d1_str(&user.uid), d1_str(mid)])?,
+            );
+            stmts.push(
+                db.prepare(
+                    "UPDATE storage_files
+                     SET upload_scope = 'manual', machine_id = NULL, machine_name = NULL, updated_at = ?
+                     WHERE user_id = ? AND machine_id = ?",
+                )
+                .bind(&[d1_i64(now), d1_str(&user.uid), d1_str(mid)])?,
+            );
+        }
+        db.batch(stmts).await?;
+        return Ok(Some(json_response(&serde_json::json!({ "ok": true }), 200)?));
+    }
 
     if pathname == "/api/storage/quota" && method == Method::Get {
         let user = authenticate(req, env, false, true, false).await?;
@@ -1328,7 +1711,7 @@ pub async fn handle_storage_routes(
             created_at: Some(now),
             updated_at: Some(now),
         });
-        invalidate_quota_cache(None);
+        invalidate_quota_cache_db(&db, None).await;
         let quota = compute_storage_quota(env, &db, has_r2, &user).await?;
         return Ok(Some(json_response(
             &serde_json::json!({ "file": file_dto, "quota": quota }),
@@ -1398,7 +1781,7 @@ pub async fn handle_storage_routes(
                 .await?;
         }
 
-        invalidate_quota_cache(None);
+        invalidate_quota_cache_db(&db, None).await;
         let quota = compute_storage_quota(env, &db, has_r2, &user).await?;
         return Ok(Some(json_response(
             &serde_json::json!({
@@ -1542,7 +1925,9 @@ pub async fn handle_storage_routes(
             db.prepare(sql).bind(&binds)?.run().await?;
         }
 
-        invalidate_quota_cache(None);
+        if matches!(action.as_str(), "delete" | "trash" | "restore") {
+            invalidate_quota_cache_db(&db, None).await;
+        }
         let quota = compute_storage_quota(env, &db, has_r2, &user).await?;
         return Ok(Some(json_response(
             &serde_json::json!({
@@ -1675,7 +2060,7 @@ pub async fn handle_storage_routes(
                     .await?;
                 }
 
-                invalidate_quota_cache(None);
+                invalidate_quota_cache_db(&db, None).await;
                 let quota = compute_storage_quota(env, &db, has_r2, &user).await?;
                 return Ok(Some(json_response(
                     &serde_json::json!({
@@ -1725,14 +2110,14 @@ pub async fn handle_storage_routes(
             let user = authenticate(req, env, true, true, false).await?;
             check_windows_sync(req, &user)?;
 
-            if user.role != "admin" {
-                let storage_row = db
-                    .prepare("SELECT id, user_id, file_key FROM storage_files WHERE file_key = ?")
-                    .bind(&[d1_str(&key)])?
-                    .first::<StorageFileKeyOwnerRow>(None)
-                    .await?;
+            let file_row = db
+                .prepare("SELECT * FROM storage_files WHERE file_key = ? LIMIT 1")
+                .bind(&[d1_str(&key)])?
+                .first::<StorageFileRow>(None)
+                .await?;
 
-                let mut allowed = match storage_row {
+            if user.role != "admin" {
+                let mut allowed = match file_row {
                     Some(ref r) => r.user_id == user.uid && user.permissions.storage,
                     None => {
                         key.starts_with(&format!("{}/", user.uid)) && user.permissions.storage
@@ -1774,36 +2159,34 @@ pub async fn handle_storage_routes(
                 }
             }
 
-            let tg_file_row = db
-                .prepare("SELECT * FROM storage_files WHERE file_key = ? LIMIT 1")
-                .bind(&[d1_str(&key)])?
-                .first::<StorageFileRow>(None)
-                .await?;
-            let tg_chunks = db
-                .prepare(
+            let is_telegram_provider = file_row
+                .as_ref()
+                .and_then(|r| r.storage_provider.as_deref())
+                == Some("telegram");
+            let should_check_tg_chunks = is_telegram_provider || file_row.is_none();
+            let tg_chunks = if should_check_tg_chunks {
+                db.prepare(
                     "SELECT telegram_file_id, chunk_size FROM file_chunks WHERE file_key = ? ORDER BY chunk_index ASC",
                 )
                 .bind(&[d1_str(&key)])?
                 .all()
                 .await?
-                .results::<TelegramChunkStreamRow>()?;
+                .results::<TelegramChunkStreamRow>()?
+            } else {
+                Vec::new()
+            };
 
-            if !tg_chunks.is_empty()
-                || tg_file_row
-                    .as_ref()
-                    .and_then(|r| r.storage_provider.as_deref())
-                    == Some("telegram")
-            {
+            if !tg_chunks.is_empty() || is_telegram_provider {
                 if tg_chunks.is_empty() {
                     return Err(AppError::NotFound(
                         "Không tìm thấy dữ liệu chunk Telegram cho tệp này".to_string(),
                     ));
                 }
-                let meta_mime = tg_file_row
+                let meta_mime = file_row
                     .as_ref()
                     .map(|r| r.mime_type.clone())
                     .unwrap_or_else(|| "application/octet-stream".to_string());
-                let meta_name = tg_file_row
+                let meta_name = file_row
                     .as_ref()
                     .map(|r| r.file_name.clone())
                     .unwrap_or_else(|| {
@@ -1812,7 +2195,7 @@ pub async fn handle_storage_routes(
                             .unwrap_or("file")
                             .to_string()
                     });
-                let total_size: i64 = tg_file_row
+                let total_size: i64 = file_row
                     .as_ref()
                     .and_then(|r| r.size_bytes)
                     .filter(|&s| s > 0)
@@ -1833,7 +2216,7 @@ pub async fn handle_storage_routes(
                     "Content-Disposition",
                     &format!(r#"{disposition}; filename="{}""#, meta_name.replace('"', "")),
                 )?;
-                headers.set("Cache-Control", "private, max-age=86400")?;
+                headers.set("Cache-Control", "private, max-age=86400, immutable")?;
 
                 let file_ids: Vec<String> = tg_chunks
                     .into_iter()
@@ -1900,7 +2283,7 @@ pub async fn handle_storage_routes(
                     "Content-Disposition",
                     &format!(r#"{disposition}; filename="{}""#, file_name.replace('"', "")),
                 )?;
-                headers.set("Cache-Control", "private, max-age=86400")?;
+                headers.set("Cache-Control", "private, max-age=86400, immutable")?;
 
                 return Ok(Some(
                     Response::builder()
@@ -1949,7 +2332,7 @@ pub async fn handle_storage_routes(
                     meta.original_name.replace('"', "")
                 ),
             )?;
-            headers.set("Cache-Control", "private, max-age=86400")?;
+            headers.set("Cache-Control", "private, max-age=86400, immutable")?;
 
             return Ok(Some(
                 Response::builder()
@@ -1985,7 +2368,7 @@ pub async fn handle_storage_routes(
                     .run()
                     .await?;
             }
-            invalidate_quota_cache(None);
+            invalidate_quota_cache_db(&db, None).await;
             return Ok(Some(json_response(
                 &serde_json::json!({ "ok": true, "key": key }),
                 200,

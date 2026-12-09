@@ -4,13 +4,14 @@ use worker::{Env, Method, Request, Response};
 
 use crate::auth::authenticate;
 use crate::domain::{
-    build_storage_quota_dto, map_folder_row, map_note_row, map_task_row, normalize_email,
-    resolve_access_role, safe_json_parse, AccessRole, FolderDto, FolderRow, NoteDto, NoteRow,
-    QuotaStatsRow, TaskDto, TaskRow,
+    map_folder_row, map_note_row, map_task_row, normalize_email, resolve_access_role,
+    safe_json_parse, AccessRole, FolderDto, FolderRow, NoteDto, NoteRow, TaskDto, TaskRow,
 };
 use crate::error::AppError;
+use crate::folders::FOLDERS_ACCESSIBLE_SQL;
 use crate::http::{d1_str, json_response};
-use crate::notes::NOTE_LIST_COLUMNS;
+use crate::notes::notes_accessible_sql;
+use crate::storage::compute_storage_quota;
 
 #[derive(Deserialize)]
 struct ConfigDataJsonRow {
@@ -31,40 +32,17 @@ pub async fn handle_bootstrap_routes(
     let email_like = format!("%{}%", normalize_email(Some(&user.email)));
     let db = env.d1("DB")?;
 
-    let notes_sql = format!(
-        "SELECT {NOTE_LIST_COLUMNS} FROM notes WHERE is_deleted = 0 AND (user_id = ? OR LOWER(shared_with_json) LIKE ?) ORDER BY updated_at DESC"
-    );
+    let notes_sql = notes_accessible_sql(None);
 
     let results = db
         .batch(vec![
             db.prepare(notes_sql)
                 .bind(&[d1_str(&user.uid), d1_str(&email_like)])?,
-            db.prepare(
-                "SELECT * FROM folders WHERE user_id = ? OR LOWER(shared_with_json) LIKE ? ORDER BY COALESCE(sort_order, created_at) ASC",
-            )
-            .bind(&[d1_str(&user.uid), d1_str(&email_like)])?,
+            db.prepare(FOLDERS_ACCESSIBLE_SQL)
+                .bind(&[d1_str(&user.uid), d1_str(&email_like)])?,
             db.prepare("SELECT * FROM tasks WHERE user_id = ? ORDER BY created_at DESC")
                 .bind(&[d1_str(&user.uid)])?,
             db.prepare("SELECT data_json FROM app_config WHERE doc_id = 'gemini' LIMIT 1"),
-            db.prepare(
-                "SELECT COALESCE(SUM(size_bytes), 0) AS used_bytes, COUNT(*) AS file_count FROM storage_files",
-            ),
-            db.prepare(
-                "SELECT COALESCE(SUM(size_bytes), 0) AS used_bytes, COUNT(*) AS file_count
-                 FROM file_blobs fb
-                 WHERE NOT EXISTS (SELECT 1 FROM storage_files sf WHERE sf.file_key = fb.key)",
-            ),
-            db.prepare(
-                "SELECT COALESCE(SUM(size_bytes), 0) AS used_bytes, COUNT(*) AS file_count
-                 FROM storage_files WHERE user_id = ? AND is_deleted = 0",
-            )
-            .bind(&[d1_str(&user.uid)])?,
-            db.prepare(
-                "SELECT COALESCE(SUM(size_bytes), 0) AS used_bytes, COUNT(*) AS file_count
-                 FROM file_blobs fb
-                 WHERE uploaded_by = ? AND NOT EXISTS (SELECT 1 FROM storage_files sf WHERE sf.file_key = fb.key)",
-            )
-            .bind(&[d1_str(&user.uid)])?,
         ])
         .await?;
 
@@ -137,36 +115,8 @@ pub async fn handle_bootstrap_routes(
         })
         .map(|s| s.to_string());
 
-    let sf_stats = results[4].results::<QuotaStatsRow>()?.into_iter().next();
-    let orphan_stats = results[5].results::<QuotaStatsRow>()?.into_iter().next();
-    let user_sf_stats = results[6].results::<QuotaStatsRow>()?.into_iter().next();
-    let user_orphan_stats = results[7].results::<QuotaStatsRow>()?.into_iter().next();
-    let used_bytes = sf_stats.as_ref().and_then(|s| s.used_bytes).unwrap_or(0)
-        + orphan_stats.as_ref().and_then(|s| s.used_bytes).unwrap_or(0);
-    let file_count = sf_stats.as_ref().and_then(|s| s.file_count).unwrap_or(0)
-        + orphan_stats.as_ref().and_then(|s| s.file_count).unwrap_or(0);
-    let user_used_bytes = user_sf_stats.as_ref().and_then(|s| s.used_bytes).unwrap_or(0)
-        + user_orphan_stats
-            .as_ref()
-            .and_then(|s| s.used_bytes)
-            .unwrap_or(0);
-    let user_file_count = user_sf_stats.as_ref().and_then(|s| s.file_count).unwrap_or(0)
-        + user_orphan_stats
-            .as_ref()
-            .and_then(|s| s.file_count)
-            .unwrap_or(0);
-
     let has_r2 = env.bucket("FILES_BUCKET").is_ok();
-    let storage_quota = build_storage_quota_dto(
-        used_bytes,
-        file_count,
-        user_used_bytes,
-        user_file_count,
-        has_r2,
-        crate::domain::DEFAULT_TELEGRAM_THRESHOLD_BYTES,
-        crate::telegram::is_telegram_configured(env).await,
-        &user,
-    );
+    let storage_quota = compute_storage_quota(env, &db, has_r2, &user).await?;
 
     Ok(Some(json_response(
         &serde_json::json!({

@@ -10,8 +10,8 @@ import {
 } from '@/shared/lib/localCache'
 import type { Task, TaskDoc, NewTaskInput } from '@/tools/notes/tasks/types/task'
 
-const POLL_INTERVAL_MS = 180_000
-const VISIBILITY_COOLDOWN_MS = 30_000
+const POLL_INTERVAL_MS = 600_000
+const VISIBILITY_COOLDOWN_MS = 120_000
 let activeUserId: string | null = null
 
 function tasksCacheKey(userId: string): string {
@@ -58,7 +58,17 @@ export function subscribeToTasks(
     void refresh(true)
   })
 
-  const unsubEvent = onDataChanged('tasks', () => void refresh(true))
+  const unsubEvent = onDataChanged('tasks', () => {
+    void getFreshSnapshot<Task[]>(cacheKey, 5_000).then((fresh) => {
+      if (stopped) return
+      if (fresh) {
+        lastFetchedAt = Date.now()
+        cb(fresh)
+        return
+      }
+      void refresh(true)
+    })
+  })
   const handleVisibility = () => {
     if (
       typeof document !== 'undefined' &&

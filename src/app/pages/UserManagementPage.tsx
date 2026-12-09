@@ -66,7 +66,7 @@ export default function UserManagementPage() {
       if (typeof document === 'undefined' || document.visibilityState === 'visible') {
         void loadUsers(false)
       }
-    }, 60_000)
+    }, 300_000)
     return () => clearInterval(timer)
   }, [loadUsers])
 

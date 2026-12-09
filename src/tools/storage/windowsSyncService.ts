@@ -15,7 +15,9 @@ import type {
   StorageFolder,
   WinSyncDirection,
   WinSyncHistoryEntry,
+  WinSyncScopeMode,
   WinSyncSummary,
+  WinSyncTargetConfig,
 } from './types'
 
 export {
@@ -186,6 +188,8 @@ export interface SyncWithWindowsOptions {
   files: StorageFile[]
   canWindowsSync: boolean
   canUpload: boolean
+  syncMode?: WinSyncScopeMode
+  cloudFolderId?: string | null
   machineId?: string
   machineName?: string
   telegramThresholdBytes?: number
@@ -212,6 +216,45 @@ function getHistoryStorageKey(userId: string): string {
 
 function getIgnoreStorageKey(userId: string): string {
   return `win-sync-ignore:${normalizeSyncProfileId(userId)}`
+}
+
+function getTargetStorageKey(userId: string): string {
+  return `win-sync-target:${normalizeSyncProfileId(userId)}`
+}
+
+export function getWindowsSyncTargetConfig(userId: string): WinSyncTargetConfig {
+  try {
+    const raw = localStorage.getItem(getTargetStorageKey(userId))
+    if (!raw) return { mode: 'machine', cloudFolderId: null }
+    const parsed = JSON.parse(raw) as Partial<WinSyncTargetConfig>
+    const mode: WinSyncScopeMode = parsed.mode === 'unified' ? 'unified' : 'machine'
+    const cloudFolderId =
+      typeof parsed.cloudFolderId === 'string' && parsed.cloudFolderId.trim().length > 0
+        ? parsed.cloudFolderId.trim()
+        : null
+    return { mode, cloudFolderId }
+  } catch {
+    return { mode: 'machine', cloudFolderId: null }
+  }
+}
+
+export function saveWindowsSyncTargetConfig(
+  userId: string,
+  config: WinSyncTargetConfig,
+): WinSyncTargetConfig {
+  const clean: WinSyncTargetConfig = {
+    mode: config.mode === 'unified' ? 'unified' : 'machine',
+    cloudFolderId:
+      typeof config.cloudFolderId === 'string' && config.cloudFolderId.trim().length > 0
+        ? config.cloudFolderId.trim()
+        : null,
+  }
+  try {
+    localStorage.setItem(getTargetStorageKey(userId), JSON.stringify(clean))
+  } catch {
+    // Ignore storage quota errors
+  }
+  return clean
 }
 
 export function getWindowsSyncIgnorePatterns(userId: string): string[] {
@@ -472,35 +515,62 @@ export async function clearSavedWindowsSyncFolder(userId: string): Promise<void>
   }
 }
 
-function buildCloudFolderSegmentsMap(folders: StorageFolder[]): Map<string, string[]> {
+function buildCloudFolderSegmentsMap(
+  folders: StorageFolder[],
+  rootFolderId: string | null = null,
+): { segmentsMap: Map<string, string[]>; scopedFolders: StorageFolder[]; scopedFolderIds: Set<string> } {
   const byId = new Map<string, StorageFolder>()
   for (const folder of folders) {
     byId.set(folder.id, folder)
   }
 
-  const cache = new Map<string, string[]>()
+  const segmentsMap = new Map<string, string[]>()
+  const scopedFolderIds = new Set<string>()
 
-  const resolveSegments = (folderId: string, stack: Set<string>): string[] => {
-    const cached = cache.get(folderId)
-    if (cached) return cached
+  const resolveFromRoot = (folderId: string, stack: Set<string>): string[] | null => {
+    if (rootFolderId && folderId === rootFolderId) {
+      return []
+    }
+    if (segmentsMap.has(folderId)) {
+      return segmentsMap.get(folderId) ?? null
+    }
 
     const folder = byId.get(folderId)
-    if (!folder || stack.has(folderId)) return []
+    if (!folder || stack.has(folderId)) return null
 
     stack.add(folderId)
-    const parentSegs = folder.parentId ? resolveSegments(folder.parentId, stack) : []
+    let parentSegs: string[] | null = []
+    if (folder.parentId) {
+      if (rootFolderId && folder.parentId === rootFolderId) {
+        parentSegs = []
+      } else {
+        parentSegs = resolveFromRoot(folder.parentId, stack)
+      }
+    } else if (rootFolderId) {
+      // Reached global root without hitting rootFolderId -> outside selected subtree
+      parentSegs = null
+    }
     stack.delete(folderId)
+
+    if (parentSegs === null) return null
 
     const seg = safeSegmentOrFallback(folder.name, `folder_${folder.id.slice(0, 6)}`)
     const full = [...parentSegs, seg]
-    cache.set(folderId, full)
+    segmentsMap.set(folderId, full)
+    scopedFolderIds.add(folderId)
     return full
   }
 
+  const scopedFolders: StorageFolder[] = []
   for (const folder of folders) {
-    resolveSegments(folder.id, new Set())
+    if (rootFolderId && folder.id === rootFolderId) continue
+    const segs = resolveFromRoot(folder.id, new Set())
+    if (segs !== null) {
+      scopedFolders.push(folder)
+    }
   }
-  return cache
+
+  return { segmentsMap, scopedFolders, scopedFolderIds }
 }
 
 async function ensureLocalDirPath(
@@ -585,6 +655,8 @@ export async function syncWithWindowsDirectory(
     files,
     canWindowsSync,
     canUpload,
+    syncMode = 'machine',
+    cloudFolderId = null,
     machineId: rawMachineId,
     machineName: rawMachineName,
     telegramThresholdBytes,
@@ -596,8 +668,11 @@ export async function syncWithWindowsDirectory(
     ignorePatterns ?? DEFAULT_WIN_SYNC_IGNORE_PATTERNS,
   )
   const machineIdentity = getOrCreateMachineIdentity()
-  const machineId = rawMachineId || machineIdentity.machineId
-  const machineName = rawMachineName || machineIdentity.machineName
+  const isUnified = syncMode === 'unified'
+  const machineId = isUnified ? undefined : (rawMachineId || machineIdentity.machineId)
+  const machineName = isUnified ? undefined : (rawMachineName || machineIdentity.machineName)
+  const effectiveCloudFolderId =
+    cloudFolderId && folders.some((f) => f.id === cloudFolderId) ? cloudFolderId : null
 
   if (!canWindowsSync) {
     throw new Error(
@@ -617,7 +692,17 @@ export async function syncWithWindowsDirectory(
     throw new Error('Không có quyền truy cập thư mục Windows. Vui lòng cấp quyền lại.')
   }
 
-  const activeFiles = files.filter((f) => !f.isDeleted)
+  const {
+    segmentsMap: folderSegmentsMap,
+    scopedFolders,
+    scopedFolderIds,
+  } = buildCloudFolderSegmentsMap(folders, effectiveCloudFolderId)
+
+  const activeFiles = files.filter((f) => {
+    if (f.isDeleted) return false
+    if (!effectiveCloudFolderId) return true
+    return f.folderId === effectiveCloudFolderId || Boolean(f.folderId && scopedFolderIds.has(f.folderId))
+  })
 
   const summary: WinSyncSummary = {
     direction,
@@ -629,14 +714,13 @@ export async function syncWithWindowsDirectory(
     syncedAt: Date.now(),
   }
 
-  const folderSegmentsMap = buildCloudFolderSegmentsMap(folders)
   const localDirCache = new Map<string, WinDirectoryHandle>()
   localDirCache.set('', handle)
 
   // Map normalized lowercase path -> cloud folder id
   const cloudFolderByRelKey = new Map<string, StorageFolder>()
   const cloudFolderByParentAndName = new Map<string, StorageFolder>()
-  for (const folder of folders) {
+  for (const folder of scopedFolders) {
     const segs = folderSegmentsMap.get(folder.id) ?? [folder.name]
     cloudFolderByRelKey.set(normalizeRelKey(segs), folder)
     cloudFolderByParentAndName.set(
@@ -648,7 +732,10 @@ export async function syncWithWindowsDirectory(
   // Track known cloud files by normalized relative path
   const cloudFileByRelKey = new Map<string, StorageFile>()
   for (const file of activeFiles) {
-    const dirSegs = file.folderId ? (folderSegmentsMap.get(file.folderId) ?? []) : []
+    const dirSegs =
+      file.folderId && file.folderId !== effectiveCloudFolderId
+        ? (folderSegmentsMap.get(file.folderId) ?? [])
+        : []
     const safeName = safeSegmentOrFallback(file.fileName, file.id)
     cloudFileByRelKey.set(normalizeRelKey(dirSegs, safeName), file)
   }
@@ -658,7 +745,7 @@ export async function syncWithWindowsDirectory(
 
   if (shouldPull) {
     // 1. Create missing local folders mirroring cloud folder tree
-    const sortedFolders = [...folders].sort((a, b) => {
+    const sortedFolders = [...scopedFolders].sort((a, b) => {
       const lenA = folderSegmentsMap.get(a.id)?.length ?? 0
       const lenB = folderSegmentsMap.get(b.id)?.length ?? 0
       return lenA - lenB
@@ -682,7 +769,10 @@ export async function syncWithWindowsDirectory(
     const totalPull = activeFiles.length
     for (let i = 0; i < totalPull; i += 1) {
       const file = activeFiles[i]
-      const dirSegs = file.folderId ? (folderSegmentsMap.get(file.folderId) ?? []) : []
+      const dirSegs =
+        file.folderId && file.folderId !== effectiveCloudFolderId
+          ? (folderSegmentsMap.get(file.folderId) ?? [])
+          : []
       const safeName = safeSegmentOrFallback(file.fileName, `${file.id}.bin`)
       const fileRelPath = [...dirSegs, safeName].join('/')
       onProgress?.({
@@ -708,6 +798,13 @@ export async function syncWithWindowsDirectory(
           })
           const existingFile = await existingHandle.getFile()
           if (existingFile.size === file.sizeBytes) {
+            needsWrite = false
+          } else if (
+            direction === 'two-way' &&
+            canUpload &&
+            existingFile.lastModified > (file.updatedAt || 0) + 2000
+          ) {
+            // Local file is newer than cloud: skip pull so push updates cloud
             needsWrite = false
           }
         } catch {
@@ -770,7 +867,7 @@ export async function syncWithWindowsDirectory(
     // 1. Create missing cloud folders (parents before children)
     const sortedLocalDirs = [...localWalk.dirs].sort((a, b) => a.length - b.length)
     for (const dirSegs of sortedLocalDirs) {
-      let parentId: string | null = null
+      let parentId: string | null = effectiveCloudFolderId
       const walkedSegs: string[] = []
 
       for (const seg of dirSegs) {
@@ -791,11 +888,17 @@ export async function syncWithWindowsDirectory(
         }
 
         try {
-          const created = await createStorageFolder(seg, parentId, {
-            scope: 'sync',
-            machineId,
-            machineName,
-          })
+          const created = await createStorageFolder(
+            seg,
+            parentId,
+            isUnified
+              ? { scope: 'manual' }
+              : {
+                  scope: 'sync',
+                  machineId,
+                  machineName,
+                },
+          )
           cloudFolderByRelKey.set(relKey, created)
           cloudFolderByParentAndName.set(
             `${parentId ?? 'root'}::${created.name.trim().toLowerCase()}`,
@@ -812,7 +915,7 @@ export async function syncWithWindowsDirectory(
       }
     }
 
-    // 2. Upload local files missing on cloud
+    // 2. Upload local files missing or modified on cloud
     const totalPush = localWalk.files.length
     for (let i = 0; i < totalPush; i += 1) {
       const localEntry = localWalk.files[i]
@@ -825,13 +928,20 @@ export async function syncWithWindowsDirectory(
         itemName: localEntry.fileName,
       })
 
-      if (cloudFileByRelKey.has(relKey)) {
-        summary.skipped += 1
-        continue
-      }
-
       try {
         const localFile = await localEntry.handle.getFile()
+        const existingCloud = cloudFileByRelKey.get(relKey)
+        if (existingCloud) {
+          const sameSize = localFile.size === existingCloud.sizeBytes
+          const cloudIsNewerOrSame =
+            direction === 'two-way' &&
+            localFile.lastModified <= (existingCloud.updatedAt || 0) + 2000
+          if (sameSize || cloudIsNewerOrSame) {
+            summary.skipped += 1
+            continue
+          }
+        }
+
         if (localFile.size <= 0) {
           summary.skipped += 1
           summary.errors.push(`Bỏ qua "${localEntry.fileName}" vì tệp rỗng (0 bytes).`)
@@ -850,16 +960,17 @@ export async function syncWithWindowsDirectory(
         const dirKey = normalizeRelKey(localEntry.dirSegments)
         const targetFolderId =
           localEntry.dirSegments.length > 0
-            ? (cloudFolderByRelKey.get(dirKey)?.id ?? null)
-            : null
+            ? (cloudFolderByRelKey.get(dirKey)?.id ?? effectiveCloudFolderId)
+            : effectiveCloudFolderId
 
         const uploaded = await uploadStorageFile(localFile, targetFolderId, undefined, {
           compression: { autoCompress: false },
           syncClient: 'windows',
-          uploadScope: 'sync',
+          uploadScope: isUnified ? 'manual' : 'sync',
           machineId,
           machineName,
           telegramThresholdBytes,
+          replaceFileId: existingCloud?.id,
         })
         cloudFileByRelKey.set(relKey, uploaded.file)
         summary.uploaded += 1
@@ -882,6 +993,7 @@ export function downloadWindowsSyncScript(
   token: string | null,
   profile: { uid: string; email?: string | null; displayName?: string | null },
   ignorePatterns: readonly string[] = DEFAULT_WIN_SYNC_IGNORE_PATTERNS,
+  syncTarget?: WinSyncTargetConfig,
 ): void {
   normalizeSyncProfileId(profile.uid)
   const slug = buildProfileFolderSlug(profile.email, profile.uid)
@@ -899,6 +1011,8 @@ export function downloadWindowsSyncScript(
   const safeToken = escapePsSingleQuoted(token ?? '')
   const safeEmail = escapePsSingleQuoted(profile.email ?? profile.uid)
   const safeName = escapePsSingleQuoted(profile.displayName ?? profile.email ?? profile.uid)
+  const safeSyncMode = syncTarget?.mode === 'unified' ? 'unified' : 'machine'
+  const safeCloudFolderId = escapePsSingleQuoted(syncTarget?.cloudFolderId ?? '')
 
   const script = `#Requires -Version 5.1
 <#
@@ -912,6 +1026,8 @@ param(
   [string]$SyncDir = "C:\\Users\\$env:USERNAME\\Documents\\KhoLuuTru\\${slug}",
   [string]$ApiBase = '${safeBase}',
   [string]$Token = '${safeToken}',
+  [string]$SyncMode = '${safeSyncMode}',
+  [string]$CloudFolderId = '${safeCloudFolderId}',
   [string]$MachineId = "ps_$($env:COMPUTERNAME.ToLowerInvariant() -replace '[^a-z0-9_-]','_')",
   [string]$MachineName = $env:COMPUTERNAME
 )
@@ -1021,37 +1137,66 @@ if ($quota.canWindowsSync -eq $false) {
 }
 
 $encodedMid = [uri]::EscapeDataString($MachineId)
-$foldersRes = Invoke-RestMethod -Method GET -Uri "$ApiBase/api/storage/folders?scope=sync&machineId=$encodedMid" -Headers $Headers
-$filesRes = Invoke-RestMethod -Method GET -Uri "$ApiBase/api/storage/files?view=all&scope=sync&machineId=$encodedMid" -Headers $Headers
+$isUnified = ($SyncMode -eq 'unified')
+$foldersUri = if ($isUnified) { "$ApiBase/api/storage/folders" } else { "$ApiBase/api/storage/folders?scope=sync&machineId=$encodedMid" }
+$filesUri = if ($isUnified) { "$ApiBase/api/storage/files?view=all" } else { "$ApiBase/api/storage/files?view=all&scope=sync&machineId=$encodedMid" }
+$foldersRes = Invoke-RestMethod -Method GET -Uri $foldersUri -Headers $Headers
+$filesRes = Invoke-RestMethod -Method GET -Uri $filesUri -Headers $Headers
 
-$folders = if ($foldersRes -is [System.Array]) { $foldersRes } elseif ($foldersRes.folders) { $foldersRes.folders } else { @() }
-$files = if ($filesRes.files) { $filesRes.files } else { @() }
+$allFolders = if ($foldersRes -is [System.Array]) { $foldersRes } elseif ($foldersRes.folders) { $foldersRes.folders } else { @() }
+$allFiles = if ($filesRes.files) { $filesRes.files } else { @() }
 
 $folderById = @{}
-foreach ($f in $folders) { $folderById[$f.id] = $f }
+foreach ($f in $allFolders) { $folderById[$f.id] = $f }
 
+$effectiveRootId = if (-not [string]::IsNullOrWhiteSpace($CloudFolderId) -and $folderById.ContainsKey($CloudFolderId)) { $CloudFolderId } else { $null }
 $folderRelPathById = @{}
 function Resolve-FolderRelPath([string]$Id, [System.Collections.Generic.HashSet[string]]$Visited) {
+  if ($effectiveRootId -and $Id -eq $effectiveRootId) { return "" }
   if ($folderRelPathById.ContainsKey($Id)) { return $folderRelPathById[$Id] }
-  if (-not $folderById.ContainsKey($Id) -or $Visited.Contains($Id)) { return "" }
+  if (-not $folderById.ContainsKey($Id) -or $Visited.Contains($Id)) { return $null }
   [void]$Visited.Add($Id)
   $f = $folderById[$Id]
+  $parentRel = ""
+  if ($f.parentId) {
+    if ($effectiveRootId -and $f.parentId -eq $effectiveRootId) {
+      $parentRel = ""
+    } else {
+      $parentRel = Resolve-FolderRelPath $f.parentId $Visited
+      if ($null -eq $parentRel) { return $null }
+    }
+  } elseif ($effectiveRootId) {
+    return $null
+  }
   $seg = Sanitize-Segment $f.name
-  $parentRel = if ($f.parentId) { Resolve-FolderRelPath $f.parentId $Visited } else { "" }
   $rel = if ($parentRel) { Join-Path $parentRel $seg } else { $seg }
   $folderRelPathById[$Id] = $rel
   return $rel
 }
 
-foreach ($f in $folders) {
+$folders = @()
+foreach ($f in $allFolders) {
+  if ($effectiveRootId -and $f.id -eq $effectiveRootId) { continue }
   $visited = New-Object 'System.Collections.Generic.HashSet[string]'
   $rel = Resolve-FolderRelPath $f.id $visited
-  if ($rel -and -not (Test-SyncIgnored $rel $true)) {
-    $fullDir = Join-Path $SyncDir $rel
-    if (-not (Test-Path -LiteralPath $fullDir)) {
-      New-Item -ItemType Directory -Force -Path $fullDir | Out-Null
+  if ($null -ne $rel) {
+    $folders += $f
+    if ($rel -and -not (Test-SyncIgnored $rel $true)) {
+      $fullDir = Join-Path $SyncDir $rel
+      if (-not (Test-Path -LiteralPath $fullDir)) {
+        New-Item -ItemType Directory -Force -Path $fullDir | Out-Null
+      }
     }
   }
+}
+
+$files = @()
+foreach ($file in $allFiles) {
+  if ($file.isDeleted -eq $true) { continue }
+  if ($effectiveRootId) {
+    if ($file.folderId -ne $effectiveRootId -and (-not $file.folderId -or -not $folderRelPathById.ContainsKey($file.folderId))) { continue }
+  }
+  $files += $file
 }
 
 $downloaded = 0
@@ -1122,8 +1267,9 @@ if ($quota.canWindowsSync -ne $false -and $quota.canUpload -eq $true) {
     $key = $relDir.ToLowerInvariant()
     if (-not $cloudFolderByRel.ContainsKey($key)) {
       $parentRel = Split-Path -Path $relDir -Parent
-      $parentId = if ($parentRel -and $cloudFolderByRel.ContainsKey($parentRel.ToLowerInvariant())) { $cloudFolderByRel[$parentRel.ToLowerInvariant()] } else { $null }
-      $body = @{ name = $d.Name; parentId = $parentId; scope = 'sync'; machineId = $MachineId; machineName = $MachineName } | ConvertTo-Json -Compress
+      $parentId = if ($parentRel -and $cloudFolderByRel.ContainsKey($parentRel.ToLowerInvariant())) { $cloudFolderByRel[$parentRel.ToLowerInvariant()] } else { $effectiveRootId }
+      $bodyObj = if ($isUnified) { @{ name = $d.Name; parentId = $parentId; scope = 'manual' } } else { @{ name = $d.Name; parentId = $parentId; scope = 'sync'; machineId = $MachineId; machineName = $MachineName } }
+      $body = $bodyObj | ConvertTo-Json -Compress
       $created = Invoke-RestMethod -Method POST -Uri "$ApiBase/api/storage/folders" -Headers $Headers -ContentType 'application/json; charset=utf-8' -Body ([System.Text.Encoding]::UTF8.GetBytes($body))
       $createdObj = if ($created.folder) { $created.folder } else { $created }
       $cloudFolderByRel[$key] = $createdObj.id
@@ -1142,7 +1288,7 @@ if ($quota.canWindowsSync -ne $false -and $quota.canUpload -eq $true) {
     }
 
     $relDir = Split-Path -Path $relPath -Parent
-    $targetFolderId = if ($relDir -and $cloudFolderByRel.ContainsKey($relDir.ToLowerInvariant())) { $cloudFolderByRel[$relDir.ToLowerInvariant()] } else { $null }
+    $targetFolderId = if ($relDir -and $cloudFolderByRel.ContainsKey($relDir.ToLowerInvariant())) { $cloudFolderByRel[$relDir.ToLowerInvariant()] } else { $effectiveRootId }
 
     $multipart = New-Object System.Net.Http.MultipartFormDataContent
     $fs = [System.IO.File]::OpenRead($lf.FullName)
@@ -1150,9 +1296,13 @@ if ($quota.canWindowsSync -ne $false -and $quota.canUpload -eq $true) {
       $streamContent = New-Object System.Net.Http.StreamContent($fs)
       $multipart.Add($streamContent, 'file', $lf.Name)
       $multipart.Add((New-Object System.Net.Http.StringContent('windows-sync')), 'sourceType')
-      $multipart.Add((New-Object System.Net.Http.StringContent('sync')), 'uploadScope')
-      $multipart.Add((New-Object System.Net.Http.StringContent($MachineId)), 'machineId')
-      $multipart.Add((New-Object System.Net.Http.StringContent($MachineName)), 'machineName')
+      if ($isUnified) {
+        $multipart.Add((New-Object System.Net.Http.StringContent('manual')), 'uploadScope')
+      } else {
+        $multipart.Add((New-Object System.Net.Http.StringContent('sync')), 'uploadScope')
+        $multipart.Add((New-Object System.Net.Http.StringContent($MachineId)), 'machineId')
+        $multipart.Add((New-Object System.Net.Http.StringContent($MachineName)), 'machineName')
+      }
       $multipart.Add((New-Object System.Net.Http.StringContent('false')), 'compress')
       if ($targetFolderId) {
         $multipart.Add((New-Object System.Net.Http.StringContent($targetFolderId)), 'folderId')

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import {
   Activity,
   AlertTriangle,
@@ -208,7 +208,8 @@ export default function CloudflareMonitorPage() {
   const [savingConfig, setSavingConfig] = useState(false)
 
   const [range, setRange] = useState<'24h' | '7d'>('24h')
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(false)
+  const [hasLoaded, setHasLoaded] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const apiBase = getApiBaseUrl() || (typeof window !== 'undefined' ? window.location.origin : 'Same Origin')
@@ -230,6 +231,7 @@ export default function CloudflareMonitorPage() {
         if (!cfgRes.configured) setShowConfigForm(false)
       }
       if (gqlRes) setAnalytics(gqlRes)
+      setHasLoaded(true)
     } catch (err) {
       const msg = (err as Error).message || 'Không tải được dữ liệu Cloudflare Monitor'
       setError(msg)
@@ -239,9 +241,7 @@ export default function CloudflareMonitorPage() {
     }
   }, [])
 
-  useEffect(() => {
-    void loadAll(range)
-  }, [loadAll, range])
+  // Manual load only to avoid unnecessary D1 & GraphQL reads on page visit.
 
   async function handleSaveCfConfig() {
     if (!cfConfig.accountId.trim()) {
@@ -339,10 +339,16 @@ export default function CloudflareMonitorPage() {
             <button
               type="button"
               onClick={() => void loadAll(range)}
-              className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-canvas px-3 py-2 text-xs font-medium text-ink-body transition hover:bg-canvas-card dark:border-gray-800 dark:bg-dark-soft dark:text-gray-200"
+              disabled={loading}
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-xs font-medium transition disabled:opacity-60',
+                hasLoaded
+                  ? 'border border-hairline bg-canvas text-ink-body hover:bg-canvas-card dark:border-gray-800 dark:bg-dark-soft dark:text-gray-200'
+                  : 'bg-emerald-600 text-white hover:bg-emerald-700',
+              )}
             >
               {loading ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}
-              Làm mới
+              {hasLoaded ? 'Làm mới' : 'Tải Metrics'}
             </button>
             <a
               href="https://dash.cloudflare.com"
@@ -357,7 +363,23 @@ export default function CloudflareMonitorPage() {
         </div>
 
         {/* GraphQL Analytics API Config Drawer */}
-        {(showConfigForm || !cfConfig.configured) && (
+        {!hasLoaded && !loading && (
+          <div className="flex flex-col items-start justify-between gap-3 rounded-lg border border-hairline bg-canvas-card p-4 sm:flex-row sm:items-center dark:border-gray-800 dark:bg-dark-soft">
+            <div className="text-xs text-ink-muted">
+              Chế độ thủ công đang bật để tiết kiệm D1 Rows Read. Bấm <strong className="text-ink dark:text-gray-100">Tải Metrics</strong> khi cần xem số liệu mới nhất.
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadAll(range)}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-white transition hover:bg-primary-hover"
+            >
+              <RefreshCw size={14} />
+              Tải Metrics ({range === '24h' ? '24 giờ' : '7 ngày'})
+            </button>
+          </div>
+        )}
+
+        {(showConfigForm || (hasLoaded && !cfConfig.configured)) && (
           <section className="rounded-xl border border-primary/30 bg-canvas-card p-4 shadow-sm dark:bg-dark-elevated">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="flex items-start gap-2.5">

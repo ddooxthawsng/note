@@ -12,6 +12,7 @@ import {
   putCachedFileBlob,
 } from '@/shared/lib/localCache'
 import { rustCompressImage, rustFormatBytes } from '@/shared/wasm/rustCore'
+import { buildZipBlob, type ZipEntryInput } from './zipArchive'
 import type {
   BatchStorageAction,
   ImageCompressApiResult,
@@ -196,6 +197,47 @@ export function saveStorageBlob(blob: Blob, fileName: string): void {
   link.click()
   link.remove()
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
+
+export interface StorageOverviewResponse {
+  files: StorageFile[]
+  trashFiles: StorageFile[]
+  folders: StorageFolder[]
+  machines: StorageMachineSummary[]
+  config: StorageCompressionConfig
+  quota: StorageQuota
+}
+
+export async function getStorageOverview(): Promise<StorageOverviewResponse> {
+  const res = await apiRequest<{
+    files?: StorageFile[]
+    trashFiles?: StorageFile[]
+    folders?: StorageFolder[]
+    machines?: StorageMachineSummary[]
+    config?: Partial<StorageCompressionConfig> | null
+    quota: StorageQuota
+  }>('/api/storage/overview')
+  return {
+    files: Array.isArray(res.files) ? res.files : [],
+    trashFiles: Array.isArray(res.trashFiles) ? res.trashFiles : [],
+    folders: Array.isArray(res.folders) ? res.folders : [],
+    machines: Array.isArray(res.machines) ? res.machines : [],
+    config: normalizeCompressionConfig(res.config),
+    quota: res.quota,
+  }
+}
+
+export async function mergeStorageMachine(
+  machineId: string,
+  targetFolderId: string | null = null,
+): Promise<{ ok: boolean }> {
+  return apiRequest<{ ok: boolean }>('/api/storage/machines/merge', {
+    method: 'POST',
+    body: JSON.stringify({
+      machineId,
+      ...(targetFolderId ? { targetFolderId } : {}),
+    }),
+  })
 }
 
 export async function getStorageQuota(): Promise<StorageQuota> {
@@ -406,6 +448,7 @@ export async function uploadStorageFile(
     machineId?: string
     machineName?: string
     telegramThresholdBytes?: number
+    replaceFileId?: string
   },
 ): Promise<{ file: StorageFile; quota: StorageQuota }> {
   if (file.size <= 0) {
@@ -467,6 +510,9 @@ export async function uploadStorageFile(
   }
   if (options?.machineName) {
     formData.append('machineName', options.machineName)
+  }
+  if (options?.replaceFileId) {
+    formData.append('replaceFileId', options.replaceFileId)
   }
 
   if (clientCompressed && originalBytesForServer) {
@@ -674,4 +720,106 @@ export async function invalidateCachedFile(file: StorageFile): Promise<void> {
 export async function downloadStorageFile(file: StorageFile): Promise<void> {
   const blob = await fetchStorageBlob(file)
   saveStorageBlob(blob, file.fileName)
+}
+
+export interface BatchZipProgress {
+  completed: number
+  total: number
+  currentFileName: string
+}
+
+export interface BatchZipResult {
+  zipFileName: string
+  downloaded: number
+  failed: Array<{ fileName: string; error: string }>
+}
+
+const MAX_ZIP_TOTAL_BYTES = 250 * 1024 * 1024 // 250 MB safe in-memory ZIP cap
+
+export async function downloadStorageFilesAsZip(
+  files: StorageFile[],
+  options?: {
+    zipFileName?: string
+    relativePathForFile?: (file: StorageFile) => string
+    onProgress?: (progress: BatchZipProgress) => void
+    concurrency?: number
+  },
+): Promise<BatchZipResult> {
+  if (files.length === 0) {
+    throw new Error('Không có tệp nào để tải xuống.')
+  }
+
+  if (files.length === 1) {
+    await downloadStorageFile(files[0])
+    return {
+      zipFileName: files[0].fileName,
+      downloaded: 1,
+      failed: [],
+    }
+  }
+
+  const estimatedTotal = files.reduce((sum, f) => sum + (f.sizeBytes > 0 ? f.sizeBytes : 0), 0)
+  if (estimatedTotal > MAX_ZIP_TOTAL_BYTES) {
+    throw new Error(
+      `Tổng dung lượng (${formatStorageBytes(estimatedTotal)}) vượt giới hạn đóng gói ZIP ${formatStorageBytes(MAX_ZIP_TOTAL_BYTES)}. Vui lòng chọn ít tệp hơn hoặc tải từng tệp lớn.`,
+    )
+  }
+
+  const concurrency = Math.max(1, Math.min(4, options?.concurrency ?? 3))
+  const entries: ZipEntryInput[] = []
+  const failed: Array<{ fileName: string; error: string }> = []
+  let completed = 0
+  let cursor = 0
+
+  async function worker() {
+    while (cursor < files.length) {
+      const idx = cursor
+      cursor += 1
+      const file = files[idx]
+      try {
+        const blob = await fetchStorageBlob(file)
+        const bytes = new Uint8Array(await blob.arrayBuffer())
+        const relPath = options?.relativePathForFile
+          ? options.relativePathForFile(file)
+          : file.fileName
+        entries.push({
+          path: relPath || file.fileName,
+          bytes,
+          modifiedAt: file.updatedAt || file.createdAt,
+        })
+      } catch (err) {
+        failed.push({
+          fileName: file.fileName,
+          error: (err as Error).message || 'Không thể tải tệp',
+        })
+      } finally {
+        completed += 1
+        options?.onProgress?.({
+          completed,
+          total: files.length,
+          currentFileName: file.fileName,
+        })
+      }
+    }
+  }
+
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, files.length) }, () => worker()),
+  )
+
+  if (entries.length === 0) {
+    throw new Error(failed[0]?.error || 'Không thể tải bất kỳ tệp nào để đóng gói ZIP.')
+  }
+
+  const stamp = new Date().toISOString().slice(0, 10)
+  const rawName = (options?.zipFileName || `kho-luu-tru-${stamp}.zip`).trim()
+  const zipFileName = rawName.toLowerCase().endsWith('.zip') ? rawName : `${rawName}.zip`
+  const zipBlob = buildZipBlob(entries)
+  saveStorageBlob(zipBlob, zipFileName)
+
+  return {
+    zipFileName,
+    downloaded: entries.length,
+    failed,
+  }
 }

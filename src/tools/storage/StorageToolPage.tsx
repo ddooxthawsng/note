@@ -29,20 +29,20 @@ import {
   deleteStorageFile,
   deleteStorageFolder,
   downloadStorageFile,
+  downloadStorageFilesAsZip,
   emptyStorageTrash,
   fetchStorageBlob,
   formatStorageBytes,
-  getStorageConfig,
+  getStorageOverview,
   isPreviewableStorageFile,
-  listStorageFiles,
-  listStorageFolders,
-  listStorageMachines,
+  mergeStorageMachine,
   moveStorageFile,
   renameStorageFile,
   renameStorageFolder,
   restoreStorageFile,
   toggleStarStorageFile,
   uploadStorageFile,
+  type BatchZipProgress,
 } from './storageService'
 import type { StoragePreviewKind } from './storageService'
 import type {
@@ -55,6 +55,7 @@ import type {
   StorageQuota,
   StorageUploadItem,
   WinSyncDirection,
+  WinSyncTargetConfig,
 } from './types'
 
 function parseCsvRows(raw: string, delimiter = ',', maxRows = 200, maxCols = 30): string[][] {
@@ -101,6 +102,7 @@ import {
   appendWindowsSyncHistory,
   getOrCreateMachineIdentity,
   getWindowsSyncIgnorePatterns,
+  getWindowsSyncTargetConfig,
   syncWithWindowsDirectory,
   type WinDirectoryHandle,
   type WinSyncProgress,
@@ -142,6 +144,7 @@ export default function StorageToolPage() {
 
   const [uploadQueue, setUploadQueue] = useState<StorageUploadItem[]>([])
   const [downloadingIds, setDownloadingIds] = useState<Set<string>>(new Set())
+  const [zipProgress, setZipProgress] = useState<BatchZipProgress | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
   // Signals from Sidebar into DriveView modals
@@ -195,34 +198,21 @@ export default function StorageToolPage() {
     }
 
     try {
-      const scopeParams =
-        storageScope === 'manual'
-          ? { scope: 'manual' as const }
-          : storageScope === 'sync'
-            ? { scope: 'sync' as const, machineId: selectedMachineId ?? undefined }
-            : {}
-
-      const [allRes, trashRes, foldersRes, machinesRes, configRes] = await Promise.all([
-        listStorageFiles({ view: 'all', ...scopeParams }),
-        listStorageFiles({ view: 'trash', ...scopeParams }),
-        listStorageFolders(scopeParams),
-        listStorageMachines().catch(() => [] as StorageMachineSummary[]),
-        getStorageConfig(),
-      ])
-      setActiveFiles(allRes.files.map((f) => ({ ...f, isDeleted: false })))
-      setTrashFiles(trashRes.files.map((f) => ({ ...f, isDeleted: true })))
-      setQuota(allRes.quota)
-      setFolders(foldersRes)
-      setMachines(machinesRes)
-      setCompressionConfig(configRes)
-      setSessionAutoCompress((prev) => (silent ? prev : configRes.autoCompress))
+      const overview = await getStorageOverview()
+      setActiveFiles(overview.files.map((f) => ({ ...f, isDeleted: false })))
+      setTrashFiles(overview.trashFiles.map((f) => ({ ...f, isDeleted: true })))
+      setQuota(overview.quota)
+      setFolders(overview.folders)
+      setMachines(overview.machines)
+      setCompressionConfig(overview.config)
+      setSessionAutoCompress((prev) => (silent ? prev : overview.config.autoCompress))
     } catch (err) {
       toast.error((err as Error).message || 'Không thể tải dữ liệu kho lưu trữ.')
     } finally {
       setLoading(false)
       setRefreshing(false)
     }
-  }, [storageScope, selectedMachineId])
+  }, [])
 
   useEffect(() => {
     void loadStorageData(false)
@@ -241,29 +231,71 @@ export default function StorageToolPage() {
   const canWindowsSync =
     quota.canWindowsSync !== false && hasFeaturePermission(user, 'windowsSync')
 
+  const scopedFolders = useMemo(() => {
+    if (storageScope === 'manual') {
+      return folders.filter((f) => (f.scope ?? 'manual') !== 'sync')
+    }
+    if (storageScope === 'sync') {
+      return folders.filter(
+        (f) =>
+          (f.scope ?? 'manual') === 'sync' &&
+          (!selectedMachineId || f.machineId === selectedMachineId),
+      )
+    }
+    return folders
+  }, [folders, storageScope, selectedMachineId])
+
+  const scopedActiveFiles = useMemo(() => {
+    if (storageScope === 'manual') {
+      return activeFiles.filter((f) => (f.uploadScope ?? 'manual') !== 'sync')
+    }
+    if (storageScope === 'sync') {
+      return activeFiles.filter(
+        (f) =>
+          (f.uploadScope ?? 'manual') === 'sync' &&
+          (!selectedMachineId || f.machineId === selectedMachineId),
+      )
+    }
+    return activeFiles
+  }, [activeFiles, storageScope, selectedMachineId])
+
+  const scopedTrashFiles = useMemo(() => {
+    if (storageScope === 'manual') {
+      return trashFiles.filter((f) => (f.uploadScope ?? 'manual') !== 'sync')
+    }
+    if (storageScope === 'sync') {
+      return trashFiles.filter(
+        (f) =>
+          (f.uploadScope ?? 'manual') === 'sync' &&
+          (!selectedMachineId || f.machineId === selectedMachineId),
+      )
+    }
+    return trashFiles
+  }, [trashFiles, storageScope, selectedMachineId])
+
   const allCombinedFiles = useMemo(
-    () => [...activeFiles, ...trashFiles],
-    [activeFiles, trashFiles],
+    () => [...scopedActiveFiles, ...scopedTrashFiles],
+    [scopedActiveFiles, scopedTrashFiles],
   )
 
   const fileCountByFolder = useMemo(() => {
     const map = new Map<string, number>()
-    for (const file of activeFiles) {
+    for (const file of scopedActiveFiles) {
       if (file.folderId) {
         map.set(file.folderId, (map.get(file.folderId) ?? 0) + 1)
       }
     }
     return map
-  }, [activeFiles])
+  }, [scopedActiveFiles])
 
   const viewCounts = useMemo(
     () => ({
-      all: activeFiles.length,
-      recent: Math.min(50, activeFiles.length),
-      starred: activeFiles.filter((f) => Boolean(f.isStarred)).length,
-      trash: trashFiles.length,
+      all: scopedActiveFiles.length,
+      recent: Math.min(50, scopedActiveFiles.length),
+      starred: scopedActiveFiles.filter((f) => Boolean(f.isStarred)).length,
+      trash: scopedTrashFiles.length,
     }),
-    [activeFiles, trashFiles],
+    [scopedActiveFiles, scopedTrashFiles],
   )
 
   function switchTab(tab: 'drive' | 'settings') {
@@ -563,6 +595,144 @@ export default function StorageToolPage() {
     }
   }
 
+  function buildFolderPathSegments(folderId: string | null, stopAtId: string | null = null): string[] {
+    if (!folderId || folderId === stopAtId) return []
+    const byId = new Map<string, StorageFolder>()
+    for (const f of folders) byId.set(f.id, f)
+    const parts: string[] = []
+    const visited = new Set<string>()
+    let cur: string | null = folderId
+    while (cur && cur !== stopAtId && !visited.has(cur)) {
+      visited.add(cur)
+      const folder = byId.get(cur)
+      if (!folder) break
+      parts.unshift(folder.name)
+      cur = folder.parentId
+    }
+    return parts
+  }
+
+  async function handleDownloadFilesZip(picked: StorageFile[], zipName?: string) {
+    if (picked.length === 0) return
+    if (picked.length === 1) {
+      await handleDownloadFile(picked[0])
+      return
+    }
+    if (zipProgress) {
+      toast('Đang đóng gói ZIP, vui lòng đợi hoàn tất...')
+      return
+    }
+
+    const folderIds = new Set(picked.map((f) => f.folderId ?? ''))
+    const includeFolderPrefix = folderIds.size > 1
+    setZipProgress({ completed: 0, total: picked.length, currentFileName: picked[0].fileName })
+    try {
+      const result = await downloadStorageFilesAsZip(picked, {
+        zipFileName: zipName,
+        relativePathForFile: (file) => {
+          if (!includeFolderPrefix || !file.folderId) return file.fileName
+          const segs = buildFolderPathSegments(file.folderId)
+          return segs.length > 0 ? `${segs.join('/')}/${file.fileName}` : file.fileName
+        },
+        onProgress: (p) => setZipProgress(p),
+      })
+      if (result.failed.length > 0) {
+        toast.error(
+          `Đã tải ${result.zipFileName} (${result.downloaded} tệp), lỗi ${result.failed.length} tệp.`,
+        )
+      } else {
+        toast.success(`Đã đóng gói và tải xuống ${result.zipFileName} (${result.downloaded} tệp).`)
+      }
+    } catch (err) {
+      toast.error((err as Error).message || 'Không thể đóng gói tệp ZIP.')
+    } finally {
+      setZipProgress(null)
+    }
+  }
+
+  async function handleDownloadFolderZip(folder: StorageFolder) {
+    if (zipProgress) {
+      toast('Đang đóng gói ZIP, vui lòng đợi hoàn tất...')
+      return
+    }
+    const childrenMap = new Map<string, string[]>()
+    for (const f of scopedFolders) {
+      if (f.parentId) {
+        const list = childrenMap.get(f.parentId) ?? []
+        list.push(f.id)
+        childrenMap.set(f.parentId, list)
+      }
+    }
+    const subtreeIds = new Set<string>([folder.id])
+    const queue = [folder.id]
+    while (queue.length > 0) {
+      const cur = queue.shift()!
+      for (const childId of childrenMap.get(cur) ?? []) {
+        if (!subtreeIds.has(childId)) {
+          subtreeIds.add(childId)
+          queue.push(childId)
+        }
+      }
+    }
+
+    const folderFiles = scopedActiveFiles.filter(
+      (f) => f.folderId !== null && subtreeIds.has(f.folderId),
+    )
+    if (folderFiles.length === 0) {
+      toast.error(`Thư mục "${folder.name}" hiện không có tệp nào.`)
+      return
+    }
+
+    setZipProgress({
+      completed: 0,
+      total: folderFiles.length,
+      currentFileName: folderFiles[0].fileName,
+    })
+    try {
+      const result = await downloadStorageFilesAsZip(folderFiles, {
+        zipFileName: `${folder.name}.zip`,
+        relativePathForFile: (file) => {
+          const segs = buildFolderPathSegments(file.folderId, folder.id)
+          return segs.length > 0 ? `${segs.join('/')}/${file.fileName}` : file.fileName
+        },
+        onProgress: (p) => setZipProgress(p),
+      })
+      if (result.failed.length > 0) {
+        toast.error(
+          `Đã tải ${result.zipFileName} (${result.downloaded} tệp), lỗi ${result.failed.length} tệp.`,
+        )
+      } else {
+        toast.success(`Đã tải thư mục "${folder.name}" (${result.downloaded} tệp).`)
+      }
+    } catch (err) {
+      toast.error((err as Error).message || 'Không thể đóng gói thư mục ZIP.')
+    } finally {
+      setZipProgress(null)
+    }
+  }
+
+  async function handleMergeMachine(machineId: string, machineName: string) {
+    if (!canUpload) {
+      toast.error('Tài khoản chỉ có quyền xem & tải.')
+      return
+    }
+    const confirmed = await confirmDialog(
+      `Gộp dữ liệu từ "${machineName}" vào Kho chung?`,
+      'Tất cả thư mục và tệp đồng bộ của máy này sẽ chuyển sang Kho chung (không xóa tệp nào).',
+      'Gộp vào Kho chung',
+    )
+    if (!confirmed) return
+    try {
+      await mergeStorageMachine(machineId, null)
+      setStorageScope('all')
+      setSelectedMachineId(null)
+      await loadStorageData(true)
+      toast.success(`Đã gộp dữ liệu "${machineName}" vào Kho chung.`)
+    } catch (err) {
+      toast.error((err as Error).message || 'Không thể gộp dữ liệu máy tính.')
+    }
+  }
+
   async function handleToggleStarFile(file: StorageFile) {
     if (!canUpload) {
       toast.error('Tài khoản chỉ có quyền xem & tải.')
@@ -694,7 +864,33 @@ export default function StorageToolPage() {
     try {
       const res = await batchStorageFiles(ids, action, folderId)
       if (res.quota) setQuota(res.quota)
-      await loadStorageData(true)
+      const idSet = new Set(ids)
+      const now = Date.now()
+      if (action === 'move') {
+        setActiveFiles((prev) =>
+          prev.map((f) => (idSet.has(f.id) ? { ...f, folderId: folderId ?? null, updatedAt: now } : f)),
+        )
+      } else if (action === 'star' || action === 'unstar') {
+        const nextStar = action === 'star'
+        setActiveFiles((prev) =>
+          prev.map((f) => (idSet.has(f.id) ? { ...f, isStarred: nextStar, updatedAt: now } : f)),
+        )
+      } else if (action === 'trash') {
+        const moved = activeFiles
+          .filter((f) => idSet.has(f.id))
+          .map((f) => ({ ...f, isDeleted: true, deletedAt: now, updatedAt: now }))
+        setActiveFiles((prev) => prev.filter((f) => !idSet.has(f.id)))
+        setTrashFiles((prev) => [...moved, ...prev.filter((f) => !idSet.has(f.id))])
+      } else if (action === 'restore') {
+        const restored = trashFiles
+          .filter((f) => idSet.has(f.id))
+          .map((f) => ({ ...f, isDeleted: false, deletedAt: null, updatedAt: now }))
+        setTrashFiles((prev) => prev.filter((f) => !idSet.has(f.id)))
+        setActiveFiles((prev) => [...restored, ...prev.filter((f) => !idSet.has(f.id))])
+      } else if (action === 'delete') {
+        setActiveFiles((prev) => prev.filter((f) => !idSet.has(f.id)))
+        setTrashFiles((prev) => prev.filter((f) => !idSet.has(f.id)))
+      }
       const labelMap: Record<BatchStorageAction, string> = {
         move: 'di chuyển',
         star: 'gắn sao',
@@ -728,7 +924,12 @@ export default function StorageToolPage() {
   }
 
   const runWindowsSync = useCallback(
-    async (handle: WinDirectoryHandle, direction: WinSyncDirection, quiet = false) => {
+    async (
+      handle: WinDirectoryHandle,
+      direction: WinSyncDirection,
+      quiet = false,
+      targetOverride?: WinSyncTargetConfig,
+    ) => {
       if (syncingWin) return
       if (!user?.uid) {
         toast.error('Vui lòng đăng nhập để đồng bộ Windows.')
@@ -739,39 +940,52 @@ export default function StorageToolPage() {
       try {
         const curMachine = getOrCreateMachineIdentity()
         setMachineIdentity(curMachine)
-        const latestFilesRes = await listStorageFiles({
-          view: 'all',
-          scope: 'sync',
-          machineId: curMachine.machineId,
-        })
-        const latestFolders = await listStorageFolders({
-          scope: 'sync',
-          machineId: curMachine.machineId,
-        })
-        setQuota(latestFilesRes.quota)
+        const target = targetOverride ?? getWindowsSyncTargetConfig(user.uid)
+        const isUnified = target.mode === 'unified'
 
-        if (latestFilesRes.quota.quotaStatus === 'blocked' || latestFilesRes.quota.usedPercent >= 95) {
+        invalidateApiCachePrefix('/api/storage/overview')
+        const overview = await getStorageOverview()
+        setActiveFiles(overview.files.map((f) => ({ ...f, isDeleted: false })))
+        setTrashFiles(overview.trashFiles.map((f) => ({ ...f, isDeleted: true })))
+        setFolders(overview.folders)
+        setMachines(overview.machines)
+        setQuota(overview.quota)
+
+        if (overview.quota.quotaStatus === 'blocked' || overview.quota.usedPercent >= 95) {
           throw new Error('Kho đạt >= 95% giới hạn Free Tier Cloudflare. Đồng bộ đẩy lên bị chặn.')
         }
 
         const effectiveCanUpload =
-          latestFilesRes.quota.canUpload && hasFeaturePermission(user, 'storageUpload')
+          overview.quota.canUpload && hasFeaturePermission(user, 'storageUpload')
         const effectiveCanWinSync =
-          latestFilesRes.quota.canWindowsSync !== false &&
+          overview.quota.canWindowsSync !== false &&
           hasFeaturePermission(user, 'windowsSync')
+
+        const syncFolders = isUnified
+          ? overview.folders
+          : overview.folders.filter(
+              (f) => (f.scope ?? 'manual') === 'sync' && f.machineId === curMachine.machineId,
+            )
+        const syncFiles = isUnified
+          ? overview.files
+          : overview.files.filter(
+              (f) => (f.uploadScope ?? 'manual') === 'sync' && f.machineId === curMachine.machineId,
+            )
 
         const ignorePatterns = getWindowsSyncIgnorePatterns(user.uid)
         const summary = await syncWithWindowsDirectory({
           handle,
           direction,
-          folders: latestFolders,
-          files: latestFilesRes.files,
+          folders: syncFolders,
+          files: syncFiles,
           canWindowsSync: effectiveCanWinSync,
           canUpload: effectiveCanUpload,
+          syncMode: target.mode,
+          cloudFolderId: target.cloudFolderId,
           machineId: curMachine.machineId,
           machineName: curMachine.machineName,
-          telegramThresholdBytes: latestFilesRes.quota.telegramThresholdBytes,
-          maxFileBytes: latestFilesRes.quota.maxFileBytes,
+          telegramThresholdBytes: overview.quota.telegramThresholdBytes,
+          maxFileBytes: overview.quota.maxFileBytes,
           ignorePatterns,
           onProgress: (p) => setWinProgress(p),
         })
@@ -946,7 +1160,7 @@ export default function StorageToolPage() {
             currentMachineId={machineIdentity.machineId}
             currentMachineName={machineIdentity.machineName}
             machines={machines}
-            folders={folders}
+            folders={scopedFolders}
             expandedFolderIds={expandedFolderIds}
             quota={quota}
             canUpload={canUpload && quota.usedPercent < 95}
@@ -960,6 +1174,7 @@ export default function StorageToolPage() {
               setSelectedFolderId(null)
               setActiveView('all')
             }}
+            onMergeMachine={(mid, mname) => void handleMergeMachine(mid, mname)}
             onSelectView={handleSelectView}
             onToggleExpandFolder={handleToggleExpandFolder}
             onTriggerUpload={() => fileInputRef.current?.click()}
@@ -977,7 +1192,7 @@ export default function StorageToolPage() {
           <StorageDriveView
             activeView={activeView}
             selectedFolderId={selectedFolderId}
-            folders={folders}
+            folders={scopedFolders}
             files={allCombinedFiles}
             loading={loading}
             quota={quota}
@@ -991,6 +1206,7 @@ export default function StorageToolPage() {
               )
             }
             downloadingIds={downloadingIds}
+            zipProgress={zipProgress}
             onSelectFolder={(folderId) => {
               setActiveView('all')
               setSelectedFolderId(folderId)
@@ -1000,8 +1216,10 @@ export default function StorageToolPage() {
             onCreateFolder={handleCreateFolder}
             onRenameFolder={handleRenameFolder}
             onDeleteFolder={handleDeleteFolder}
+            onDownloadFolderZip={(folder) => void handleDownloadFolderZip(folder)}
             onPreviewFile={(file) => void handlePreviewFile(file)}
             onDownloadFile={(file) => void handleDownloadFile(file)}
+            onDownloadFilesZip={(picked) => void handleDownloadFilesZip(picked)}
             onToggleStarFile={(file) => void handleToggleStarFile(file)}
             onRenameFile={handleRenameFile}
             onMoveFiles={handleMoveFiles}
@@ -1017,6 +1235,8 @@ export default function StorageToolPage() {
         <StorageSettingsTab
           user={user}
           quota={quota}
+          folders={folders}
+          machines={machines}
           canUpload={canUpload}
           canWindowsSync={canWindowsSync}
           compressionConfig={compressionConfig}
@@ -1027,6 +1247,7 @@ export default function StorageToolPage() {
             setSessionAutoCompress(saved.autoCompress)
           }}
           onRunWindowsSync={runWindowsSync}
+          onMergeMachine={(mid, mname) => void handleMergeMachine(mid, mname)}
           syncingWin={syncingWin}
           winProgress={winProgress}
           syncHistoryRefreshNonce={syncHistoryRefreshNonce}

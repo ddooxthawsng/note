@@ -13,7 +13,6 @@ use crate::domain::{
 };
 use crate::error::AppError;
 use crate::http::{d1_bool, d1_i64, d1_opt_i64, d1_opt_str, d1_str, decode_uri_component, json_response, now_ms, read_json_body};
-use crate::notes::NOTE_LIST_COLUMNS;
 
 pub const DEFAULT_CF_MODEL: &str = "@cf/meta/llama-3.1-8b-instruct-fast";
 pub const VISION_CF_MODEL: &str = "@cf/google/gemma-3-12b-it";
@@ -1393,9 +1392,7 @@ async fn collect_workspace_candidates(
     let tokens = tokenize_query(query);
     let email_like = format!("%{}%", normalize_email(Some(&user.email)));
 
-    let note_sql = format!(
-        "SELECT {NOTE_LIST_COLUMNS} FROM notes WHERE is_deleted = 0 AND (user_id = ? OR LOWER(shared_with_json) LIKE ?) ORDER BY updated_at DESC LIMIT 120"
-    );
+    let note_sql = crate::notes::notes_accessible_sql(Some(120));
     let note_rows = db
         .prepare(note_sql)
         .bind(&[d1_str(&user.uid), d1_str(&email_like)])?

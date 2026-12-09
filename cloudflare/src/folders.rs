@@ -13,6 +13,12 @@ use crate::http::{
     read_json_body,
 };
 
+pub const FOLDERS_ACCESSIBLE_SQL: &str = "SELECT * FROM (
+    SELECT * FROM folders WHERE user_id = ?
+    UNION
+    SELECT * FROM folders WHERE shared_with_json IS NOT NULL AND shared_with_json != '[]' AND LOWER(shared_with_json) LIKE ?
+) ORDER BY COALESCE(sort_order, created_at) ASC";
+
 pub async fn handle_folders_routes(
     req: &mut Request,
     env: &Env,
@@ -26,9 +32,7 @@ pub async fn handle_folders_routes(
         let email_like = format!("%{}%", normalize_email(Some(&user.email)));
         let db = env.d1("DB")?;
         let res = db
-            .prepare(
-                "SELECT * FROM folders WHERE user_id = ? OR LOWER(shared_with_json) LIKE ? ORDER BY COALESCE(sort_order, created_at) ASC",
-            )
+            .prepare(FOLDERS_ACCESSIBLE_SQL)
             .bind(&[d1_str(&user.uid), d1_str(&email_like)])?
             .all()
             .await?;

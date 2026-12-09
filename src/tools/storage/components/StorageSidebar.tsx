@@ -8,6 +8,7 @@ import {
   Folder,
   FolderOpen,
   FolderPlus,
+  GitMerge,
   HardDrive,
   Laptop,
   Layers,
@@ -50,6 +51,7 @@ interface StorageSidebarProps {
   mobileOpen: boolean
   onCloseMobile: () => void
   onSelectScope: (scope: 'all' | 'manual' | 'sync', machineId?: string | null) => void
+  onMergeMachine?: (machineId: string, machineName: string) => void
   onSelectView: (view: StorageDriveViewMode, folderId?: string | null) => void
   onToggleExpandFolder: (folderId: string) => void
   onTriggerUpload: () => void
@@ -83,6 +85,7 @@ export default function StorageSidebar({
   mobileOpen,
   onCloseMobile,
   onSelectScope,
+  onMergeMachine,
   onSelectView,
   onToggleExpandFolder,
   onTriggerUpload,
@@ -338,28 +341,42 @@ export default function StorageSidebar({
                 storageScope === 'sync' && selectedMachineId === m.machineId
               const isThisPc = m.machineId === currentMachineId
               return (
-                <button
+                <div
                   key={m.machineId}
-                  type="button"
-                  onClick={() => {
-                    onSelectScope('sync', m.machineId)
-                    onCloseMobile()
-                  }}
                   className={cn(
-                    'flex w-full items-center justify-between gap-1.5 rounded-xl px-2.5 py-1.5 text-left text-xs transition',
+                    'group flex w-full items-center gap-1 rounded-xl pr-1 transition',
                     isSelectedMachine
                       ? 'bg-accent-teal/15 font-semibold text-accent-teal'
                       : 'text-ink-body hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark',
                   )}
                 >
-                  <span className="flex min-w-0 items-center gap-2 truncate">
-                    <Laptop size={14} className="shrink-0" />
-                    <span className="truncate">{m.machineName}</span>
-                  </span>
-                  <span className="shrink-0 text-[10px] opacity-80">
-                    {isThisPc ? 'Máy này' : m.fileCount}
-                  </span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSelectScope('sync', m.machineId)
+                      onCloseMobile()
+                    }}
+                    className="flex min-w-0 flex-1 items-center justify-between gap-1.5 px-2.5 py-1.5 text-left text-xs"
+                  >
+                    <span className="flex min-w-0 items-center gap-2 truncate">
+                      <Laptop size={14} className="shrink-0" />
+                      <span className="truncate">{m.machineName}</span>
+                    </span>
+                    <span className="shrink-0 text-[10px] opacity-80">
+                      {isThisPc ? 'Máy này' : m.fileCount}
+                    </span>
+                  </button>
+                  {canUpload && onMergeMachine && m.fileCount > 0 && (
+                    <button
+                      type="button"
+                      title={`Gộp "${m.machineName}" vào Kho chung`}
+                      onClick={() => onMergeMachine(m.machineId, m.machineName)}
+                      className="rounded-lg p-1 text-ink-muted opacity-100 transition hover:bg-canvas hover:text-primary sm:opacity-0 sm:group-hover:opacity-100 dark:hover:bg-dark-soft"
+                    >
+                      <GitMerge size={12} />
+                    </button>
+                  )}
+                </div>
               )
             })}
           </div>
