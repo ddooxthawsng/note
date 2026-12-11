@@ -53,3 +53,8 @@ scripts/firestore-backup.json
 cloudflare/migrations/0003_*.sql
 *firebase-adminsdk*.json
 service-account*.json
+
+# jira extension build artifacts
+extensions/jira-bulk-updater/.angular/
+extensions/jira-bulk-updater/dist/
+extensions/jira-bulk-updater/dist-test/

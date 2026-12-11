@@ -10,6 +10,7 @@ import {
   HardDrive,
   MessageSquareText,
   NotebookPen,
+  Puzzle,
   Smartphone,
   Sparkles,
 } from 'lucide-react'
@@ -82,6 +83,13 @@ const TOOLS: DashboardToolDef[] = [
     icon: Flame,
     label: 'Mở Trending',
     feature: 'githubTrending',
+  },
+  {
+    title: 'Jira & Workhub Tools',
+    description: 'Bộ extension Jira Full Exporter & Bulk Updater hỗ trợ Chrome, Edge và Firefox kèm hướng dẫn đầy đủ.',
+    href: '/tools/jira',
+    icon: Puzzle,
+    label: 'Mở Jira Tools',
   },
   {
     title: 'Android App',

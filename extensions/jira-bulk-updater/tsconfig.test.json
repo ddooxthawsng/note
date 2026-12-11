@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "outDir": "./dist-test",
+    "rootDir": ".",
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "types": ["node"]
+  },
+  "include": [
+    "src/app/core/constants/*.ts",
+    "src/app/core/models/*.ts",
+    "src/app/core/utils/*.ts",
+    "tests/**/*.ts"
+  ]
+}

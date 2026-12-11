@@ -1,0 +1,1166 @@
+<div class="flex min-h-screen flex-col bg-slate-50 text-slate-900">
+  <!-- Sticky Top Header -->
+  <header class="sticky top-0 z-20 border-b border-slate-200 bg-white/95 px-3.5 py-2.5 backdrop-blur">
+    <div class="flex items-center justify-between gap-2">
+      <div class="min-w-0">
+        <div class="flex items-center gap-2">
+          <span class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-indigo-600 text-xs font-bold text-white">
+            {{ store.platform() === 'dpm' ? 'D' : 'J' }}
+          </span>
+          <h1 class="truncate text-sm font-semibold text-slate-900">
+            {{ store.platform() === 'dpm' ? 'DPM Bulk Updater' : 'Jira Bulk Updater' }}
+          </h1>
+        </div>
+        <p class="mt-0.5 truncate text-[11px] text-slate-500">
+          @if (store.connectedTab(); as tab) {
+            <span>{{ tab.origin }} · Tab #{{ tab.tabId }}</span>
+          } @else {
+            <span>{{ store.platform() === 'dpm' ? 'https://dpm.viettelsoftware.com' : 'https://jira.viettelsoftware.com' }}</span>
+          }
+        </p>
+      </div>
+
+      <div class="flex shrink-0 items-center gap-1.5">
+        @if (store.connecting()) {
+          <span class="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-700 ring-1 ring-amber-200">
+            <span class="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500"></span>
+            Đang kết nối
+          </span>
+        } @else if (store.currentUser(); as user) {
+          <span
+            class="inline-flex max-w-[140px] items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-700 ring-1 ring-emerald-200"
+            [title]="user.displayName"
+          >
+            <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500"></span>
+            <span class="truncate">{{ user.displayName }}</span>
+          </span>
+        } @else {
+          <span class="inline-flex items-center gap-1.5 rounded-full bg-rose-50 px-2.5 py-1 text-[11px] font-medium text-rose-700 ring-1 ring-rose-200">
+            <span class="h-1.5 w-1.5 rounded-full bg-rose-500"></span>
+            Chưa kết nối
+          </span>
+        }
+
+        <button
+          type="button"
+          (click)="store.refreshConnection()"
+          [disabled]="store.connecting() || store.executing()"
+          class="rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
+          title="Kiểm tra lại tab Jira đang mở"
+        >
+          Kết nối lại
+        </button>
+      </div>
+    </div>
+
+    <div class="mt-2 flex items-center gap-1.5">
+      <span class="text-[11px] font-medium text-slate-500">Hệ thống:</span>
+      <button
+        type="button"
+        (click)="store.switchPlatform('jira')"
+        [disabled]="store.scanning() || store.executing()"
+        [class]="
+          store.platform() === 'jira'
+            ? 'rounded-md bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white'
+            : 'rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100'
+        "
+      >
+        Jira (jira.viettelsoftware.com)
+      </button>
+      <button
+        type="button"
+        (click)="store.switchPlatform('dpm')"
+        [disabled]="store.scanning() || store.executing()"
+        [class]="
+          store.platform() === 'dpm'
+            ? 'rounded-md bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white'
+            : 'rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100'
+        "
+      >
+        DPM Workhub
+      </button>
+    </div>
+
+    @if (store.missingHostPermissions()) {
+      <div class="mt-2 flex items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-2 text-xs text-amber-900">
+        <span>Firefox chưa cấp quyền truy cập Jira / DPM. Bấm nút bên cạnh để cấp quyền ngay.</span>
+        <button
+          type="button"
+          (click)="store.requestHostPermissions()"
+          class="shrink-0 rounded-md bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-700"
+        >
+          Cấp quyền
+        </button>
+      </div>
+    }
+
+    @if (store.connectionError(); as connErr) {
+      <div class="mt-2 rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs text-rose-700">
+        {{ connErr }}
+      </div>
+    }
+  </header>
+
+  <!-- Main Scrollable Body -->
+  <main class="flex-1 space-y-3 p-3.5 pb-28">
+    <!-- Query Source & Scan Card -->
+    <section class="rounded-xl border border-slate-200 bg-white p-3 shadow-xs">
+      <div class="flex items-center justify-between gap-2">
+        <label for="jql-input" class="text-xs font-semibold text-slate-800">
+          {{ store.platform() === 'dpm' ? 'Nguồn dữ liệu DPM Workhub (Link hoặc JSON filter)' : 'Nguồn dữ liệu Jira (Link ?jql= hoặc JQL)' }}
+        </label>
+        <button
+          type="button"
+          (click)="store.grabJqlFromActiveTab()"
+          [disabled]="store.scanning() || store.executing()"
+          class="text-[11px] font-medium text-indigo-600 hover:text-indigo-700 disabled:opacity-50"
+        >
+          {{
+            store.platform() === 'dpm'
+              ? store.hasCapturedDpmFilter()
+                ? 'Lấy bộ lọc vừa bấm Lọc trên DPM'
+                : 'Lấy link từ tab trình duyệt'
+              : 'Lấy JQL từ tab trình duyệt'
+          }}
+        </button>
+      </div>
+
+      @if (store.platform() === 'dpm' && store.hasCapturedDpmFilter()) {
+        <p class="mt-1 rounded bg-emerald-50 px-2 py-1 text-[10px] text-emerald-800">
+          Đã bắt được bộ lọc từ lần bấm "Lọc" trên DPM (gồm cả End date / Dự án). Bấm nút bên trên để nạp vào ô dưới.
+        </p>
+      }
+
+      <textarea
+        id="jql-input"
+        rows="3"
+        [value]="store.activeQueryInput()"
+        (input)="onActiveQueryInput($event)"
+        [disabled]="store.scanning() || store.executing()"
+        [placeholder]="
+          store.platform() === 'dpm'
+            ? 'Dán link https://dpm.viettelsoftware.com/pms/workhub/issues?issueTypeIds=6&assigneeCurrentUser=true hoặc JSON filter...'
+            : 'Dán link Jira (?jql=...) hoặc câu truy vấn JQL...'
+        "
+        class="mt-1.5 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 font-mono text-[11px] leading-relaxed text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
+      ></textarea>
+
+      <div class="mt-2.5 flex items-center justify-between gap-2">
+        <button
+          type="button"
+          (click)="store.scanAndPreview()"
+          [disabled]="store.scanning() || store.executing()"
+          class="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          @if (store.scanning()) {
+            <span class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/40 border-t-white"></span>
+            @if (store.scanProgress(); as prog) {
+              @if (prog.total > 0) {
+                <span>Đang tải {{ prog.loaded }} / {{ prog.total }} bản ghi...</span>
+              } @else {
+                <span>Đang truy vấn Jira...</span>
+              }
+            } @else {
+              <span>Đang quét...</span>
+            }
+          } @else {
+            <span>Quét &amp; Xem trước</span>
+          }
+        </button>
+      </div>
+
+      @if (store.scanError(); as err) {
+        <div class="mt-2 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-2 text-xs text-rose-700">
+          {{ err }}
+        </div>
+      }
+    </section>
+
+    <!-- Rule 1: Budget Update -->
+    <section class="rounded-xl border border-slate-200 bg-white shadow-xs">
+      <div class="flex items-center justify-between gap-2 px-3 py-2.5">
+        <label class="flex min-w-0 cursor-pointer items-center gap-2">
+          <input
+            type="checkbox"
+            [checked]="store.budgetConfig().enabled"
+            (change)="onBudgetEnabledChange($event)"
+            [disabled]="store.executing()"
+            class="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+          />
+          <span class="truncate text-xs font-semibold text-slate-800">
+            Rule 1: Cập nhật Budget
+          </span>
+        </label>
+
+        <div class="flex shrink-0 items-center gap-1.5">
+          <span class="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+            {{ store.budgetConfig().timeSpentHours }}h · {{ store.budgetConfig().currentBudgetValue }} → {{ store.budgetConfig().targetBudgetValue }}
+          </span>
+          <button
+            type="button"
+            (click)="toggleBudgetExpanded()"
+            class="rounded px-1.5 py-0.5 text-[11px] font-medium text-slate-500 hover:bg-slate-100"
+          >
+            {{ budgetExpanded() ? 'Thu gọn' : 'Mở rộng' }}
+          </button>
+        </div>
+      </div>
+
+      @if (budgetExpanded()) {
+        <div class="space-y-2.5 border-t border-slate-100 px-3 py-2.5">
+          <div>
+            <div class="flex items-center justify-between">
+              <label for="budget-field-select" class="text-[11px] font-medium text-slate-600">
+                Trường Budget ({{ store.platform() === 'dpm' ? 'DPM' : 'Jira' }})
+              </label>
+              @if (store.selectedBudgetFieldMeta(); as fieldMeta) {
+                <span class="font-mono text-[10px] text-emerald-700">
+                  {{ fieldMeta.id }} ({{ fieldMeta.schema?.type ?? 'unknown' }})
+                </span>
+              }
+            </div>
+
+            @if (store.budgetFieldOptions().length > 0) {
+              <select
+                id="budget-field-select"
+                [value]="store.budgetConfig().budgetFieldId"
+                (change)="onBudgetFieldChange($event)"
+                [disabled]="store.executing() || !store.budgetConfig().enabled"
+                class="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none disabled:bg-slate-100"
+              >
+                <option value="" [selected]="!store.budgetConfig().budgetFieldId">-- Chọn trường Budget --</option>
+                @for (field of store.budgetFieldOptions(); track field.id) {
+                  <option [value]="field.id" [selected]="field.id === store.budgetConfig().budgetFieldId">
+                    {{ field.name }} ({{ field.id }} · {{ field.schema?.type ?? 'any' }})
+                  </option>
+                }
+              </select>
+            } @else {
+              <div class="mt-1 rounded-lg border border-dashed border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] text-slate-500">
+                Sẽ tự động quét và nhận diện trường Budget khi bấm "Quét &amp; Xem trước".
+              </div>
+            }
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label for="timespent-op" class="text-[11px] font-medium text-slate-600">
+                Điều kiện Time Spent
+              </label>
+              <div class="mt-1 flex gap-1.5">
+                <select
+                  id="timespent-op"
+                  [value]="store.budgetConfig().timeSpentOperator"
+                  (change)="onTimeSpentOpChange($event)"
+                  [disabled]="store.executing() || !store.budgetConfig().enabled"
+                  class="w-24 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none disabled:bg-slate-100"
+                >
+                  <option value="eq">= Bằng</option>
+                  <option value="gte">&ge; Từ</option>
+                  <option value="lte">&le; Tối đa</option>
+                  <option value="any">Bỏ qua</option>
+                </select>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  [value]="store.budgetConfig().timeSpentHours"
+                  (input)="onTimeSpentHoursInput($event)"
+                  [disabled]="store.executing() || !store.budgetConfig().enabled || store.budgetConfig().timeSpentOperator === 'any'"
+                  class="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none disabled:bg-slate-100"
+                  title="Số giờ Time Spent"
+                />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-1.5">
+              <div>
+                <label for="budget-old" class="text-[11px] font-medium text-slate-600">
+                  Budget cũ
+                </label>
+                <input
+                  id="budget-old"
+                  type="text"
+                  [value]="store.budgetConfig().currentBudgetValue"
+                  (input)="onCurrentBudgetInput($event)"
+                  [disabled]="store.executing() || !store.budgetConfig().enabled"
+                  class="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none disabled:bg-slate-100"
+                />
+              </div>
+              <div>
+                <label for="budget-new" class="text-[11px] font-medium text-slate-600">
+                  Budget mới
+                </label>
+                <input
+                  id="budget-new"
+                  type="text"
+                  [value]="store.budgetConfig().targetBudgetValue"
+                  (input)="onTargetBudgetInput($event)"
+                  [disabled]="store.executing() || !store.budgetConfig().enabled"
+                  class="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none disabled:bg-slate-100"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      }
+    </section>
+
+    <!-- Rule 2: Duplicate Title Regeneration -->
+    <section class="rounded-xl border border-slate-200 bg-white shadow-xs">
+      <div class="flex items-center justify-between gap-2 px-3 py-2.5">
+        <label class="flex min-w-0 cursor-pointer items-center gap-2">
+          <input
+            type="checkbox"
+            [checked]="store.titleConfig().enabled"
+            (change)="onTitleEnabledChange($event)"
+            [disabled]="store.executing()"
+            class="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+          />
+          <span class="truncate text-xs font-semibold text-slate-800">
+            Rule 2: Đổi tiêu đề bị trùng
+          </span>
+        </label>
+
+        <div class="flex shrink-0 items-center gap-1.5">
+          <span class="rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700">
+            {{ store.poolItems().length }} mẫu
+          </span>
+          <button
+            type="button"
+            (click)="toggleTitleExpanded()"
+            class="rounded px-1.5 py-0.5 text-[11px] font-medium text-slate-500 hover:bg-slate-100"
+          >
+            {{ titleExpanded() ? 'Thu gọn' : 'Mở rộng' }}
+          </button>
+        </div>
+      </div>
+
+      @if (titleExpanded()) {
+        <div class="space-y-2.5 border-t border-slate-100 px-3 py-2.5">
+          <!-- Duplicate group handling scope -->
+          <div>
+            <span class="text-[11px] font-medium text-slate-600">Phạm vi trong nhóm bị trùng</span>
+            <div class="mt-1 grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                (click)="setRenameAll(false)"
+                [disabled]="store.executing() || !store.titleConfig().enabled"
+                [class]="
+                  !store.titleConfig().renameAllInDuplicateGroup
+                    ? 'rounded-lg border border-indigo-600 bg-indigo-50 px-2 py-1.5 text-left text-[11px] font-medium text-indigo-700'
+                    : 'rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-left text-[11px] text-slate-600 hover:bg-slate-50'
+                "
+              >
+                Giữ bản đầu, đổi bản sau (N-1)
+              </button>
+              <button
+                type="button"
+                (click)="setRenameAll(true)"
+                [disabled]="store.executing() || !store.titleConfig().enabled"
+                [class]="
+                  store.titleConfig().renameAllInDuplicateGroup
+                    ? 'rounded-lg border border-indigo-600 bg-indigo-50 px-2 py-1.5 text-left text-[11px] font-medium text-indigo-700'
+                    : 'rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-left text-[11px] text-slate-600 hover:bg-slate-50'
+                "
+              >
+                Đổi tất cả trong nhóm (N)
+              </button>
+            </div>
+          </div>
+
+          <!-- Format mode + prefix -->
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div>
+              <label for="title-format-mode" class="text-[11px] font-medium text-slate-600">
+                Kiểu ghép tiêu đề mới
+              </label>
+              <select
+                id="title-format-mode"
+                [value]="store.titleConfig().formatMode"
+                (change)="onFormatModeChange($event)"
+                [disabled]="store.executing() || !store.titleConfig().enabled"
+                class="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none disabled:bg-slate-100"
+              >
+                <option value="preserve_leading_tags">Giữ tag [...] đầu + nội dung mới</option>
+                <option value="append_to_original">Giữ nguyên tên cũ - nội dung mới</option>
+                <option value="replace_all">Thay toàn bộ bằng nội dung mới</option>
+                <option value="custom_template">Template tùy chỉnh</option>
+              </select>
+            </div>
+
+            @if (store.titleConfig().formatMode === 'custom_template') {
+              <div>
+                <label for="custom-template" class="text-[11px] font-medium text-slate-600">
+                  Template (&#123;tags&#125; &#123;item&#125; &#123;old&#125; &#123;key&#125;)
+                </label>
+                <input
+                  id="custom-template"
+                  type="text"
+                  [value]="store.titleConfig().customTemplate"
+                  (input)="onCustomTemplateInput($event)"
+                  [disabled]="store.executing() || !store.titleConfig().enabled"
+                  class="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 font-mono text-xs text-slate-800 focus:border-indigo-500 focus:outline-none disabled:bg-slate-100"
+                />
+              </div>
+            } @else {
+              <div>
+                <label for="middle-prefix" class="text-[11px] font-medium text-slate-600">
+                  Từ đệm trước nội dung (tùy chọn)
+                </label>
+                <input
+                  id="middle-prefix"
+                  type="text"
+                  placeholder="VD: Review hoặc để trống"
+                  [value]="store.titleConfig().middlePrefix"
+                  (input)="onMiddlePrefixInput($event)"
+                  [disabled]="store.executing() || !store.titleConfig().enabled"
+                  class="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none disabled:bg-slate-100"
+                />
+              </div>
+            }
+          </div>
+
+          <!-- Live Sample Preview -->
+          <div class="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-[11px]">
+            <div class="text-slate-500">
+              Ví dụ gốc: <span class="font-medium text-slate-700">[DEV] [Key] Review A1 ...</span>
+            </div>
+            <div class="mt-0.5 text-slate-500">
+              Sau đổi: <span class="font-semibold text-indigo-700">{{ store.samplePreviewSummary() }}</span>
+            </div>
+          </div>
+
+          <!-- Pool Editor Toggle & Actions -->
+          <div>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                (click)="togglePoolExpanded()"
+                class="text-[11px] font-semibold text-slate-700 hover:text-indigo-600"
+              >
+                {{ poolExpanded() ? '▼' : '▶' }} Danh sách tiêu đề random ({{ store.poolItems().length }} dòng)
+              </button>
+
+              <div class="flex items-center gap-2">
+                <button
+                  type="button"
+                  (click)="store.reshuffleTitles()"
+                  [disabled]="!store.hasScanned() || store.executing() || !store.titleConfig().enabled"
+                  class="rounded-md border border-indigo-200 bg-indigo-50 px-2 py-1 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  Random lại
+                </button>
+                <button
+                  type="button"
+                  (click)="store.restoreDefaultTitlePool()"
+                  [disabled]="store.executing() || !store.titleConfig().enabled"
+                  class="rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-45"
+                >
+                  Khôi phục 67 mục
+                </button>
+              </div>
+            </div>
+
+            @if (poolExpanded()) {
+              <textarea
+                rows="6"
+                [value]="store.titleConfig().poolText"
+                (input)="onPoolTextInput($event)"
+                [disabled]="store.executing() || !store.titleConfig().enabled"
+                placeholder="Mỗi dòng là một nội dung chức năng..."
+                class="mt-1.5 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-[11px] leading-relaxed text-slate-800 focus:border-indigo-500 focus:bg-white focus:outline-none"
+              ></textarea>
+            }
+          </div>
+        </div>
+      }
+    </section>
+
+    <!-- Rule 3: Description Sync & Edit -->
+    <section class="rounded-xl border border-slate-200 bg-white shadow-xs">
+      <div class="flex items-center justify-between gap-2 px-3 py-2.5">
+        <label class="flex min-w-0 cursor-pointer items-center gap-2">
+          <input
+            type="checkbox"
+            [checked]="store.descriptionConfig().enabled"
+            (change)="onDescriptionEnabledChange($event)"
+            [disabled]="store.executing()"
+            class="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+          />
+          <span class="truncate text-xs font-semibold text-slate-800">
+            Rule 3: Cập nhật Description
+          </span>
+        </label>
+
+        <div class="flex shrink-0 items-center gap-1.5">
+          <span class="rounded-md bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700">
+            {{ getDescriptionModeLabel(store.descriptionConfig().mode) }}
+          </span>
+          <button
+            type="button"
+            (click)="toggleDescriptionExpanded()"
+            class="rounded px-1.5 py-0.5 text-[11px] font-medium text-slate-500 hover:bg-slate-100"
+          >
+            {{ descriptionExpanded() ? 'Thu gọn' : 'Mở rộng' }}
+          </button>
+        </div>
+      </div>
+
+      @if (descriptionExpanded()) {
+        <div class="space-y-2.5 border-t border-slate-100 px-3 py-2.5">
+          <!-- Apply Scope -->
+          <div>
+            <span class="text-[11px] font-medium text-slate-600">Phạm vi áp dụng</span>
+            <div class="mt-1 grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                (click)="setDescriptionScope('all_issues')"
+                [disabled]="store.executing() || !store.descriptionConfig().enabled"
+                [class]="
+                  store.descriptionConfig().applyScope === 'all_issues'
+                    ? 'rounded-lg border border-sky-600 bg-sky-50 px-2 py-1.5 text-left text-[11px] font-medium text-sky-800'
+                    : 'rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-left text-[11px] text-slate-600 hover:bg-slate-50'
+                "
+              >
+                Tất cả bản ghi chưa khớp tên
+              </button>
+              <button
+                type="button"
+                (click)="setDescriptionScope('only_renamed_summary')"
+                [disabled]="store.executing() || !store.descriptionConfig().enabled"
+                [class]="
+                  store.descriptionConfig().applyScope === 'only_renamed_summary'
+                    ? 'rounded-lg border border-sky-600 bg-sky-50 px-2 py-1.5 text-left text-[11px] font-medium text-sky-800'
+                    : 'rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-left text-[11px] text-slate-600 hover:bg-slate-50'
+                "
+              >
+                Chỉ bản ghi đang đổi tiêu đề
+              </button>
+            </div>
+          </div>
+
+          <!-- Update Mode + Name Strategy -->
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div>
+              <label for="desc-mode" class="text-[11px] font-medium text-slate-600">
+                Chế độ sửa Description
+              </label>
+              <select
+                id="desc-mode"
+                [value]="store.descriptionConfig().mode"
+                (change)="onDescriptionModeChange($event)"
+                [disabled]="store.executing() || !store.descriptionConfig().enabled"
+                class="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none disabled:bg-slate-100"
+              >
+                <option value="sync_sections">Đồng bộ Requirement / Chức năng / Trước cập nhật</option>
+                <option value="find_replace">Tìm &amp; thay thế chuỗi</option>
+                <option value="full_template">Ghi đè theo Template (tự giữ link Sau cập nhật)</option>
+              </select>
+            </div>
+
+            <div>
+              <label for="desc-name-strategy" class="text-[11px] font-medium text-slate-600">
+                Cách trích tên map từ Summary
+              </label>
+              <select
+                id="desc-name-strategy"
+                [value]="store.descriptionConfig().nameStrategy"
+                (change)="onDescriptionNameStrategyChange($event)"
+                [disabled]="store.executing() || !store.descriptionConfig().enabled"
+                class="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none disabled:bg-slate-100"
+              >
+                <option value="action_and_feature">Hành động đầu + Tên chức năng (vd: Review ...)</option>
+                <option value="feature_only">Chỉ tên chức năng trong danh sách</option>
+                <option value="body_without_tags">Toàn bộ nội dung sau tag [...]</option>
+                <option value="custom_name_template">Template tên tùy chỉnh</option>
+              </select>
+            </div>
+          </div>
+
+          @if (store.descriptionConfig().nameStrategy === 'custom_name_template') {
+            <div>
+              <label for="desc-custom-name-tpl" class="text-[11px] font-medium text-slate-600">
+                Template tên (&#123;action&#125; &#123;feature&#125; &#123;body&#125; &#123;summary&#125; &#123;tags&#125; &#123;key&#125;)
+              </label>
+              <input
+                id="desc-custom-name-tpl"
+                type="text"
+                [value]="store.descriptionConfig().customNameTemplate"
+                (input)="onDescriptionCustomNameTemplateInput($event)"
+                [disabled]="store.executing() || !store.descriptionConfig().enabled"
+                class="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 font-mono text-xs text-slate-800 focus:border-indigo-500 focus:outline-none disabled:bg-slate-100"
+              />
+            </div>
+          }
+
+          <!-- Live Mapping Example -->
+          <div class="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-[11px]">
+            <div class="text-slate-500">
+              Summary mẫu:
+              <span class="font-medium text-slate-700">[Dev] [VTHVTS0507-290] Review A1 plan dây chuyền Tra cứu so sánh phương án giá mua lương thực giữa các Chi cục</span>
+            </div>
+            <div class="mt-0.5 text-slate-500">
+              Tên map vào Description:
+              <span class="font-semibold text-sky-700">{{ store.samplePreviewDescriptionName() }}</span>
+            </div>
+          </div>
+
+          <!-- Mode-specific controls -->
+          @if (store.descriptionConfig().mode === 'sync_sections') {
+            <div class="space-y-1.5">
+              <p class="text-[11px] text-slate-500">
+                Tự động cập nhật 3 vị trí: <strong>Requirement</strong>, <strong>Chức năng</strong> và <strong>Trước cập nhật</strong>. Link commit ở mục <strong>Sau cập nhật</strong> được giữ nguyên.
+              </p>
+              <label class="flex cursor-pointer items-center gap-2 text-[11px] text-slate-700">
+                <input
+                  type="checkbox"
+                  [checked]="store.descriptionConfig().fallbackToTemplateIfEmpty"
+                  (change)="onDescriptionFallbackEmptyChange($event)"
+                  [disabled]="store.executing() || !store.descriptionConfig().enabled"
+                  class="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                />
+                Tạo từ mẫu chuẩn nếu Description hiện tại đang trống
+              </label>
+            </div>
+          } @else if (store.descriptionConfig().mode === 'find_replace') {
+            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div>
+                <label for="desc-find" class="text-[11px] font-medium text-slate-600">
+                  Tìm chuỗi trong Description
+                </label>
+                <input
+                  id="desc-find"
+                  type="text"
+                  placeholder="VD: Review A1"
+                  [value]="store.descriptionConfig().findText"
+                  (input)="onDescriptionFindInput($event)"
+                  [disabled]="store.executing() || !store.descriptionConfig().enabled"
+                  class="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none disabled:bg-slate-100"
+                />
+              </div>
+              <div>
+                <label for="desc-replace" class="text-[11px] font-medium text-slate-600">
+                  Thay bằng (hỗ trợ &#123;mappedName&#125;, &#123;key&#125;)
+                </label>
+                <input
+                  id="desc-replace"
+                  type="text"
+                  [value]="store.descriptionConfig().replaceText"
+                  (input)="onDescriptionReplaceInput($event)"
+                  [disabled]="store.executing() || !store.descriptionConfig().enabled"
+                  class="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none disabled:bg-slate-100"
+                />
+              </div>
+            </div>
+          }
+
+          @if (store.descriptionConfig().mode === 'full_template' || store.descriptionConfig().fallbackToTemplateIfEmpty) {
+            <div>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  (click)="toggleDescTemplateExpanded()"
+                  class="text-[11px] font-semibold text-slate-700 hover:text-indigo-600"
+                >
+                  {{ descTemplateExpanded() ? '▼' : '▶' }} Mẫu Description (&#123;mappedName&#125;, &#123;afterUpdate&#125;, &#123;summary&#125;, &#123;key&#125;)
+                </button>
+                <button
+                  type="button"
+                  (click)="store.restoreDefaultDescriptionTemplate()"
+                  [disabled]="store.executing() || !store.descriptionConfig().enabled"
+                  class="rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-45"
+                >
+                  Khôi phục mẫu chuẩn
+                </button>
+              </div>
+
+              @if (descTemplateExpanded()) {
+                <textarea
+                  rows="8"
+                  [value]="store.descriptionConfig().fullTemplate"
+                  (input)="onDescriptionTemplateInput($event)"
+                  [disabled]="store.executing() || !store.descriptionConfig().enabled"
+                  class="mt-1.5 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 font-mono text-[11px] leading-relaxed text-slate-800 focus:border-indigo-500 focus:bg-white focus:outline-none"
+                ></textarea>
+              }
+            </div>
+          }
+        </div>
+      }
+    </section>
+
+    <!-- Preview & Diff List -->
+    @if (store.hasScanned()) {
+      <section class="space-y-2.5">
+        <!-- Filter Tabs -->
+        <div class="rounded-xl border border-slate-200 bg-white p-2.5 shadow-xs">
+          <div class="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
+            <button
+              type="button"
+              (click)="setFilterTab('needs_update')"
+              [class]="
+                store.filterTab() === 'needs_update'
+                  ? 'rounded-lg bg-indigo-600 px-2 py-1.5 text-[11px] font-semibold text-white'
+                  : 'rounded-lg bg-slate-100 px-2 py-1.5 text-[11px] font-medium text-slate-700 hover:bg-slate-200'
+              "
+            >
+              Cần sửa ({{ store.stats().needsUpdate }})
+            </button>
+            <button
+              type="button"
+              (click)="setFilterTab('budget')"
+              [class]="
+                store.filterTab() === 'budget'
+                  ? 'rounded-lg bg-indigo-600 px-2 py-1.5 text-[11px] font-semibold text-white'
+                  : 'rounded-lg bg-slate-100 px-2 py-1.5 text-[11px] font-medium text-slate-700 hover:bg-slate-200'
+              "
+            >
+              Budget ({{ store.stats().budgetChanges }})
+            </button>
+            <button
+              type="button"
+              (click)="setFilterTab('duplicate')"
+              [class]="
+                store.filterTab() === 'duplicate'
+                  ? 'rounded-lg bg-indigo-600 px-2 py-1.5 text-[11px] font-semibold text-white'
+                  : 'rounded-lg bg-slate-100 px-2 py-1.5 text-[11px] font-medium text-slate-700 hover:bg-slate-200'
+              "
+            >
+              Trùng tên ({{ store.stats().duplicateIssues }})
+            </button>
+            <button
+              type="button"
+              (click)="setFilterTab('description')"
+              [class]="
+                store.filterTab() === 'description'
+                  ? 'rounded-lg bg-indigo-600 px-2 py-1.5 text-[11px] font-semibold text-white'
+                  : 'rounded-lg bg-slate-100 px-2 py-1.5 text-[11px] font-medium text-slate-700 hover:bg-slate-200'
+              "
+            >
+              Desc ({{ store.stats().descriptionChanges }})
+            </button>
+            <button
+              type="button"
+              (click)="setFilterTab('all')"
+              [class]="
+                store.filterTab() === 'all'
+                  ? 'rounded-lg bg-indigo-600 px-2 py-1.5 text-[11px] font-semibold text-white'
+                  : 'rounded-lg bg-slate-100 px-2 py-1.5 text-[11px] font-medium text-slate-700 hover:bg-slate-200'
+              "
+            >
+              Tất cả ({{ store.stats().total }})
+            </button>
+          </div>
+
+          <div class="mt-2 flex items-center gap-2">
+            <label class="flex shrink-0 cursor-pointer items-center gap-1.5 text-[11px] font-medium text-slate-700">
+              <input
+                type="checkbox"
+                [checked]="store.allFilteredSelectableChecked()"
+                (change)="store.toggleSelectAllFiltered()"
+                [disabled]="store.executing()"
+                class="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+              />
+              Chọn hết
+            </label>
+            <input
+              type="search"
+              [value]="store.searchText()"
+              (input)="onSearchInput($event)"
+              placeholder="Lọc nhanh theo key, tiêu đề, status..."
+              class="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
+            />
+          </div>
+
+          @if (store.stats().nonEditableCount > 0) {
+            <div class="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800">
+              Có {{ store.stats().nonEditableCount }} bản ghi bị khóa chỉnh sửa ở trạng thái workflow hiện tại (đã tự bỏ chọn để tránh lỗi).
+            </div>
+          }
+
+          @if (store.platform() === 'dpm' && store.unloadedFilteredDescCount() > 0) {
+            <div class="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-2 text-[11px] text-sky-900">
+              <span>
+                DPM Workhub không trả Description trong danh sách tìm kiếm. Còn <strong>{{ store.unloadedFilteredDescCount() }}</strong> dòng đang lọc chưa tải Description.
+              </span>
+              <button
+                type="button"
+                (click)="store.loadDpmDescriptionsForFiltered()"
+                [disabled]="store.loadingDescriptions() || store.executing()"
+                class="shrink-0 rounded-md bg-sky-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
+              >
+                @if (store.loadingDescriptions()) {
+                  @if (store.descLoadProgress(); as dprog) {
+                    <span>Đang tải {{ dprog.done }}/{{ dprog.total }}...</span>
+                  } @else {
+                    <span>Đang tải...</span>
+                  }
+                } @else {
+                  <span>Tải Description ({{ store.unloadedFilteredDescCount() }})</span>
+                }
+              </button>
+            </div>
+          }
+        </div>
+
+        <!-- Empty Filtered State -->
+        @if (store.filteredItems().length === 0) {
+          <div class="rounded-xl border border-dashed border-slate-300 bg-white px-4 py-8 text-center text-xs text-slate-500">
+            @if (store.stats().total === 0) {
+              Không có bản ghi nào khớp với câu truy vấn JQL hiện tại.
+            } @else {
+              Không có bản ghi nào trong tab lọc này. Chuyển sang tab "Tất cả" để kiểm tra dữ liệu gốc.
+            }
+          </div>
+        } @else {
+          <!-- Issue Preview Cards -->
+          <div class="space-y-2">
+            @for (item of store.filteredItems(); track item.key) {
+              <article
+                class="rounded-xl border bg-white p-3 shadow-xs transition-colors"
+                [class.border-indigo-300]="item.selected && item.execStatus === 'idle'"
+                [class.border-slate-200]="!item.selected && item.execStatus === 'idle'"
+                [class.border-emerald-300]="item.execStatus === 'success'"
+                [class.bg-emerald-50/30]="item.execStatus === 'success'"
+                [class.border-rose-300]="item.execStatus === 'error'"
+                [class.bg-rose-50/30]="item.execStatus === 'error'"
+              >
+                <!-- Card Top Metadata Row -->
+                <div class="flex items-start justify-between gap-2">
+                  <div class="flex min-w-0 items-center gap-2">
+                    <input
+                      type="checkbox"
+                      [checked]="item.selected"
+                      (change)="store.toggleSelectItem(item.key)"
+                      [disabled]="store.executing() || !hasActionablePayload(item)"
+                      class="h-4 w-4 shrink-0 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 disabled:opacity-40"
+                    />
+                    <button
+                      type="button"
+                      (click)="store.openIssue(item.key)"
+                      class="shrink-0 font-mono text-xs font-bold text-indigo-600 hover:underline"
+                      title="Mở issue trong tab mới"
+                    >
+                      {{ item.key }}
+                    </button>
+                    <span class="truncate rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
+                      {{ item.statusName }}
+                    </span>
+                    <span class="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-700">
+                      {{ item.timespentDisplay }}
+                    </span>
+                    @if (item.endDate) {
+                      <span class="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-500">
+                        End: {{ item.endDate.slice(0, 10) }}
+                      </span>
+                    }
+                  </div>
+
+                  <div class="flex shrink-0 flex-wrap justify-end gap-1">
+                    @if (item.willUpdateBudget) {
+                      <span class="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                        BUDGET
+                      </span>
+                    }
+                    @if (item.isDuplicateTitle) {
+                      <span
+                        class="rounded px-1.5 py-0.5 text-[10px] font-semibold"
+                        [class]="
+                          item.willUpdateSummary
+                            ? 'bg-indigo-100 text-indigo-800'
+                            : 'bg-slate-100 text-slate-600'
+                        "
+                      >
+                        TRÙNG {{ item.duplicateIndex }}/{{ item.duplicateGroupSize }}
+                      </span>
+                    }
+                    @if (hasDescriptionDiff(item)) {
+                      <span
+                        class="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold text-sky-800"
+                        [title]="item.descriptionChangedSlots.join(', ')"
+                      >
+                        DESC
+                      </span>
+                    }
+                  </div>
+                </div>
+
+                <!-- Editability Warning -->
+                @if (item.editWarning) {
+                  <div class="mt-1.5 rounded bg-amber-50 px-2 py-1 text-[11px] text-amber-800">
+                    {{ item.editWarning }}
+                  </div>
+                }
+
+                <!-- Budget Diff Row -->
+                @if (item.willUpdateBudget) {
+                  <div class="mt-2 flex items-center gap-1.5 text-xs">
+                    <span class="text-[11px] font-medium text-slate-500">Budget:</span>
+                    <span class="rounded bg-rose-50 px-1.5 py-0.5 font-mono text-[11px] text-rose-700 line-through">
+                      {{ item.currentBudgetDisplay }}
+                    </span>
+                    <span class="text-slate-400">→</span>
+                    <span class="rounded bg-emerald-50 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-emerald-700">
+                      {{ item.proposedBudgetDisplay }}
+                    </span>
+                  </div>
+                } @else if (store.budgetConfig().budgetFieldId) {
+                  <div class="mt-1.5 text-[11px] text-slate-500">
+                    Budget hiện tại: <span class="font-mono text-slate-700">{{ item.currentBudgetDisplay }}</span>
+                  </div>
+                }
+
+                <!-- Summary Diff / Inline Editor -->
+                <div class="mt-2 space-y-1">
+                  @if (hasSummaryDiff(item)) {
+                    <div class="text-[11px] text-slate-500 line-through">
+                      {{ item.originalSummary }}
+                    </div>
+                  } @else {
+                    <div class="text-xs font-medium text-slate-800">
+                      {{ item.originalSummary }}
+                    </div>
+                  }
+
+                  @if (item.editableSummary && (item.willUpdateSummary || item.isDuplicateTitle || item.manualSummaryOverride !== null)) {
+                    <div class="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        [value]="getEffectiveSummaryText(item)"
+                        (input)="onManualSummaryInput(item.key, $event)"
+                        [disabled]="store.executing()"
+                        class="w-full rounded-lg border px-2 py-1 text-xs focus:border-indigo-500 focus:outline-none disabled:bg-slate-100"
+                        [class]="
+                          hasSummaryDiff(item)
+                            ? 'border-indigo-200 bg-indigo-50/40 font-medium text-indigo-950'
+                            : 'border-slate-200 bg-slate-50 text-slate-700'
+                        "
+                      />
+                      @if (item.manualSummaryOverride !== null) {
+                        <button
+                          type="button"
+                          (click)="store.resetManualSummary(item.key)"
+                          [disabled]="store.executing()"
+                          class="shrink-0 rounded border border-slate-200 bg-white px-1.5 py-1 text-[10px] font-medium text-slate-600 hover:bg-slate-100"
+                          title="Hoàn tác về tiêu đề được gợi ý"
+                        >
+                          Hoàn tác
+                        </button>
+                      }
+                    </div>
+                  }
+                </div>
+
+                <!-- Description Toggle & Inline Editor -->
+                <div class="mt-2 border-t border-slate-100 pt-2">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      (click)="toggleItemDescription(item)"
+                      class="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 hover:text-sky-700"
+                    >
+                      <span>{{ isItemDescriptionExpanded(item.key) ? '▼' : '▶' }}</span>
+                      @if (isLoadingDetail(item.key)) {
+                        <span class="text-sky-700">Đang tải Description từ DPM...</span>
+                      } @else if (hasDescriptionDiff(item)) {
+                        <span class="font-semibold text-sky-700">
+                          Description sẽ cập nhật
+                          @if (item.descriptionChangedSlots.length > 0) {
+                            ({{ item.descriptionChangedSlots.join(', ') }})
+                          }
+                        </span>
+                      } @else if (!item.descriptionLoaded && store.platform() === 'dpm') {
+                        <span>Tải &amp; sửa Description</span>
+                      } @else {
+                        <span>Xem / sửa Description</span>
+                      }
+                    </button>
+
+                    @if (item.mappedTaskName) {
+                      <span
+                        class="max-w-[240px] truncate rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600"
+                        [title]="item.mappedTaskName"
+                      >
+                        Map: {{ item.mappedTaskName }}
+                      </span>
+                    }
+                  </div>
+
+                  @if (isItemDescriptionExpanded(item.key)) {
+                    <div class="mt-2 space-y-1.5">
+                      @if (hasDescriptionDiff(item)) {
+                        <div class="flex items-center justify-between">
+                          <span class="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                            Description mới (chỉnh sửa được trực tiếp)
+                          </span>
+                          <button
+                            type="button"
+                            (click)="toggleOriginalDescription(item.key)"
+                            class="text-[10px] font-medium text-slate-500 hover:text-indigo-600"
+                          >
+                            {{ isOriginalDescriptionShown(item.key) ? 'Ẩn bản gốc' : 'Xem bản gốc' }}
+                          </button>
+                        </div>
+
+                        @if (isOriginalDescriptionShown(item.key)) {
+                          <pre class="max-h-40 overflow-auto whitespace-pre-wrap rounded-lg border border-rose-200 bg-rose-50/40 p-2 font-mono text-[10px] leading-relaxed text-slate-600">{{ item.originalDescription || '(Trống)' }}</pre>
+                        }
+                      }
+
+                      <textarea
+                        rows="8"
+                        [value]="getEffectiveDescriptionText(item)"
+                        (input)="onManualDescriptionInput(item.key, $event)"
+                        [disabled]="store.executing() || !item.editableDescription"
+                        placeholder="Nội dung Description trên Jira (Wiki Markup)..."
+                        class="w-full rounded-lg border px-2 py-1.5 font-mono text-[11px] leading-relaxed focus:border-sky-500 focus:outline-none disabled:bg-slate-100"
+                        [class]="
+                          hasDescriptionDiff(item)
+                            ? 'border-sky-200 bg-sky-50/30 text-slate-900'
+                            : 'border-slate-200 bg-slate-50 text-slate-700'
+                        "
+                      ></textarea>
+
+                      @if (item.manualDescriptionOverride !== null) {
+                        <div class="flex justify-end">
+                          <button
+                            type="button"
+                            (click)="store.resetManualDescription(item.key)"
+                            [disabled]="store.executing()"
+                            class="rounded border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-600 hover:bg-slate-100"
+                          >
+                            Hoàn tác Description
+                          </button>
+                        </div>
+                      }
+                    </div>
+                  }
+                </div>
+
+                <!-- Execution Status Feedback -->
+                @if (item.execStatus === 'updating') {
+                  <div class="mt-2 flex items-center gap-1.5 text-[11px] font-medium text-indigo-600">
+                    <span class="h-3 w-3 animate-spin rounded-full border-2 border-indigo-200 border-t-indigo-600"></span>
+                    Đang cập nhật lên Jira...
+                  </div>
+                } @else if (item.execStatus === 'success') {
+                  <div class="mt-2 text-[11px] font-semibold text-emerald-700">
+                    ✓ Đã cập nhật thành công
+                  </div>
+                } @else if (item.execStatus === 'error') {
+                  <div class="mt-2 rounded bg-rose-100/70 px-2 py-1 text-[11px] text-rose-800">
+                    ✕ Lỗi: {{ item.execError }}
+                  </div>
+                }
+              </article>
+            }
+          </div>
+        }
+      </section>
+    }
+  </main>
+
+  <!-- Sticky Execution Footer -->
+  @if (store.hasScanned()) {
+    <footer class="sticky bottom-0 z-20 border-t border-slate-200 bg-white/95 px-3.5 py-2.5 backdrop-blur">
+      @if (store.executing()) {
+        @if (store.execSummary(); as exec) {
+          <div class="space-y-2">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-semibold text-slate-800">
+                Đang cập nhật {{ exec.done }} / {{ exec.total }} bản ghi
+              </span>
+              <span class="text-[11px] text-slate-600">
+                Thành công: <strong class="text-emerald-700">{{ exec.success }}</strong> · Lỗi:
+                <strong class="text-rose-700">{{ exec.failed }}</strong>
+              </span>
+            </div>
+            <div class="h-2 w-full overflow-hidden rounded-full bg-slate-200">
+              <div
+                class="h-full bg-indigo-600 transition-all"
+                [style.width.%]="progressPercent()"
+              ></div>
+            </div>
+            <button
+              type="button"
+              (click)="store.requestStopExecution()"
+              [disabled]="store.cancelRequested()"
+              class="w-full rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+            >
+              {{ store.cancelRequested() ? 'Đang dừng...' : 'Dừng cập nhật' }}
+            </button>
+          </div>
+        }
+      } @else if (store.confirmingExecute()) {
+        <div class="space-y-2">
+          <p class="text-xs font-medium text-slate-800">
+            Xác nhận gửi cập nhật cho <strong class="text-indigo-700">{{ store.stats().selectedCount }}</strong> bản ghi lên Jira?
+          </p>
+          <div class="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              (click)="store.cancelConfirmation()"
+              class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+            >
+              Hủy
+            </button>
+            <button
+              type="button"
+              (click)="store.executeSelected(false)"
+              class="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+            >
+              Xác nhận gửi
+            </button>
+          </div>
+        </div>
+      } @else {
+        <div class="space-y-2">
+          @if (store.execSummary(); as exec) {
+            @if (exec.finished) {
+              <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-100 px-2.5 py-1.5 text-[11px]">
+                <span>
+                  {{ exec.cancelled ? 'Đã dừng giữa chừng' : 'Hoàn tất' }} · Thành công:
+                  <strong class="text-emerald-700">{{ exec.success }}</strong> · Lỗi:
+                  <strong class="text-rose-700">{{ exec.failed }}</strong>
+                </span>
+                <div class="flex items-center gap-1.5">
+                  @if (store.stats().failedCount > 0) {
+                    <button
+                      type="button"
+                      (click)="store.executeSelected(true)"
+                      class="rounded bg-rose-600 px-2 py-0.5 font-semibold text-white hover:bg-rose-700"
+                    >
+                      Thử lại lỗi ({{ store.stats().failedCount }})
+                    </button>
+                  }
+                  <button
+                    type="button"
+                    (click)="store.scanAndPreview()"
+                    class="rounded border border-slate-300 bg-white px-2 py-0.5 font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    Quét lại
+                  </button>
+                </div>
+              </div>
+            }
+          }
+
+          <div class="flex items-center justify-between gap-3">
+            <div class="text-[11px] text-slate-600">
+              Đã chọn <strong class="text-slate-900">{{ store.stats().selectedCount }}</strong> / {{ store.stats().needsUpdate }} bản ghi
+            </div>
+            <button
+              type="button"
+              (click)="store.requestConfirmation()"
+              [disabled]="store.stats().selectedCount === 0 || store.scanning()"
+              class="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              Cập nhật {{ store.stats().selectedCount }} bản ghi
+            </button>
+          </div>
+        </div>
+      }
+    </footer>
+  }
+</div>

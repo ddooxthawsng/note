@@ -30,6 +30,7 @@ import ChatToolPage from '@/tools/chat/ChatToolPage'
 import TrendingToolPage from '@/tools/trending/TrendingToolPage'
 import AiChatToolPage from '@/tools/ai/AiChatToolPage'
 import DocumentToMarkdownPage from '@/tools/markdown/DocumentToMarkdownPage'
+import JiraToolsPage from '@/tools/jira/JiraToolsPage'
 
 /** Redirect already-authenticated users away from auth pages. */
 function PublicOnly({ children }: { children: React.ReactNode }) {
@@ -172,6 +173,7 @@ export default function App() {
         <Route path="/tasks" element={<Navigate to="/tools/notes/tasks" replace />} />
         <Route path="/trash" element={<Navigate to="/tools/notes/trash" replace />} />
         <Route path="/settings" element={<SettingsPage />} />
+        <Route path="/tools/jira" element={<JiraToolsPage />} />
         <Route path="/download" element={<DownloadAppPage />} />
         <Route
           path="/users"

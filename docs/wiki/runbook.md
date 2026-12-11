@@ -37,6 +37,8 @@ updated: 2026-12-07
 
 ## Reusable Scripts (`scripts/`)
 - **Fetch & seed 10 famous GitHub skills:** `node scripts/fetch-famous-skills.mjs` (writes `cloudflare/migrations/0006_seed_famous_skills.sql` and `src/tools/skills/famousSkillsData.ts`)
+- **Build & pack Jira/Workhub extensions (Chrome/Edge + Firefox MV3):** `node scripts/build-jira-extensions.mjs` (builds `extensions/jira-bulk-updater`, packs 4 `.zip` files into `public/extensions/`, updates `src/tools/jira/extensionsMeta.generated.ts`)
+- **Verify Jira extension archives:** `node scripts/jira-extensions.test.mjs` (verifies POSIX ZIP paths, Chrome/Edge + Firefox MV3 manifests, and guarded `sidePanel` / `showDirectoryPicker` usage)
 
 ## Rust Android APK (`src-tauri/`, Tauri v2)
 - **Prerequisite:** `rustup target add aarch64-linux-android` + `ANDROID_HOME`, `NDK_HOME`, `JAVA_HOME`.

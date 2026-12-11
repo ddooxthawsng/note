@@ -11,6 +11,7 @@ import {
   MessageSquareText,
   Moon,
   NotebookPen,
+  Puzzle,
   RefreshCw,
   Settings,
   Smartphone,
@@ -45,6 +46,7 @@ const links: NavItem[] = [
   { to: '/tools/skills', label: 'Skills', desktopLabel: 'Skills', icon: Blocks, end: false, feature: 'skills' },
   { to: '/tools/storage', label: 'Kho', desktopLabel: 'Kho lưu trữ', icon: HardDrive, end: false, feature: 'storage' },
   { to: '/tools/trending', label: 'Trending', desktopLabel: 'GitHub Trending', icon: Flame, end: false, feature: 'githubTrending' },
+  { to: '/tools/jira', label: 'Jira', desktopLabel: 'Jira Tools', icon: Puzzle, end: false },
   { to: '/download', label: 'APK', desktopLabel: 'Android', icon: Smartphone, end: false },
   { to: '/settings', label: 'Settings', desktopLabel: 'Settings', icon: Settings, end: false },
 ]

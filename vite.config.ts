@@ -13,7 +13,12 @@ function collectFiles(dir: string, baseDir = dir): string[] {
       result.push(...collectFiles(full, baseDir))
     } else if (entry.isFile()) {
       const rel = path.relative(baseDir, full).replace(/\\/g, '/')
-      if (rel === 'sw.js' || rel === 'offline-manifest.json' || rel.endsWith('.map')) continue
+      if (
+        rel === 'sw.js' ||
+        rel === 'offline-manifest.json' ||
+        rel.startsWith('extensions/') ||
+        rel.endsWith('.map')
+      ) continue
       result.push(rel)
     }
   }
