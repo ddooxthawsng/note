@@ -1,32 +1,23 @@
 ---
 status: done
 module: notes
-tags: [notes, yjs, crdt, durable-objects, realtime]
+tags: [notes, optimistic-locking, cache-fix, performance]
 updated: 2026-12-12
 ---
 
-# Realtime Note Co-Editing (Yjs CRDT + Cloudflare Durable Object)
+# Note Edit Conflict Protection & Zero-Lag Rollback
 
-Plan execution record for Google Docs-style collaborative editing in [[00-Index]], adhering to [[conventions]] and [[architecture]].
+Updated per user feedback (Yjs/DO realtime caused typing jank and required unapplied `collab_seq` D1 migration). Related: [[00-Index]], [[architecture]], [[conventions]], [[runbook]].
 
-## Architecture Overview
-- **Authoritative CRDT Room (`NoteRoomDO`):** One SQLite-backed Durable Object instance per `noteId` (`NOTE_ROOM` binding, migration `v2`).
-  - Stores incremental Yjs binary updates in `y_updates (seq INTEGER PRIMARY KEY AUTOINCREMENT, data BLOB, created_at INTEGER)`.
-  - Uses WebSocket Hibernation (`accept_web_socket`) with serialized `NoteSocketAttachment` (`socketId`, `userId`, `displayName`, `email`, `role`, `canEdit`, `awarenessClientId`).
-  - Binary wire protocol: `0x01` `SYNC_UPDATE`, `0x02` `SYNC_COMPLETE`, `0x03` `AWARENESS`, `0x04` `COMPACT`, `0x05` `SEED_UPDATE`, `0x06` `UPDATE_ACK`, `0x07` `COMPACT_NEEDED`.
-  - Atomic single-seeder lease in `note_meta` (`seed_claim`) prevents duplicate HTML-to-CRDT seeding races.
-- **Worker API (`cloudflare/src/notes.rs`):**
-  - `GET /api/notes/:id/ws` upgrades authenticated & ACL-checked WebSockets into `NoteRoomDO`.
-  - `PATCH /api/notes/:id` enforces monotonic `collabSeq` (`0011_note_collab_seq.sql`) so stale HTTP snapshots never overwrite newer content, and notifies `NoteRoomDO` on metadata/ACL/delete changes.
-- **Frontend (`src/tools/notes/`):**
-  - `YjsNoteProvider` handles binary WS framing, 40ms `Y.mergeUpdates` micro-batching, 80ms throttled Awareness cursors, unsent offline queue in IndexedDB, and exponential backoff reconnect.
-  - `TiptapEditor` binds `@tiptap/extension-collaboration` (`history: false` on `StarterKit`) and `@tiptap/extension-collaboration-cursor`.
-  - `EditorModal` coordinates single-seeder hydration, `Y.Text` title diffing with caret preservation, `Y.Map` color sync, presence avatars, and serialized D1 snapshot persistence.
-  - `noteService` fixes the `updateNote` self-race and `apiClient` 60s RAM cache bypass (`no-store`).
-
-## Verification Targets
-- `node scripts/note-collab.test.mjs`
-- `node scripts/storage-selection.test.mjs`
-- `npm.cmd run build`
-- `cargo test --lib` (in `cloudflare/`, see [[runbook]])
-- `worker-build --release` (in `cloudflare/`)
+## Implemented Solution (Zero D1 Migration Required)
+- **Removed Yjs CRDT & `NoteRoomDO`:**
+  - Uninstalled `yjs`, `y-protocols`, `y-prosemirror`, `@tiptap/extension-collaboration`, `@tiptap/extension-collaboration-cursor`.
+  - Removed `NoteRoomDO` (`cloudflare/wrangler.toml` keeps `v1`..`v2` and appends `v3` with `deleted_classes = ["NoteRoomDO"]` so Cloudflare cleans up the DO cleanly on deploy).
+  - Removed `0011_note_collab_seq.sql` and all `collab_seq` references — compatible with existing D1 `notes` table immediately.
+- **Fixed Cache & Self-Race Bugs (`noteService.ts`):**
+  - `getNote(..., { bypassCache: true })` uses `cache: 'no-store'` on note open and tab refocus (`visibilitychange`).
+  - `updateNote` no longer fires `notifyDataChanged` before `PATCH` completes when online, preventing stale `GET` overwrite races.
+- **Serialized Save Queue + Atomic Optimistic Concurrency Control (`409 NOTE_CONFLICT`):**
+  - `EditorModal.tsx` serializes saves (`saveInFlightRef` + `saveQueuedRef`) and tracks `baseUpdatedAtRef`.
+  - `PATCH /api/notes/:id` in `cloudflare/src/notes.rs` validates `expectedUpdatedAt` via `has_note_version_conflict` and executes guarded `UPDATE notes ... WHERE id = ? AND updated_at = ?` with strictly monotonic `updated_at = now_ms().max(existing + 1)`.
+  - On `409 NOTE_CONFLICT`, `EditorModal` pauses autosave and displays a conflict banner (`Tải bản mới nhất` / `Giữ bản của tôi` / `Xem bản mới`) instead of silently overwriting.

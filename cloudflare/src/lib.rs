@@ -12,7 +12,6 @@ pub mod error;
 pub mod folders;
 pub mod http;
 pub mod markdown;
-pub mod note_room_do;
 pub mod notes;
 pub mod skills;
 pub mod storage;
@@ -21,7 +20,6 @@ pub mod telegram;
 pub mod trending;
 
 pub use chat_room_do::ChatRoomDO;
-pub use note_room_do::NoteRoomDO;
 
 use worker::{event, Context, Env, Method, Request, Response, Result};
 

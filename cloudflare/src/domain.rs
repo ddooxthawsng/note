@@ -547,8 +547,6 @@ pub struct NoteRow {
     #[serde(default)]
     pub attachments_json: Option<String>,
     #[serde(default)]
-    pub collab_seq: Option<i64>,
-    #[serde(default)]
     pub created_at: Option<i64>,
     #[serde(default)]
     pub updated_at: Option<i64>,
@@ -599,7 +597,6 @@ pub struct NoteDto {
     pub order: Option<f64>,
     pub history: Vec<NoteHistoryEntry>,
     pub attachments: Vec<Value>,
-    pub collab_seq: i64,
 }
 
 pub fn map_note_row(row: NoteRow) -> NoteDto {
@@ -626,12 +623,22 @@ pub fn map_note_row(row: NoteRow) -> NoteDto {
         order: row.sort_order,
         history: safe_json_parse(row.history_json.as_deref(), Vec::new()),
         attachments: safe_json_parse(row.attachments_json.as_deref(), Vec::new()),
-        collab_seq: row.collab_seq.unwrap_or(0),
     }
 }
 
-pub fn should_skip_stale_collab_snapshot(existing_seq: i64, incoming_seq: Option<i64>) -> bool {
-    matches!(incoming_seq, Some(s) if s > 0 && s < existing_seq)
+pub fn has_note_version_conflict(
+    existing_updated_at: Option<i64>,
+    expected_updated_at: Option<i64>,
+    force_overwrite: bool,
+    edits_content: bool,
+) -> bool {
+    if force_overwrite || !edits_content {
+        return false;
+    }
+    match (existing_updated_at, expected_updated_at) {
+        (Some(actual), Some(expected)) => actual != expected,
+        _ => false,
+    }
 }
 
 pub fn validate_note_update_acl(
@@ -1243,7 +1250,6 @@ mod tests {
             order: Some(1.0),
             history: vec![],
             attachments: vec![],
-            collab_seq: 0,
         };
 
         let ok_patch = json!({ "title": "Updated", "content": "<p>Hi</p>" });
@@ -1463,13 +1469,12 @@ mod tests {
     }
 
     #[test]
-    fn should_skip_stale_collab_snapshot_guards_monotonic_seq() {
-        assert!(!should_skip_stale_collab_snapshot(0, None));
-        assert!(!should_skip_stale_collab_snapshot(5, None));
-        assert!(!should_skip_stale_collab_snapshot(5, Some(0)));
-        assert!(!should_skip_stale_collab_snapshot(5, Some(5)));
-        assert!(!should_skip_stale_collab_snapshot(5, Some(6)));
-        assert!(should_skip_stale_collab_snapshot(5, Some(4)));
-        assert!(should_skip_stale_collab_snapshot(12, Some(1)));
+    fn has_note_version_conflict_protects_concurrent_edits() {
+        assert!(!has_note_version_conflict(Some(1000), None, false, true));
+        assert!(!has_note_version_conflict(None, Some(1000), false, true));
+        assert!(!has_note_version_conflict(Some(1000), Some(1000), false, true));
+        assert!(has_note_version_conflict(Some(2000), Some(1000), false, true));
+        assert!(!has_note_version_conflict(Some(2000), Some(1000), true, true));
+        assert!(!has_note_version_conflict(Some(2000), Some(1000), false, false));
     }
 }

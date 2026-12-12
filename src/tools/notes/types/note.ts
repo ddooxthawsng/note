@@ -48,7 +48,12 @@ export interface NoteDoc {
   order?: number | null
   history?: NoteHistoryEntry[]
   attachments?: NoteAttachment[]
-  collabSeq?: number
+}
+
+export interface NoteUpdateOptions {
+  expectedUpdatedAt?: number | null
+  forceOverwrite?: boolean
+  skipSingleNotify?: boolean
 }
 
 /** App-side note (id attached, timestamps normalized to millis). */

@@ -106,10 +106,12 @@ function invalidateApiCacheForPath(path: string): void {
 
 export class ApiError extends Error {
   readonly status: number
-  constructor(message: string, status: number) {
+  readonly data?: unknown
+  constructor(message: string, status: number, data?: unknown) {
     super(message)
     this.name = 'ApiError'
     this.status = status
+    this.data = data
   }
 }
 
@@ -155,14 +157,17 @@ function buildUrl(path: string): string {
   return `${getApiBaseUrl()}${normalized}`
 }
 
-async function parseErrorMessage(response: Response): Promise<string> {
+async function parseErrorPayload(response: Response): Promise<{ message: string; data?: unknown }> {
   try {
     const text = await response.text()
-    if (!text) return `Request failed (${response.status})`
+    if (!text) return { message: `Request failed (${response.status})` }
     const json = JSON.parse(text) as { error?: string; message?: string }
-    return json.error || json.message || text
+    return {
+      message: json.error || json.message || text,
+      data: json,
+    }
   } catch {
-    return `Request failed (${response.status})`
+    return { message: `Request failed (${response.status})` }
   }
 }
 
@@ -214,7 +219,8 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
 
     if (response.status === 401) {
       handleUnauthorized(path, Boolean(token))
-      throw new ApiError(await parseErrorMessage(response), 401)
+      const parsed = await parseErrorPayload(response)
+      throw new ApiError(parsed.message, 401, parsed.data)
     }
 
     if (isGet && response.status === 304 && cached) {
@@ -225,7 +231,8 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
     }
 
     if (!response.ok) {
-      throw new ApiError(await parseErrorMessage(response), response.status)
+      const parsed = await parseErrorPayload(response)
+      throw new ApiError(parsed.message, response.status, parsed.data)
     }
 
     let data: T

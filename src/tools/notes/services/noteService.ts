@@ -10,7 +10,7 @@ import {
 } from '@/shared/lib/localCache'
 import { rustCountWords } from '@/shared/wasm/rustCore'
 import { normalizeSharePayload } from '@/tools/notes/utils/noteCore'
-import type { Note, NoteDoc, NewNoteInput, NoteHistoryEntry } from '@/tools/notes/types/note'
+import type { Note, NoteDoc, NewNoteInput, NoteHistoryEntry, NoteUpdateOptions } from '@/tools/notes/types/note'
 
 const MAX_HISTORY = 30
 const HISTORY_FIELDS = ['title', 'content', 'type'] as const
@@ -388,26 +388,33 @@ async function applyOptimisticNotePatch(
 export async function updateNote(
   noteId: string,
   patch: Partial<NoteDoc>,
-  options?: { skipSingleNotify?: boolean },
+  options?: NoteUpdateOptions,
 ): Promise<Note | null> {
   const payload: Partial<NoteDoc> = { ...patch }
   if (typeof patch.content === 'string') {
     payload.wordCount = countWords(patch.content)
   }
 
-  const isOffline = typeof navigator !== 'undefined' && !navigator.onLine
-  await applyOptimisticNotePatch(noteId, payload, isOffline)
+  const requestBody: Record<string, unknown> = { ...payload }
+  if (typeof options?.expectedUpdatedAt === 'number') {
+    requestBody.expectedUpdatedAt = options.expectedUpdatedAt
+  }
+  if (options?.forceOverwrite) {
+    requestBody.forceOverwrite = true
+  }
 
+  const isOffline = typeof navigator !== 'undefined' && !navigator.onLine
   const path = `/api/notes/${encodeURIComponent(noteId)}`
   if (isOffline) {
-    await enqueueOp({ channel: 'notes', method: 'PATCH', path, body: payload })
+    await applyOptimisticNotePatch(noteId, payload, true)
+    await enqueueOp({ channel: 'notes', method: 'PATCH', path, body: requestBody })
     return null
   }
 
   try {
     const res = await apiRequest<{ note?: Note | null }>(path, {
       method: 'PATCH',
-      body: JSON.stringify(payload),
+      body: JSON.stringify(requestBody),
     })
     if (res.note) {
       await setSnapshot(noteCacheKey(noteId), res.note)
@@ -419,6 +426,8 @@ export async function updateNote(
           list.map((n) => (n.id === noteId ? res.note! : n)),
         )
       }
+    } else {
+      await applyOptimisticNotePatch(noteId, payload, false)
     }
     if (!options?.skipSingleNotify) {
       notifyDataChanged(noteCacheKey(noteId))
@@ -427,8 +436,8 @@ export async function updateNote(
     return res.note ?? null
   } catch (err) {
     if (isOfflineLikeError(err)) {
-      await enqueueOp({ channel: 'notes', method: 'PATCH', path, body: payload })
-      notifyDataChanged('notes')
+      await applyOptimisticNotePatch(noteId, payload, true)
+      await enqueueOp({ channel: 'notes', method: 'PATCH', path, body: requestBody })
       return null
     }
     throw err
