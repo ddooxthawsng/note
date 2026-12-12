@@ -304,12 +304,36 @@ export async function renameStorageFolder(id: string, name: string): Promise<Sto
   return 'folder' in res && res.folder ? res.folder : (res as StorageFolder)
 }
 
+export interface DeleteStorageFolderResponse {
+  ok: boolean
+  id?: string
+  deletedFolderIds?: string[]
+  deletedFolderCount?: number
+  affectedFiles?: number
+  quota?: StorageQuota
+}
+
 export async function deleteStorageFolder(
   id: string,
-): Promise<{ ok: boolean; quota?: StorageQuota }> {
-  return apiRequest<{ ok: boolean; quota?: StorageQuota }>(
-    `/api/storage/folders/${encodeURIComponent(id)}`,
+  permanent = false,
+): Promise<DeleteStorageFolderResponse> {
+  const qs = permanent ? '?permanent=1' : ''
+  return apiRequest<DeleteStorageFolderResponse>(
+    `/api/storage/folders/${encodeURIComponent(id)}${qs}`,
     { method: 'DELETE' },
+  )
+}
+
+export async function batchDeleteStorageFolders(
+  ids: string[],
+  permanent = false,
+): Promise<DeleteStorageFolderResponse> {
+  return apiRequest<DeleteStorageFolderResponse>(
+    '/api/storage/folders/batch-delete',
+    {
+      method: 'POST',
+      body: JSON.stringify({ ids, permanent }),
+    },
   )
 }
 

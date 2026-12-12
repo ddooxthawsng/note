@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type DragEvent,
+  type MouseEvent as ReactMouseEvent,
 } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -51,6 +52,12 @@ import {
   isPreviewableStorageFile,
   type BatchZipProgress,
 } from '../storageService'
+import {
+  computeRangeSelection,
+  normalizeSelectionRect,
+  rectsIntersect,
+  type NormalizedRect,
+} from '../selectionUtils'
 import type {
   BatchStorageAction,
   StorageDriveViewMode,
@@ -107,6 +114,7 @@ interface StorageDriveViewProps {
   onTrashOrDeleteFile: (file: StorageFile, permanent: boolean) => Promise<void>
   onRestoreFile: (file: StorageFile) => Promise<void>
   onBatchAction: (ids: string[], action: BatchStorageAction, folderId?: string | null) => Promise<void>
+  onBatchDeleteItems: (folderIds: string[], fileIds: string[]) => Promise<void>
   onEmptyTrash: () => Promise<void>
   externalCreateFolderModalSignal?: { parentId: string | null; nonce: number } | null
   externalRenameFolderModal?: { folder: StorageFolder; nonce: number } | null
@@ -197,6 +205,7 @@ export default function StorageDriveView({
   onTrashOrDeleteFile,
   onRestoreFile,
   onBatchAction,
+  onBatchDeleteItems,
   onEmptyTrash,
   externalCreateFolderModalSignal,
   externalRenameFolderModal,
@@ -204,12 +213,17 @@ export default function StorageDriveView({
   const [viewLayout, setViewLayout] = useState<StorageViewLayout>(readInitialViewLayout)
   const [sortField, setSortField] = useState<StorageSortField>('updatedAt')
   const [sortDir, setSortDir] = useState<StorageSortDir>('desc')
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set())
+  const [marqueeRect, setMarqueeRect] = useState<NormalizedRect | null>(null)
   const [detailsFile, setDetailsFile] = useState<StorageFile | null>(null)
   const [openMenu, setOpenMenu] = useState<{ fileId: string; anchorEl: HTMLElement } | null>(null)
   const [draggingExternal, setDraggingExternal] = useState(false)
   const [dragTargetFolderId, setDragTargetFolderId] = useState<string | null>(null)
   const [failedThumbs, setFailedThumbs] = useState<Set<string>>(new Set())
+
+  const lastAnchorKeyRef = useRef<string | null>(null)
+  const selectionAreaRef = useRef<HTMLDivElement | null>(null)
+  const suppressNextClickRef = useRef(false)
 
   // Inline modals (Create Folder, Rename Folder, Rename File, Move Files)
   const [createFolderModal, setCreateFolderModal] = useState<{
@@ -249,7 +263,8 @@ export default function StorageDriveView({
   }, [viewLayout])
 
   useEffect(() => {
-    setSelectedIds(new Set())
+    setSelectedKeys(new Set())
+    lastAnchorKeyRef.current = null
     setOpenMenu(null)
   }, [activeView, selectedFolderId])
 
@@ -378,24 +393,204 @@ export default function StorageDriveView({
     return sorted
   }, [files, activeView, selectedFolderId, searchQuery, sortField, sortDir])
 
-  const allVisibleSelected =
-    visibleFiles.length > 0 && visibleFiles.every((f) => selectedIds.has(f.id))
+  const orderedSelectKeys = useMemo(
+    () => [
+      ...childFoldersHere.map((f) => `folder:${f.id}`),
+      ...visibleFiles.map((f) => `file:${f.id}`),
+    ],
+    [childFoldersHere, visibleFiles],
+  )
 
-  function toggleSelectFile(id: string) {
-    setSelectedIds((prev) => {
+  const selectedFolderIds = useMemo(
+    () => childFoldersHere.filter((f) => selectedKeys.has(`folder:${f.id}`)).map((f) => f.id),
+    [childFoldersHere, selectedKeys],
+  )
+
+  const selectedFileIds = useMemo(
+    () => visibleFiles.filter((f) => selectedKeys.has(`file:${f.id}`)).map((f) => f.id),
+    [visibleFiles, selectedKeys],
+  )
+
+  const totalSelectedCount = selectedFolderIds.length + selectedFileIds.length
+  const allVisibleSelected =
+    orderedSelectKeys.length > 0 && orderedSelectKeys.every((k) => selectedKeys.has(k))
+
+  function clearSelection() {
+    setSelectedKeys(new Set())
+    lastAnchorKeyRef.current = null
+  }
+
+  function selectByKey(
+    key: string,
+    e?: { shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean },
+  ) {
+    if (e?.shiftKey) {
+      if (typeof window !== 'undefined') {
+        window.getSelection()?.removeAllRanges()
+      }
+      setSelectedKeys((prev) =>
+        computeRangeSelection(orderedSelectKeys, lastAnchorKeyRef.current, key, prev, true),
+      )
+      return
+    }
+    setSelectedKeys((prev) => {
       const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
       return next
     })
+    lastAnchorKeyRef.current = key
   }
 
   function toggleSelectAll() {
     if (allVisibleSelected) {
-      setSelectedIds(new Set())
+      clearSelection()
     } else {
-      setSelectedIds(new Set(visibleFiles.map((f) => f.id)))
+      setSelectedKeys(new Set(orderedSelectKeys))
     }
+  }
+
+  useEffect(() => {
+    const anyModalOpen =
+      createFolderModal.open ||
+      Boolean(renameFolderModal.folder) ||
+      Boolean(renameFileModal.file) ||
+      moveModal.ids.length > 0
+    if (anyModalOpen) return
+
+    function handleKeyDown(e: KeyboardEvent) {
+      const target = e.target as HTMLElement | null
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return
+      }
+
+      if (e.key === 'Escape' && totalSelectedCount > 0) {
+        clearSelection()
+        return
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && orderedSelectKeys.length > 0) {
+        e.preventDefault()
+        setSelectedKeys(new Set(orderedSelectKeys))
+        return
+      }
+
+      if ((e.key === 'Delete' || e.key === 'Backspace') && canUpload && totalSelectedCount > 0) {
+        e.preventDefault()
+        if (activeView === 'trash') {
+          if (selectedFileIds.length > 0) {
+            void onBatchAction(selectedFileIds, 'delete')
+            clearSelection()
+          }
+          return
+        }
+        if (selectedFolderIds.length > 0) {
+          void onBatchDeleteItems(selectedFolderIds, selectedFileIds)
+          clearSelection()
+        } else if (selectedFileIds.length > 0) {
+          void onBatchAction(selectedFileIds, 'trash')
+          clearSelection()
+        }
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [
+    activeView,
+    canUpload,
+    createFolderModal.open,
+    moveModal.ids.length,
+    onBatchAction,
+    onBatchDeleteItems,
+    orderedSelectKeys,
+    renameFileModal.file,
+    renameFolderModal.folder,
+    selectedFileIds,
+    selectedFolderIds,
+    totalSelectedCount,
+  ])
+
+  function handleSelectionMouseDown(e: ReactMouseEvent<HTMLDivElement>) {
+    if (e.button !== 0) return
+    const anyModalOpen =
+      createFolderModal.open ||
+      Boolean(renameFolderModal.folder) ||
+      Boolean(renameFileModal.file) ||
+      moveModal.ids.length > 0
+    if (anyModalOpen) return
+
+    const target = e.target as HTMLElement | null
+    if (
+      target?.closest(
+        'button, a, input, select, textarea, [role="menu"], [draggable="true"]',
+      )
+    ) {
+      return
+    }
+
+    const startX = e.clientX
+    const startY = e.clientY
+    const additive = e.ctrlKey || e.metaKey || e.shiftKey
+    const baseSelection = new Set(selectedKeys)
+    let didDrag = false
+    let rafId: number | null = null
+
+    const updateHitKeys = (rect: NormalizedRect) => {
+      const container = selectionAreaRef.current
+      if (!container) return
+      const hit = new Set<string>(additive ? baseSelection : [])
+      const nodes = container.querySelectorAll<HTMLElement>('[data-select-key]')
+      nodes.forEach((node) => {
+        const key = node.dataset.selectKey
+        if (!key) return
+        if (rectsIntersect(rect, node.getBoundingClientRect())) {
+          hit.add(key)
+        }
+      })
+      setSelectedKeys(hit)
+    }
+
+    const handleMouseMove = (moveEvent: globalThis.MouseEvent) => {
+      const dx = moveEvent.clientX - startX
+      const dy = moveEvent.clientY - startY
+      if (!didDrag && Math.hypot(dx, dy) < 6) return
+      if (!didDrag) {
+        didDrag = true
+        window.getSelection()?.removeAllRanges()
+      }
+      const rect = normalizeSelectionRect(startX, startY, moveEvent.clientX, moveEvent.clientY)
+      setMarqueeRect(rect)
+      if (rafId !== null) cancelAnimationFrame(rafId)
+      rafId = requestAnimationFrame(() => {
+        updateHitKeys(rect)
+        rafId = null
+      })
+    }
+
+    const handleMouseUp = (upEvent: globalThis.MouseEvent) => {
+      window.removeEventListener('mousemove', handleMouseMove)
+      window.removeEventListener('mouseup', handleMouseUp)
+      if (rafId !== null) cancelAnimationFrame(rafId)
+      setMarqueeRect(null)
+      if (didDrag) {
+        const finalRect = normalizeSelectionRect(startX, startY, upEvent.clientX, upEvent.clientY)
+        updateHitKeys(finalRect)
+        suppressNextClickRef.current = true
+        requestAnimationFrame(() => {
+          suppressNextClickRef.current = false
+        })
+      }
+    }
+
+    window.addEventListener('mousemove', handleMouseMove)
+    window.addEventListener('mouseup', handleMouseUp)
   }
 
   function getFolderPathLabel(folderId: string | null): string {
@@ -451,7 +646,7 @@ export default function StorageDriveView({
 
   function handleFileDragStart(e: DragEvent<HTMLElement>, file: StorageFile) {
     if (!canUpload || activeView === 'trash') return
-    const idsToMove = selectedIds.has(file.id) ? Array.from(selectedIds) : [file.id]
+    const idsToMove = selectedKeys.has(`file:${file.id}`) ? selectedFileIds : [file.id]
     e.dataTransfer.setData('application/x-storage-file-ids', JSON.stringify(idsToMove))
     e.dataTransfer.effectAllowed = 'move'
   }
@@ -530,7 +725,7 @@ export default function StorageDriveView({
     setMoveModal((s) => ({ ...s, submitting: true }))
     try {
       await onMoveFiles(moveModal.ids, moveModal.targetFolderId)
-      setSelectedIds(new Set())
+      clearSelection()
       setMoveModal({ ids: [], title: '', targetFolderId: null, submitting: false })
     } finally {
       setMoveModal((s) => ({ ...s, submitting: false }))
@@ -538,7 +733,7 @@ export default function StorageDriveView({
   }
 
   function handleBatchDownload() {
-    const picked = visibleFiles.filter((f) => selectedIds.has(f.id))
+    const picked = visibleFiles.filter((f) => selectedKeys.has(`file:${f.id}`))
     if (picked.length === 0) return
     if (picked.length === 1) {
       onDownloadFile(picked[0])
@@ -843,80 +1038,112 @@ export default function StorageDriveView({
       )}
 
       {/* Floating Multi-select Batch Toolbar */}
-      {selectedIds.size > 0 && (
+      {totalSelectedCount > 0 && (
         <div className="sticky top-2 z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/40 bg-canvas px-4 py-2.5 shadow-lg dark:bg-dark-elevated animate-slide-down">
-          <div className="flex items-center gap-2.5 text-sm font-medium text-ink dark:text-gray-100">
+          <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-ink dark:text-gray-100">
             <button
               type="button"
-              onClick={() => setSelectedIds(new Set())}
+              onClick={clearSelection}
               className="rounded-lg p-1 text-ink-muted hover:bg-canvas-card dark:hover:bg-dark"
-              title="Bỏ chọn tất cả"
+              title="Bỏ chọn tất cả (Esc)"
             >
               <X size={16} />
             </button>
-            <span>Đã chọn {selectedIds.size} tệp</span>
+            <span>
+              Đã chọn{' '}
+              {[
+                selectedFolderIds.length > 0 ? `${selectedFolderIds.length} thư mục` : null,
+                selectedFileIds.length > 0 ? `${selectedFileIds.length} tệp` : null,
+              ]
+                .filter(Boolean)
+                .join(', ')}
+            </span>
+            {!allVisibleSelected && orderedSelectKeys.length > totalSelectedCount && (
+              <button
+                type="button"
+                onClick={toggleSelectAll}
+                className="rounded-lg bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary hover:bg-primary/20"
+              >
+                Chọn tất cả ({orderedSelectKeys.length})
+              </button>
+            )}
+            <span className="hidden text-[11px] font-normal text-ink-muted lg:inline">
+              · Shift+Click chọn dải · Kéo vùng trống bôi nhiều vùng · Del xóa
+            </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             {activeView !== 'trash' ? (
               <>
-                <button
-                  type="button"
-                  disabled={Boolean(zipProgress)}
-                  onClick={() => handleBatchDownload()}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-hairline bg-canvas-soft px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-canvas-card disabled:opacity-60 dark:border-gray-700 dark:bg-dark dark:text-gray-200"
-                >
-                  {zipProgress ? (
-                    <Loader2 size={14} className="animate-spin text-primary" />
-                  ) : (
-                    <Download size={14} />
-                  )}
-                  <span>
-                    {zipProgress
-                      ? `Đang nén ZIP (${zipProgress.completed}/${zipProgress.total})...`
-                      : selectedIds.size > 1
-                        ? 'Tải xuống (.zip)'
-                        : 'Tải xuống'}
-                  </span>
-                </button>
+                {selectedFileIds.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={Boolean(zipProgress)}
+                    onClick={() => handleBatchDownload()}
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-hairline bg-canvas-soft px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-canvas-card disabled:opacity-60 dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                  >
+                    {zipProgress ? (
+                      <Loader2 size={14} className="animate-spin text-primary" />
+                    ) : (
+                      <Download size={14} />
+                    )}
+                    <span>
+                      {zipProgress
+                        ? `Đang nén ZIP (${zipProgress.completed}/${zipProgress.total})...`
+                        : selectedFileIds.length > 1
+                          ? `Tải ${selectedFileIds.length} tệp (.zip)`
+                          : 'Tải xuống'}
+                    </span>
+                  </button>
+                )}
                 {canUpload && (
                   <>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setMoveModal({
-                          ids: Array.from(selectedIds),
-                          title: `Di chuyển ${selectedIds.size} tệp`,
-                          targetFolderId: selectedFolderId,
-                          submitting: false,
-                        })
-                      }
-                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-hairline bg-canvas-soft px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-canvas-card dark:border-gray-700 dark:bg-dark dark:text-gray-200"
-                    >
-                      <FolderInput size={14} />
-                      <span>Di chuyển</span>
-                    </button>
+                    {selectedFileIds.length > 0 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setMoveModal({
+                              ids: selectedFileIds,
+                              title: `Di chuyển ${selectedFileIds.length} tệp`,
+                              targetFolderId: selectedFolderId,
+                              submitting: false,
+                            })
+                          }
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-hairline bg-canvas-soft px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-canvas-card dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                        >
+                          <FolderInput size={14} />
+                          <span>Di chuyển</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void onBatchAction(selectedFileIds, 'star')
+                            clearSelection()
+                          }}
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-hairline bg-canvas-soft px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-canvas-card dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                        >
+                          <Star size={14} className="text-warning" />
+                          <span>Gắn sao</span>
+                        </button>
+                      </>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
-                        void onBatchAction(Array.from(selectedIds), 'star')
-                        setSelectedIds(new Set())
-                      }}
-                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-hairline bg-canvas-soft px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-canvas-card dark:border-gray-700 dark:bg-dark dark:text-gray-200"
-                    >
-                      <Star size={14} className="text-warning" />
-                      <span>Gắn sao</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void onBatchAction(Array.from(selectedIds), 'trash')
-                        setSelectedIds(new Set())
+                        if (selectedFolderIds.length > 0) {
+                          void onBatchDeleteItems(selectedFolderIds, selectedFileIds)
+                        } else {
+                          void onBatchAction(selectedFileIds, 'trash')
+                        }
+                        clearSelection()
                       }}
                       className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-error/30 bg-error/10 px-3 py-1.5 text-xs font-medium text-error hover:bg-error/20"
                     >
                       <Trash2 size={14} />
-                      <span>Chuyển vào thùng rác</span>
+                      <span>
+                        {selectedFolderIds.length > 0 ? 'Xóa đã chọn' : 'Chuyển vào thùng rác'}
+                      </span>
                     </button>
                   </>
                 )}
@@ -927,8 +1154,8 @@ export default function StorageDriveView({
                   <button
                     type="button"
                     onClick={() => {
-                      void onBatchAction(Array.from(selectedIds), 'restore')
-                      setSelectedIds(new Set())
+                      void onBatchAction(selectedFileIds, 'restore')
+                      clearSelection()
                     }}
                     className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-accent-teal/40 bg-accent-teal/10 px-3 py-1.5 text-xs font-medium text-accent-teal hover:bg-accent-teal/20"
                   >
@@ -938,8 +1165,8 @@ export default function StorageDriveView({
                   <button
                     type="button"
                     onClick={() => {
-                      void onBatchAction(Array.from(selectedIds), 'delete')
-                      setSelectedIds(new Set())
+                      void onBatchAction(selectedFileIds, 'delete')
+                      clearSelection()
                     }}
                     className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-error/40 bg-error/10 px-3 py-1.5 text-xs font-medium text-error hover:bg-error/20"
                   >
@@ -955,12 +1182,35 @@ export default function StorageDriveView({
 
       {/* Main Content Area + Details Drawer */}
       <div className="flex min-w-0 items-start gap-4">
-        <div className="min-w-0 flex-1 space-y-4">
+        <div
+          ref={selectionAreaRef}
+          onMouseDown={handleSelectionMouseDown}
+          className={cn(
+            'min-w-0 flex-1 space-y-4',
+            marqueeRect && 'select-none',
+          )}
+        >
           {/* Subfolders Grid (in Kho của tôi when not searching) */}
           {childFoldersHere.length > 0 && (
             <section className="space-y-2">
-              <div className="px-1 text-xs font-semibold uppercase tracking-wider text-ink-muted">
-                Thư mục ({childFoldersHere.length})
+              <div className="flex items-center justify-between px-1">
+                <span className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                  Thư mục ({childFoldersHere.length})
+                </span>
+                {visibleFiles.length === 0 && (
+                  <button
+                    type="button"
+                    onClick={toggleSelectAll}
+                    className="inline-flex items-center gap-1.5 rounded-lg px-2 py-0.5 text-xs text-ink-muted hover:bg-canvas-card dark:hover:bg-dark"
+                  >
+                    {allVisibleSelected ? (
+                      <CheckSquare size={13} className="text-primary" />
+                    ) : (
+                      <Square size={13} />
+                    )}
+                    <span>Chọn tất cả ({orderedSelectKeys.length})</span>
+                  </button>
+                )}
               </div>
               <div
                 className={cn(
@@ -971,24 +1221,66 @@ export default function StorageDriveView({
                 )}
               >
                 {childFoldersHere.map((folder) => {
+                  const folderKey = `folder:${folder.id}`
+                  const isSelected = selectedKeys.has(folderKey)
                   const isDropTarget = dragTargetFolderId === folder.id
                   return (
                     <div
                       key={folder.id}
+                      data-select-key={folderKey}
                       onDragOver={(e) => handleFolderCardDragOver(e, folder.id)}
                       onDragLeave={() => setDragTargetFolderId(null)}
                       onDrop={(e) => handleFolderCardDrop(e, folder.id)}
+                      onClick={(e) => {
+                        if (suppressNextClickRef.current) return
+                        if (e.shiftKey || e.ctrlKey || e.metaKey) {
+                          e.preventDefault()
+                          selectByKey(folderKey, e)
+                        }
+                      }}
                       className={cn(
-                        'group flex items-center justify-between gap-2 border border-hairline bg-canvas-soft/85 shadow-xs transition hover:border-primary/40 hover:bg-canvas dark:border-gray-800 dark:bg-dark-elevated/85 dark:hover:bg-dark',
+                        'group flex items-center justify-between gap-1.5 border bg-canvas-soft/85 shadow-xs transition hover:border-primary/40 hover:bg-canvas dark:bg-dark-elevated/85 dark:hover:bg-dark',
                         viewLayout === 'compact'
                           ? 'rounded-xl px-2.5 py-2'
-                          : 'rounded-2xl px-3.5 py-3',
+                          : 'rounded-2xl px-3 py-3',
+                        isSelected
+                          ? 'border-primary bg-primary/5 ring-2 ring-primary/25 dark:bg-primary/10'
+                          : 'border-hairline dark:border-gray-800',
                         isDropTarget && 'ring-2 ring-primary bg-primary/10',
                       )}
                     >
                       <button
                         type="button"
-                        onClick={() => onSelectFolder(folder.id)}
+                        aria-label={`Chọn thư mục ${folder.name}`}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          selectByKey(folderKey, e)
+                        }}
+                        className={cn(
+                          'shrink-0 rounded p-0.5 text-ink-muted transition hover:text-primary',
+                          isSelected || totalSelectedCount > 0
+                            ? 'opacity-100'
+                            : 'opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100',
+                        )}
+                      >
+                        {isSelected ? (
+                          <CheckSquare size={14} className="text-primary" />
+                        ) : (
+                          <Square size={14} />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          if (suppressNextClickRef.current) return
+                          if (e.shiftKey || e.ctrlKey || e.metaKey) {
+                            e.preventDefault()
+                            e.stopPropagation()
+                            selectByKey(folderKey, e)
+                            return
+                          }
+                          onSelectFolder(folder.id)
+                        }}
                         className="flex min-w-0 flex-1 items-center gap-2 text-left"
                       >
                         <Folder
@@ -1010,7 +1302,10 @@ export default function StorageDriveView({
                             type="button"
                             title="Tải thư mục (.zip)"
                             disabled={Boolean(zipProgress)}
-                            onClick={() => onDownloadFolderZip(folder)}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              onDownloadFolderZip(folder)
+                            }}
                             className="rounded-lg p-1 text-ink-muted hover:bg-canvas-card hover:text-accent-teal disabled:opacity-40 dark:hover:bg-dark-soft"
                           >
                             <Download size={13} />
@@ -1021,13 +1316,14 @@ export default function StorageDriveView({
                             <button
                               type="button"
                               title="Đổi tên thư mục"
-                              onClick={() =>
+                              onClick={(e) => {
+                                e.stopPropagation()
                                 setRenameFolderModal({
                                   folder,
                                   name: folder.name,
                                   submitting: false,
                                 })
-                              }
+                              }}
                               className="rounded-lg p-1 text-ink-muted hover:bg-canvas-card hover:text-ink dark:hover:bg-dark-soft dark:hover:text-gray-100"
                             >
                               <Edit3 size={13} />
@@ -1035,7 +1331,10 @@ export default function StorageDriveView({
                             <button
                               type="button"
                               title="Xóa thư mục"
-                              onClick={() => void onDeleteFolder(folder)}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                void onDeleteFolder(folder)
+                              }}
                               className="rounded-lg p-1 text-ink-muted hover:bg-error/10 hover:text-error"
                             >
                               <Trash2 size={13} />
@@ -1093,18 +1392,19 @@ export default function StorageDriveView({
                     ) : (
                       <Square size={14} />
                     )}
-                    <span>Chọn tất cả ({visibleFiles.length})</span>
+                    <span>Chọn tất cả ({orderedSelectKeys.length})</span>
                   </button>
-                  <span>
+                  <span className="hidden sm:inline">
                     {canUpload && activeView !== 'trash'
-                      ? 'Mẹo: Kéo tệp thả vào thư mục để di chuyển'
-                      : ''}
+                      ? 'Mẹo: Kéo vùng trống để bôi chọn nhiều mục · Shift+Click chọn dải'
+                      : 'Shift+Click hoặc kéo vùng trống để chọn nhiều mục'}
                   </span>
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                   {visibleFiles.map((file) => {
-                    const isSelected = selectedIds.has(file.id)
+                    const fileKey = `file:${file.id}`
+                    const isSelected = selectedKeys.has(fileKey)
                     const previewKind = isPreviewableStorageFile(file)
                     const squoosh = getSquooshBadge(file)
                     const isDownloading = downloadingIds.has(file.id)
@@ -1115,12 +1415,18 @@ export default function StorageDriveView({
                     return (
                       <div
                         key={file.id}
-                        draggable={canUpload && activeView !== 'trash'}
-                        onDragStart={(e) => handleFileDragStart(e, file)}
+                        data-select-key={fileKey}
+                        onClick={(e) => {
+                          if (suppressNextClickRef.current) return
+                          if (e.shiftKey || e.ctrlKey || e.metaKey) {
+                            e.preventDefault()
+                            selectByKey(fileKey, e)
+                          }
+                        }}
                         className={cn(
                           'group relative flex flex-col overflow-visible rounded-2xl border bg-canvas p-3 transition dark:bg-dark',
                           isSelected
-                            ? 'border-primary ring-2 ring-primary/25'
+                            ? 'border-primary bg-primary/5 ring-2 ring-primary/25 dark:bg-primary/10'
                             : 'border-hairline hover:border-primary/40 dark:border-gray-800',
                         )}
                       >
@@ -1129,7 +1435,10 @@ export default function StorageDriveView({
                           <button
                             type="button"
                             aria-label="Chọn tệp"
-                            onClick={() => toggleSelectFile(file.id)}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              selectByKey(fileKey, e)
+                            }}
                             className="rounded p-1 text-ink-muted hover:text-primary"
                           >
                             {isSelected ? (
@@ -1237,9 +1546,18 @@ export default function StorageDriveView({
                         {/* Thumbnail / Preview Area */}
                         <button
                           type="button"
-                          onClick={() =>
+                          draggable={canUpload && activeView !== 'trash'}
+                          onDragStart={(e) => handleFileDragStart(e, file)}
+                          onClick={(e) => {
+                            if (suppressNextClickRef.current) return
+                            if (e.shiftKey || e.ctrlKey || e.metaKey) {
+                              e.preventDefault()
+                              e.stopPropagation()
+                              selectByKey(fileKey, e)
+                              return
+                            }
                             previewKind ? onPreviewFile(file) : setDetailsFile(file)
-                          }
+                          }}
                           className="mb-2.5 flex h-28 w-full items-center justify-center overflow-hidden rounded-xl border border-hairline/70 bg-canvas-soft dark:border-gray-800 dark:bg-dark-elevated"
                         >
                           {showImageThumb ? (
@@ -1260,7 +1578,18 @@ export default function StorageDriveView({
                         {/* Filename & Meta */}
                         <button
                           type="button"
-                          onClick={() => setDetailsFile(file)}
+                          draggable={canUpload && activeView !== 'trash'}
+                          onDragStart={(e) => handleFileDragStart(e, file)}
+                          onClick={(e) => {
+                            if (suppressNextClickRef.current) return
+                            if (e.shiftKey || e.ctrlKey || e.metaKey) {
+                              e.preventDefault()
+                              e.stopPropagation()
+                              selectByKey(fileKey, e)
+                              return
+                            }
+                            setDetailsFile(file)
+                          }}
                           className="truncate text-left text-sm font-medium text-ink transition hover:text-primary dark:text-gray-100"
                           title={file.fileName}
                         >
@@ -1331,18 +1660,19 @@ export default function StorageDriveView({
                     ) : (
                       <Square size={14} />
                     )}
-                    <span>Chọn tất cả ({visibleFiles.length})</span>
+                    <span>Chọn tất cả ({orderedSelectKeys.length})</span>
                   </button>
                   <span className="hidden sm:inline">
                     {canUpload && activeView !== 'trash'
-                      ? 'Thu gọn · Kéo tệp thả vào thư mục để di chuyển'
+                      ? 'Thu gọn · Kéo vùng trống để bôi chọn · Shift+Click chọn dải'
                       : 'Chế độ thu gọn'}
                   </span>
                 </div>
 
                 <div className="divide-y divide-hairline/60 dark:divide-gray-800/70">
                   {visibleFiles.map((file) => {
-                    const isSelected = selectedIds.has(file.id)
+                    const fileKey = `file:${file.id}`
+                    const isSelected = selectedKeys.has(fileKey)
                     const previewKind = isPreviewableStorageFile(file)
                     const squoosh = getSquooshBadge(file)
                     const isDownloading = downloadingIds.has(file.id)
@@ -1351,17 +1681,26 @@ export default function StorageDriveView({
                     return (
                       <div
                         key={file.id}
-                        draggable={canUpload && activeView !== 'trash'}
-                        onDragStart={(e) => handleFileDragStart(e, file)}
+                        data-select-key={fileKey}
+                        onClick={(e) => {
+                          if (suppressNextClickRef.current) return
+                          if (e.shiftKey || e.ctrlKey || e.metaKey) {
+                            e.preventDefault()
+                            selectByKey(fileKey, e)
+                          }
+                        }}
                         className={cn(
                           'group flex min-h-[36px] items-center gap-2 px-3 py-1.5 text-xs transition hover:bg-canvas/80 dark:hover:bg-dark/60',
-                          isSelected && 'bg-primary/5',
+                          isSelected && 'bg-primary/10',
                         )}
                       >
                         <button
                           type="button"
                           aria-label="Chọn tệp"
-                          onClick={() => toggleSelectFile(file.id)}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            selectByKey(fileKey, e)
+                          }}
                           className="shrink-0 rounded p-0.5 text-ink-muted hover:text-primary"
                         >
                           {isSelected ? (
@@ -1376,9 +1715,18 @@ export default function StorageDriveView({
                         <button
                           type="button"
                           title={file.fileName}
-                          onClick={() =>
+                          draggable={canUpload && activeView !== 'trash'}
+                          onDragStart={(e) => handleFileDragStart(e, file)}
+                          onClick={(e) => {
+                            if (suppressNextClickRef.current) return
+                            if (e.shiftKey || e.ctrlKey || e.metaKey) {
+                              e.preventDefault()
+                              e.stopPropagation()
+                              selectByKey(fileKey, e)
+                              return
+                            }
                             previewKind ? onPreviewFile(file) : setDetailsFile(file)
-                          }
+                          }}
                           className="min-w-0 flex-1 truncate text-left font-medium text-ink transition hover:text-primary dark:text-gray-100"
                         >
                           {file.fileName}
@@ -1548,7 +1896,8 @@ export default function StorageDriveView({
                   </thead>
                   <tbody className="divide-y divide-hairline/70 dark:divide-gray-800/80">
                     {visibleFiles.map((file) => {
-                      const isSelected = selectedIds.has(file.id)
+                      const fileKey = `file:${file.id}`
+                      const isSelected = selectedKeys.has(fileKey)
                       const previewKind = isPreviewableStorageFile(file)
                       const squoosh = getSquooshBadge(file)
                       const isDownloading = downloadingIds.has(file.id)
@@ -1557,18 +1906,27 @@ export default function StorageDriveView({
                       return (
                         <tr
                           key={file.id}
-                          draggable={canUpload && activeView !== 'trash'}
-                          onDragStart={(e) => handleFileDragStart(e, file)}
+                          data-select-key={fileKey}
+                          onClick={(e) => {
+                            if (suppressNextClickRef.current) return
+                            if (e.shiftKey || e.ctrlKey || e.metaKey) {
+                              e.preventDefault()
+                              selectByKey(fileKey, e)
+                            }
+                          }}
                           className={cn(
                             'transition hover:bg-canvas/70 dark:hover:bg-dark/50',
-                            isSelected && 'bg-primary/5',
+                            isSelected && 'bg-primary/10',
                           )}
                         >
                           <td className="px-3 py-2.5">
                             <button
                               type="button"
                               aria-label="Chọn tệp"
-                              onClick={() => toggleSelectFile(file.id)}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                selectByKey(fileKey, e)
+                              }}
                               className="text-ink-muted hover:text-primary"
                             >
                               {isSelected ? (
@@ -1585,9 +1943,18 @@ export default function StorageDriveView({
                                 <div className="flex items-center gap-1.5">
                                   <button
                                     type="button"
-                                    onClick={() =>
+                                    draggable={canUpload && activeView !== 'trash'}
+                                    onDragStart={(e) => handleFileDragStart(e, file)}
+                                    onClick={(e) => {
+                                      if (suppressNextClickRef.current) return
+                                      if (e.shiftKey || e.ctrlKey || e.metaKey) {
+                                        e.preventDefault()
+                                        e.stopPropagation()
+                                        selectByKey(fileKey, e)
+                                        return
+                                      }
                                       previewKind ? onPreviewFile(file) : setDetailsFile(file)
-                                    }
+                                    }}
                                     className="truncate text-left font-medium text-ink transition hover:text-primary dark:text-gray-100"
                                   >
                                     {file.fileName}
@@ -2127,6 +2494,22 @@ export default function StorageDriveView({
           </div>
         </div>
       )}
+
+      {marqueeRect &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            aria-hidden="true"
+            style={{
+              left: marqueeRect.left,
+              top: marqueeRect.top,
+              width: marqueeRect.width,
+              height: marqueeRect.height,
+            }}
+            className="pointer-events-none fixed z-50 rounded-lg border-2 border-primary bg-primary/15 shadow-sm"
+          />,
+          document.body,
+        )}
     </div>
   )
 }

@@ -13,6 +13,7 @@ import { useNoteStore } from '@/tools/notes/store/noteStore'
 import CollaboratorPicker from '@/tools/notes/components/CollaboratorPicker'
 import ShareModal from '@/tools/notes/components/ShareModal'
 import { computeFolderInsertOrder, resolveAccessRole } from '@/tools/notes/utils/noteCore'
+import { collectDescendantFolderIds } from '@/tools/storage/selectionUtils'
 import type { Folder as FolderType } from '@/tools/notes/types/folder'
 
 const links = [
@@ -80,15 +81,28 @@ export default function NotesSidebar({
   async function handleDeleteFolder(e: React.MouseEvent, folderId: string, name: string) {
     e.preventDefault()
     e.stopPropagation()
+    const descendantIds = collectDescendantFolderIds([folderId], folders)
+    const subfolderCount = Math.max(0, descendantIds.size - 1)
+    const nestedNoteCount = notes.filter(
+      (n) => !n.isDeleted && n.folderId && descendantIds.has(n.folderId) && n.userId === user?.uid,
+    ).length
+    const parts: string[] = []
+    if (subfolderCount > 0) parts.push(`${subfolderCount} thư mục con`)
+    if (nestedNoteCount > 0) parts.push(`${nestedNoteCount} ghi chú bên trong (sẽ chuyển vào Thùng rác)`)
+    const message =
+      parts.length > 0
+        ? `Thư mục "${name}" cùng ${parts.join(' và ')} sẽ bị xóa sạch.`
+        : `Bạn có chắc muốn xóa thư mục trống "${name}"?`
+
     const confirmed = await confirmDialog(
-      'Delete Folder',
-      `Are you sure you want to delete "${name}"? Notes in this folder will not be deleted.`,
-      'Delete',
+      'Xóa thư mục',
+      message,
+      'Xóa thư mục',
     )
     if (!confirmed) return
     try {
       await deleteFolder(folderId)
-      toast.success('Folder deleted!')
+      toast.success('Đã xóa thư mục và dọn sạch mục con!')
     } catch (e) {
       toast.error((e as Error).message)
     }

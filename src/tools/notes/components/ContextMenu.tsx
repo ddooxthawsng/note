@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { useUiStore } from '@/shared/store/uiStore'
 import { useAuth } from '@/shared/hooks/useAuth'
 import { useFolderStore } from '@/tools/notes/store/folderStore'
+import { useNoteStore } from '@/tools/notes/store/noteStore'
+import { collectDescendantFolderIds } from '@/tools/storage/selectionUtils'
 import { togglePin, toggleFavorite, softDeleteNote, updateNote, restoreNote, permanentDeleteNote } from '@/tools/notes/services/noteService'
 import { deleteFolder, updateFolder } from '@/tools/notes/services/folderService'
 import { canDeleteRole, canEditRole, resolveAccessRole } from '@/tools/notes/utils/noteCore'
@@ -15,6 +17,7 @@ export default function ContextMenu() {
   const setContextMenu = useUiStore((s) => s.setContextMenu)
   const setEditingNoteId = useUiStore((s) => s.setEditingNoteId)
   const folders = useFolderStore((s) => s.folders)
+  const notes = useNoteStore((s) => s.notes)
   const menuRef = useRef<HTMLDivElement>(null)
   
   const [coords, setCoords] = useState({ x: 0, y: 0 })
@@ -95,16 +98,29 @@ export default function ContextMenu() {
 
   async function handleDeleteFolder() {
     if (type !== 'folder' || !canDelete) return
+    const descendantIds = collectDescendantFolderIds([targetId], folders)
+    const subfolderCount = Math.max(0, descendantIds.size - 1)
+    const nestedNoteCount = notes.filter(
+      (n) => !n.isDeleted && n.folderId && descendantIds.has(n.folderId) && n.userId === user?.uid,
+    ).length
+    const parts: string[] = []
+    if (subfolderCount > 0) parts.push(`${subfolderCount} thư mục con`)
+    if (nestedNoteCount > 0) parts.push(`${nestedNoteCount} ghi chú bên trong (sẽ chuyển vào Thùng rác)`)
+    const message =
+      parts.length > 0
+        ? `Thư mục "${data?.name}" cùng ${parts.join(' và ')} sẽ bị xóa sạch.`
+        : `Bạn có chắc muốn xóa thư mục trống "${data?.name}"?`
+
     const confirmed = await confirmDialog(
-      'Delete Folder',
-      `Are you sure you want to delete folder "${data?.name}"? Notes in it will be preserved.`,
-      'Delete'
+      'Xóa thư mục',
+      message,
+      'Xóa thư mục'
     )
     if (!confirmed) {
       setContextMenu(null)
       return
     }
-    await handleAction(() => deleteFolder(targetId), 'Folder deleted')
+    await handleAction(() => deleteFolder(targetId), 'Đã xóa thư mục và dọn sạch mục con!')
   }
 
   return (

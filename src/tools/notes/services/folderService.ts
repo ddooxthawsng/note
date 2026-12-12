@@ -9,8 +9,9 @@ import {
   setSnapshot,
 } from '@/shared/lib/localCache'
 import { normalizeEmail, normalizeSharePayload, sortFoldersList } from '@/tools/notes/utils/noteCore'
+import { collectDescendantFolderIds } from '@/tools/storage/selectionUtils'
 import type { Folder } from '@/tools/notes/types/folder'
-import type { SharePermission } from '@/tools/notes/types/note'
+import type { Note, SharePermission } from '@/tools/notes/types/note'
 
 const POLL_INTERVAL_MS = 600_000
 const VISIBILITY_COOLDOWN_MS = 120_000
@@ -228,11 +229,39 @@ export async function deleteFolder(folderId: string): Promise<void> {
   if (activeUserId) {
     const cacheKey = foldersCacheKey(activeUserId)
     const list = (await getSnapshot<Folder[]>(cacheKey)) ?? []
+    const deletedIds = collectDescendantFolderIds([folderId], list)
+    if (deletedIds.size === 0) deletedIds.add(folderId)
+
     await setSnapshot(
       cacheKey,
-      list.filter((f) => f.id !== folderId),
+      list.filter((f) => !deletedIds.has(f.id)),
     )
+
+    const notesKey = `notes:${activeUserId}`
+    const trashKey = `trash:${activeUserId}`
+    const [notesList, trashList] = await Promise.all([
+      getSnapshot<Note[]>(notesKey),
+      getSnapshot<Note[]>(trashKey),
+    ])
+    const now = Date.now()
+    if (notesList) {
+      const movedToTrash = notesList
+        .filter((n) => n.userId === activeUserId && n.folderId && deletedIds.has(n.folderId))
+        .map((n) => ({ ...n, folderId: null, isDeleted: true, deletedAt: now, updatedAt: now }))
+      const movedIds = new Set(movedToTrash.map((n) => n.id))
+      await setSnapshot(
+        notesKey,
+        notesList.filter((n) => !movedIds.has(n.id)),
+      )
+      if (trashList || movedToTrash.length > 0) {
+        const existingTrash = (trashList ?? []).filter((n) => !movedIds.has(n.id))
+        await setSnapshot(trashKey, [...movedToTrash, ...existingTrash])
+      }
+    }
+
     notifyDataChanged('folders')
+    notifyDataChanged('notes')
+    notifyDataChanged('trash')
   }
 
   const path = `/api/folders/${encodeURIComponent(folderId)}`
@@ -244,6 +273,8 @@ export async function deleteFolder(folderId: string): Promise<void> {
   try {
     await apiRequest(path, { method: 'DELETE' })
     notifyDataChanged('folders')
+    notifyDataChanged('notes')
+    notifyDataChanged('trash')
   } catch (err) {
     if (isOfflineLikeError(err)) {
       await enqueueOp({ channel: 'folders', method: 'DELETE', path })

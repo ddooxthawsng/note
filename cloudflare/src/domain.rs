@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
@@ -25,6 +25,48 @@ pub fn compute_quota_status(used_percent: f64) -> &'static str {
     } else {
         "ok"
     }
+}
+
+/// Collect `root_ids` and all descendant folder IDs via cycle-safe BFS.
+pub fn collect_descendant_folder_ids(
+    root_ids: &[String],
+    all_folders: &[(String, Option<String>)],
+) -> Vec<String> {
+    let mut existing: HashSet<&str> = HashSet::with_capacity(all_folders.len());
+    let mut children_by_parent: HashMap<&str, Vec<&str>> = HashMap::new();
+    for (id, parent_id) in all_folders {
+        existing.insert(id.as_str());
+        if let Some(pid) = parent_id.as_deref() {
+            children_by_parent
+                .entry(pid)
+                .or_default()
+                .push(id.as_str());
+        }
+    }
+
+    let mut visited: HashSet<String> = HashSet::new();
+    let mut queue: VecDeque<String> = VecDeque::new();
+    let mut out: Vec<String> = Vec::new();
+
+    for root in root_ids {
+        let trimmed = root.trim();
+        if !trimmed.is_empty() && existing.contains(trimmed) && visited.insert(trimmed.to_string()) {
+            queue.push_back(trimmed.to_string());
+        }
+    }
+
+    while let Some(cur) = queue.pop_front() {
+        if let Some(children) = children_by_parent.get(cur.as_str()) {
+            for &child in children {
+                if visited.insert(child.to_string()) {
+                    queue.push_back(child.to_string());
+                }
+            }
+        }
+        out.push(cur);
+    }
+
+    out
 }
 
 pub fn generate_id() -> String {
@@ -1375,5 +1417,39 @@ mod tests {
                 .status(),
             403
         );
+    }
+
+    #[test]
+    fn collect_descendant_folder_ids_handles_nesting_cycles_and_overlapping_roots() {
+        let folders = vec![
+            ("root-a".to_string(), None),
+            ("child-1".to_string(), Some("root-a".to_string())),
+            ("child-2".to_string(), Some("root-a".to_string())),
+            ("grand-1".to_string(), Some("child-1".to_string())),
+            ("sibling".to_string(), None),
+            ("sibling-child".to_string(), Some("sibling".to_string())),
+            // Cycle: cyc-a <-> cyc-b
+            ("cyc-a".to_string(), Some("cyc-b".to_string())),
+            ("cyc-b".to_string(), Some("cyc-a".to_string())),
+        ];
+
+        // 3-level nested tree, disjoint sibling excluded
+        let collected = collect_descendant_folder_ids(&["root-a".to_string()], &folders);
+        assert_eq!(collected, vec!["root-a", "child-1", "child-2", "grand-1"]);
+
+        // Overlapping roots [root-a, child-1, missing] deduplicate cleanly
+        let batch = collect_descendant_folder_ids(
+            &[
+                "root-a".to_string(),
+                "child-1".to_string(),
+                "missing".to_string(),
+            ],
+            &folders,
+        );
+        assert_eq!(batch, vec!["root-a", "child-1", "child-2", "grand-1"]);
+
+        // Cycle safety
+        let cyc = collect_descendant_folder_ids(&["cyc-a".to_string()], &folders);
+        assert_eq!(cyc, vec!["cyc-a", "cyc-b"]);
     }
 }

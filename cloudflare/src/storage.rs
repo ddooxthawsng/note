@@ -817,6 +817,22 @@ struct RoomMemberCheckRow {
 }
 
 #[derive(Deserialize)]
+struct FolderParentRow {
+    id: String,
+    #[serde(default)]
+    parent_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BatchDeleteFoldersBody {
+    #[serde(default)]
+    ids: Vec<String>,
+    #[serde(default)]
+    permanent: bool,
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct BatchFilesBody {
     #[serde(default)]
@@ -833,6 +849,123 @@ struct MergeMachineBody {
     machine_id: String,
     #[serde(default)]
     target_folder_id: Option<String>,
+}
+
+async fn delete_storage_folders_recursive(
+    env: &Env,
+    db: &D1Database,
+    has_r2: bool,
+    owner_uid: &str,
+    quota_user: &AuthUser,
+    root_ids: &[String],
+    permanent: bool,
+) -> Result<(Vec<String>, usize, StorageQuotaDto), AppError> {
+    let all_rows = db
+        .prepare("SELECT id, parent_id FROM storage_folders WHERE user_id = ?")
+        .bind(&[d1_str(owner_uid)])?
+        .all()
+        .await?
+        .results::<FolderParentRow>()?;
+
+    let pairs: Vec<(String, Option<String>)> = all_rows
+        .into_iter()
+        .map(|r| (r.id, r.parent_id))
+        .collect();
+    let target_folder_ids = crate::domain::collect_descendant_folder_ids(root_ids, &pairs);
+
+    if target_folder_ids.is_empty() {
+        let quota = compute_storage_quota(env, db, has_r2, quota_user).await?;
+        return Ok((Vec::new(), 0, quota));
+    }
+
+    let now = now_ms();
+    let mut affected_files: usize = 0;
+
+    for chunk in target_folder_ids.chunks(80) {
+        let ph = vec!["?"; chunk.len()].join(",");
+        let mut folder_binds = Vec::with_capacity(1 + chunk.len());
+        folder_binds.push(d1_str(owner_uid));
+        for fid in chunk {
+            folder_binds.push(d1_str(fid));
+        }
+
+        if permanent {
+            let file_rows = db
+                .prepare(format!(
+                    "SELECT id, user_id, file_key FROM storage_files WHERE user_id = ? AND folder_id IN ({ph})"
+                ))
+                .bind(&folder_binds)?
+                .all()
+                .await?
+                .results::<StorageFileKeyOwnerRow>()?;
+
+            affected_files += file_rows.len();
+            for row in &file_rows {
+                delete_blob_object(env, db, &row.file_key).await?;
+            }
+            for file_chunk in file_rows.chunks(80) {
+                let fph = vec!["?"; file_chunk.len()].join(",");
+                let mut fbinds = Vec::with_capacity(1 + file_chunk.len());
+                fbinds.push(d1_str(owner_uid));
+                for r in file_chunk {
+                    fbinds.push(d1_str(&r.id));
+                }
+                db.prepare(format!(
+                    "DELETE FROM storage_files WHERE user_id = ? AND id IN ({fph})"
+                ))
+                .bind(&fbinds)?
+                .run()
+                .await?;
+            }
+        } else {
+            let active_rows = db
+                .prepare(format!(
+                    "SELECT id, user_id, file_key FROM storage_files WHERE user_id = ? AND is_deleted = 0 AND folder_id IN ({ph})"
+                ))
+                .bind(&folder_binds)?
+                .all()
+                .await?
+                .results::<StorageFileKeyOwnerRow>()?;
+            affected_files += active_rows.len();
+
+            let mut trash_binds = Vec::with_capacity(3 + chunk.len());
+            trash_binds.push(d1_i64(now));
+            trash_binds.push(d1_i64(now));
+            trash_binds.push(d1_str(owner_uid));
+            for fid in chunk {
+                trash_binds.push(d1_str(fid));
+            }
+            let mut clear_binds = Vec::with_capacity(2 + chunk.len());
+            clear_binds.push(d1_i64(now));
+            clear_binds.push(d1_str(owner_uid));
+            for fid in chunk {
+                clear_binds.push(d1_str(fid));
+            }
+
+            db.batch(vec![
+                db.prepare(format!(
+                    "UPDATE storage_files SET is_deleted = 1, deleted_at = ?, folder_id = NULL, updated_at = ? WHERE user_id = ? AND is_deleted = 0 AND folder_id IN ({ph})"
+                ))
+                .bind(&trash_binds)?,
+                db.prepare(format!(
+                    "UPDATE storage_files SET folder_id = NULL, updated_at = ? WHERE user_id = ? AND is_deleted = 1 AND folder_id IN ({ph})"
+                ))
+                .bind(&clear_binds)?,
+            ])
+            .await?;
+        }
+
+        db.prepare(format!(
+            "DELETE FROM storage_folders WHERE user_id = ? AND id IN ({ph})"
+        ))
+        .bind(&folder_binds)?
+        .run()
+        .await?;
+    }
+
+    invalidate_quota_cache_db(db, None).await;
+    let quota = compute_storage_quota(env, db, has_r2, quota_user).await?;
+    Ok((target_folder_ids, affected_files, quota))
 }
 
 pub async fn handle_storage_routes(
@@ -1269,6 +1402,47 @@ pub async fn handle_storage_routes(
         )?));
     }
 
+    if pathname == "/api/storage/folders/batch-delete" && method == Method::Post {
+        let user = authenticate(req, env, false, true, false).await?;
+        require_feature_permission(&user, FeaturePermission::StorageUpload)?;
+        check_windows_sync(req, &user)?;
+
+        let body: BatchDeleteFoldersBody = read_json_body(req).await?;
+        let mut seen = HashSet::new();
+        let ids: Vec<String> = body
+            .ids
+            .into_iter()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty() && seen.insert(s.clone()))
+            .take(200)
+            .collect();
+        if ids.is_empty() {
+            return Err(AppError::BadRequest("ids array is required".to_string()));
+        }
+
+        let (deleted_folder_ids, affected_files, quota) = delete_storage_folders_recursive(
+            env,
+            &db,
+            has_r2,
+            &user.uid,
+            &user,
+            &ids,
+            body.permanent,
+        )
+        .await?;
+
+        return Ok(Some(json_response(
+            &serde_json::json!({
+                "ok": true,
+                "deletedFolderIds": deleted_folder_ids,
+                "deletedFolderCount": deleted_folder_ids.len(),
+                "affectedFiles": affected_files,
+                "quota": quota,
+            }),
+            200,
+        )?));
+    }
+
     if let Some(raw_id) = pathname.strip_prefix("/api/storage/folders/") {
         if !raw_id.is_empty() && !raw_id.contains('/') {
             let folder_id = decode_uri_component(raw_id);
@@ -1333,23 +1507,36 @@ pub async fn handle_storage_routes(
             }
 
             if method == Method::Delete {
-                let now = now_ms();
-                db.batch(vec![
-                    db.prepare("UPDATE storage_files SET folder_id = NULL, updated_at = ? WHERE folder_id = ? AND user_id = ?")
-                        .bind(&[d1_i64(now), d1_str(&folder_id), d1_str(&existing.user_id)])?,
-                    db.prepare("UPDATE storage_folders SET parent_id = ?, updated_at = ? WHERE parent_id = ? AND user_id = ?")
-                        .bind(&[
-                            d1_opt_str(existing.parent_id.as_deref()),
-                            d1_i64(now),
-                            d1_str(&folder_id),
-                            d1_str(&existing.user_id),
-                        ])?,
-                    db.prepare("DELETE FROM storage_folders WHERE id = ?")
-                        .bind(&[d1_str(&folder_id)])?,
-                ])
+                let permanent = req
+                    .url()
+                    .ok()
+                    .and_then(|u| {
+                        u.query_pairs()
+                            .find(|(k, _)| k == "permanent")
+                            .map(|(_, v)| v == "1" || v.eq_ignore_ascii_case("true"))
+                    })
+                    .unwrap_or(false);
+
+                let (deleted_folder_ids, affected_files, quota) = delete_storage_folders_recursive(
+                    env,
+                    &db,
+                    has_r2,
+                    &existing.user_id,
+                    &user,
+                    std::slice::from_ref(&folder_id),
+                    permanent,
+                )
                 .await?;
+
                 return Ok(Some(json_response(
-                    &serde_json::json!({ "ok": true, "id": folder_id }),
+                    &serde_json::json!({
+                        "ok": true,
+                        "id": folder_id,
+                        "deletedFolderIds": deleted_folder_ids,
+                        "deletedFolderCount": deleted_folder_ids.len(),
+                        "affectedFiles": affected_files,
+                        "quota": quota,
+                    }),
                     200,
                 )?));
             }

@@ -1,3 +1,4 @@
+use serde::Deserialize;
 use serde_json::{Map, Value};
 use worker::{D1PreparedStatement, Env, Method, Request, Response};
 
@@ -12,6 +13,13 @@ use crate::http::{
     d1_i64, d1_opt_f64, d1_opt_str, d1_str, decode_uri_component, json_response, now_ms,
     read_json_body,
 };
+
+#[derive(Deserialize)]
+struct FolderParentRow {
+    id: String,
+    #[serde(default)]
+    parent_id: Option<String>,
+}
 
 pub const FOLDERS_ACCESSIBLE_SQL: &str = "SELECT * FROM (
     SELECT * FROM folders WHERE user_id = ?
@@ -331,12 +339,68 @@ pub async fn handle_folders_routes(
                 ));
             }
 
-            db.prepare("DELETE FROM folders WHERE id = ?")
-                .bind(&[d1_str(&folder_id)])?
-                .run()
+            let all_rows = db
+                .prepare("SELECT id, parent_id FROM folders WHERE user_id = ?")
+                .bind(&[d1_str(&user.uid)])?
+                .all()
+                .await?
+                .results::<FolderParentRow>()?;
+            let pairs: Vec<(String, Option<String>)> = all_rows
+                .into_iter()
+                .map(|r| (r.id, r.parent_id))
+                .collect();
+            let target_folder_ids = crate::domain::collect_descendant_folder_ids(
+                std::slice::from_ref(&folder_id),
+                &pairs,
+            );
+
+            let now = now_ms();
+            for chunk in target_folder_ids.chunks(80) {
+                let ph = vec!["?"; chunk.len()].join(",");
+                let mut trash_binds = Vec::with_capacity(3 + chunk.len());
+                trash_binds.push(d1_i64(now));
+                trash_binds.push(d1_i64(now));
+                trash_binds.push(d1_str(&user.uid));
+                for fid in chunk {
+                    trash_binds.push(d1_str(fid));
+                }
+
+                let mut clear_binds = Vec::with_capacity(2 + chunk.len());
+                clear_binds.push(d1_i64(now));
+                clear_binds.push(d1_str(&user.uid));
+                for fid in chunk {
+                    clear_binds.push(d1_str(fid));
+                }
+
+                let mut del_binds = Vec::with_capacity(1 + chunk.len());
+                del_binds.push(d1_str(&user.uid));
+                for fid in chunk {
+                    del_binds.push(d1_str(fid));
+                }
+
+                db.batch(vec![
+                    db.prepare(format!(
+                        "UPDATE notes SET is_deleted = 1, deleted_at = ?, folder_id = NULL, updated_at = ? WHERE user_id = ? AND is_deleted = 0 AND folder_id IN ({ph})"
+                    ))
+                    .bind(&trash_binds)?,
+                    db.prepare(format!(
+                        "UPDATE notes SET folder_id = NULL, updated_at = ? WHERE user_id = ? AND is_deleted = 1 AND folder_id IN ({ph})"
+                    ))
+                    .bind(&clear_binds)?,
+                    db.prepare(format!(
+                        "DELETE FROM folders WHERE user_id = ? AND id IN ({ph})"
+                    ))
+                    .bind(&del_binds)?,
+                ])
                 .await?;
+            }
+
             return Ok(Some(json_response(
-                &serde_json::json!({ "ok": true, "id": folder_id }),
+                &serde_json::json!({
+                    "ok": true,
+                    "id": folder_id,
+                    "deletedFolderIds": target_folder_ids,
+                }),
                 200,
             )?));
         }
