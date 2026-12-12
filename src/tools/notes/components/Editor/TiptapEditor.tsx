@@ -1,8 +1,11 @@
-import { useEditor, EditorContent } from '@tiptap/react'
+import { useEditor, EditorContent, type Editor } from '@tiptap/react'
 import { Mark, Node, mergeAttributes } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import Placeholder from '@tiptap/extension-placeholder'
-import { useEffect, useRef, useState } from 'react'
+import Collaboration from '@tiptap/extension-collaboration'
+import CollaborationCursor from '@tiptap/extension-collaboration-cursor'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type * as Y from 'yjs'
 import {
   Bold,
   Italic,
@@ -38,6 +41,7 @@ import { useUiStore } from '@/shared/store/uiStore'
 import { askAiCustomNote, askGeminiToFormat, askGeminiToSummarize } from '@/shared/utils/ai'
 import { CopyBlockNode, TelegramMediaNode } from '@/tools/notes/components/Editor/EditorNodes'
 import type { NoteAttachment } from '@/tools/notes/types/note'
+import type { YjsNoteProvider } from '@/tools/notes/services/yjsNoteProvider'
 
 const highlightColors = ['red', 'amber', 'teal', 'blue', 'purple'] as const
 
@@ -108,19 +112,12 @@ export function toChecklistHtml(lines: string[]) {
     .join('')
 }
 
-const EDITOR_EXTENSIONS = [
-  StarterKit,
-  HighlightMark,
-  ChecklistItem,
-  TelegramMediaNode,
-  CopyBlockNode,
-  Placeholder.configure({ placeholder: 'Start writing…' }),
-]
-
 interface Props {
-  content: string
-  contentVersion?: number
-  onDocChange: () => void
+  ydoc: Y.Doc
+  provider: YjsNoteProvider
+  collabUser: { name: string; color: string }
+  onContentStatsChange?: () => void
+  onEditorReady?: (editor: Editor | null) => void
   getHtmlRef?: React.MutableRefObject<(() => string) | null>
   editable?: boolean
   onUploadFiles?: (files: File[]) => Promise<NoteAttachment[] | void> | void
@@ -184,9 +181,11 @@ function extractClipboardFiles(clipboardData: DataTransfer | null): File[] {
 }
 
 export default function TiptapEditor({
-  content,
-  contentVersion = 0,
-  onDocChange,
+  ydoc,
+  provider,
+  collabUser,
+  onContentStatsChange,
+  onEditorReady,
   getHtmlRef,
   editable = true,
   onUploadFiles,
@@ -201,10 +200,25 @@ export default function TiptapEditor({
   const fileInput = useRef<HTMLInputElement>(null)
   const uploadFiles = useRef(onUploadFiles)
   uploadFiles.current = onUploadFiles
-  const onDocChangeRef = useRef(onDocChange)
-  onDocChangeRef.current = onDocChange
+  const onStatsChangeRef = useRef(onContentStatsChange)
+  onStatsChangeRef.current = onContentStatsChange
   const editableRef = useRef(editable)
   editableRef.current = editable
+  const initialUserRef = useRef(collabUser)
+
+  const extensions = useMemo(
+    () => [
+      StarterKit.configure({ history: false }),
+      HighlightMark,
+      ChecklistItem,
+      TelegramMediaNode,
+      CopyBlockNode,
+      Placeholder.configure({ placeholder: 'Start writing…' }),
+      Collaboration.configure({ document: ydoc, field: 'default' }),
+      CollaborationCursor.configure({ provider, user: initialUserRef.current }),
+    ],
+    [ydoc, provider],
+  )
 
   interface HistoryItem {
     id: string
@@ -225,12 +239,11 @@ export default function TiptapEditor({
   const [editorMenuCoords, setEditorMenuCoords] = useState<{ x: number; y: number } | null>(null)
 
   const editor = useEditor({
-    extensions: EDITOR_EXTENSIONS,
-    content,
+    extensions,
     editable,
     onUpdate: ({ transaction }) => {
       if (!transaction.docChanged) return
-      onDocChangeRef.current()
+      onStatsChangeRef.current?.()
     },
     editorProps: {
       attributes: {
@@ -276,12 +289,24 @@ export default function TiptapEditor({
   }
 
   useEffect(() => {
+    onEditorReady?.(editor && !editor.isDestroyed ? editor : null)
+    return () => {
+      onEditorReady?.(null)
+    }
+  }, [editor, onEditorReady])
+
+  useEffect(() => {
     if (!getHtmlRef) return
     getHtmlRef.current = editor && !editor.isDestroyed ? () => editor.getHTML() : null
     return () => {
       getHtmlRef.current = null
     }
   }, [editor, getHtmlRef])
+
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return
+    editor.commands.updateUser(collabUser)
+  }, [editor, collabUser])
 
   // Sync editable state dynamically without emitting a synthetic update event
   useEffect(() => {
@@ -294,15 +319,6 @@ export default function TiptapEditor({
       setEditorMenuCoords(null)
     }
   }, [editor, editable])
-
-  // Sync external content changes (e.g. history restore, checklist convert, remote collab)
-  useEffect(() => {
-    if (!editor || contentVersion === 0) return
-    if (content !== editor.getHTML()) {
-      editor.commands.setContent(content, false)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [content, contentVersion, editor])
 
   // Auto-focus find input when search bar opens
   useEffect(() => {

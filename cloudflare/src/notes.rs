@@ -2,13 +2,14 @@ use std::collections::HashSet;
 
 use serde::Deserialize;
 use serde_json::{Map, Value};
-use worker::{D1PreparedStatement, Env, Method, Request, Response};
+use worker::{D1PreparedStatement, Env, Headers, Method, Request, RequestInit, Response};
 
 use crate::auth::{authenticate, try_authenticate};
 use crate::domain::{
     count_words, generate_id, js_truthy, map_note_row, normalize_email, normalize_share_payload,
-    require_feature_permission, resolve_access_role, safe_json_parse, validate_note_update_acl,
-    AccessRole, FeaturePermission, NoteDto, NoteHistoryEntry, NoteRow,
+    require_feature_permission, resolve_access_role, safe_json_parse,
+    should_skip_stale_collab_snapshot, validate_note_update_acl, AccessRole, FeaturePermission,
+    NoteDto, NoteHistoryEntry, NoteRow,
 };
 use crate::error::AppError;
 use crate::http::{
@@ -22,8 +23,27 @@ pub const NOTE_LIST_COLUMNS: &str = "
   id, user_id, title, content, folder_id, tags_json, is_pinned, is_favorite,
   type, word_count, color, is_deleted, is_shared, shared_with_json,
   shared_permissions_json, last_edited_by, sort_order, '[]' AS history_json,
-  attachments_json, created_at, updated_at, deleted_at
+  attachments_json, COALESCE(collab_seq, 0) AS collab_seq, created_at, updated_at, deleted_at
 ";
+
+async fn notify_note_room(env: &Env, note_id: &str, path: &str, payload: &Value) {
+    let Ok(ns) = env.durable_object("NOTE_ROOM") else {
+        return;
+    };
+    let Ok(stub) = ns.get_by_name(note_id) else {
+        return;
+    };
+    let headers = Headers::new();
+    let _ = headers.set("Content-Type", "application/json");
+    let mut init = RequestInit::new();
+    init.with_method(Method::Post);
+    init.with_headers(headers);
+    init.with_body(Some(payload.to_string().into()));
+    let url = format!("https://do{path}");
+    if let Ok(req) = Request::new_with_init(&url, &init) {
+        let _ = stub.fetch_with_request(req).await;
+    }
+}
 
 pub fn notes_accessible_sql(limit: Option<usize>) -> String {
     let limit_clause = limit.map(|n| format!(" LIMIT {n}")).unwrap_or_default();
@@ -264,6 +284,7 @@ pub async fn handle_notes_routes(
             order: Some(order),
             history,
             attachments,
+            collab_seq: 0,
         };
         return Ok(Some(json_response(
             &serde_json::json!({ "note": created_note }),
@@ -364,6 +385,86 @@ pub async fn handle_notes_routes(
     }
 
     if let Some(raw_id) = pathname.strip_prefix("/api/notes/") {
+        if let Some(raw_note_id) = raw_id.strip_suffix("/ws") {
+            if !raw_note_id.is_empty() && !raw_note_id.contains('/') && method == Method::Get {
+                let note_id = decode_uri_component(raw_note_id);
+                let user = authenticate(req, env, true, true, false).await?;
+                require_feature_permission(&user, FeaturePermission::Notes)?;
+
+                let db = env.d1("DB")?;
+                let row = db
+                    .prepare("SELECT * FROM notes WHERE id = ?")
+                    .bind(&[d1_str(&note_id)])?
+                    .first::<NoteRow>(None)
+                    .await?
+                    .ok_or_else(|| AppError::NotFound("Note not found".to_string()))?;
+                let note = map_note_row(row);
+                if note.is_deleted {
+                    return Err(AppError::NotFound("Note has been deleted".to_string()));
+                }
+
+                let role = resolve_access_role(
+                    &note.user_id,
+                    &note.shared_with,
+                    &note.shared_permissions,
+                    Some(&user.uid),
+                    Some(&user.email),
+                );
+                let role_str = match role {
+                    AccessRole::Owner => "owner",
+                    AccessRole::Edit => "edit",
+                    AccessRole::View => "view",
+                    AccessRole::None => {
+                        if user.role == "admin" {
+                            "view"
+                        } else {
+                            return Err(AppError::Forbidden(
+                                "Forbidden: insufficient permissions for this note".to_string(),
+                            ));
+                        }
+                    }
+                };
+
+                let is_ws = req
+                    .headers()
+                    .get("Upgrade")?
+                    .map(|v| v.eq_ignore_ascii_case("websocket"))
+                    .unwrap_or(false);
+                if !is_ws {
+                    return Err(AppError::UpgradeRequired(
+                        "Expected WebSocket Upgrade header".to_string(),
+                    ));
+                }
+
+                let ns = env.durable_object("NOTE_ROOM")?;
+                let stub = ns.get_by_name(&note_id)?;
+                let headers: Headers = req.headers().clone();
+                headers.set("X-User-Id", &user.uid)?;
+                let user_name = user
+                    .display_name
+                    .clone()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| {
+                        user.email
+                            .split('@')
+                            .next()
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or("User")
+                            .to_string()
+                    });
+                headers.set("X-User-Name", &user_name)?;
+                headers.set("X-User-Email", &user.email)?;
+                headers.set("X-Note-Role", role_str)?;
+
+                let mut init = RequestInit::new();
+                init.with_method(Method::Get);
+                init.with_headers(headers);
+                let do_req = Request::new_with_init("https://do/ws", &init)?;
+                let resp = stub.fetch_with_request(do_req).await?;
+                return Ok(Some(resp));
+            }
+        }
+
         if raw_id.is_empty() || raw_id.contains('/') {
             return Ok(None);
         }
@@ -424,20 +525,41 @@ pub async fn handle_notes_routes(
             let role = validate_note_update_acl(&existing, &body, &user.uid, &user.email)
                 .map_err(AppError::Forbidden)?;
 
-            let next_title = body
-                .get("title")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string())
-                .unwrap_or_else(|| existing.title.clone());
-            let body_content_str = body.get("content").and_then(|v| v.as_str());
+            let incoming_collab_seq = body.get("collabSeq").and_then(|v| v.as_i64());
+            let skip_stale_content =
+                should_skip_stale_collab_snapshot(existing.collab_seq, incoming_collab_seq);
+            let next_collab_seq = if skip_stale_content {
+                existing.collab_seq
+            } else {
+                existing
+                    .collab_seq
+                    .max(incoming_collab_seq.unwrap_or(existing.collab_seq))
+            };
+
+            let next_title = if skip_stale_content {
+                existing.title.clone()
+            } else {
+                body.get("title")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+                    .unwrap_or_else(|| existing.title.clone())
+            };
+            let body_content_str = if skip_stale_content {
+                None
+            } else {
+                body.get("content").and_then(|v| v.as_str())
+            };
             let next_content = body_content_str
                 .map(|s| s.to_string())
                 .unwrap_or_else(|| existing.content.clone());
-            let next_type = body
-                .get("type")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string())
-                .unwrap_or_else(|| existing.note_type.clone());
+            let next_type = if skip_stale_content {
+                existing.note_type.clone()
+            } else {
+                body.get("type")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+                    .unwrap_or_else(|| existing.note_type.clone())
+            };
             let next_folder_id = if let Some(v) = body.get("folderId") {
                 v.as_str().map(|s| s.to_string())
             } else {
@@ -460,7 +582,9 @@ pub async fn handle_notes_routes(
                 .get("isFavorite")
                 .map(js_truthy)
                 .unwrap_or(existing.is_favorite);
-            let next_word_count = if let Some(c) = body_content_str {
+            let next_word_count = if skip_stale_content {
+                existing.word_count
+            } else if let Some(c) = body_content_str {
                 count_words(c)
             } else if let Some(wc) = body.get("wordCount").and_then(|v| v.as_i64()) {
                 wc
@@ -520,9 +644,10 @@ pub async fn handle_notes_routes(
                 )
             };
 
-            let history_changed = (body.contains_key("title") && next_title != existing.title)
-                || (body.contains_key("content") && next_content != existing.content)
-                || (body.contains_key("type") && next_type != existing.note_type);
+            let history_changed = !skip_stale_content
+                && ((body.contains_key("title") && next_title != existing.title)
+                    || (body.contains_key("content") && next_content != existing.content)
+                    || (body.contains_key("type") && next_type != existing.note_type));
 
             let mut next_history = existing.history.clone();
             if history_changed {
@@ -560,7 +685,8 @@ pub async fn handle_notes_routes(
                     title = ?, content = ?, folder_id = ?, tags_json = ?, is_pinned = ?, is_favorite = ?,
                     type = ?, word_count = ?, color = ?, is_deleted = ?, is_shared = ?,
                     shared_with_json = ?, shared_permissions_json = ?, last_edited_by = ?,
-                    sort_order = ?, history_json = ?, attachments_json = ?, updated_at = ?, deleted_at = ?
+                    sort_order = ?, history_json = ?, attachments_json = ?, collab_seq = ?,
+                    updated_at = ?, deleted_at = ?
                  WHERE id = ?",
             )
             .bind(&[
@@ -581,12 +707,58 @@ pub async fn handle_notes_routes(
                 d1_opt_f64(next_order),
                 d1_str(&hist_json),
                 d1_str(&att_json),
+                d1_i64(next_collab_seq),
                 d1_i64(now),
                 d1_opt_i64(next_deleted_at),
                 d1_str(&note_id),
             ])?
             .run()
             .await?;
+
+            if next_is_deleted && !existing.is_deleted {
+                notify_note_room(
+                    env,
+                    &note_id,
+                    "/broadcast-control",
+                    &serde_json::json!({ "type": "note_deleted" }),
+                )
+                .await;
+            } else {
+                let acl_changed = next_shared_with != existing.shared_with
+                    || next_shared_permissions != existing.shared_permissions;
+                if acl_changed {
+                    notify_note_room(
+                        env,
+                        &note_id,
+                        "/sync-acl",
+                        &serde_json::json!({
+                            "ownerId": existing.user_id,
+                            "sharedWith": next_shared_with,
+                            "sharedPermissions": next_shared_permissions,
+                        }),
+                    )
+                    .await;
+                }
+                let meta_changed = next_folder_id != existing.folder_id
+                    || next_is_shared != existing.is_shared
+                    || next_attachments != existing.attachments;
+                if meta_changed {
+                    notify_note_room(
+                        env,
+                        &note_id,
+                        "/broadcast-control",
+                        &serde_json::json!({
+                            "type": "meta_updated",
+                            "patch": {
+                                "folderId": next_folder_id,
+                                "isShared": next_is_shared,
+                                "attachments": next_attachments,
+                            }
+                        }),
+                    )
+                    .await;
+                }
+            }
 
             let updated = db
                 .prepare("SELECT * FROM notes WHERE id = ?")
@@ -697,6 +869,13 @@ pub async fn handle_notes_routes(
             }
 
             db.batch(stmts).await?;
+            notify_note_room(
+                env,
+                &note_id,
+                "/broadcast-control",
+                &serde_json::json!({ "type": "note_deleted", "purge": true }),
+            )
+            .await;
             return Ok(Some(json_response(
                 &serde_json::json!({ "ok": true, "id": note_id }),
                 200,

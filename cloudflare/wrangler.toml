@@ -24,7 +24,8 @@ migrations_dir = "migrations"
 
 [durable_objects]
 bindings = [
-  { name = "CHAT_ROOM", class_name = "ChatRoomDO" }
+  { name = "CHAT_ROOM", class_name = "ChatRoomDO" },
+  { name = "NOTE_ROOM", class_name = "NoteRoomDO" }
 ]
 
 [ai]
@@ -33,3 +34,7 @@ binding = "AI"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["ChatRoomDO"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["NoteRoomDO"]

@@ -64,11 +64,11 @@
       "id": "1a2b3c4d5e6f7007",
       "type": "text",
       "x": 490,
-      "y": 210,
+      "y": 200,
       "width": 380,
-      "height": 120,
+      "height": 140,
       "color": "6",
-      "text": "# Rust Durable Object (`ChatRoomDO`)\n- WebSocket Hibernation (`accept_web_socket`)\n- Presence & realtime room broadcast"
+      "text": "# Rust Durable Objects (`ChatRoomDO` & `NoteRoomDO`)\n- `ChatRoomDO`: WebSocket Hibernation + presence\n- `NoteRoomDO`: Yjs CRDT binary relay + SQLite `y_updates`\n- Single-seeder lease + compaction + Awareness cursors"
     },
     {
       "id": "1a2b3c4d5e6f7008",
@@ -164,7 +164,7 @@
       "toNode": "1a2b3c4d5e6f7008",
       "toSide": "top",
       "toEnd": "arrow",
-      "label": "Persist chat"
+      "label": "Persist chat & Yjs"
     },
     {
       "id": "2a2b3c4d5e6f8007",

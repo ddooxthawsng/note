@@ -69,7 +69,7 @@ export default function ContextMenu() {
   const canDelete = canDeleteRole(role)
   const ownedFolders = folders.filter((f) => f.userId === user?.uid)
 
-  async function handleAction(fn: () => Promise<void>, successMsg: string) {
+  async function handleAction(fn: () => Promise<unknown>, successMsg: string) {
     try {
       await fn()
       toast.success(successMsg)

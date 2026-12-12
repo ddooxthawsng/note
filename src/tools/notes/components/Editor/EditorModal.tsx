@@ -1,11 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { X, Trash2, Check, Loader2, Save, FolderOpen, Share2, ListChecks, History, RotateCcw, Link2, Eye, Edit3, Paperclip } from 'lucide-react'
+import type { Editor } from '@tiptap/react'
+import * as Y from 'yjs'
+import { X, Trash2, Check, Loader2, Save, FolderOpen, Share2, ListChecks, History, RotateCcw, Link2, Eye, Edit3, Paperclip, WifiOff } from 'lucide-react'
 import toast from 'react-hot-toast'
 import TiptapEditor, { toChecklistHtml } from '@/tools/notes/components/Editor/TiptapEditor'
 import NoteAttachments, { primeNoteAttachmentPreview } from '@/tools/notes/components/Editor/NoteAttachments'
 import CollaboratorPicker, { type ShareSelectionChange } from '@/tools/notes/components/CollaboratorPicker'
 import ShareModal from '@/tools/notes/components/ShareModal'
-import { getNote, subscribeToNote, updateNote, softDeleteNote, countWords } from '@/tools/notes/services/noteService'
+import { getNote, updateNote, softDeleteNote, countWords } from '@/tools/notes/services/noteService'
+import {
+  YjsNoteProvider,
+  applyStringDiffToYText,
+  computeAdjustedCursor,
+  pickCollaboratorColor,
+  type CollabConnectionStatus,
+  type CollabPeer,
+} from '@/tools/notes/services/yjsNoteProvider'
 import { createTask } from '@/tools/notes/tasks/services/taskService'
 import { useNoteStore } from '@/tools/notes/store/noteStore'
 import { useFolderStore } from '@/tools/notes/store/folderStore'
@@ -20,7 +30,7 @@ import { ApiError, apiRequest, apiUpload } from '@/shared/lib/apiClient'
 import { notifyDataChanged } from '@/shared/lib/localCache'
 
 type SaveState = 'idle' | 'saving' | 'saved'
-const AUTOSAVE_MS = 1500
+const AUTOSAVE_MS = 2000
 const WORD_COUNT_DEBOUNCE_MS = 300
 
 export default function EditorModal() {
@@ -39,8 +49,6 @@ function EditorModalSession({ noteId }: { noteId: string }) {
 
   const [note, setNote] = useState<Note | null>(initialNote)
   const [title, setTitle] = useState(initialNote?.title ?? '')
-  const [externalContent, setExternalContent] = useState(initialNote?.content ?? '')
-  const [contentVersion, setContentVersion] = useState(0)
   const [wordCount, setWordCount] = useState(() => countWords(initialNote?.content ?? ''))
   const [folderId, setFolderId] = useState<string | null>(initialNote?.folderId ?? null)
   const [color, setColor] = useState<string | null>(initialNote?.color ?? null)
@@ -59,6 +67,15 @@ function EditorModalSession({ noteId }: { noteId: string }) {
   const [attachmentBusy, setAttachmentBusy] = useState(false)
   const [attachmentProgress, setAttachmentProgress] = useState('')
 
+  const [collab, setCollab] = useState<YjsNoteProvider | null>(null)
+  const [editorInstance, setEditorInstance] = useState<Editor | null>(null)
+  const [collabStatus, setCollabStatus] = useState<CollabConnectionStatus>('connecting')
+  const [collabSynced, setCollabSynced] = useState(false)
+  const [collabPeers, setCollabPeers] = useState<CollabPeer[]>([])
+  const [needsSeed, setNeedsSeed] = useState(false)
+  const [roomIsEmpty, setRoomIsEmpty] = useState(false)
+  const [hasYjsUpdates, setHasYjsUpdates] = useState(false)
+
   const role = useMemo(
     () =>
       note
@@ -71,18 +88,32 @@ function EditorModalSession({ noteId }: { noteId: string }) {
   const canDelete = canDeleteRole(role)
   const canUploadFiles = user?.role === 'admin' || Boolean(user?.canUpload)
   const attachmentInputRef = useRef<HTMLInputElement>(null)
+  const titleInputRef = useRef<HTMLInputElement>(null)
 
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const wordTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const dirtyRef = useRef(false)
   const editSeqRef = useRef(0)
+  const saveInFlightRef = useRef(false)
+  const saveQueuedRef = useRef(false)
+  const seededRef = useRef(false)
   const getHtmlRef = useRef<(() => string) | null>(null)
   const latestContentRef = useRef(initialNote?.content ?? '')
+  const collabRef = useRef<YjsNoteProvider | null>(null)
+  const titleRef = useRef(title)
+  titleRef.current = title
   const mountedRef = useRef(true)
   const closingRef = useRef(false)
   const deletedRef = useRef(false)
 
   const editorSignature = user?.email ?? user?.displayName ?? null
+  const collabUser = useMemo(
+    () => ({
+      name: user?.displayName || user?.email?.split('@')[0] || 'User',
+      color: pickCollaboratorColor(user?.uid || user?.email || 'anon'),
+    }),
+    [user?.displayName, user?.email, user?.uid],
+  )
   const metaRef = useRef({
     title,
     folderId,
@@ -110,6 +141,7 @@ function EditorModalSession({ noteId }: { noteId: string }) {
       content: readCurrentContent(),
       color: meta.color,
       lastEditedBy: meta.editorSignature,
+      collabSeq: collabRef.current?.getLatestServerSeq() ?? 0,
     }
     if (meta.isOwner) {
       patch.folderId = meta.folderId
@@ -157,15 +189,24 @@ function EditorModalSession({ noteId }: { noteId: string }) {
       clearTimeout(timerRef.current)
       timerRef.current = null
     }
+    if (saveInFlightRef.current) {
+      saveQueuedRef.current = true
+      return
+    }
 
+    saveInFlightRef.current = true
     setSaveState('saving')
     const seqAtSave = editSeqRef.current
     const patch = buildPatch()
     try {
-      await updateNote(noteId, patch)
+      const saved = await updateNote(noteId, patch, { skipSingleNotify: true })
       if (!mountedRef.current) return
-      syncSavedNote(patch as Partial<Note>)
-      if (editSeqRef.current === seqAtSave) {
+      if (saved) {
+        setNote(saved)
+      } else {
+        syncSavedNote(patch as Partial<Note>)
+      }
+      if (editSeqRef.current === seqAtSave && !saveQueuedRef.current) {
         dirtyRef.current = false
         setIsDirty(false)
         setSaveState('saved')
@@ -175,6 +216,12 @@ function EditorModalSession({ noteId }: { noteId: string }) {
       if (!mountedRef.current) return
       setSaveState('idle')
       toast.error((e as Error).message)
+    } finally {
+      saveInFlightRef.current = false
+      if (saveQueuedRef.current && mountedRef.current && !deletedRef.current) {
+        saveQueuedRef.current = false
+        void performSaveRef.current(null, false)
+      }
     }
   }
 
@@ -194,72 +241,179 @@ function EditorModalSession({ noteId }: { noteId: string }) {
     }, AUTOSAVE_MS)
   }, [])
 
-  const handleEditorDocChange = useCallback(() => {
-    markDirty()
+  const scheduleWordCount = useCallback(() => {
     if (wordTimerRef.current) clearTimeout(wordTimerRef.current)
     wordTimerRef.current = setTimeout(() => {
       if (!mountedRef.current) return
       setWordCount(countWords(readCurrentContent()))
     }, WORD_COUNT_DEBOUNCE_MS)
-  }, [markDirty, readCurrentContent])
+  }, [readCurrentContent])
 
-  // Load note (if missing from store cache) + subscribe for real-time collaborative updates
+  // Load fresh metadata + connect YjsNoteProvider WebSocket room
   useEffect(() => {
     let active = true
     mountedRef.current = true
-    let unsub: (() => void) | null = null
+    seededRef.current = false
+    setCollabSynced(false)
+    setNeedsSeed(false)
+    setRoomIsEmpty(false)
+    setHasYjsUpdates(false)
 
-    async function load() {
-      try {
-        let target = initialNote
-        if (!target) {
-          setLoadingNote(true)
-          target = await getNote(noteId)
-          if (!active) return
-          if (!target) {
-            toast.error('Note not found')
-            setEditingNoteId(null)
-            return
+    const provider = new YjsNoteProvider({
+      noteId,
+      user: {
+        uid: user?.uid ?? 'anon',
+        name: collabUser.name,
+        color: collabUser.color,
+        role: role === 'none' ? 'view' : role,
+      },
+      onStatusChange: (status) => {
+        if (active) setCollabStatus(status)
+      },
+      onSynced: (info) => {
+        if (!active) return
+        setCollabSynced(true)
+        setRoomIsEmpty(info.isEmpty)
+        setNeedsSeed(info.needsSeed)
+        if (!info.isEmpty) {
+          setHasYjsUpdates(true)
+          const syncedTitle = yTitle.toString()
+          if (yTitle.length > 0 && syncedTitle !== titleRef.current) {
+            metaRef.current.title = syncedTitle
+            setTitle(syncedTitle)
           }
-          setNote(target)
-          setTitle(target.title)
-          setExternalContent(target.content)
-          latestContentRef.current = target.content
-          setContentVersion((v) => v + 1)
-          setWordCount(countWords(target.content))
-          setFolderId(target.folderId ?? null)
-          setColor(target.color ?? null)
-          setIsShared(target.isShared ?? false)
-          setSharedWith(target.sharedWith ?? [])
-          setSharedPermissions(target.sharedPermissions ?? {})
-          setAttachments(target.attachments ?? [])
+          if (yMeta.has('color')) {
+            const syncedColor = yMeta.get('color') ?? null
+            metaRef.current.color = syncedColor
+            setColor(syncedColor)
+          }
         }
+      },
+      onRemoteUpdate: () => {
+        if (!active) return
+        setHasYjsUpdates(true)
+        setRoomIsEmpty(false)
+        scheduleWordCount()
+      },
+      onLocalEdit: () => {
+        if (!active) return
+        markDirty()
+        scheduleWordCount()
+      },
+      onPresence: (peers) => {
+        if (active) setCollabPeers(peers)
+      },
+      onMetaUpdated: (patch) => {
+        if (!active) return
+        if ('folderId' in patch) {
+          const nextFolder = (patch.folderId as string | null | undefined) ?? null
+          metaRef.current.folderId = nextFolder
+          setFolderId(nextFolder)
+        }
+        if ('isShared' in patch) {
+          const nextShared = Boolean(patch.isShared)
+          metaRef.current.isShared = nextShared
+          setIsShared(nextShared)
+        }
+        if (Array.isArray(patch.attachments)) {
+          setAttachments(patch.attachments as NoteAttachment[])
+        }
+      },
+      onAclChanged: (info) => {
+        if (!active) return
+        if (info.revoked) {
+          toast.error('Quyền truy cập ghi chú đã bị thu hồi.')
+          setEditingNoteId(null)
+          return
+        }
+        void getNote(noteId, { bypassCache: true }).then((fresh) => {
+          if (!active || !fresh) return
+          setNote(fresh)
+          setSharedWith(fresh.sharedWith ?? [])
+          setSharedPermissions(fresh.sharedPermissions ?? {})
+        })
+      },
+      onNoteDeleted: () => {
+        if (!active) return
+        deletedRef.current = true
+        toast.error('Ghi chú này đã bị xóa.')
+        setEditingNoteId(null)
+      },
+      onError: (msg) => {
+        if (active) toast.error(msg)
+      },
+    })
+    collabRef.current = provider
+    setCollab(provider)
 
-        unsub = subscribeToNote(noteId, (remote) => {
-          if (!active || !remote) return
-          setNote(remote)
-          setAttachments(remote.attachments ?? [])
-          setSharedWith(remote.sharedWith ?? [])
-          setSharedPermissions(remote.sharedPermissions ?? {})
-          // Only sync remote content/metadata if local user does not have unsaved edits in flight
-          if (!dirtyRef.current) {
-            setTitle((prev) => (prev === remote.title ? prev : remote.title))
-            const nextFolderId = remote.folderId ?? null
-            setFolderId((prev) => (prev === nextFolderId ? prev : nextFolderId))
-            const nextColor = remote.color ?? null
-            setColor((prev) => (prev === nextColor ? prev : nextColor))
-            const nextShared = remote.isShared ?? false
-            setIsShared((prev) => (prev === nextShared ? prev : nextShared))
-            if (remote.content !== readCurrentContent()) {
-              latestContentRef.current = remote.content
-              setExternalContent(remote.content)
-              setContentVersion((v) => v + 1)
-              setWordCount(countWords(remote.content))
-            }
+    const yTitle = provider.doc.getText('title')
+    const yMeta = provider.doc.getMap<string | null>('meta')
+
+    const handleTitleYjs = (_events: Y.YTextEvent, tr: Y.Transaction) => {
+      if (!active || tr.origin === 'local-title') return
+      const next = yTitle.toString()
+      const prev = titleRef.current
+      if (next === prev) return
+      const input = titleInputRef.current
+      const isFocused = typeof document !== 'undefined' && input && document.activeElement === input
+      const selStart = input?.selectionStart ?? next.length
+      const selEnd = input?.selectionEnd ?? next.length
+      metaRef.current.title = next
+      setTitle(next)
+      if (isFocused && input) {
+        const adjusted = computeAdjustedCursor(prev, next, selStart, selEnd)
+        requestAnimationFrame(() => {
+          if (titleInputRef.current === input && document.activeElement === input) {
+            input.setSelectionRange(adjusted.start, adjusted.end)
           }
         })
+      }
+    }
+
+    const handleMetaYjs = (_events: Y.YMapEvent<string | null>, tr: Y.Transaction) => {
+      if (!active || tr.origin === 'local-meta') return
+      if (yMeta.has('color')) {
+        const nextColor = yMeta.get('color') ?? null
+        metaRef.current.color = nextColor
+        setColor(nextColor)
+      }
+    }
+
+    yTitle.observe(handleTitleYjs)
+    yMeta.observe(handleMetaYjs)
+
+    async function loadFreshNote() {
+      try {
+        if (!initialNote) setLoadingNote(true)
+        const target = await getNote(noteId, { bypassCache: true })
+        if (!active) return
+        if (!target) {
+          toast.error('Note not found')
+          setEditingNoteId(null)
+          return
+        }
+        setNote(target)
+        setSharedWith(target.sharedWith ?? [])
+        setSharedPermissions(target.sharedPermissions ?? {})
+        setAttachments(target.attachments ?? [])
+        setFolderId(target.folderId ?? null)
+        metaRef.current.folderId = target.folderId ?? null
+        setIsShared(target.isShared ?? false)
+        metaRef.current.isShared = target.isShared ?? false
+        if (!initialNote) {
+          if (yTitle.length === 0) {
+            setTitle(target.title)
+            metaRef.current.title = target.title
+          }
+          if (!yMeta.has('color')) {
+            setColor(target.color ?? null)
+            metaRef.current.color = target.color ?? null
+          }
+          latestContentRef.current = target.content
+          setWordCount(countWords(target.content))
+        }
       } catch (err) {
-        if (active) {
+        if (active && !initialNote) {
           toast.error((err as Error).message)
           setEditingNoteId(null)
         }
@@ -267,12 +421,19 @@ function EditorModalSession({ noteId }: { noteId: string }) {
         if (active) setLoadingNote(false)
       }
     }
-    void load()
+    void loadFreshNote()
 
     return () => {
       active = false
       mountedRef.current = false
-      unsub?.()
+      yTitle.unobserve(handleTitleYjs)
+      yMeta.unobserve(handleMetaYjs)
+      provider.flushPendingUpdates()
+      if (dirtyRef.current && metaRef.current.canEdit && !deletedRef.current && !closingRef.current) {
+        void updateNote(noteId, buildPatch(), { skipSingleNotify: true }).catch(() => undefined)
+      }
+      provider.destroy()
+      if (collabRef.current === provider) collabRef.current = null
       if (timerRef.current) {
         clearTimeout(timerRef.current)
         timerRef.current = null
@@ -281,12 +442,45 @@ function EditorModalSession({ noteId }: { noteId: string }) {
         clearTimeout(wordTimerRef.current)
         wordTimerRef.current = null
       }
-      if (dirtyRef.current && metaRef.current.canEdit && !deletedRef.current && !closingRef.current) {
-        void updateNote(noteId, buildPatch()).catch(() => undefined)
-      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [noteId])
+
+  useEffect(() => {
+    if (!collab) return
+    collab.updateLocalUser({
+      uid: user?.uid ?? 'anon',
+      name: collabUser.name,
+      color: collabUser.color,
+      role: role === 'none' ? 'view' : role,
+    })
+  }, [collab, collabUser, role, user?.uid])
+
+  // Single-seeder initialization: runs once when server grants seed lease
+  useEffect(() => {
+    if (!collab || !needsSeed || !note || !editorInstance || seededRef.current) return
+    seededRef.current = true
+    const yTitle = collab.doc.getText('title')
+    const yMeta = collab.doc.getMap<string | null>('meta')
+    collab.runSeed(() => {
+      collab.doc.transact(() => {
+        if (yTitle.length === 0 && note.title) {
+          yTitle.insert(0, note.title)
+        }
+        if (!yMeta.has('color')) {
+          yMeta.set('color', note.color ?? null)
+        }
+      }, 'seed')
+
+      if (note.content && note.content.trim() && editorInstance.isEmpty) {
+        editorInstance.commands.setContent(note.content, false)
+      }
+    })
+    setNeedsSeed(false)
+    setRoomIsEmpty(false)
+    setHasYjsUpdates(true)
+    setWordCount(countWords(readCurrentContent()))
+  }, [collab, editorInstance, needsSeed, note, readCurrentContent])
 
   function extractTaskLines(html: string) {
     const doc = new DOMParser().parseFromString(html, 'text/html')
@@ -329,18 +523,22 @@ function EditorModalSession({ noteId }: { noteId: string }) {
         color,
         type: 'list',
         lastEditedBy: user.email ?? user.displayName ?? null,
+        collabSeq: collabRef.current?.getLatestServerSeq() ?? 0,
       }
       if (isOwner) {
         patch.folderId = folderId
         patch.isShared = isShared
       }
-      await updateNote(noteId, patch)
+      if (editorInstance && !editorInstance.isDestroyed) {
+        editorInstance.commands.setContent(nextContent, true)
+      }
+      collabRef.current?.flushPendingUpdates()
+      const saved = await updateNote(noteId, patch, { skipSingleNotify: true })
       if (!mountedRef.current) return
       latestContentRef.current = nextContent
-      setExternalContent(nextContent)
-      setContentVersion((v) => v + 1)
       setWordCount(countWords(nextContent))
-      syncSavedNote(patch as Partial<Note>)
+      if (saved) setNote(saved)
+      else syncSavedNote(patch as Partial<Note>)
       dirtyRef.current = false
       setIsDirty(false)
       setSaveState('saved')
@@ -372,13 +570,14 @@ function EditorModalSession({ noteId }: { noteId: string }) {
       wordTimerRef.current = null
     }
     if (dirtyRef.current && metaRef.current.canEdit && !deletedRef.current) {
-      // Save immediately on close if dirty
+      // Flush Yjs WS updates and persist D1 snapshot on close
+      collabRef.current?.flushPendingUpdates()
       const patch = buildPatch()
       dirtyRef.current = false
       setIsDirty(false)
       setSaveState('saving')
       try {
-        await updateNote(noteId, patch)
+        await updateNote(noteId, patch, { skipSingleNotify: true })
         syncSavedNote(patch as Partial<Note>)
         toast.success('Autosaved before closing!')
       } catch (e) {
@@ -389,6 +588,8 @@ function EditorModalSession({ noteId }: { noteId: string }) {
         toast.error('Failed to autosave: ' + (e as Error).message)
         return
       }
+    } else {
+      collabRef.current?.flushPendingUpdates()
     }
     setEditingNoteId(null)
   }
@@ -569,12 +770,25 @@ function EditorModalSession({ noteId }: { noteId: string }) {
         type: entry.type,
         color: entry.color,
         lastEditedBy: user?.email ?? user?.displayName ?? null,
+        collabSeq: collabRef.current?.getLatestServerSeq() ?? 0,
       }
       if (isOwner) {
         patch.folderId = entry.folderId
         patch.isShared = entry.isShared ?? false
       }
-      await updateNote(noteId, patch)
+      if (collabRef.current) {
+        const yTitle = collabRef.current.doc.getText('title')
+        const yMeta = collabRef.current.doc.getMap<string | null>('meta')
+        collabRef.current.doc.transact(() => {
+          applyStringDiffToYText(yTitle, restoredTitle, 'local-title')
+          yMeta.set('color', entry.color ?? null)
+        }, 'local-meta')
+      }
+      if (editorInstance && !editorInstance.isDestroyed) {
+        editorInstance.commands.setContent(entry.content, true)
+      }
+      collabRef.current?.flushPendingUpdates()
+      const saved = await updateNote(noteId, patch, { skipSingleNotify: true })
       if (!mountedRef.current) return
       metaRef.current.title = restoredTitle
       metaRef.current.color = entry.color
@@ -584,15 +798,14 @@ function EditorModalSession({ noteId }: { noteId: string }) {
       }
       setTitle(restoredTitle)
       latestContentRef.current = entry.content
-      setExternalContent(entry.content)
-      setContentVersion((v) => v + 1)
       setWordCount(countWords(entry.content))
       if (isOwner) {
         setFolderId(entry.folderId)
         setIsShared(entry.isShared ?? false)
       }
       setColor(entry.color)
-      syncSavedNote(patch as Partial<Note>)
+      if (saved) setNote(saved)
+      else syncSavedNote(patch as Partial<Note>)
       dirtyRef.current = false
       setIsDirty(false)
       setSaveState('saved')
@@ -655,6 +868,54 @@ function EditorModalSession({ noteId }: { noteId: string }) {
               <span className="hidden md:inline-flex items-center rounded-full bg-canvas-soft px-2.5 py-0.5 text-[11px] text-ink-muted dark:bg-dark-elevated">
                 Edited by {note.lastEditedBy}
               </span>
+            )}
+            <span
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium',
+                collabStatus === 'connected' && collabSynced
+                  ? 'bg-success/15 text-success'
+                  : collabStatus === 'offline'
+                    ? 'bg-canvas-card text-ink-muted dark:bg-dark-elevated'
+                    : 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
+              )}
+              title={`Trạng thái đồng bộ CRDT: ${collabStatus}`}
+            >
+              {collabStatus === 'offline' ? (
+                <WifiOff size={11} />
+              ) : (
+                <span
+                  className={cn(
+                    'h-1.5 w-1.5 rounded-full',
+                    collabStatus === 'connected' && collabSynced
+                      ? 'bg-success'
+                      : 'bg-amber-500 animate-pulse',
+                  )}
+                />
+              )}
+              {collabStatus === 'connected' && collabSynced
+                ? 'Live'
+                : collabStatus === 'offline'
+                  ? 'Offline'
+                  : 'Syncing…'}
+            </span>
+            {collabPeers.length > 0 && (
+              <div className="hidden sm:flex items-center -space-x-1.5 pl-1" title="Đang cùng xem / sửa">
+                {collabPeers.slice(0, 5).map((peer) => (
+                  <span
+                    key={peer.userId}
+                    title={`${peer.displayName} (${peer.role === 'owner' ? 'Owner' : peer.canEdit ? 'Edit' : 'View'})`}
+                    className="inline-flex h-6 w-6 items-center justify-center rounded-full border-2 border-canvas text-[10px] font-bold text-white shadow-sm dark:border-dark"
+                    style={{ backgroundColor: peer.color }}
+                  >
+                    {(peer.displayName || 'U').slice(0, 1).toUpperCase()}
+                  </span>
+                ))}
+                {collabPeers.length > 5 && (
+                  <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border-2 border-canvas bg-canvas-card text-[10px] font-semibold text-ink-muted dark:border-dark dark:bg-dark-elevated">
+                    +{collabPeers.length - 5}
+                  </span>
+                )}
+              </div>
             )}
           </div>
 
@@ -905,12 +1166,20 @@ function EditorModalSession({ noteId }: { noteId: string }) {
           ) : (
             <div className="flex flex-col h-full">
               <input
+                ref={titleInputRef}
                 value={title}
-                readOnly={!canEdit}
+                readOnly={!canEdit || !collabSynced}
                 onChange={(e) => {
                   const nextTitle = e.target.value
                   metaRef.current.title = nextTitle
                   setTitle(nextTitle)
+                  if (collabRef.current) {
+                    applyStringDiffToYText(
+                      collabRef.current.doc.getText('title'),
+                      nextTitle,
+                      'local-title',
+                    )
+                  }
                   markDirty()
                 }}
                 placeholder="Untitled Note"
@@ -930,6 +1199,11 @@ function EditorModalSession({ noteId }: { noteId: string }) {
                       onClick={() => {
                         metaRef.current.color = null
                         setColor(null)
+                        if (collabRef.current) {
+                          collabRef.current.doc.transact(() => {
+                            collabRef.current?.doc.getMap<string | null>('meta').set('color', null)
+                          }, 'local-meta')
+                        }
                         markDirty()
                       }}
                       className={cn(
@@ -953,6 +1227,11 @@ function EditorModalSession({ noteId }: { noteId: string }) {
                           onClick={() => {
                             metaRef.current.color = colorKey
                             setColor(colorKey)
+                            if (collabRef.current) {
+                              collabRef.current.doc.transact(() => {
+                                collabRef.current?.doc.getMap<string | null>('meta').set('color', colorKey)
+                              }, 'local-meta')
+                            }
                             markDirty()
                           }}
                           className={cn(
@@ -1009,15 +1288,31 @@ function EditorModalSession({ noteId }: { noteId: string }) {
                   canDelete={canEdit}
                   onDelete={(attachment) => void handleDeleteAttachment(attachment)}
                 />
-                <TiptapEditor
-                  content={externalContent}
-                  contentVersion={contentVersion}
-                  onDocChange={handleEditorDocChange}
-                  getHtmlRef={getHtmlRef}
-                  editable={canEdit}
-                  uploading={attachmentBusy}
-                  onUploadFiles={canEdit ? (files) => handleUploadFiles(files) : undefined}
-                />
+                {!collab ? (
+                  <div className="flex min-h-[240px] items-center justify-center">
+                    <Loader2 className="animate-spin text-primary" />
+                  </div>
+                ) : roomIsEmpty && !canEdit && !hasYjsUpdates ? (
+                  <div
+                    className="prose max-w-none dark:prose-invert"
+                    dangerouslySetInnerHTML={{
+                      __html: note?.content || '<p class="italic text-ink-muted">No content yet…</p>',
+                    }}
+                  />
+                ) : (
+                  <TiptapEditor
+                    key={collab.instanceId}
+                    ydoc={collab.doc}
+                    provider={collab}
+                    collabUser={collabUser}
+                    onContentStatsChange={scheduleWordCount}
+                    onEditorReady={setEditorInstance}
+                    getHtmlRef={getHtmlRef}
+                    editable={canEdit && collabSynced}
+                    uploading={attachmentBusy}
+                    onUploadFiles={canEdit ? (files) => handleUploadFiles(files) : undefined}
+                  />
+                )}
               </div>
             </div>
           )}

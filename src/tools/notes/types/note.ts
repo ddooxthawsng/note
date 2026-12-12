@@ -48,6 +48,7 @@ export interface NoteDoc {
   order?: number | null
   history?: NoteHistoryEntry[]
   attachments?: NoteAttachment[]
+  collabSeq?: number
 }
 
 /** App-side note (id attached, timestamps normalized to millis). */

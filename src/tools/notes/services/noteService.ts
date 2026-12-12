@@ -1,4 +1,4 @@
-import { ApiError, apiRequest, getAuthToken } from '@/shared/lib/apiClient'
+import { ApiError, apiRequest, getAuthToken, invalidateApiCachePrefix } from '@/shared/lib/apiClient'
 import {
   enqueueOp,
   getFreshSnapshot,
@@ -79,7 +79,10 @@ export function subscribeToNotes(
     if (typeof navigator !== 'undefined' && !navigator.onLine) return
     if (!force && lastFetchedAt > 0 && Date.now() - lastFetchedAt < 5_000) return
     try {
-      const res = await apiRequest<{ notes: Note[] }>('/api/notes')
+      const res = await apiRequest<{ notes: Note[] }>(
+        '/api/notes',
+        force ? { cache: 'no-store' } : undefined,
+      )
       if (stopped) return
       lastFetchedAt = Date.now()
       const notes = res.notes ?? []
@@ -111,6 +114,7 @@ export function subscribeToNotes(
         cb(fresh)
         return
       }
+      invalidateApiCachePrefix('/api/notes')
       void refresh(true)
     })
   })
@@ -150,18 +154,33 @@ export function subscribeToNote(
 ): () => void {
   let stopped = false
   let lastFetchedAt = 0
+  let latestUpdatedAt = 0
   const singleKey = noteCacheKey(noteId)
+
+  const emitIfNewer = (candidate: Note | null, isAuthoritative: boolean) => {
+    if (stopped) return
+    if (!candidate) {
+      if (isAuthoritative) cb(null)
+      return
+    }
+    const ts = candidate.updatedAt ?? 0
+    if (!isAuthoritative && latestUpdatedAt > 0 && ts < latestUpdatedAt) {
+      return
+    }
+    if (ts > latestUpdatedAt) latestUpdatedAt = ts
+    cb(candidate)
+  }
 
   void getSnapshot<Note>(singleKey).then(async (cached) => {
     if (stopped) return
     if (cached) {
-      cb(cached)
+      emitIfNewer(cached, false)
       return
     }
     if (activeUserId) {
       const list = await getSnapshot<Note[]>(notesCacheKey(activeUserId))
       const found = list?.find((n) => n.id === noteId)
-      if (!stopped && found) cb(found)
+      if (!stopped && found) emitIfNewer(found, false)
     }
   })
 
@@ -169,11 +188,14 @@ export function subscribeToNote(
     if (stopped || !getAuthToken()) return
     if (typeof navigator !== 'undefined' && !navigator.onLine) return
     try {
-      const res = await apiRequest<{ note: Note | null }>(`/api/notes/${encodeURIComponent(noteId)}`)
+      const res = await apiRequest<{ note: Note | null }>(
+        `/api/notes/${encodeURIComponent(noteId)}`,
+        { cache: 'no-store' },
+      )
       if (stopped) return
       lastFetchedAt = Date.now()
       if (res.note) void setSnapshot(singleKey, res.note)
-      cb(res.note ?? null)
+      emitIfNewer(res.note ?? null, true)
     } catch (err) {
       if (stopped) return
       if (err instanceof ApiError && err.status === 404) {
@@ -288,7 +310,10 @@ export async function createNote(userId: string, input: NewNoteInput = {}): Prom
   }
 }
 
-export async function getNote(noteId: string): Promise<Note | null> {
+export async function getNote(
+  noteId: string,
+  options?: { bypassCache?: boolean },
+): Promise<Note | null> {
   const singleKey = noteCacheKey(noteId)
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     const cached = await getSnapshot<Note>(singleKey)
@@ -301,7 +326,10 @@ export async function getNote(noteId: string): Promise<Note | null> {
   }
 
   try {
-    const res = await apiRequest<{ note?: Note | null }>(`/api/notes/${encodeURIComponent(noteId)}`)
+    const res = await apiRequest<{ note?: Note | null }>(
+      `/api/notes/${encodeURIComponent(noteId)}`,
+      options?.bypassCache ? { cache: 'no-store' } : undefined,
+    )
     if (res.note) await setSnapshot(singleKey, res.note)
     return res.note ?? null
   } catch (err) {
@@ -313,7 +341,11 @@ export async function getNote(noteId: string): Promise<Note | null> {
   }
 }
 
-async function applyOptimisticNotePatch(noteId: string, patch: Partial<NoteDoc>): Promise<void> {
+async function applyOptimisticNotePatch(
+  noteId: string,
+  patch: Partial<NoteDoc>,
+  notifyNow: boolean,
+): Promise<void> {
   const now = Date.now()
   const singleKey = noteCacheKey(noteId)
   const existingSingle = await getSnapshot<Note>(singleKey)
@@ -347,22 +379,29 @@ async function applyOptimisticNotePatch(noteId: string, patch: Partial<NoteDoc>)
     }
   }
 
-  notifyDataChanged(singleKey)
-  notifyDataChanged('notes')
+  if (notifyNow) {
+    notifyDataChanged(singleKey)
+    notifyDataChanged('notes')
+  }
 }
 
-export async function updateNote(noteId: string, patch: Partial<NoteDoc>): Promise<void> {
+export async function updateNote(
+  noteId: string,
+  patch: Partial<NoteDoc>,
+  options?: { skipSingleNotify?: boolean },
+): Promise<Note | null> {
   const payload: Partial<NoteDoc> = { ...patch }
   if (typeof patch.content === 'string') {
     payload.wordCount = countWords(patch.content)
   }
 
-  await applyOptimisticNotePatch(noteId, payload)
+  const isOffline = typeof navigator !== 'undefined' && !navigator.onLine
+  await applyOptimisticNotePatch(noteId, payload, isOffline)
 
   const path = `/api/notes/${encodeURIComponent(noteId)}`
-  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+  if (isOffline) {
     await enqueueOp({ channel: 'notes', method: 'PATCH', path, body: payload })
-    return
+    return null
   }
 
   try {
@@ -380,13 +419,17 @@ export async function updateNote(noteId: string, patch: Partial<NoteDoc>): Promi
           list.map((n) => (n.id === noteId ? res.note! : n)),
         )
       }
-      notifyDataChanged(noteCacheKey(noteId))
-      notifyDataChanged('notes')
     }
+    if (!options?.skipSingleNotify) {
+      notifyDataChanged(noteCacheKey(noteId))
+    }
+    notifyDataChanged('notes')
+    return res.note ?? null
   } catch (err) {
     if (isOfflineLikeError(err)) {
       await enqueueOp({ channel: 'notes', method: 'PATCH', path, body: payload })
-      return
+      notifyDataChanged('notes')
+      return null
     }
     throw err
   }
