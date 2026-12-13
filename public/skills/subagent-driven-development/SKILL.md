@@ -25,4 +25,9 @@ Dispatch a **fresh isolated subagent per task or independent fault domain** -> *
 3. **Verify & Review:** Require both **spec compliance** and **code quality** verdicts using diff files (`BASE..HEAD`). Never skip re-review after fixes.
 4. **Complete:** Append `Task <N>: complete (<base7>..<head7>)` to the ledger, run final whole-branch review, and clean up.
 
-> **Deep Reference:** For full DOT process graphs, prompt templates, fix-loop circuit breakers, and rationalization tables, read [references/upstream-full.md](references/upstream-full.md).
+## Selective Deep Reference (`references/upstream-full.md` — ~20 KB, DO NOT bulk-read)
+Open only the section you need (grep `^## ` or read a narrow line range):
+- **Dispatch & review prompt templates:** `Prompt` / `Implementer` / `Reviewer` sections
+- **Fix-loop circuit breakers & escalation:** `Circuit Breaker` / `Escalation` sections
+- **Anti-rationalization guardrails:** `Rationalization` / `Red Flags` tables
+> Reference file: [references/upstream-full.md](references/upstream-full.md)

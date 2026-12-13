@@ -1,0 +1,14 @@
+{
+  "version": 4,
+  "branch": "security",
+  "name": "Security Audits",
+  "scope": "Cloudflare Audit, Trail of Bits SAST/Diff/CI, Threat Model.",
+  "skills": [
+    {"id":"cloudflare-security-audit","name":"CF Security Audit","path":"cloudflare-security-audit/SKILL.md","profile":"stack-specific","stack":"security","reference":"cloudflare-security-audit/references/upstream-full.md","triggers":["security-audit","pentest","trust-boundary","vuln-review"],"conflicts_with":[],"summary":"Full-repo / API source-first security audit (Cloudflare)"},
+    {"id":"differential-review","name":"Diff Security","path":"differential-review/SKILL.md","profile":"stack-specific","stack":"security","triggers":["security-pr","diff-audit","regression"],"conflicts_with":[],"summary":"Security audit for 1 PR/commit diff & blast radius"},
+    {"id":"supply-chain-risk-auditor","name":"Supply Chain","path":"supply-chain-risk-auditor/SKILL.md","profile":"stack-specific","stack":"security","scripts_dir":"supply-chain-risk-auditor/scripts","triggers":["supply-chain","deps","lockfile"],"conflicts_with":[],"summary":"Audit third-party dependency & install-script risk"},
+    {"id":"static-analysis-semgrep","name":"Semgrep SAST","path":"static-analysis-semgrep/SKILL.md","profile":"stack-specific","stack":"security","reference":"static-analysis-semgrep/references/upstream-full.md","scripts_dir":"static-analysis-semgrep/scripts","triggers":["semgrep","sast-rules","taint"],"conflicts_with":[],"summary":"Semgrep SAST scans with --metrics=off & SARIF"},
+    {"id":"agentic-actions-auditor","name":"GH Actions Audit","path":"agentic-actions-auditor/SKILL.md","profile":"stack-specific","stack":"security","reference":"agentic-actions-auditor/references/upstream-full.md","triggers":["gh-actions","ci-security","prompt-injection"],"conflicts_with":[],"summary":"Audit GitHub Actions CI/CD & AI agent triggers"},
+    {"id":"openai-security-threat-model","name":"Threat Model","path":"openai-security-threat-model/SKILL.md","profile":"stack-specific","stack":"security","triggers":["threat-model","stride","attack-path"],"conflicts_with":[],"summary":"AppSec threat model grounded in repo code"}
+  ]
+}

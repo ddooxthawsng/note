@@ -31,31 +31,12 @@ const SYSTEM_TOP_DIRS = new Set(['branches', '_scripts'])
 const ALLOWED_PROFILES = new Set(['core', 'stack-specific', 'optional-style'])
 
 const EXPECTED_SPLIT_SLUGS = [
-  'rust-review',
-  'emil-design-eng',
   'subagent-driven-development',
   'brainstorming',
-  'obsidian-bases',
-  'static-analysis-semgrep',
   'executing-plans',
-  'anthropic-skill-creator',
-  'anthropic-claude-api',
-  'vercel-optimize',
-  'static-analysis-codeql',
-  'ecc-api-design',
-  'ecc-backend-patterns',
-  'ui-ux-pro-max',
-  'graphify',
-  'taste-skill',
-  'addy-constraint-driven-dev',
-  'addy-performance-optimization',
-  'addy-observability',
-  'addy-deprecation-migration',
-  'addy-context-engineering',
-  'archify',
-  'supabase-platform',
-  'cloudflare-agents-sdk',
-  'angular-developer',
+  'static-analysis-semgrep',
+  'cloudflare-security-audit',
+  'agentic-actions-auditor',
 ]
 
 function collectDiskSkillMds(dir, base = dir, out = []) {
@@ -70,7 +51,7 @@ function collectDiskSkillMds(dir, base = dir, out = []) {
   return out
 }
 
-test('public/skills flat agentskills.io + 2-tier tree: Root <=2.5KB, 10 Branches <=3KB, _scripts co-located, 0 orphans', () => {
+test('public/skills flat agentskills.io + 2-tier tree: Root <=2.5KB, 3 Branches <=3KB, _scripts co-located, 0 orphans', () => {
   const rootPath = path.join(PUBLIC_SKILLS_DIR, 'manifest.json')
   assert.ok(fs.existsSync(rootPath), 'Root manifest.json must exist')
 
@@ -78,8 +59,9 @@ test('public/skills flat agentskills.io + 2-tier tree: Root <=2.5KB, 10 Branches
   assert.ok(rootBytes <= 2_560, `Root manifest.json must be <= 2560B, got ${rootBytes}`)
 
   const root = JSON.parse(fs.readFileSync(rootPath, 'utf8'))
+  assert.deepEqual(root.always_on, ['karpathy-guidelines', 'caveman'])
   assert.ok(Array.isArray(root.core_skills) && root.core_skills.length >= 4)
-  assert.equal(root.branches.length, 10, 'Expected 10 canonical branches')
+  assert.equal(root.branches.length, 3, 'Expected 3 canonical branches (core-baseline, superpowers, security)')
 
   assert.ok(
     fs.existsSync(path.join(PUBLIC_SKILLS_DIR, '_scripts', 'route-skill.mjs')),
@@ -109,7 +91,7 @@ test('public/skills flat agentskills.io + 2-tier tree: Root <=2.5KB, 10 Branches
     }
   }
 
-  assert.ok(allSkills.length >= 70, `Expected >= 70 consolidated skills across branches, got ${allSkills.length}`)
+  assert.equal(allSkills.length, 20, `Expected 20 focused skills across 4 branches, got ${allSkills.length}`)
   const allIds = new Set(allSkills.map((s) => s.id))
   assert.equal(allIds.size, allSkills.length, 'Every skill slug must be globally unique')
   const byId = new Map(allSkills.map((s) => [s.id, s]))
@@ -193,7 +175,7 @@ test('public/skills flat agentskills.io + 2-tier tree: Root <=2.5KB, 10 Branches
   }
 })
 
-test('25 heavy skills are split to <=6KB core SKILL.md + verbatim untruncated references/upstream-full.md', () => {
+test('6 heavy skills are split to <=6KB core SKILL.md + verbatim untruncated references/upstream-full.md', () => {
   const bySlug = new Map(STATIC_SKILLS_MANIFEST.map((s) => [s.slug, s]))
 
   for (const slug of EXPECTED_SPLIT_SLUGS) {
@@ -206,8 +188,8 @@ test('25 heavy skills are split to <=6KB core SKILL.md + verbatim untruncated re
     assert.ok(coreBytes <= 6_144, `Core SKILL.md for ${slug} must be <= 6144B, got ${coreBytes}`)
     const coreText = fs.readFileSync(corePath, 'utf8')
     assert.ok(
-      coreText.includes('references/upstream-full.md'),
-      `Core SKILL.md for ${slug} must link references/upstream-full.md`,
+      coreText.includes('references/upstream-full.md') && coreText.includes('DO NOT bulk-read'),
+      `Core SKILL.md for ${slug} must link references/upstream-full.md with DO NOT bulk-read selective guide`,
     )
 
     const refPath = path.join(PUBLIC_SKILLS_DIR, slug, 'references', 'upstream-full.md')
@@ -247,7 +229,7 @@ test('public/skills/INDEX.md links branches/*.json, flat <slug>/SKILL.md, and [r
 
 test('bundled upstream scripts sit inside flat <slug>/scripts/, match sha256, and contain no null bytes', () => {
   const scripted = STATIC_SKILLS_MANIFEST.filter((s) => Array.isArray(s.scripts) && s.scripts.length > 0)
-  assert.ok(scripted.length >= 18, `Expected >= 18 skills with bundled scripts, got ${scripted.length}`)
+  assert.ok(scripted.length >= 5, `Expected >= 5 skills with bundled scripts, got ${scripted.length}`)
 
   for (const skill of scripted) {
     for (const sc of skill.scripts) {
@@ -275,7 +257,7 @@ test('vaultGenerator outputs unified .agents/skills/ flat layout + _scripts/ (no
   )
 
   const exportedBranches = buildBranchManifestFiles(allSkillItems)
-  assert.equal(exportedBranches.length, 10)
+  assert.equal(exportedBranches.length, 3)
   for (const bf of exportedBranches) {
     const bBytes = Buffer.byteLength(bf.content, 'utf8')
     assert.ok(bBytes <= 3_072, `Exported ${bf.path} must be <= 3072B, got ${bBytes}`)
@@ -287,8 +269,8 @@ test('vaultGenerator outputs unified .agents/skills/ flat layout + _scripts/ (no
     {
       ...STATIC_SKILLS_MANIFEST[0],
       slug: 'verbatim-check',
-      scope: 'engineering',
-      category: 'Engineering & Architecture',
+      scope: 'core-baseline',
+      category: 'Core Baseline',
       cachedSkillMd: exactCore,
       cachedReferenceMd: exactRef,
       referenceStaticPath: '/skills/verbatim-check/references/upstream-full.md',
@@ -327,40 +309,48 @@ test('vaultGenerator outputs unified .agents/skills/ flat layout + _scripts/ (no
     'AGENTS.md',
     'docs/INIT.md',
     'docs/00-Index.md',
-    'docs/Task-Board.base',
-    'docs/Change-Log.base',
     'docs/changes/README.md',
     'docs/plans/README.md',
-    'docs/architecture/system-topology.canvas',
     'docs/wiki/skills-index.md',
     '.agents/skills/_scripts/ensure-global-stack.ps1',
     '.agents/skills/_scripts/ensure-global-stack.sh',
     '.agents/skills/_scripts/route-skill.mjs',
     '.agents/skills/_scripts/scaffold-skill.mjs',
     '.agents/skills/manifest.json',
-    '.agents/skills/branches/engineering.json',
+    '.agents/skills/branches/core-baseline.json',
     '.agents/skills/verbatim-check/SKILL.md',
     '.agents/skills/verbatim-check/references/upstream-full.md',
     '.agents/skills/verbatim-check/scripts/run.mjs',
   ]) {
     assert.ok(byPath.has(expected), `Missing generated file: ${expected}`)
   }
+  assert.ok(!byPath.has('docs/Task-Board.base'), 'Desktop-only Task-Board.base must be omitted')
+  assert.ok(!byPath.has('docs/Change-Log.base'), 'Desktop-only Change-Log.base must be omitted')
+  assert.ok(!byPath.has('docs/architecture/system-topology.canvas'), 'Desktop-only .canvas must be omitted')
+  assert.ok(!byPath.has('.agents/skills/_scripts/prune-plans.mjs'), 'prune-plans.mjs must be omitted')
 
   const agentsMd = byPath.get('AGENTS.md') ?? ''
   for (const needle of [
     'Step A',
     'Step B',
     'Step C',
-    '2–3',
+    'without a hard cap',
     'conflicts_with',
-    'optional-style',
-    'stack-specific',
+    'karpathy-guidelines',
+    'caveman',
+    'Obsidian',
+    'Superpowers',
+    'cloudflare-security-audit',
+    'rules-<topic>',
+    'Wiki & Rules Map',
     '.agents/skills/_scripts/route-skill.mjs',
     '.agents/skills/_scripts/scaffold-skill.mjs',
     'Adding Skills',
   ]) {
     assert.ok(agentsMd.includes(needle), `AGENTS.md missing "${needle}"`)
   }
+
+  assert.ok(!agentsMd.includes('at most **2–3'), 'AGENTS.md should not impose a hard 2-3 skill cap')
 
   const ps1 = byPath.get('.agents/skills/_scripts/ensure-global-stack.ps1') ?? ''
   assert.ok(ps1.includes('-ValidateOnly') && ps1.includes('2560') && ps1.includes('3072') && ps1.includes('12288'))
@@ -386,15 +376,8 @@ test('vaultGenerator outputs unified .agents/skills/ flat layout + _scripts/ (no
   const diskRouteMjs = fs.readFileSync(path.join(PUBLIC_SKILLS_DIR, '_scripts', 'route-skill.mjs'), 'utf8')
   assert.equal(byPath.get('.agents/skills/_scripts/route-skill.mjs'), diskRouteMjs)
 
-  // Obsidian Wiki Map vault integrity: 00-Index wikilinks, Task-Board.base schema, JSON Canvas 1.0 integrity
+  // Agent-native Markdown Wiki Map integrity: every [[wikilink]] in docs/00-Index.md must resolve
   const indexDoc = byPath.get('docs/00-Index.md') ?? ''
-  assert.ok(indexDoc.includes('[[Task-Board.base|Task-Board]]'), '00-Index.md must link Task-Board.base')
-  assert.ok(indexDoc.includes('[[Change-Log.base|Change-Log]]'), '00-Index.md must link Change-Log.base')
-  assert.ok(
-    indexDoc.includes('[[system-topology.canvas|system-topology]]'),
-    '00-Index.md must link system-topology.canvas',
-  )
-  // Every [[wikilink]] in generated docs/00-Index.md must resolve to a generated file in docs/
   const generatedDocNames = new Set()
   for (const p of byPath.keys()) {
     if (p.startsWith('docs/')) {
@@ -410,22 +393,6 @@ test('vaultGenerator outputs unified .agents/skills/ flat layout + _scripts/ (no
     }
   }
 
-  const baseDoc = byPath.get('docs/Task-Board.base') ?? ''
-  assert.ok(
-    baseDoc.includes('file.inFolder("docs/plans")') &&
-      baseDoc.includes('file.name != "README"') &&
-      baseDoc.includes('note.status') &&
-      baseDoc.includes('type: kanban'),
-    'Task-Board.base must define Obsidian Bases plans filter (excluding README) & kanban view',
-  )
-  const changeBaseDoc = byPath.get('docs/Change-Log.base') ?? ''
-  assert.ok(
-    changeBaseDoc.includes('file.inFolder("docs/changes")') &&
-      changeBaseDoc.includes('file.name != "README"') &&
-      changeBaseDoc.includes('note.kind') &&
-      changeBaseDoc.includes('note.supersedes'),
-    'Change-Log.base must index sharded change records in docs/changes/',
-  )
   assert.ok(
     (byPath.get('docs/changes/README.md') ?? '').includes('supersedes') &&
       (byPath.get('docs/plans/README.md') ?? '').includes('Resume Here'),
@@ -435,17 +402,6 @@ test('vaultGenerator outputs unified .agents/skills/ flat layout + _scripts/ (no
     agentsMd.includes('Same-Commit Change Shard') && agentsMd.includes('Done Gate'),
     'AGENTS.md must enforce Same-Commit Change Shard and Done Gate',
   )
-  const canvasParsed = JSON.parse(byPath.get('docs/architecture/system-topology.canvas') ?? '{}')
-  assert.ok(Array.isArray(canvasParsed.nodes) && canvasParsed.nodes.length >= 4)
-  assert.ok(Array.isArray(canvasParsed.edges) && canvasParsed.edges.length >= 2)
-  const canvasNodeIds = new Set(canvasParsed.nodes.map((n) => n.id))
-  assert.equal(canvasNodeIds.size, canvasParsed.nodes.length, 'Canvas node IDs must be unique')
-  for (const n of canvasParsed.nodes) {
-    assert.match(n.id, /^[0-9a-f]{16}$/, `Canvas node ID must be 16-char hex: ${n.id}`)
-  }
-  for (const e of canvasParsed.edges) {
-    assert.ok(canvasNodeIds.has(e.fromNode) && canvasNodeIds.has(e.toNode), `Broken canvas edge ${e.id}`)
-  }
 
   // Custom 11th branch must NOT overflow 2560B Root manifest cap
   const withCustom = [
@@ -481,20 +437,15 @@ test('filterSkillsForExport scopes exported vault to selected stacks, omits empt
   const scoped = filterSkillsForExport(allItems, {
     includeCore: true,
     includeCustom: true,
-    selectedStacks: ['react', 'cloudflare'],
+    selectedStacks: [],
     styleMode: 'none',
   })
-  assert.ok(scoped.length > 20 && scoped.length < allItems.length)
-  assert.ok(!scoped.some((s) => s.profile === 'optional-style'))
-  assert.ok(
-    !scoped.some(
-      (s) => s.profile === 'stack-specific' && !['react', 'cloudflare'].includes(s.stack ?? ''),
-    ),
-  )
+  assert.equal(scoped.length, 14, 'Core-only export should include 2 baseline + 1 obsidian-md + 11 superpowers = 14 skills')
+  assert.ok(!scoped.some((s) => s.profile === 'stack-specific'))
 
   const scopedFiles = generateStackFiles(
     {
-      projectName: 'cf-react-app',
+      projectName: 'obsidian-sp-app',
       includeSystemPrompt: true,
       includeDocs: true,
       includeScripts: true,
@@ -503,12 +454,12 @@ test('filterSkillsForExport scopes exported vault to selected stacks, omits empt
     scoped,
   )
   const byPath = new Map(scopedFiles.map((f) => [f.path, f.content]))
-  assert.ok(!byPath.has('.agents/skills/branches/ui-design.json'), 'Empty ui-design branch should be omitted')
-  assert.ok(!byPath.has('.agents/skills/rust-review/SKILL.md'), 'Unselected rust stack must be omitted')
+  assert.ok(!byPath.has('.agents/skills/branches/security.json'), 'Empty security branch should be omitted')
+  assert.ok(!byPath.has('.agents/skills/cloudflare-security-audit/SKILL.md'), 'Unselected security stack must be omitted')
 
   const scopedIds = new Set(scoped.map((s) => s.slug))
-  const reviewBranch = JSON.parse(byPath.get('.agents/skills/branches/review-security.json') ?? '{}')
-  for (const s of reviewBranch.skills ?? []) {
+  const spBranch = JSON.parse(byPath.get('.agents/skills/branches/superpowers.json') ?? '{}')
+  for (const s of spBranch.skills ?? []) {
     for (const c of s.conflicts_with ?? []) {
       assert.ok(scopedIds.has(c), `Dangling conflict "${c}" in stack-scoped export for ${s.id}`)
     }
@@ -517,25 +468,6 @@ test('filterSkillsForExport scopes exported vault to selected stacks, omits empt
 
 test('co-located _scripts/route-skill.mjs and _scripts/scaffold-skill.mjs auto-detect parent vault and scaffold flat skills', () => {
   const coLocatedRoute = path.join(PUBLIC_SKILLS_DIR, '_scripts', 'route-skill.mjs')
-  const ciJson = execFileSync(
-    process.execPath,
-    [coLocatedRoute, '--query', 'fix failing github ci workflow', '--json'],
-    { cwd: os.tmpdir(), encoding: 'utf8' },
-  )
-  const ciParsed = JSON.parse(ciJson)
-  assert.equal(ciParsed.selected_skills[0].id, 'gh-fix-ci')
-  assert.equal(ciParsed.selected_skills[0].path, 'gh-fix-ci/SKILL.md')
-  assert.ok(ciParsed.selected_skills[0].scripts.includes('inspect_pr_checks.py'))
-
-  const browserJson = execFileSync(
-    process.execPath,
-    [coLocatedRoute, '--query', 'playwright e2e webapp-test browser-cli', '--json'],
-    { cwd: os.tmpdir(), encoding: 'utf8' },
-  )
-  const browserParsed = JSON.parse(browserJson)
-  assert.ok(browserParsed.skipped_conflicts.length >= 1, 'Expected browser conflicts_with enforcement')
-
-  // Real-world eval checks: CF+Auth diversity, Postgres migration+RLS, Obsidian .base+.canvas, VI query, and 0-match threshold
   const runRoute = (...extra) =>
     JSON.parse(
       execFileSync(process.execPath, [coLocatedRoute, ...extra, '--json'], {
@@ -544,20 +476,22 @@ test('co-located _scripts/route-skill.mjs and _scripts/scaffold-skill.mjs auto-d
       }),
     )
 
-  const cfAuth = runRoute('--query', 'Build login endpoint on Cloudflare Workers with D1 SQLite and JWT RBAC')
-  const cfAuthIds = cfAuth.selected_skills.map((s) => s.id)
-  assert.ok(cfAuthIds.includes('cloudflare-workers-best-practices'))
-  assert.ok(cfAuthIds.includes('better-auth-best-practices'))
+  const ciParsed = runRoute('--query', 'audit github actions workflow prompt injection')
+  assert.equal(ciParsed.selected_skills[0].id, 'agentic-actions-auditor')
+  assert.equal(ciParsed.selected_skills[0].path, 'agentic-actions-auditor/SKILL.md')
+  assert.deepEqual(
+    ciParsed.always_on.map((s) => s.id),
+    ['karpathy-guidelines', 'caveman'],
+    'Default always_on must include karpathy-guidelines + caveman',
+  )
 
-  const pgMig = runRoute('--query', 'Rename column in production PostgreSQL table with zero downtime migration and RLS index')
-  const pgMigIds = pgMig.selected_skills.map((s) => s.id)
-  assert.ok(pgMigIds.includes('supabase-platform'))
-  assert.ok(pgMigIds.includes('addy-deprecation-migration'))
+  const planConflict = runRoute('--query', 'subagents parallel multi-task exec-plan inline milestones')
+  assert.ok(planConflict.skipped_conflicts.length >= 1, 'Expected executing-plans <-> subagent-driven-development conflict enforcement')
 
-  const obs = runRoute('--query', 'Update docs/Task-Board.base kanban view and docs/architecture/system.canvas diagram')
-  const obsIds = obs.selected_skills.map((s) => s.id)
-  assert.ok(obsIds.includes('obsidian-bases'))
-  assert.ok(obsIds.includes('json-canvas'))
+  const secAudit = runRoute('--query', 'Run Cloudflare security-audit trust-boundary pentest and Semgrep SAST scan')
+  const secIds = secAudit.selected_skills.map((s) => s.id)
+  assert.ok(secIds.includes('cloudflare-security-audit'))
+  assert.ok(secIds.includes('static-analysis-semgrep'))
 
   const wikiRoute = runRoute('--query', 'Cập nhật wiki map, frontmatter và callout')
   assert.ok(
@@ -565,14 +499,30 @@ test('co-located _scripts/route-skill.mjs and _scripts/scaffold-skill.mjs auto-d
     'Wiki map query should route to obsidian-markdown',
   )
 
-  // Verify all 4 Obsidian skills sit under ai-docs and obsidian-markdown has 0 dangling references/*.md links
-  const aiDocsBranch = JSON.parse(
-    fs.readFileSync(path.join(PUBLIC_SKILLS_DIR, 'branches', 'ai-docs.json'), 'utf8'),
+  // Uncapped routing by default vs explicit --max-skills cap
+  const multiDomain = runRoute(
+    '--query',
+    'Obsidian wiki map callouts, Semgrep SAST, supply-chain deps audit, and threat-model stride',
   )
-  const aiDocsIds = new Set(aiDocsBranch.skills.map((s) => s.id))
-  for (const obsSlug of ['obsidian-markdown', 'obsidian-bases', 'json-canvas', 'defuddle']) {
-    assert.ok(aiDocsIds.has(obsSlug), `Expected ${obsSlug} in branches/ai-docs.json`)
-  }
+  assert.ok(
+    multiDomain.selected_skills.length > 3,
+    `Expected > 3 skills for multi-domain query when uncapped, got ${multiDomain.selected_skills.length}`,
+  )
+  const cappedMulti = runRoute(
+    '--query',
+    'Obsidian wiki map callouts, Semgrep SAST, supply-chain deps audit, and threat-model stride',
+    '--max-skills',
+    '2',
+  )
+  assert.equal(cappedMulti.selected_skills.length, 2, 'Explicit --max-skills 2 should still cap output')
+
+  // Verify obsidian-markdown sits under branches/core-baseline.json with 0 dangling references/*.md links
+  const baseBranch = JSON.parse(
+    fs.readFileSync(path.join(PUBLIC_SKILLS_DIR, 'branches', 'core-baseline.json'), 'utf8'),
+  )
+  const baseBranchIds = new Set(baseBranch.skills.map((s) => s.id))
+  assert.ok(baseBranchIds.has('obsidian-markdown'), 'Expected obsidian-markdown in branches/core-baseline.json')
+  assert.ok(!baseBranchIds.has('obsidian-bases') && !baseBranchIds.has('json-canvas'))
   const obsMdText = fs.readFileSync(path.join(PUBLIC_SKILLS_DIR, 'obsidian-markdown', 'SKILL.md'), 'utf8')
   assert.ok(
     !obsMdText.includes('(references/PROPERTIES.md)') &&
@@ -587,23 +537,35 @@ test('co-located _scripts/route-skill.mjs and _scripts/scaffold-skill.mjs auto-d
     'obsidian-markdown/SKILL.md must inline official PROPERTIES, EMBEDS, and CALLOUTS references',
   )
 
-  const viReact = runRoute('--query', 'Tối ưu giao diện React bị re-render chậm và sửa lỗi bàn phím màn hình đọc')
-  const viIds = viReact.selected_skills.map((s) => s.id)
-  assert.ok(viIds.includes('vercel-react-best-practices'))
-  assert.ok(viIds.includes('addy-accessibility-engineering'))
-
   const outOfCatalog = runRoute('--query', 'Create Kubernetes Helm chart for Go gRPC protobuf service')
   assert.equal(outOfCatalog.selected_skills.length, 0, 'Unmatched stack should return 0 noise skills')
 
-  const styleReview = runRoute(
-    '--query',
-    'Review PR diff for over-engineering and unnecessary abstractions',
-    '--style',
-    'ponytail',
-  )
+  const spTdd = runRoute('--query', 'Write strict red-green TDD unit tests and systematic-debugging root-cause')
+  assert.ok(spTdd.selected_skills.some((s) => s.id === 'superpowers-tdd'))
+  assert.ok(spTdd.selected_skills.some((s) => s.id === 'systematic-debugging'))
+
+  // Plan execution auto-pick 1 of 2 based on task independence vs sequential coupling
+  const parallelPlan = runRoute('--query', 'Thực thi kế hoạch các task độc lập chạy song song')
+  assert.ok(parallelPlan.selected_skills.some((s) => s.id === 'subagent-driven-development'))
+  assert.ok(!parallelPlan.selected_skills.some((s) => s.id === 'executing-plans'))
+
+  const sequentialPlan = runRoute('--query', 'Thực thi kế hoạch tuần tự từng bước phụ thuộc nhau trong 1 phiên')
+  assert.ok(sequentialPlan.selected_skills.some((s) => s.id === 'executing-plans'))
+  assert.ok(!sequentialPlan.selected_skills.some((s) => s.id === 'subagent-driven-development'))
+
+  // Regression guards: (1) always_on never duplicated in selected_skills; (2) "ci workflow" must not trigger writing-plans
+  const surgicalRoute = runRoute('--query', 'refactor module with surgical diff and code review')
+  assert.ok(surgicalRoute.always_on.some((s) => s.id === 'karpathy-guidelines'))
   assert.ok(
-    styleReview.selected_skills.some((s) => s.id === 'ponytail-review'),
-    'Explicit --style ponytail should outrank conflicting core review skill',
+    !surgicalRoute.selected_skills.some((s) => s.id === 'karpathy-guidelines' || s.id === 'caveman'),
+    'always_on skills must not be duplicated inside selected_skills',
+  )
+  const ciAuditRoute = runRoute('--query', 'audit github actions ci workflow and semgrep sast')
+  assert.ok(ciAuditRoute.selected_skills.some((s) => s.id === 'agentic-actions-auditor'))
+  assert.ok(ciAuditRoute.selected_skills.some((s) => s.id === 'static-analysis-semgrep'))
+  assert.ok(
+    !ciAuditRoute.selected_skills.some((s) => s.id === 'writing-plans'),
+    'github actions ci workflow must not false-positive into writing-plans',
   )
 
   // Verify 3 delta-only Custom Skills (Java/Oracle/DOCX) + 5-group tech stack separation + Angular + Java preset
@@ -648,45 +610,56 @@ test('co-located _scripts/route-skill.mjs and _scripts/scaffold-skill.mjs auto-d
     )
   }
 
-  const angularJavaPreset = EXPORT_STACK_PRESETS.find((p) => p.id === 'angular-java')
-  assert.ok(angularJavaPreset && Array.isArray(angularJavaPreset.stacks))
-  const angularJavaExported = filterSkillsForExport(fullWithSeededCustom, {
+  const enterprisePreset = EXPORT_STACK_PRESETS.find((p) => p.id === 'obsidian-enterprise-custom')
+  assert.ok(enterprisePreset && Array.isArray(enterprisePreset.stacks))
+  const enterpriseExported = filterSkillsForExport(fullWithSeededCustom, {
     includeCore: true,
     includeCustom: true,
-    selectedStacks: angularJavaPreset.stacks,
+    selectedStacks: enterprisePreset.stacks,
     styleMode: 'none',
   })
-  const angularJavaSlugs = new Set(angularJavaExported.map((s) => s.slug))
+  const enterpriseSlugs = new Set(enterpriseExported.map((s) => s.slug))
   for (const expectedSlug of [
-    'angular-developer',
+    'karpathy-guidelines',
+    'caveman',
+    'obsidian-markdown',
+    'cloudflare-security-audit',
     'java-spring-boot',
     'oracle-jpa-liquibase',
     'docx-template-tagging',
-    'ecc-api-design',
   ]) {
-    assert.ok(angularJavaSlugs.has(expectedSlug), `Expected ${expectedSlug} in angular-java preset`)
+    assert.ok(enterpriseSlugs.has(expectedSlug), `Expected ${expectedSlug} in obsidian-enterprise-custom preset`)
   }
+  const minimalPreset = EXPORT_STACK_PRESETS.find((p) => p.id === 'obsidian-superpowers-minimal')
+  assert.ok(minimalPreset && Array.isArray(minimalPreset.stacks))
+  const minimalExported = filterSkillsForExport(fullWithSeededCustom, {
+    includeCore: true,
+    includeCustom: true,
+    selectedStacks: minimalPreset.stacks,
+    styleMode: 'none',
+  })
+  const minimalSlugs = new Set(minimalExported.map((s) => s.slug))
   for (const excludedSlug of [
-    'vercel-react-best-practices',
-    'ecc-backend-patterns',
-    'cloudflare-workers-best-practices',
-    'supabase-platform',
+    'cloudflare-security-audit',
+    'java-spring-boot',
+    'oracle-jpa-liquibase',
+    'docx-template-tagging',
   ]) {
-    assert.ok(!angularJavaSlugs.has(excludedSlug), `Did not expect ${excludedSlug} in angular-java preset`)
+    assert.ok(!minimalSlugs.has(excludedSlug), `Did not expect ${excludedSlug} in minimal preset`)
   }
 
-  // Write exported angular-java vault to temp dir and test route-skill.mjs on Angular + Java + Oracle + DOCX queries
-  const tmpExportDir = fs.mkdtempSync(path.join(os.tmpdir(), 'angular-java-vault-'))
+  // Write exported obsidian-enterprise-custom vault to temp dir and test route-skill.mjs on Custom Skills + Security
+  const tmpExportDir = fs.mkdtempSync(path.join(os.tmpdir(), 'obsidian-custom-vault-'))
   try {
     const javaFiles = generateStackFiles(
       {
-        projectName: 'angular-java-enterprise',
+        projectName: 'obsidian-enterprise',
         includeSystemPrompt: true,
         includeDocs: false,
         includeScripts: true,
         embedSkillFiles: true,
       },
-      angularJavaExported,
+      enterpriseExported,
     )
     for (const f of javaFiles) {
       const target = path.join(tmpExportDir, ...f.path.split('/'))
@@ -699,11 +672,6 @@ test('co-located _scripts/route-skill.mjs and _scripts/scaffold-skill.mjs auto-d
         execFileSync(process.execPath, [exportedRouter, '--query', q, '--json'], { encoding: 'utf8' }),
       ).selected_skills.map((s) => s.id)
 
-    assert.ok(
-      routeCustom('Tối ưu component Angular v21 dùng Signals, Standalone, OnPush và @for').includes(
-        'angular-developer',
-      ),
-    )
     assert.ok(
       routeCustom(
         'Xây API Spring Boot 3 Java 21 với Virtual Threads, Jakarta Valid và Transactional Outbox',
@@ -784,46 +752,46 @@ test('abstract conflict tree partitions vault into 5 layers + 10 forks and MWIS 
     ...SEEDED_CUSTOM_SKILLS,
   ]
 
-  // Raw full vault check: 5 abstract layers, 10 conflict forks, 14 undirected conflict edges, exact 75-skill partition
+  // Raw full vault check: 5 abstract layers, 1 conflict fork (subagent vs executing-plans), exact partition
   const rawTree = analyzeConflictTree(allVaultSkills, allVaultSkills, allVaultSkills)
   assert.equal(rawTree.layers.length, 5, 'Expected 5 abstract architectural layers')
-  assert.equal(rawTree.forks.length, 10, 'Expected 10 conflict decision forks')
-  assert.equal(rawTree.totalVaultConflictEdges, 14, 'Expected 14 undirected conflict edges in raw vault')
-  assert.equal(rawTree.activeEdges.length, 14)
+  assert.equal(rawTree.forks.length, 1, 'Expected 1 conflict decision fork (executing-plans vs subagent-driven-development)')
+  assert.equal(rawTree.totalVaultConflictEdges, 1, 'Expected 1 undirected conflict edge in raw vault')
+  assert.equal(rawTree.activeEdges.length, 1)
+  assert.ok(!allVaultSkills.some((s) => s.slug === 'ponytail' || s.slug === 'ponytail-review'), 'Ponytail skills must be removed')
   const partitionedCount = rawTree.layers.reduce((sum, l) => sum + l.totalSkillCount, 0)
   assert.equal(partitionedCount, allVaultSkills.length, 'Every skill must appear in exactly 1 tree node')
 
-  // Angular + Java zero-conflict architecture blueprint -> 0 active conflicts
-  const angularJavaPreset = EXPORT_STACK_PRESETS.find((p) => p.id === 'angular-java')
-  assert.ok(angularJavaPreset && angularJavaPreset.zeroConflict === true)
-  const ngJavaFilter = {
+  // Default Obsidian + Superpowers + Security zero-conflict preset -> 0 active conflicts
+  const defaultPreset = EXPORT_STACK_PRESETS.find((p) => p.id === 'obsidian-superpowers-security')
+  assert.ok(defaultPreset && defaultPreset.zeroConflict === true)
+  const defaultFilter = {
     includeCore: true,
     includeCustom: true,
-    selectedStacks: angularJavaPreset.stacks,
+    selectedStacks: defaultPreset.stacks,
     styleMode: 'none',
     autoZeroConflict: true,
   }
-  const ngJavaCoarse = filterCoarseCandidateSkills(allVaultSkills, ngJavaFilter)
-  assert.ok(listConflictEdges(ngJavaCoarse).length >= 5, 'Coarse selection has intra-core/stack conflicts')
-  const ngJavaClean = filterSkillsForExport(allVaultSkills, ngJavaFilter)
-  assert.equal(listConflictEdges(ngJavaClean).length, 0, 'Zero-conflict Angular + Java must have 0 conflicts')
-  const ngJavaTree = analyzeConflictTree(allVaultSkills, ngJavaCoarse, ngJavaClean)
-  assert.equal(ngJavaTree.activeEdges.length, 0)
-  assert.equal(ngJavaTree.harmonyPercent, 100)
+  const defaultCoarse = filterCoarseCandidateSkills(allVaultSkills, defaultFilter)
+  assert.equal(listConflictEdges(defaultCoarse).length, 1, 'Coarse selection has 1 conflict edge (subagent vs executing-plans)')
+  const defaultClean = filterSkillsForExport(allVaultSkills, defaultFilter)
+  assert.equal(listConflictEdges(defaultClean).length, 0, 'Zero-conflict preset must have 0 conflicts')
+  const defaultTree = analyzeConflictTree(allVaultSkills, defaultCoarse, defaultClean)
+  assert.equal(defaultTree.activeEdges.length, 0)
+  assert.equal(defaultTree.harmonyPercent, 100)
   for (const mustKeep of [
-    'angular-developer',
-    'java-spring-boot',
-    'oracle-jpa-liquibase',
-    'docx-template-tagging',
-    'ecc-api-design',
-    'grill-me',
-    'subagent-driven-development',
     'karpathy-guidelines',
+    'caveman',
+    'obsidian-markdown',
+    'subagent-driven-development',
+    'cloudflare-security-audit',
+    'agentic-actions-auditor',
+    'static-analysis-semgrep',
   ]) {
-    assert.ok(ngJavaClean.some((s) => s.slug === mustKeep), `Expected ${mustKeep} in 0-conflict Angular + Java`)
+    assert.ok(defaultClean.some((s) => s.slug === mustKeep), `Expected ${mustKeep} in default preset`)
   }
 
-  // Maximum Independent Set across entire vault -> 0 conflicts, >= 60 skills preserved
+  // Maximum Independent Set across entire vault (incl. custom skills) -> 0 conflicts
   const allStackIds = STACK_GROUPS.flatMap((g) => g.stacks)
   const maxZeroClean = filterSkillsForExport(allVaultSkills, {
     includeCore: true,
@@ -833,32 +801,21 @@ test('abstract conflict tree partitions vault into 5 layers + 10 forks and MWIS 
     autoZeroConflict: true,
   })
   assert.equal(listConflictEdges(maxZeroClean).length, 0, 'Full 0-Conflict MWIS must have 0 edges')
-  assert.ok(maxZeroClean.length >= 60, `Expected >= 60 non-conflicting skills, got ${maxZeroClean.length}`)
+  assert.equal(maxZeroClean.length, allVaultSkills.length - 1, 'MWIS drops only 1 conflicting skill')
 
-  // User preferredSlugs swaps winners cleanly (e.g. Ponytail beats Karpathy+Caveman; React pair beats Angular)
+  // User preferredSlugs swaps executing-plans over subagent-driven-development cleanly
   const swapped = filterSkillsForExport(allVaultSkills, {
     includeCore: true,
     includeCustom: true,
     selectedStacks: allStackIds,
     styleMode: 'all',
     autoZeroConflict: true,
-    preferredSlugs: [
-      'brainstorming',
-      'ponytail',
-      'ponytail-review',
-      'gh-address-comments',
-      'vercel-react-best-practices',
-      'vercel-composition-patterns',
-    ],
+    preferredSlugs: ['executing-plans'],
   })
   assert.equal(listConflictEdges(swapped).length, 0, 'Swapped MWIS preferences must keep 0 conflicts')
   const swappedSlugs = new Set(swapped.map((s) => s.slug))
-  assert.ok(swappedSlugs.has('ponytail') && !swappedSlugs.has('karpathy-guidelines') && !swappedSlugs.has('caveman'))
-  assert.ok(swappedSlugs.has('ponytail-review') && !swappedSlugs.has('requesting-code-review'))
-  assert.ok(swappedSlugs.has('vercel-react-best-practices') && swappedSlugs.has('vercel-composition-patterns'))
-  assert.ok(!swappedSlugs.has('angular-developer'))
-  assert.ok(swappedSlugs.has('brainstorming') && !swappedSlugs.has('grill-me'))
-  assert.ok(swappedSlugs.has('gh-address-comments') && !swappedSlugs.has('receiving-code-review'))
+  assert.ok(swappedSlugs.has('karpathy-guidelines') && swappedSlugs.has('caveman'))
+  assert.ok(swappedSlugs.has('executing-plans') && !swappedSlugs.has('subagent-driven-development'))
 
   // One-way custom skill conflict is detected symmetrically and symmetrized in exported branch JSON
   const withCustomConflict = [
@@ -896,12 +853,75 @@ test('abstract conflict tree partitions vault into 5 layers + 10 forks and MWIS 
   assert.ok(!resolvedCustom.some((s) => s.slug === 'requesting-code-review'))
 
   const rawBranchFiles = buildBranchManifestFiles(withCustomConflict)
-  const reviewJson = JSON.parse(
-    rawBranchFiles.find((f) => f.path === '.agents/skills/branches/review-security.json')?.content ?? '{}',
+  const spJson = JSON.parse(
+    rawBranchFiles.find((f) => f.path === '.agents/skills/branches/superpowers.json')?.content ?? '{}',
   )
-  const reqEntry = (reviewJson.skills ?? []).find((s) => s.id === 'requesting-code-review')
+  const reqEntry = (spJson.skills ?? []).find((s) => s.id === 'requesting-code-review')
   assert.ok(
     (reqEntry?.conflicts_with ?? []).includes('strict-pr-gate'),
     'Exported branch JSON must symmetrize 1-way custom conflicts',
   )
+})
+
+test('local-tools.json manifest & ensure-global-stack -ValidateOnly work cleanly without Desktop-only files', () => {
+  const generated = generateStackFiles(
+    {
+      projectName: 'local-tools-check',
+      includeSystemPrompt: true,
+      includeDocs: true,
+      includeScripts: true,
+      embedSkillFiles: true,
+    },
+    STATIC_SKILLS_MANIFEST.slice(0, 3).map((s) => ({ ...s, cachedSkillMd: '', defaultSelected: true })),
+  )
+  const byPath = new Map(generated.map((f) => [f.path, f.content]))
+  assert.ok(!byPath.has('.agents/skills/_scripts/prune-plans.mjs'), 'prune-plans.mjs must be removed')
+  assert.ok(
+    byPath.get('AGENTS.md')?.includes('docs/srs/'),
+    'AGENTS.md must document on-demand docs/srs/ lookup without static index',
+  )
+  assert.ok(
+    byPath.get('AGENTS.md')?.includes('.agents/local-tools.json') &&
+      byPath.get('AGENTS.md')?.includes('blast radius') &&
+      byPath.get('AGENTS.md')?.includes('rtk git diff') &&
+      byPath.get('AGENTS.md')?.includes('markitdown <file>'),
+    'AGENTS.md must include local-tools.json and explicit trigger rules for codegraph, rtk, and markitdown',
+  )
+  assert.ok(
+    byPath.get('docs/INIT.md')?.includes('.agents/local-tools.json') &&
+      byPath.get('docs/INIT.md')?.includes('.gitignore'),
+    'docs/INIT.md must document .agents/local-tools.json as gitignored local status',
+  )
+  assert.ok(
+    byPath.get('.agents/skills/_scripts/ensure-global-stack.ps1')?.includes('Write-LocalToolsManifest') &&
+      byPath.get('.agents/skills/_scripts/ensure-global-stack.sh')?.includes('write_local_tools_manifest'),
+    'Both ensure-global-stack scripts must write .agents/local-tools.json',
+  )
+
+  if (process.platform === 'win32') {
+    const psTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'local-tools-ps-'))
+    try {
+      for (const f of generated) {
+        const dest = path.join(psTmp, ...f.path.split('/'))
+        fs.mkdirSync(path.dirname(dest), { recursive: true })
+        fs.writeFileSync(dest, f.content, 'utf8')
+      }
+      fs.mkdirSync(path.join(psTmp, '.codegraph'), { recursive: true })
+      const psScript = path.join(psTmp, '.agents', 'skills', '_scripts', 'ensure-global-stack.ps1')
+      execFileSync(
+        'powershell.exe',
+        ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', psScript, '-ValidateOnly'],
+        { encoding: 'utf8' },
+      )
+      const localToolsPath = path.join(psTmp, '.agents', 'local-tools.json')
+      assert.ok(fs.existsSync(localToolsPath), 'ensure-global-stack.ps1 -ValidateOnly must write .agents/local-tools.json')
+      const localTools = JSON.parse(fs.readFileSync(localToolsPath, 'utf8').replace(/^\uFEFF/, ''))
+      assert.equal(localTools.codegraph?.indexed, true)
+      assert.equal(typeof localTools.codegraph?.installed, 'boolean')
+      assert.equal(typeof localTools.rtk?.installed, 'boolean')
+      assert.equal(typeof localTools.markitdown?.installed, 'boolean')
+    } finally {
+      fs.rmSync(psTmp, { recursive: true, force: true })
+    }
+  }
 })

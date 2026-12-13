@@ -1,18 +1,12 @@
 {
   "version": 4,
-  "generated_at": "2026-12-13T04:06:50.578Z",
-  "routing": { "max_branches": 2, "max_active_skills": 3, "style_opt_in": true },
-  "core_skills": ["karpathy-guidelines","mattpocock-tdd","systematic-debugging","verification-before-completion","requesting-code-review","writing-plans"],
+  "generated_at": "2026-12-13T17:49:04.577Z",
+  "routing": { "max_branches": null, "max_active_skills": null, "mode": "obsidian-superpowers-security" },
+  "always_on": ["karpathy-guidelines","caveman"],
+  "core_skills": ["karpathy-guidelines","caveman","obsidian-markdown","verification-before-completion"],
   "branches": [
-    {"id":"workflow","name":"Workflow & Planning","path":"branches/workflow.json","count":8,"scope":"Specs, plans, worktrees, subagents, verify."},
-    {"id":"engineering","name":"Engineering & Architecture","path":"branches/engineering.json","count":9,"scope":"TDD, debug, surgical code, Python, styles."},
-    {"id":"architecture-perf","name":"Architecture, Perf & Observability","path":"branches/architecture-perf.json","count":6,"scope":"Domain types, perf, telemetry, migrations."},
-    {"id":"review-security","name":"Code Review & Security","path":"branches/review-security.json","count":9,"scope":"Diff/PR review, feedback, Semgrep, Rust."},
-    {"id":"frontend","name":"Frontend & UI Craft","path":"branches/frontend.json","count":5,"scope":"Angular/React perf, Signals, Vercel/CF CWV."},
-    {"id":"ui-design","name":"UI Craft & Design Systems","path":"branches/ui-design.json","count":5,"scope":"Design tokens, palettes, UI taste, motion, a11y."},
-    {"id":"backend-cloud","name":"Backend, Cloud & DB","path":"branches/backend-cloud.json","count":9,"scope":"REST API, CF Workers/Wrangler, Supabase, auth."},
-    {"id":"testing-tools","name":"Testing, Browser & AI Tools","path":"branches/testing-tools.json","count":6,"scope":"Browser CLI, Playwright, PBT, MCP, CLI, AST graph."},
-    {"id":"security-ops","name":"Security Audits & GitHub Ops","path":"branches/security-ops.json","count":6,"scope":"CodeQL, supply-chain, threat model, GH CI."},
-    {"id":"ai-docs","name":"AI SDK, Skill Authoring & Docs","path":"branches/ai-docs.json","count":9,"scope":"Obsidian wiki/bases/canvas, PDF, diagrams, Claude SDK."}
+    {"id":"core-baseline","name":"Core Baseline","path":"branches/core-baseline.json","count":3,"scope":"Always-on Karpathy + Caveman + Markdown rule/wiki indexing."},
+    {"id":"superpowers","name":"Superpowers Workflow","path":"branches/superpowers.json","count":11,"scope":"On-demand deep workflow: spec, plan, subagent, TDD, debug."},
+    {"id":"security","name":"Security Audits","path":"branches/security.json","count":6,"scope":"Cloudflare Audit, Trail of Bits SAST/Diff/CI, Threat Model."}
   ]
 }

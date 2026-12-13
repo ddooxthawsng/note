@@ -24,4 +24,9 @@ references:
 4. Execute `scripts/run-scans.sh`.
 5. Filter, merge to `results/results.sarif`, summarize by severity, and clean up cloned `repos/`.
 
-> **Deep Reference:** For exact bash snippets, SARIF merge flags, rulesets guide, and anti-rationalization table, read [references/upstream-full.md](references/upstream-full.md).
+## Selective Deep Reference (`references/upstream-full.md` — ~16 KB, DO NOT bulk-read)
+Open only the section you need (grep `^## ` or read a narrow line range):
+- **Rulesets & 3rd-party repo config:** `rulesets.json` / `Third-Party` sections
+- **SARIF filtering & merge flags:** `merge_sarif.py` / `SARIF` sections
+- **Anti-rationalization guardrails:** `Rationalization` section
+> Reference file: [references/upstream-full.md](references/upstream-full.md)

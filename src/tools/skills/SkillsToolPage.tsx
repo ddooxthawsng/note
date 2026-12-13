@@ -85,14 +85,11 @@ type RightTab = 'conflict-tree' | 'files' | 'wiki'
 const QUICK_CONFIG_PATHS: Array<{ path: string; label: string }> = [
   { path: 'AGENTS.md', label: 'AGENTS.md' },
   { path: 'docs/00-Index.md', label: '00-Index.md' },
-  { path: 'docs/Task-Board.base', label: 'Task-Board.base' },
-  { path: 'docs/Change-Log.base', label: 'Change-Log.base' },
   { path: 'docs/changes/README.md', label: 'changes/README.md' },
   { path: 'docs/plans/README.md', label: 'plans/README.md' },
-  { path: 'docs/architecture/system-topology.canvas', label: 'system-topology.canvas' },
   { path: 'docs/wiki/skills-index.md', label: 'skills-index.md' },
   { path: '.agents/skills/manifest.json', label: 'manifest.json (Root)' },
-  { path: '.agents/skills/branches/ai-docs.json', label: 'branches/ai-docs.json' },
+  { path: '.agents/skills/branches/superpowers.json', label: 'branches/superpowers.json' },
   { path: '.agents/skills/_scripts/route-skill.mjs', label: '_scripts/route-skill.mjs' },
 ]
 
@@ -179,7 +176,9 @@ export default function SkillsToolPage() {
   const [includedSlugs, setIncludedSlugs] = useState<Set<string>>(() => new Set())
   const [excludedSlugs, setExcludedSlugs] = useState<Set<string>>(() => new Set())
   const [preferredSlugs, setPreferredSlugs] = useState<Set<string>>(() => new Set())
-  const [allowConflictForkIds, setAllowConflictForkIds] = useState<Set<string>>(() => new Set())
+  const [allowConflictForkIds, setAllowConflictForkIds] = useState<Set<string>>(
+    () => new Set(['fork-plan-exec']),
+  )
 
   const [previewPath, setPreviewPath] = useState<string>('AGENTS.md')
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(
@@ -407,11 +406,13 @@ export default function SkillsToolPage() {
   )
 
   function isPresetActive(preset: StackPresetDefinition): boolean {
+    if (includedSlugs.size > 0 || excludedSlugs.size > 0 || !includeCore) {
+      return false
+    }
+    const wantAllow = preset.allowConflictForkIds ?? []
     if (
-      includedSlugs.size > 0 ||
-      excludedSlugs.size > 0 ||
-      allowConflictForkIds.size > 0 ||
-      !includeCore
+      allowConflictForkIds.size !== wantAllow.length ||
+      !wantAllow.every((id) => allowConflictForkIds.has(id))
     ) {
       return false
     }
@@ -434,7 +435,7 @@ export default function SkillsToolPage() {
     setIncludedSlugs(new Set())
     setExcludedSlugs(new Set())
     setPreferredSlugs(new Set())
-    setAllowConflictForkIds(new Set())
+    setAllowConflictForkIds(new Set(preset.allowConflictForkIds ?? ['fork-plan-exec']))
     setAutoZeroConflict(preset.zeroConflict ?? true)
     if (preset.stacks === 'all') {
       setSelectedStacks(null)
@@ -472,8 +473,8 @@ export default function SkillsToolPage() {
 
   function handleOptimizeZeroConflict() {
     setAutoZeroConflict(true)
-    setAllowConflictForkIds(new Set())
-    toast.success('Đã tối ưu kiến trúc về 0 xung đột (MWIS)')
+    setAllowConflictForkIds(new Set(['fork-plan-exec']))
+    toast.success('Đã tối ưu kiến trúc (giữ Agent tự chọn Subagent/Inline lúc chạy)')
   }
 
   function handleSelectForkMode(fork: ConflictForkNode, targetSlugs: string[]) {
@@ -1029,7 +1030,7 @@ export default function SkillsToolPage() {
                 Menu cây 2 tầng (Root -&gt; Branch -&gt; Skill)
               </p>
               <p className="mt-1 text-[11px] leading-relaxed text-ink-muted">
-                Bước A đọc <code className="font-mono text-primary">AGENTS.md</code> + <code className="font-mono text-primary">manifest.json</code> (Root ≤2KB). Bước B mở 1–2 <code className="font-mono text-primary">branches/*.json</code>. Bước C nạp tối đa 2–3 <code className="font-mono text-primary">SKILL.md</code>.
+                Bước A đọc <code className="font-mono text-primary">AGENTS.md</code> + <code className="font-mono text-primary">manifest.json</code> (Root ≤2KB). Bước B mở các <code className="font-mono text-primary">branches/*.json</code> khớp tác vụ. Bước C tự chọn &amp; nạp các <code className="font-mono text-primary">SKILL.md</code> theo input (không giới hạn số lượng).
               </p>
             </div>
 
@@ -1270,14 +1271,12 @@ export default function SkillsToolPage() {
 
               {/* Optional Style Selector */}
               <div className="flex items-center justify-between gap-2 pt-0.5">
-                <span className="text-[11px] font-medium text-ink-muted">Style opt-in:</span>
+                <span className="text-[11px] font-medium text-ink-muted">Caveman mở rộng:</span>
                 <div className="inline-flex rounded-lg border border-hairline bg-canvas/80 p-0.5 dark:border-gray-700 dark:bg-dark">
                   {(
                     [
-                      { id: 'none', label: 'Tắt' },
-                      { id: 'caveman', label: 'Caveman' },
-                      { id: 'ponytail', label: 'Ponytail' },
-                      { id: 'all', label: 'Cả 2' },
+                      { id: 'none', label: 'Mặc định (Core)' },
+                      { id: 'caveman', label: 'Full Caveman' },
                     ] as const
                   ).map((opt) => (
                     <button
@@ -1345,7 +1344,7 @@ export default function SkillsToolPage() {
                     setOptions((prev) => ({ ...prev, includeDocs: checked }))
                   }
                   label="docs/00-Index + wiki/* + changes/* + plans/*"
-                  hint="Obsidian Vault tách nhỏ: Wiki Map + Task-Board.base + Change-Log.base + .canvas"
+                  hint="Agent-native Markdown Vault: Wiki Map, conventions, sharded changes & split plans"
                 />
                 <CheckboxOption
                   checked={options.includeScripts}

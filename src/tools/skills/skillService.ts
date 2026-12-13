@@ -110,103 +110,35 @@ function normalizeSkill(raw: Record<string, unknown>): SkillItem {
 export function normalizeCategory(category: string): SkillCategory {
   const lower = category.trim().toLowerCase()
   if (
-    lower === 'workflow & planning' ||
+    lower === 'core baseline' ||
+    lower === 'core-baseline' ||
+    lower === 'baseline' ||
+    lower === 'obsidian knowledge' ||
+    lower === 'obsidian' ||
+    lower === 'knowledge' ||
+    lower === 'wiki' ||
+    lower === 'docs'
+  ) {
+    return 'Core Baseline'
+  }
+  if (
+    lower === 'superpowers workflow' ||
     lower === 'superpowers' ||
     lower === 'workflow' ||
+    lower === 'workflow & planning' ||
     lower === 'planning'
   ) {
-    return 'Workflow & Planning'
+    return 'Superpowers Workflow'
   }
   if (
-    lower === 'architecture, perf & observability' ||
-    lower === 'architecture-perf' ||
-    lower === 'observability' ||
-    lower === 'performance'
-  ) {
-    return 'Architecture, Perf & Observability'
-  }
-  if (
-    lower === 'engineering & architecture' ||
-    lower === 'engineering' ||
-    lower === 'dev' ||
-    lower === 'architecture' ||
-    lower === 'global stack' ||
-    lower === 'global-stack' ||
-    lower === 'global_stack' ||
-    lower === 'communication' ||
-    lower === 'knowledge'
-  ) {
-    return 'Engineering & Architecture'
-  }
-  if (
-    lower === 'code review & security' ||
+    lower === 'security audits' ||
     lower === 'security' ||
-    lower === 'review' ||
-    lower === 'code review' ||
+    lower === 'security-ops' ||
+    lower === 'code review & security' ||
+    lower === 'security audits & github ops' ||
     lower === 'audit'
   ) {
-    return 'Code Review & Security'
-  }
-  if (
-    lower === 'ui craft & design systems' ||
-    lower === 'ui-design' ||
-    lower === 'design-system' ||
-    lower === 'tokens'
-  ) {
-    return 'UI Craft & Design Systems'
-  }
-  if (
-    lower === 'frontend & ui craft' ||
-    lower === 'design' ||
-    lower === 'ui' ||
-    lower === 'ux' ||
-    lower === 'frontend'
-  ) {
-    return 'Frontend & UI Craft'
-  }
-  if (
-    lower === 'backend, cloud & db' ||
-    lower === 'cloud & framework' ||
-    lower === 'cloud' ||
-    lower === 'framework' ||
-    lower === 'cloudflare' ||
-    lower === 'vercel' ||
-    lower === 'backend' ||
-    lower === 'database'
-  ) {
-    return 'Backend, Cloud & DB'
-  }
-  if (
-    lower === 'testing, browser & ai tools' ||
-    lower === 'ai & agents' ||
-    lower === 'ai' ||
-    lower === 'agents' ||
-    lower === 'mcp' ||
-    lower === 'testing' ||
-    lower === 'tdd' ||
-    lower === 'browser'
-  ) {
-    return 'Testing, Browser & AI Tools'
-  }
-  if (
-    lower === 'security audits & github ops' ||
-    lower === 'security-ops' ||
-    lower === 'codeql' ||
-    lower === 'gh-cli' ||
-    lower === 'supply-chain' ||
-    lower === 'threat-model'
-  ) {
-    return 'Security Audits & GitHub Ops'
-  }
-  if (
-    lower === 'ai sdk, skill authoring & docs' ||
-    lower === 'ai-docs' ||
-    lower === 'claude-api' ||
-    lower === 'skill-creator' ||
-    lower === 'pdf' ||
-    lower === 'cli-creator'
-  ) {
-    return 'AI SDK, Skill Authoring & Docs'
+    return 'Security Audits'
   }
   return 'Custom'
 }
@@ -233,76 +165,23 @@ export function inferSkillCategory(input: {
   const hasPrefix = (prefixes: string[]) =>
     tokens.some((t) => prefixes.some((p) => t.startsWith(p)))
 
-  if (hasPrefix(['superpower', 'plan', 'brainstorm', 'grill'])) {
-    return 'Workflow & Planning'
+  if (
+    hasExact(['karpathy', 'caveman', 'obsidian', 'wikilinks', 'wiki']) ||
+    hasPrefix(['karpathy', 'caveman', 'obsidian'])
+  ) {
+    return 'Core Baseline'
   }
   if (
-    hasExact(['codeql', 'supply', 'threat', 'gh', 'walkthrough']) ||
-    hasPrefix(['threat', 'supply', 'walkthrough'])
+    hasExact(['security', 'audit', 'semgrep', 'codeql', 'cve', 'threat', 'supply', 'pentest', 'appsec']) ||
+    hasPrefix(['security', 'vuln', 'audit', 'threat', 'supply', 'semgrep'])
   ) {
-    return 'Security Audits & GitHub Ops'
+    return 'Security Audits'
   }
   if (
-    hasExact(['security', 'audit', 'semgrep', 'cve', 'pr']) ||
-    hasPrefix(['review', 'vuln', 'audit', 'diff'])
+    hasExact(['superpowers', 'worktree', 'subagents', 'tdd']) ||
+    hasPrefix(['superpower', 'brainstorm', 'plan', 'debug', 'verify'])
   ) {
-    return 'Code Review & Security'
-  }
-  if (
-    hasExact(['anthropic', 'claude', 'pdf', 'docx', 'word', 'docs', 'markdown', 'wiki', 'canvas', 'bases']) ||
-    hasPrefix(['skill-creator', 'prompt', 'obsidian', 'defuddle', 'archify'])
-  ) {
-    return 'AI SDK, Skill Authoring & Docs'
-  }
-  if (
-    hasExact(['ui', 'ux', 'css', 'figma', 'react', 'nextjs']) ||
-    hasPrefix(['design', 'tailwind', 'frontend', 'animat'])
-  ) {
-    return 'Frontend & UI Craft'
-  }
-  if (
-    hasExact(['sql', 'postgres', 'oracle', 'jpa', 'java', 'kafka', 'outbox', 'auth', 'd1', 'r2', 'oauth']) ||
-    hasPrefix([
-      'cloudflare',
-      'worker',
-      'supabase',
-      'spring',
-      'hibernate',
-      'liquibase',
-      'durable',
-      'database',
-      'postgres',
-      'docker',
-      'kubernetes',
-    ])
-  ) {
-    return 'Backend, Cloud & DB'
-  }
-  if (
-    hasExact(['mcp', 'llm', 'ai', 'playwright', 'e2e', 'cli', 'ast']) ||
-    hasPrefix(['browser', 'test', 'agent', 'scrap', 'graphify'])
-  ) {
-    return 'Testing, Browser & AI Tools'
-  }
-  if (
-    hasExact(['observability', 'telemetry', 'tracing', 'metrics', 'migration', 'graph']) ||
-    hasPrefix(['perf', 'observ', 'deprecat', 'graphify', 'archify'])
-  ) {
-    return 'Architecture, Perf & Observability'
-  }
-  if (
-    hasExact(['tdd', 'go', 'cli', 'rust', 'python', 'yagni']) ||
-    hasPrefix([
-      'debug',
-      'refactor',
-      'engineer',
-      'typescript',
-      'architect',
-      'caveman',
-      'ponytail',
-    ])
-  ) {
-    return 'Engineering & Architecture'
+    return 'Superpowers Workflow'
   }
   return 'Custom'
 }

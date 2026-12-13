@@ -1,7 +1,7 @@
 ---
 status: active
 tags: [architecture, cloudflare, rust, notes, chat, skills, storage]
-updated: 2026-12-07
+updated: 2026-12-14
 ---
 
 # Architecture Overview
@@ -20,7 +20,7 @@ updated: 2026-12-07
 - `tools/notes` — Notes (lazy-loaded 24/batch), folders, tasks, sharing ACLs (`owner` / `edit` / `view` / public), 30-entry history, and `NotesQuickChat`.
 - `tools/storage` — **Kho lưu trữ (Drive UI)** 100% Cloudflare: `StorageSidebar`, `StorageDriveView` (My Drive / Recent / Starred / Trash, batch move/star/delete, drag-drop, details drawer), `StorageSettingsTab`, Rust Squoosh compression (`rust-core` WASM + `/api/images/compress`), and per-user **Windows Folder Sync** (`win-sync-dir:<uid>` + per-user `.ps1`).
 - `tools/trending` — **GitHub Trending**: `/api/github/trending` with `h4ckf0r0day/obscura` pinned #1 (`trending_pins`), language/since filters, and Save to Note.
-- `tools/skills` — Agent Stack & GitHub Skills catalog (`obra/superpowers` + `ui-ux-pro-max` + global stack), `SKILL.md` fetcher, pure-Rust `.zip` & local folder export.
+- `tools/skills` — Agent-Native 2-Tier Skills Vault & Exporter (`public/skills/`, 20 static skills across 3 branches: `core-baseline`, `superpowers`, `security` + `custom`), `route-skill.mjs`, `ConflictTreePanel`, pure-Rust `.zip` & local folder export (`showDirectoryPicker()`).
 - `tools/chat` — Realtime chat rooms (`Quick Drop`, DM, groups) over `ChatRoomDO` WebSockets with Cloudflare file attachments (`Ctrl+V` / drag-drop).
 - `cloudflare/src/*.rs` — Rust router (`lib.rs`), `auth.rs` (5s `USER_CACHE`), `bootstrap.rs`, `notes.rs` (`ETag`/`304`), `folders.rs`, `tasks.rs`, `config.rs`, `skills.rs`, `storage.rs`, `compress.rs`, `ai.rs` (Cloudflare Workers AI `[ai]`), `trending.rs`, `chat.rs`, `chat_room_do.rs`.
 
@@ -29,4 +29,4 @@ updated: 2026-12-07
 2. **Offline Notes/Tasks:** IndexedDB `localCache` emits cached snapshots immediately and queues offline writes.
 3. **Storage & Squoosh Uploads:** Client Rust WASM pre-compresses raster images (zero Worker CPU cost for large files) or Worker `compress.rs` auto-compresses `<= 2.5 MB` images before storing in R2 (`<= 25 MB`) or D1 `file_blobs` (`<= 10 MB`), enforcing per-user isolation + `storageUpload`/`windowsSync` ACLs.
 4. **Free AI:** `POST /api/ai/generate` invokes Cloudflare Workers AI (`env.ai("AI")`, `@cf/meta/llama-3.1-8b-instruct-fast`) free tier or optional Groq/OpenRouter fallback.
-5. **Skills Stack Export:** Rust WASM (`rust-core`) generates the `agent-global-stack-and-wiki-v2` tree and builds `.zip` archives directly in memory; `showDirectoryPicker()` writes straight to disk.
+5. **Skills Vault & Export Pipeline:** `scripts/sync-static-skills.mjs` builds the flat `agentskills.io` 2-tier vault (`public/skills/manifest.json <= 2.5 KB` → `branches/{core-baseline,superpowers,security}.json <= 3 KB` → `<slug>/{SKILL.md, references/upstream-full.md, scripts/}` + `_scripts/`). `vaultGenerator.ts` packages `AGENTS.md`, `docs/` (Markdown-only rule/change/plan vault), and `.agents/skills/` (keeping both `subagent-driven-development` and `executing-plans` on disk for runtime Agent auto-decide); Rust WASM (`rust-core`) builds `.zip` archives in memory or `showDirectoryPicker()` writes directly to disk.

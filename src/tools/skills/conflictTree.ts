@@ -33,7 +33,7 @@ export const ABSTRACT_ARCH_LAYERS: ArchLayerMeta[] = [
     order: 2,
     badge: 'Tầng 2',
     title: 'Triết lý Code & Chế độ Review',
-    subtitle: 'Kỷ luật code (Karpathy / Caveman / Ponytail), TDD, debug & phản biện PR',
+    subtitle: 'Mặc định Karpathy + Caveman, TDD & Debug (Matt ↔ Superpowers), phản biện PR',
   },
   {
     id: 'layer-frontend-ui',
@@ -153,42 +153,29 @@ const KNOWN_FORK_SPECS: KnownForkSpec[] = [
     id: 'fork-plan-exec',
     matchSlug: 'subagent-driven-development',
     layerId: 'layer-workflow',
-    title: 'Chiến lược Thực thi Kế hoạch',
-    question: 'Chạy song song qua Subagents hay chạy tuần tự trong 1 phiên',
+    title: 'Chiến lược Thực thi Kế hoạch (Agent tự chọn lúc chạy)',
+    question: 'Mặc định giữ cả 2 để Agent tự đánh giá độ độc lập task: độc lập/song song -> Subagent Dev, tuần tự/phụ thuộc -> Execute Plans',
   },
   {
-    id: 'fork-code-style',
-    matchSlug: 'karpathy-guidelines',
+    id: 'fork-tdd',
+    matchSlug: 'mattpocock-tdd',
     layerId: 'layer-style-review',
-    title: 'Kỷ luật Viết Code & Độ Ngắn Gọn',
-    question: 'Karpathy thuần, Karpathy + nén giao tiếp Caveman, hay Ponytail YAGNI tối giản',
-    customModes: [
-      {
-        id: 'mode-karpathy',
-        label: 'Karpathy Core',
-        hint: 'Chuẩn Core: suy nghĩ trước, sửa đúng chỗ, không suy đoán',
-        slugs: ['karpathy-guidelines'],
-      },
-      {
-        id: 'mode-karpathy-caveman',
-        label: 'Karpathy + Caveman',
-        hint: 'Giữ chuẩn code Karpathy + nén lời thoại ~75% (0 xung đột)',
-        slugs: ['karpathy-guidelines', 'caveman'],
-      },
-      {
-        id: 'mode-ponytail',
-        label: 'Ponytail YAGNI',
-        hint: 'Ưu tiên stdlib, cắt bỏ mọi abstraction thừa (thay thế cả 2)',
-        slugs: ['ponytail'],
-      },
-    ],
+    title: 'Phương pháp TDD (Matt ↔ Superpowers)',
+    question: 'Vertical-slice TDD gọn (Matt, mặc định) hay Strict TDD kỷ luật cao (Superpowers)',
+  },
+  {
+    id: 'fork-debug',
+    matchSlug: 'mattpocock-diagnosing-bugs',
+    layerId: 'layer-style-review',
+    title: 'Chiến lược Debug (Matt ↔ Superpowers)',
+    question: 'Chẩn đoán nhanh + mutation check (Matt, mặc định) hay điều tra 4 pha chuyên sâu (Superpowers)',
   },
   {
     id: 'fork-review-style',
-    matchSlug: 'requesting-code-review',
+    matchSlug: 'mattpocock-code-review',
     layerId: 'layer-style-review',
     title: 'Chế độ Review PR / Diff',
-    question: 'Định dạng và trọng tâm khi Agent review code',
+    question: 'Sliced Review thực chiến (Matt), Checklist toàn diện (Superpowers), hay 1-dòng (Caveman)',
   },
   {
     id: 'fork-pr-feedback',
@@ -235,16 +222,19 @@ const KNOWN_FORK_SPECS: KnownForkSpec[] = [
 ]
 
 const SKILL_ROLE_HINTS: Record<string, string> = {
-  'grill-me': 'Phỏng vấn chốt quyết định thiết kế chặt, không lan man (Khuyên dùng)',
-  brainstorming: 'Khám phá ý tưởng mở đa phương án + khung visual companion',
-  'subagent-driven-development': 'Chia task độc lập cho Subagent song song + review 2 chặng (Khuyên dùng)',
-  'executing-plans': 'Thực thi tuần tự từng bước trong 1 phiên đơn lẻ kèm checkpoint',
-  'karpathy-guidelines': 'Core: Suy nghĩ trước · Sửa phẫu thuật đúng chỗ · Không đoán mò',
-  caveman: 'Nén lời giải thích ~75% token, vẫn hợp tác tốt với Karpathy Core',
-  ponytail: 'Kỹ sư tối giản YAGNI: ưu tiên stdlib, cắt bỏ boilerplate (xung đột Karpathy & Caveman)',
-  'requesting-code-review': 'Checklist review toàn diện chuẩn Core trước khi merge (Khuyên dùng)',
-  'caveman-review': 'Review siêu gọn 1 dòng/lỗi: vị trí · vấn đề · cách sửa',
-  'ponytail-review': 'Chỉ săn lùng over-engineering, abstraction & dependency thừa để xóa',
+  'grill-me': 'Matt (Mặc định): Phỏng vấn chốt quyết định thiết kế chặt, không lan man',
+  brainstorming: 'Superpowers (Chuyên sâu): Khám phá ý tưởng mở đa phương án + visual companion',
+  'subagent-driven-development': 'Superpowers: Chia task độc lập cho Subagent song song + review 2 chặng (Khuyên dùng)',
+  'executing-plans': 'Superpowers: Thực thi tuần tự từng bước trong 1 phiên đơn lẻ kèm checkpoint',
+  'karpathy-guidelines': 'Mặc định: Suy nghĩ trước · Sửa phẫu thuật đúng chỗ · Không đoán mò',
+  caveman: 'Mặc định: Nén lời giải thích ~75% token, đi kèm Karpathy Core (0 xung đột)',
+  'mattpocock-tdd': 'Matt (Mặc định): Vertical-slice Red-Green-Refactor gọn thực chiến',
+  'superpowers-tdd': 'Superpowers (Chuyên sâu): TDD kỷ luật cao bắt buộc failing test trước mọi dòng code',
+  'mattpocock-diagnosing-bugs': 'Matt (Mặc định): Cô lập nhanh root cause kèm mutation check',
+  'systematic-debugging': 'Superpowers (Chuyên sâu): Điều tra nguyên nhân gốc 4 pha bài bản',
+  'mattpocock-code-review': 'Matt (Mặc định): Review PR theo từng lát cắt gọn, bắt code smell sát chuẩn repo',
+  'requesting-code-review': 'Superpowers (Chuyên sâu): Checklist review toàn diện đối chiếu spec & trust boundary',
+  'caveman-review': 'Opt-in: Review siêu gọn 1 dòng/lỗi (vị trí · vấn đề · cách sửa)',
   'receiving-code-review': 'Phản biện kỹ thuật độc lập từng góp ý trước khi áp dụng (Khuyên dùng)',
   'gh-address-comments': 'Tự động tải & xử lý review threads trên PR bằng gh CLI',
   'angular-developer': 'Angular v20+ chính chủ: Standalone, Signals, OnPush, @if/@for, Typed Forms',
@@ -264,8 +254,9 @@ const SKILL_ROLE_HINTS: Record<string, string> = {
 const DEFAULT_PRIORITY_WEIGHTS: Record<string, number> = {
   'grill-me': 25,
   'subagent-driven-development': 25,
-  'karpathy-guidelines': 40,
-  'requesting-code-review': 40,
+  'mattpocock-tdd': 25,
+  'mattpocock-diagnosing-bugs': 25,
+  'mattpocock-code-review': 25,
   'receiving-code-review': 20,
   'angular-developer': 130,
   'anthropic-frontend-design': 20,
@@ -354,9 +345,7 @@ function computeSkillWeight(
   styleMode: ExportStyleMode,
 ): number {
   let weight = 100 + (DEFAULT_PRIORITY_WEIGHTS[skill.slug] ?? 0)
-  if (styleMode === 'ponytail' && skill.slug.includes('ponytail')) {
-    weight += 260
-  } else if (styleMode === 'caveman' && skill.slug.includes('caveman')) {
+  if (styleMode === 'caveman' && skill.slug.includes('caveman')) {
     weight += 260
   }
   if (preferredSet.has(skill.slug)) {
@@ -485,38 +474,11 @@ export function classifySkillArchLayer(skill: SkillItem): ArchLayerId {
   const stack = (skill.stack ?? '').toLowerCase()
   const scope = skill.scope || getSkillScope(skill.category)
 
-  if (scope === 'workflow') return 'layer-workflow'
-  if (
-    skill.profile === 'optional-style' ||
-    scope === 'review-security' && !stack ||
-    ['karpathy-guidelines', 'mattpocock-tdd', 'systematic-debugging', 'codebase-design'].includes(
-      skill.slug,
-    )
-  ) {
-    return 'layer-style-review'
-  }
-  if (['angular', 'react', 'ui', 'browser'].includes(stack) || scope === 'frontend' || scope === 'ui-design') {
-    return 'layer-frontend-ui'
-  }
-  if (
-    [
-      'java',
-      'oracle',
-      'nodejs',
-      'rest-api',
-      'auth',
-      'python',
-      'rust',
-      'postgres',
-      'cloudflare',
-      'vercel',
-      'observability',
-    ].includes(stack) ||
-    scope === 'backend-cloud' ||
-    scope === 'architecture-perf'
-  ) {
-    return 'layer-backend-cloud'
-  }
+  if (scope === 'superpowers') return 'layer-workflow'
+  if (scope === 'core-baseline') return 'layer-style-review'
+  if (scope === 'security' || stack === 'security') return 'layer-sec-ops-docs'
+  if (['java', 'oracle'].includes(stack)) return 'layer-backend-cloud'
+  if (['angular', 'react', 'ui', 'browser'].includes(stack)) return 'layer-frontend-ui'
   return 'layer-sec-ops-docs'
 }
 

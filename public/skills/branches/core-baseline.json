@@ -1,0 +1,11 @@
+{
+  "version": 4,
+  "branch": "core-baseline",
+  "name": "Core Baseline",
+  "scope": "Always-on Karpathy + Caveman + Markdown rule/wiki indexing.",
+  "skills": [
+    {"id":"karpathy-guidelines","name":"Karpathy Rules","path":"karpathy-guidelines/SKILL.md","profile":"core","triggers":["surgical","refactor","simplicity"],"conflicts_with":[],"summary":"Default surgical diffs & verifiable goals"},
+    {"id":"caveman","name":"Caveman Mode","path":"caveman/SKILL.md","profile":"core","triggers":["caveman","terse","token-saving"],"conflicts_with":[],"summary":"Default terse prose saving ~75% tokens"},
+    {"id":"obsidian-markdown","name":"Obsidian MD","path":"obsidian-markdown/SKILL.md","profile":"core","triggers":["obsidian-md","wiki","wikilinks","callouts"],"conflicts_with":[],"summary":"Obsidian MD, wiki map, rules & custom skill index"}
+  ]
+}

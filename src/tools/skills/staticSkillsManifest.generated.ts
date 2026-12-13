@@ -25,27 +25,111 @@ export interface StaticSkillManifestEntry {
   scripts?: Array<{ name: string; staticPath: string; bytes: number; sha256: string }>
 }
 
-export const STATIC_SKILLS_GENERATED_AT = "2026-12-13T04:06:50.578Z"
+export const STATIC_SKILLS_GENERATED_AT = "2026-12-13T17:49:04.577Z"
 
-export const ROUTE_SKILL_MJS_SOURCE = "#!/usr/bin/env node\nimport fs from 'node:fs'\nimport path from 'node:path'\nimport { fileURLToPath } from 'node:url'\n\nconst __filename = fileURLToPath(import.meta.url)\nconst __dirname = path.dirname(__filename)\n\nconst STOPWORDS = new Set([\n  'the', 'and', 'for', 'with', 'from', 'into', 'that', 'this', 'are', 'was', 'were',\n  'have', 'has', 'had', 'not', 'but', 'can', 'will', 'use', 'using', 'make', 'need',\n  'add', 'create', 'update', 'write', 'run', 'get', 'set', 'new', 'all', 'app', 'code',\n  'file', 'files', 'before', 'after', 'when', 'how', 'what', 'via', 'per', 'out',\n  'va', 'bi', 'la', 'co', 'cho', 'cua', 'voi', 'tren', 'trong', 'khi', 'de', 'tu',\n  'cac', 'mot', 'nhung', 'hoac', 'hay', 'tao', 'viet', 'bang', 'theo', 'nay', 'do',\n])\n\nconst VENDOR_PREFIX_TOKENS = new Set([\n  'anthropic', 'openai', 'vercel', 'cloudflare', 'supabase', 'mattpocock', 'addy', 'ecc', 'karpathy',\n])\n\nconst VI_PHRASES = [\n  ['ke hoach', ['plan', 'roadmap', 'tasks']],\n  ['lo trinh', ['roadmap', 'plan']],\n  ['chia nho', ['slices', 'tasks', 'plan']],\n  [' tung buoc', ['plan', 'tasks', 'exec-plan']],\n  ['thiet ke', ['design', 'spec']],\n  ['kien truc', ['architecture', 'modules', 'diagram']],\n  ['so do', ['diagram', 'canvas', 'archify']],\n  ['toi uu', ['perf', 'latency', 'bottleneck']],\n  ['hieu nang', ['perf', 'latency', 'bottleneck', 'cwv']],\n  ['cham', ['latency', 'bottleneck', 'perf']],\n  ['bao mat', ['security', 'security-audit', 'security-pr']],\n  ['lo hong', ['vulnerability', 'sast', 'security-pr']],\n  ['giao dien', ['ui', 'frontend', 'new-ui']],\n  ['ban phim', ['keyboard-nav', 'a11y', 'wcag']],\n  ['man hinh doc', ['aria', 'a11y', 'wcag']],\n  ['tuong phan', ['wcag', 'a11y']],\n  ['mau sac', ['palettes', 'design-tokens', 'ui-ux']],\n  ['kiem thu', ['tdd', 'unit-test', 'e2e']],\n  ['kiem tra loi', ['verify', 'build-check', 'typecheck']],\n  ['sua loi', ['bug', 'debug', 'root-cause']],\n  ['chan doan', ['debug', 'root-cause', 'repro']],\n  ['gop nhanh', ['merge', 'branch', 'pr-ready']],\n  ['co so du lieu', ['postgres', 'sql-index', 'database']],\n  ['xac thuc', ['auth', 'jwt', 'oauth']],\n  ['phan quyen', ['rbac', 'auth']],\n  ['dang nhap', ['auth', 'jwt', 'oauth']],\n  ['tai lieu', ['obsidian-md', 'wiki', 'wikilinks']],\n  ['ghi chu', ['obsidian-md', 'wiki', 'wikilinks']],\n  ['bang cong viec', ['bases', 'kanban', 'base-yaml']],\n  ['bieu mau', ['docx', 'word-template', 'bieu-mau']],\n  ['xuat van ban', ['docx', 'word-template', 'doc-tags']],\n  ['to trinh', ['docx', 'bieu-mau', 'doc-tags']],\n  ['bat dong bo', ['outbox', 'spring-boot']],\n  ['lich su thao tac', ['outbox', 'spring-boot']],\n]\n\nconst EN_PHRASES = [\n  ['zero downtime', ['migration', 'strangler', 'deprecation']],\n  ['root cause', ['root-cause', 'debug', 'repro']],\n  ['blast radius', ['blast-radius', 'callers', 'breaking']],\n  ['design token', ['design-tokens', 'design-system', 'palettes']],\n  ['css variable', ['design-tokens', 'design-system']],\n  ['pull request', ['pr', 'diff', 'code-review']],\n  ['github action', ['gh-actions', 'ci-fail', 'pr-checks']],\n  ['row level security', ['rls', 'postgres']],\n  ['core web vital', ['cwv', 'lighthouse']],\n  ['durable object', ['durable-objects', 'ws-do']],\n  ['re render', ['react', 'bundle', 'bottleneck']],\n  ['n plus 1', ['n-plus-1', 'sql-index']],\n  ['property based', ['pbt', 'hypothesis', 'fast-check']],\n  ['supply chain', ['supply-chain', 'deps', 'lockfile']],\n  ['threat model', ['threat-model', 'stride', 'attack-path']],\n  ['code review', ['code-review', 'diff', 'pre-merge']],\n  ['over engineering', ['bloat', 'yagni', 'simplify']],\n  ['over engineered', ['bloat', 'yagni', 'simplify']],\n  ['spring boot', ['spring-boot', 'java21', 'jakarta-valid']],\n  ['virtual thread', ['java21', 'spring-boot']],\n  ['transactional outbox', ['outbox', 'spring-boot']],\n  ['word template', ['word-template', 'docx', 'doc-tags']],\n  ['api contract', ['rest-api', 'endpoint']],\n  ['wiki map', ['wiki', 'obsidian-md', 'wikilinks']],\n  ['knowledge base', ['wiki', 'obsidian-md', 'wikilinks']],\n  ['task board', ['bases', 'kanban', 'base-yaml']],\n]\n\nconst QUERY_SYNONYMS = {\n  github: ['gh', 'pr', 'ci-fail', 'gh-actions'],\n  actions: ['ci-fail', 'gh-actions'],\n  ci: ['ci-fail', 'gh-actions', 'pr-checks'],\n  workflow: ['plan', 'spec', 'gh-actions'],\n  audit: ['security-audit', 'code-review', 'sast'],\n  vulnerability: ['security-pr', 'sast', 'codeql', 'semgrep'],\n  vulnerabilities: ['security-pr', 'sast', 'codeql', 'semgrep'],\n  pr: ['code-review', 'gh-pr', 'diff'],\n  ui: ['new-ui', 'ui-ux', 'design-system', 'a11y'],\n  ux: ['ui-ux', 'ux-audit', 'a11y'],\n  css: ['design-tokens', 'new-ui', 'layout'],\n  keyboard: ['keyboard-nav', 'a11y', 'wcag'],\n  accessibility: ['a11y', 'wcag', 'aria'],\n  screenreader: ['aria', 'a11y'],\n  nextjs: ['react', 'bundle', 'vercel'],\n  rerender: ['react', 'bundle'],\n  database: ['postgres', 'sql-index', 'supabase'],\n  postgresql: ['postgres', 'sql-index', 'rls'],\n  psql: ['postgres', 'sql-index'],\n  sql: ['postgres', 'sql-index'],\n  sqlite: ['d1-r2', 'workers'],\n  d1: ['workers', 'd1-r2', 'd1-migrate'],\n  r2: ['workers', 'd1-r2'],\n  login: ['auth', 'jwt', 'oauth'],\n  signup: ['auth', 'oauth'],\n  session: ['auth', 'jwt'],\n  jwt: ['auth', 'jwt', 'rbac'],\n  endpoint: ['rest-api', 'service-layer'],\n  api: ['rest-api', 'service-layer'],\n  base: ['bases', 'base-yaml', 'kanban'],\n  kanban: ['bases', 'base-yaml'],\n  canvas: ['canvas', 'diagram', 'topology'],\n  obsidian: ['obsidian-md', 'wiki', 'bases', 'canvas', 'wikilinks'],\n  markdown: ['obsidian-md', 'wikilinks', 'html-to-md'],\n  wiki: ['wiki', 'obsidian-md', 'wikilinks'],\n  wikilink: ['wikilinks', 'obsidian-md', 'wiki'],\n  wikilinks: ['wikilinks', 'obsidian-md', 'wiki'],\n  callout: ['callouts', 'obsidian-md'],\n  frontmatter: ['obsidian-md', 'wikilinks', 'base-yaml'],\n  docs: ['obsidian-md', 'wiki', 'wikilinks'],\n  evals: ['skill-eval', 'llm-evals', 'graders'],\n  eval: ['skill-eval', 'llm-evals', 'graders'],\n  claude: ['claude-api', 'anthropic-sdk'],\n  telemetry: ['logging', 'tracing', 'metrics'],\n  otel: ['tracing', 'metrics', 'logging'],\n  diagram: ['archify', 'canvas', 'mermaid'],\n  ast: ['graphify', 'ast-graph', 'code-map'],\n  flaky: ['flaky', 'test-audit', 'root-cause', 'repro'],\n  vitest: ['tdd', 'unit-test', 'test-audit'],\n  jest: ['tdd', 'unit-test', 'test-audit'],\n  pytest: ['python', 'tdd', 'pbt'],\n  playwright: ['playwright', 'e2e', 'webapp-test'],\n  downtime: ['migration', 'strangler'],\n  rename: ['migration', 'deprecation'],\n  bloat: ['bloat', 'yagni', 'simplify'],\n  abstraction: ['bloat', 'yagni', 'simplify'],\n  angular: ['angular', 'signals', 'ng-standalone', 'rxjs'],\n  primeng: ['angular', 'signals', 'ui-ux'],\n  rxjs: ['rxjs', 'angular', 'signals'],\n  onpush: ['angular', 'signals', 'ng-standalone'],\n  standalone: ['ng-standalone', 'angular'],\n  java: ['spring-boot', 'java21', 'jpa'],\n  spring: ['spring-boot', 'java21', 'jakarta-valid'],\n  lombok: ['spring-boot', 'java21'],\n  archunit: ['archunit', 'spring-boot'],\n  hibernate: ['hibernate', 'jpa', 'liquibase'],\n  jpa: ['jpa', 'hibernate', 'liquibase'],\n  oracle: ['oracle', 'jpa', 'liquibase'],\n  liquibase: ['liquibase', 'jpa', 'oracle'],\n  kafka: ['outbox', 'spring-boot'],\n  outbox: ['outbox', 'spring-boot'],\n  docx: ['docx', 'word-template', 'doc-tags'],\n  word: ['docx', 'word-template', 'doc-tags'],\n}\n\nconst MIN_MATCH_SCORE = 3.5\n\nfunction printHelp() {\n  console.log(`Usage: node .agents/skills/_scripts/route-skill.mjs [options]\n\nDeterministic 2-Tier Tree Router for flat .agents/skills/ (or public/skills/).\n\nOptions:\n  --query <text>         Task prompt/description to match (EN or VI)\n  --stack <csv>          Comma-separated active repo stacks (e.g. react,cloudflare,auth)\n  --style <name>         Explicit opt-in for optional-style skills (caveman|ponytail)\n  --root <dir>           Skills root directory (auto-detects parent vault, .agents/skills, public/skills)\n  --max-branches <n>     Max branches reported/inspected when explicitly capped\n  --max-skills <n>       Max non-conflicting skills to return (default: 3)\n  --list-scripts         List all skills that ship executable scripts/\n  --json                 Output machine-readable JSON\n  -h, --help             Show this help message\n`)\n}\n\nfunction normalizeAscii(text) {\n  return String(text ?? '')\n    .toLowerCase()\n    .replace(/[đĐ]/g, 'd')\n    .normalize('NFD')\n    .replace(/[\\u0300-\\u036f]/g, '')\n}\n\nfunction stemToken(w) {\n  if (w.length <= 4) return w\n  if (w.endsWith('ies') && w.length > 5) return `${w.slice(0, -3)}y`\n  if (w.endsWith('ing') && w.length > 6) return w.slice(0, -3)\n  if (w.endsWith('tions') && w.length > 6) return w.slice(0, -1)\n  if (\n    w.endsWith('es') &&\n    (w.endsWith('ches') || w.endsWith('shes') || w.endsWith('xes') || w.endsWith('zes'))\n  ) {\n    return w.slice(0, -2)\n  }\n  if (\n    w.endsWith('s') &&\n    !w.endsWith('ss') &&\n    !w.endsWith('us') &&\n    !w.endsWith('is') &&\n    !['nextjs', 'postgres', 'bases', 'canvas', 'workers', 'skills', 'tokens', 'slices'].includes(w)\n  ) {\n    return w.slice(0, -1)\n  }\n  return w\n}\n\nfunction tokenize(text, dropStopwords = false) {\n  const norm = normalizeAscii(text)\n  const raw = norm.split(/[^a-z0-9]+/).filter((t) => t.length >= 2)\n  const out = []\n  for (const t of raw) {\n    if (dropStopwords && STOPWORDS.has(t)) continue\n    out.push(t)\n    const st = stemToken(t)\n    if (st !== t && st.length >= 3 && (!dropStopwords || !STOPWORDS.has(st))) {\n      out.push(st)\n    }\n  }\n  return out\n}\n\nfunction extractQuerySignals(queryText) {\n  const norm = ` ${normalizeAscii(queryText)} `\n  const spaceNorm = ` ${norm.replace(/[^a-z0-9]+/g, ' ').trim()} `\n  const rawSet = new Set(tokenize(queryText, true))\n\n  // Preserve explicit hyphenated terms like re-render, zero-downtime, gh-actions, ui-ux\n  for (const m of norm.matchAll(/\\b[a-z0-9]+(?:-[a-z0-9]+)+\\b/g)) {\n    rawSet.add(m[0])\n  }\n\n  const expandedSet = new Set(rawSet)\n  for (const [phrase, extras] of VI_PHRASES) {\n    if (spaceNorm.includes(` ${phrase.trim()} `)) {\n      for (const e of extras) {\n        expandedSet.add(e)\n        rawSet.add(e)\n      }\n    }\n  }\n  for (const [phrase, extras] of EN_PHRASES) {\n    if (spaceNorm.includes(` ${phrase} `)) {\n      for (const e of extras) expandedSet.add(e)\n    }\n  }\n  for (const t of [...rawSet]) {\n    const syn = QUERY_SYNONYMS[t]\n    if (syn) {\n      for (const e of syn) expandedSet.add(e)\n    }\n  }\n\n  return { rawSet, expandedSet, spaceNorm }\n}\n\nfunction resolveVaultRoot(explicitRoot) {\n  if (explicitRoot) {\n    const abs = path.resolve(explicitRoot)\n    if (!fs.existsSync(path.join(abs, 'manifest.json'))) {\n      throw new Error(`manifest.json not found in --root \"${abs}\"`)\n    }\n    return abs\n  }\n  const candidates = [\n    path.resolve(__dirname, '..'),\n    path.resolve('.agents', 'skills'),\n    path.resolve('public', 'skills'),\n  ]\n  for (const dir of candidates) {\n    if (fs.existsSync(path.join(dir, 'manifest.json'))) {\n      return dir\n    }\n  }\n  throw new Error('Could not find manifest.json. Pass --root <dir>.')\n}\n\nfunction listScriptsInDir(vaultRoot, scriptsDirRel) {\n  if (!scriptsDirRel) return []\n  const abs = path.join(vaultRoot, ...scriptsDirRel.split('/'))\n  if (!fs.existsSync(abs)) return []\n  const files = []\n  function walk(curr, base) {\n    for (const entry of fs.readdirSync(curr, { withFileTypes: true })) {\n      const full = path.join(curr, entry.name)\n      if (entry.isDirectory()) walk(full, base)\n      else if (entry.isFile()) {\n        files.push(path.relative(base, full).replace(/\\\\/g, '/'))\n      }\n    }\n  }\n  walk(abs, abs)\n  return files.sort()\n}\n\nfunction parseArgs(argv) {\n  const args = {\n    query: '',\n    stack: '',\n    style: '',\n    root: '',\n    maxBranches: 0,\n    maxSkills: 3,\n    listScripts: false,\n    json: false,\n    help: false,\n  }\n  for (let i = 0; i < argv.length; i++) {\n    const flag = argv[i]\n    if (flag === '-h' || flag === '--help') args.help = true\n    else if (flag === '--json') args.json = true\n    else if (flag === '--list-scripts') args.listScripts = true\n    else if (flag === '--query') args.query = argv[++i] ?? ''\n    else if (flag === '--stack') args.stack = argv[++i] ?? ''\n    else if (flag === '--style') args.style = argv[++i] ?? ''\n    else if (flag === '--root') args.root = argv[++i] ?? ''\n    else if (flag === '--max-branches') args.maxBranches = Math.max(1, Number(argv[++i] ?? 2) || 2)\n    else if (flag === '--max-skills') args.maxSkills = Math.max(1, Number(argv[++i] ?? 3) || 3)\n    else throw new Error(`Unknown option: ${flag}`)\n  }\n  return args\n}\n\nfunction main() {\n  let args\n  try {\n    args = parseArgs(process.argv.slice(2))\n  } catch (err) {\n    console.error(`Error: ${err.message}\\nRun with --help for usage.`)\n    process.exit(1)\n  }\n\n  if (args.help) {\n    printHelp()\n    process.exit(0)\n  }\n\n  if (!args.listScripts && !args.query.trim()) {\n    console.error('Error: --query \"<task>\" or --list-scripts is required.\\nRun with --help for usage.')\n    process.exit(1)\n  }\n\n  const vaultRoot = resolveVaultRoot(args.root)\n  const manifest = JSON.parse(fs.readFileSync(path.join(vaultRoot, 'manifest.json'), 'utf8'))\n  const branchesMeta = Array.isArray(manifest.branches) ? manifest.branches : []\n\n  if (args.listScripts) {\n    const withScripts = []\n    for (const b of branchesMeta) {\n      const bFile = path.join(vaultRoot, ...String(b.path).split('/'))\n      if (!fs.existsSync(bFile)) continue\n      const bData = JSON.parse(fs.readFileSync(bFile, 'utf8'))\n      for (const s of bData.skills ?? []) {\n        if (!s.scripts_dir) continue\n        const files = listScriptsInDir(vaultRoot, s.scripts_dir)\n        withScripts.push({\n          branch: b.id,\n          id: s.id,\n          name: s.name,\n          scripts_dir: s.scripts_dir,\n          scripts: files,\n        })\n      }\n    }\n    if (args.json) {\n      console.log(JSON.stringify({ root: vaultRoot, count: withScripts.length, skills: withScripts }, null, 2))\n    } else {\n      console.log(`Skills with bundled scripts/ (${withScripts.length}):`)\n      for (const item of withScripts) {\n        console.log(`- [${item.branch}] ${item.id} -> ${item.scripts_dir}/ (${item.scripts.length} files: ${item.scripts.join(', ')})`)\n      }\n    }\n    process.exit(0)\n  }\n\n  const { rawSet, expandedSet, spaceNorm } = extractQuerySignals(args.query)\n  const stackTokens = new Set(\n    args.stack\n      .split(',')\n      .map((s) => s.trim().toLowerCase())\n      .filter(Boolean),\n  )\n  const styleOptIn = args.style.trim().toLowerCase()\n  const maxSkills = Math.min(args.maxSkills, manifest.routing?.max_active_skills ?? 3)\n\n  // Local CLI scans all local branch JSON files (<1.5ms, 0 LLM tokens) to eliminate Tier-1 blind spots\n  const loadedBranches = []\n  for (const bMeta of branchesMeta) {\n    const bPath = path.join(vaultRoot, ...String(bMeta.path).split('/'))\n    if (!fs.existsSync(bPath)) continue\n    const bData = JSON.parse(fs.readFileSync(bPath, 'utf8'))\n    loadedBranches.push({ meta: bMeta, skills: bData.skills ?? [] })\n  }\n\n  const candidates = []\n\n  for (const { meta: bMeta, skills } of loadedBranches) {\n    for (const skill of skills) {\n      if (skill.profile === 'optional-style') {\n        if (!styleOptIn) continue\n        const styleMatches =\n          skill.id.includes(styleOptIn) ||\n          (skill.triggers ?? []).some((tr) => tr.toLowerCase().includes(styleOptIn))\n        if (!styleMatches) continue\n      }\n\n      const rawTriggers = (skill.triggers ?? []).map((tr) => normalizeAscii(tr))\n      const singleWordTriggers = rawTriggers.filter((tr) => !tr.includes('-'))\n      const trigTokenSet = new Set(singleWordTriggers.flatMap((tr) => tokenize(tr, false)))\n      const stackName = String(skill.stack ?? '').toLowerCase()\n\n      const idTokenSet = new Set(\n        [...tokenize(skill.id, true), ...tokenize(skill.name, true)].filter(\n          (tok) => tok !== stackName && (!VENDOR_PREFIX_TOKENS.has(tok) || stackName === 'anthropic'),\n        ),\n      )\n      const sumTokenSet = new Set(tokenize(skill.summary, true))\n\n      let matchScore = 0\n      let directTriggerHits = 0\n\n      // 1. Exact compound trigger hits (e.g. \"gh-actions\", \"design-tokens\", \"root-cause\")\n      for (const tr of rawTriggers) {\n        if (rawSet.has(tr) || (tr.includes('-') && spaceNorm.includes(` ${tr.replace(/-/g, ' ')} `))) {\n          matchScore += 7\n          directTriggerHits += 1\n        } else if (expandedSet.has(tr)) {\n          matchScore += 4.5\n        }\n      }\n\n      // 2. Individual token hits across triggers, ID/name, and summary\n      for (const t of expandedSet) {\n        const isRaw = rawSet.has(t)\n        if (trigTokenSet.has(t) && !rawTriggers.includes(t)) {\n          matchScore += isRaw ? 4.5 : 2.5\n          if (isRaw) directTriggerHits += 1\n        }\n        if (idTokenSet.has(t)) {\n          matchScore += isRaw ? 3.5 : 1.5\n          if (isRaw) directTriggerHits += 1\n        }\n        if (sumTokenSet.has(t)) {\n          matchScore += isRaw ? 1.5 : 0.5\n        }\n      }\n\n      // 3. Stack match scored once (no triple-counting vendor prefixes)\n      if (stackName) {\n        if (rawSet.has(stackName) || expandedSet.has(stackName)) {\n          matchScore += 3\n        }\n        if (stackTokens.has(stackName)) {\n          matchScore += 2.5\n        }\n      }\n\n      // If --stack filter is passed, skip unrelated stack-specific skills that have no direct query hit\n      if (\n        skill.profile === 'stack-specific' &&\n        stackName &&\n        stackTokens.size > 0 &&\n        !stackTokens.has(stackName) &&\n        !expandedSet.has(stackName) &&\n        directTriggerHits === 0\n      ) {\n        continue\n      }\n\n      if (styleOptIn && skill.profile === 'optional-style') {\n        matchScore += 12\n      }\n\n      if (matchScore < MIN_MATCH_SCORE) {\n        continue\n      }\n\n      const finalScore = Number((matchScore + (skill.profile === 'core' ? 0.5 : 0)).toFixed(2))\n      candidates.push({\n        branch: bMeta.id,\n        score: finalScore,\n        directTriggerHits,\n        skill,\n      })\n    }\n  }\n\n  candidates.sort((a, b) => b.score - a.score || b.directTriggerHits - a.directTriggerHits)\n\n  // If --max-branches was explicitly requested on CLI, restrict to top-scoring branches\n  let filteredCandidates = candidates\n  if (args.maxBranches > 0) {\n    const branchBest = new Map()\n    for (const c of candidates) {\n      branchBest.set(c.branch, Math.max(branchBest.get(c.branch) ?? 0, c.score))\n    }\n    const allowedBranches = new Set(\n      [...branchBest.entries()]\n        .sort((a, b) => b[1] - a[1])\n        .slice(0, args.maxBranches)\n        .map(([b]) => b),\n    )\n    filteredCandidates = candidates.filter((c) => allowedBranches.has(c.branch))\n  }\n\n  const chosen = []\n  const chosenIds = new Set()\n  const stackCounts = new Map()\n  const skippedConflicts = []\n\n  const topScore = filteredCandidates[0]?.score ?? 0\n  const relativeFloor = Math.max(MIN_MATCH_SCORE, topScore * 0.25)\n\n  for (const item of filteredCandidates) {\n    if (chosen.length >= maxSkills) break\n    if (item.score < relativeFloor) continue\n    const s = item.skill\n    const conflicts = Array.isArray(s.conflicts_with) ? s.conflicts_with : []\n    const blockedBy =\n      conflicts.find((c) => chosenIds.has(c)) ||\n      chosen.find((c) => (c.skill.conflicts_with ?? []).includes(s.id))?.skill.id\n\n    if (blockedBy) {\n      skippedConflicts.push({ id: s.id, blocked_by: blockedBy })\n      continue\n    }\n\n    // Stack diversity guard: max 2 skills from same stack unless 3rd has an explicit direct trigger hit\n    if (s.stack) {\n      const usedForStack = stackCounts.get(s.stack) ?? 0\n      if (usedForStack >= 2 && item.directTriggerHits === 0) {\n        continue\n      }\n      stackCounts.set(s.stack, usedForStack + 1)\n    }\n\n    chosenIds.add(s.id)\n    chosen.push(item)\n  }\n\n  const selectedBranches = [...new Set(chosen.map((c) => c.branch))]\n\n  const output = {\n    root: vaultRoot,\n    query: args.query,\n    selected_branches: selectedBranches,\n    selected_skills: chosen.map(({ branch, score, skill }) => ({\n      branch,\n      id: skill.id,\n      name: skill.name,\n      profile: skill.profile,\n      ...(skill.stack ? { stack: skill.stack } : {}),\n      score,\n      path: skill.path,\n      ...(skill.reference ? { reference: skill.reference } : {}),\n      ...(skill.scripts_dir\n        ? {\n            scripts_dir: skill.scripts_dir,\n            scripts: listScriptsInDir(vaultRoot, skill.scripts_dir),\n          }\n        : {}),\n      summary: skill.summary,\n    })),\n    skipped_conflicts: skippedConflicts,\n  }\n\n  if (args.json) {\n    console.log(JSON.stringify(output, null, 2))\n  } else if (output.selected_skills.length === 0) {\n    console.log('No matching skills above threshold (use baseline AGENTS.md rules).')\n  } else {\n    console.log(`Branches (${output.selected_branches.join(', ')}):`)\n    for (const s of output.selected_skills) {\n      const sc = s.scripts?.length ? ` | scripts: ${s.scripts_dir}/ (${s.scripts.join(', ')})` : ''\n      console.log(`- [${s.branch}] ${s.id} (${s.path})${sc} — ${s.summary}`)\n    }\n    if (skippedConflicts.length > 0) {\n      console.log(\n        `Skipped conflicts: ${skippedConflicts.map((c) => `${c.id} (vs ${c.blocked_by})`).join(', ')}`,\n      )\n    }\n  }\n}\n\nmain()\n"
+export const ROUTE_SKILL_MJS_SOURCE = "#!/usr/bin/env node\nimport fs from 'node:fs'\nimport path from 'node:path'\nimport { fileURLToPath } from 'node:url'\n\nconst __filename = fileURLToPath(import.meta.url)\nconst __dirname = path.dirname(__filename)\n\nconst STOPWORDS = new Set([\n  'the', 'and', 'for', 'with', 'from', 'into', 'that', 'this', 'are', 'was', 'were',\n  'have', 'has', 'had', 'not', 'but', 'can', 'will', 'use', 'using', 'make', 'need',\n  'add', 'create', 'update', 'write', 'run', 'get', 'set', 'new', 'all', 'app', 'code',\n  'file', 'files', 'before', 'after', 'when', 'how', 'what', 'via', 'per', 'out',\n  'va', 'bi', 'la', 'co', 'cho', 'cua', 'voi', 'tren', 'trong', 'khi', 'de', 'tu',\n  'cac', 'mot', 'nhung', 'hoac', 'hay', 'tao', 'viet', 'bang', 'theo', 'nay', 'do',\n])\n\nconst VENDOR_PREFIX_TOKENS = new Set([\n  'anthropic', 'openai', 'vercel', 'cloudflare', 'supabase', 'mattpocock', 'addy', 'ecc', 'karpathy',\n])\n\nconst VI_PHRASES = [\n  ['ke hoach', ['plan', 'roadmap', 'tasks']],\n  ['lo trinh', ['roadmap', 'plan']],\n  ['chia nho', ['slices', 'tasks', 'plan']],\n  [' tung buoc', ['plan', 'tasks', 'exec-plan', 'inline']],\n  ['tuan tu', ['exec-plan', 'inline', 'milestones']],\n  ['phu thuoc', ['exec-plan', 'inline']],\n  ['1 phien', ['exec-plan', 'inline']],\n  ['doc lap', ['subagents', 'parallel', 'multi-task']],\n  ['song song', ['subagents', 'parallel', 'multi-task']],\n  ['tach biet', ['subagents', 'parallel']],\n  ['thiet ke', ['design', 'spec']],\n  ['kien truc', ['architecture', 'modules', 'diagram']],\n  ['so do', ['diagram', 'canvas', 'archify']],\n  ['toi uu', ['perf', 'latency', 'bottleneck']],\n  ['hieu nang', ['perf', 'latency', 'bottleneck', 'cwv']],\n  ['cham', ['latency', 'bottleneck', 'perf']],\n  ['bao mat', ['security', 'security-audit', 'security-pr']],\n  ['lo hong', ['vulnerability', 'sast', 'security-pr']],\n  ['giao dien', ['ui', 'frontend', 'new-ui']],\n  ['ban phim', ['keyboard-nav', 'a11y', 'wcag']],\n  ['man hinh doc', ['aria', 'a11y', 'wcag']],\n  ['tuong phan', ['wcag', 'a11y']],\n  ['mau sac', ['palettes', 'design-tokens', 'ui-ux']],\n  ['kiem thu', ['tdd', 'unit-test', 'e2e']],\n  ['kiem tra loi', ['verify', 'build-check', 'typecheck']],\n  ['sua loi', ['bug', 'debug', 'root-cause']],\n  ['chan doan', ['debug', 'root-cause', 'repro']],\n  ['gop nhanh', ['merge', 'branch', 'pr-ready']],\n  ['co so du lieu', ['postgres', 'sql-index', 'database']],\n  ['xac thuc', ['auth', 'jwt', 'oauth']],\n  ['phan quyen', ['rbac', 'auth']],\n  ['dang nhap', ['auth', 'jwt', 'oauth']],\n  ['tai lieu', ['obsidian-md', 'wiki', 'wikilinks']],\n  ['ghi chu', ['obsidian-md', 'wiki', 'wikilinks']],\n  ['bang cong viec', ['bases', 'kanban', 'base-yaml']],\n  ['bieu mau', ['docx', 'word-template', 'bieu-mau']],\n  ['xuat van ban', ['docx', 'word-template', 'doc-tags']],\n  ['to trinh', ['docx', 'bieu-mau', 'doc-tags']],\n  ['bat dong bo', ['outbox', 'spring-boot']],\n  ['lich su thao tac', ['outbox', 'spring-boot']],\n]\n\nconst EN_PHRASES = [\n  ['root cause', ['root-cause', 'debug']],\n  ['blast radius', ['diff-audit', 'security-pr']],\n  ['review comment', ['pr-feedback', 'review-reply']],\n  ['review feedback', ['pr-feedback', 'review-reply']],\n  ['pull request', ['diff', 'code-review']],\n  ['github action', ['gh-actions', 'ci-security']],\n  ['ci workflow', ['gh-actions', 'ci-security']],\n  ['prompt injection', ['prompt-injection', 'ci-security', 'gh-actions']],\n  ['supply chain', ['supply-chain', 'deps', 'lockfile']],\n  ['threat model', ['threat-model', 'stride', 'attack-path']],\n  ['security audit', ['security-audit', 'trust-boundary', 'vuln-review']],\n  ['security diff', ['security-pr', 'diff-audit', 'regression']],\n  ['security pr', ['security-pr', 'diff-audit', 'regression']],\n  ['code review', ['code-review', 'diff', 'pre-merge']],\n  ['independent tasks', ['subagents', 'parallel', 'multi-task']],\n  ['disjoint files', ['subagents', 'parallel', 'multi-task']],\n  ['sequential tasks', ['exec-plan', 'inline', 'milestones']],\n  ['tightly coupled', ['exec-plan', 'inline']],\n  ['spring boot', ['spring-boot', 'java21', 'jakarta-valid']],\n  ['virtual thread', ['java21', 'spring-boot']],\n  ['transactional outbox', ['outbox', 'spring-boot']],\n  ['word template', ['word-template', 'docx', 'doc-tags']],\n  ['wiki map', ['wiki', 'obsidian-md', 'wikilinks']],\n  ['knowledge base', ['wiki', 'obsidian-md', 'wikilinks']],\n]\n\nconst QUERY_SYNONYMS = {\n  github: ['gh-actions', 'ci-security'],\n  actions: ['gh-actions', 'ci-security'],\n  ci: ['gh-actions', 'ci-security'],\n  audit: ['security-audit', 'diff-audit', 'sast-rules'],\n  vulnerability: ['vuln-review', 'security-pr', 'sast-rules', 'semgrep'],\n  vulnerabilities: ['vuln-review', 'security-pr', 'sast-rules', 'semgrep'],\n  sast: ['semgrep', 'sast-rules', 'taint'],\n  pentest: ['security-audit', 'trust-boundary', 'vuln-review'],\n  obsidian: ['obsidian-md', 'wiki', 'wikilinks'],\n  markdown: ['obsidian-md', 'wikilinks'],\n  wiki: ['wiki', 'obsidian-md', 'wikilinks'],\n  wikilink: ['wikilinks', 'obsidian-md', 'wiki'],\n  wikilinks: ['wikilinks', 'obsidian-md', 'wiki'],\n  callout: ['callouts', 'obsidian-md'],\n  frontmatter: ['obsidian-md', 'wikilinks'],\n  docs: ['obsidian-md', 'wiki', 'wikilinks'],\n  flaky: ['root-cause', 'debug'],\n  vitest: ['tdd', 'unit-test'],\n  jest: ['tdd', 'unit-test'],\n  pytest: ['tdd', 'unit-test'],\n  java: ['spring-boot', 'java21', 'jpa'],\n  spring: ['spring-boot', 'java21', 'jakarta-valid'],\n  lombok: ['spring-boot', 'java21'],\n  archunit: ['archunit', 'spring-boot'],\n  hibernate: ['hibernate', 'jpa', 'liquibase'],\n  jpa: ['jpa', 'hibernate', 'liquibase'],\n  oracle: ['oracle', 'jpa', 'liquibase'],\n  liquibase: ['liquibase', 'jpa', 'oracle'],\n  kafka: ['outbox', 'spring-boot'],\n  outbox: ['outbox', 'spring-boot'],\n  docx: ['docx', 'word-template', 'doc-tags'],\n  word: ['docx', 'word-template', 'doc-tags'],\n}\n\nconst MIN_MATCH_SCORE = 3.5\n\nconst DEFAULT_ALWAYS_ON = ['karpathy-guidelines', 'caveman']\n\nfunction printHelp() {\n  console.log(`Usage: node .agents/skills/_scripts/route-skill.mjs [options]\n\nDeterministic 2-Tier Tree Router for flat .agents/skills/ (or public/skills/).\nArchitecture: Obsidian (rules & custom skill index) + Superpowers (on-demand) + Security Audits + Init CLI tools.\nDefault always-on baseline: karpathy-guidelines + caveman.\n\nOptions:\n  --query <text>         Task prompt/description to match (EN or VI)\n  --stack <csv>          Comma-separated active repo stacks (e.g. security,java,oracle,docx)\n  --style <name>         Optional style override (off to disable caveman from always_on)\n  --root <dir>           Skills root directory (auto-detects parent vault, .agents/skills, public/skills)\n  --max-branches <n>     Max branches reported/inspected when explicitly capped\n  --max-skills <n>       Optional cap on non-conflicting skills to return (default: unlimited)\n  --list-scripts         List all skills that ship executable scripts/\n  --json                 Output machine-readable JSON\n  -h, --help             Show this help message\n`)\n}\n\nfunction normalizeAscii(text) {\n  return String(text ?? '')\n    .toLowerCase()\n    .replace(/[đĐ]/g, 'd')\n    .normalize('NFD')\n    .replace(/[\\u0300-\\u036f]/g, '')\n}\n\nfunction stemToken(w) {\n  if (w.length <= 4) return w\n  if (w.endsWith('ies') && w.length > 5) return `${w.slice(0, -3)}y`\n  if (w.endsWith('ing') && w.length > 6) return w.slice(0, -3)\n  if (w.endsWith('tions') && w.length > 6) return w.slice(0, -1)\n  if (\n    w.endsWith('es') &&\n    (w.endsWith('ches') || w.endsWith('shes') || w.endsWith('xes') || w.endsWith('zes'))\n  ) {\n    return w.slice(0, -2)\n  }\n  if (\n    w.endsWith('s') &&\n    !w.endsWith('ss') &&\n    !w.endsWith('us') &&\n    !w.endsWith('is') &&\n    !['nextjs', 'postgres', 'bases', 'canvas', 'workers', 'skills', 'tokens', 'slices'].includes(w)\n  ) {\n    return w.slice(0, -1)\n  }\n  return w\n}\n\nfunction tokenize(text, dropStopwords = false) {\n  const norm = normalizeAscii(text)\n  const raw = norm.split(/[^a-z0-9]+/).filter((t) => t.length >= 2)\n  const out = []\n  for (const t of raw) {\n    if (dropStopwords && STOPWORDS.has(t)) continue\n    out.push(t)\n    const st = stemToken(t)\n    if (st !== t && st.length >= 3 && (!dropStopwords || !STOPWORDS.has(st))) {\n      out.push(st)\n    }\n  }\n  return out\n}\n\nfunction extractQuerySignals(queryText) {\n  const norm = ` ${normalizeAscii(queryText)} `\n  const spaceNorm = ` ${norm.replace(/[^a-z0-9]+/g, ' ').trim()} `\n  const rawSet = new Set(tokenize(queryText, true))\n\n  // Preserve explicit hyphenated terms like re-render, zero-downtime, gh-actions, ui-ux\n  for (const m of norm.matchAll(/\\b[a-z0-9]+(?:-[a-z0-9]+)+\\b/g)) {\n    rawSet.add(m[0])\n  }\n\n  const expandedSet = new Set(rawSet)\n  for (const [phrase, extras] of VI_PHRASES) {\n    if (spaceNorm.includes(` ${phrase.trim()} `)) {\n      for (const e of extras) {\n        expandedSet.add(e)\n        rawSet.add(e)\n      }\n    }\n  }\n  for (const [phrase, extras] of EN_PHRASES) {\n    if (spaceNorm.includes(` ${phrase} `)) {\n      for (const e of extras) expandedSet.add(e)\n    }\n  }\n  for (const t of [...rawSet]) {\n    const syn = QUERY_SYNONYMS[t]\n    if (syn) {\n      for (const e of syn) expandedSet.add(e)\n    }\n  }\n\n  return { rawSet, expandedSet, spaceNorm }\n}\n\nfunction resolveVaultRoot(explicitRoot) {\n  if (explicitRoot) {\n    const abs = path.resolve(explicitRoot)\n    if (!fs.existsSync(path.join(abs, 'manifest.json'))) {\n      throw new Error(`manifest.json not found in --root \"${abs}\"`)\n    }\n    return abs\n  }\n  const candidates = [\n    path.resolve(__dirname, '..'),\n    path.resolve('.agents', 'skills'),\n    path.resolve('public', 'skills'),\n  ]\n  for (const dir of candidates) {\n    if (fs.existsSync(path.join(dir, 'manifest.json'))) {\n      return dir\n    }\n  }\n  throw new Error('Could not find manifest.json. Pass --root <dir>.')\n}\n\nfunction listScriptsInDir(vaultRoot, scriptsDirRel) {\n  if (!scriptsDirRel) return []\n  const abs = path.join(vaultRoot, ...scriptsDirRel.split('/'))\n  if (!fs.existsSync(abs)) return []\n  const files = []\n  function walk(curr, base) {\n    for (const entry of fs.readdirSync(curr, { withFileTypes: true })) {\n      const full = path.join(curr, entry.name)\n      if (entry.isDirectory()) walk(full, base)\n      else if (entry.isFile()) {\n        files.push(path.relative(base, full).replace(/\\\\/g, '/'))\n      }\n    }\n  }\n  walk(abs, abs)\n  return files.sort()\n}\n\nfunction parseArgs(argv) {\n  const args = {\n    query: '',\n    track: 'auto',\n    stack: '',\n    style: '',\n    root: '',\n    maxBranches: 0,\n    maxSkills: 0,\n    listScripts: false,\n    json: false,\n    help: false,\n  }\n  for (let i = 0; i < argv.length; i++) {\n    const flag = argv[i]\n    if (flag === '-h' || flag === '--help') args.help = true\n    else if (flag === '--json') args.json = true\n    else if (flag === '--list-scripts') args.listScripts = true\n    else if (flag === '--query') args.query = argv[++i] ?? ''\n    else if (flag === '--track') args.track = argv[++i] ?? 'auto'\n    else if (flag === '--stack') args.stack = argv[++i] ?? ''\n    else if (flag === '--style') args.style = argv[++i] ?? ''\n    else if (flag === '--root') args.root = argv[++i] ?? ''\n    else if (flag === '--max-branches') args.maxBranches = Math.max(1, Number(argv[++i] ?? 2) || 2)\n    else if (flag === '--max-skills') args.maxSkills = Math.max(1, Number(argv[++i] ?? 0) || 0)\n    else throw new Error(`Unknown option: ${flag}`)\n  }\n  return args\n}\n\nfunction main() {\n  let args\n  try {\n    args = parseArgs(process.argv.slice(2))\n  } catch (err) {\n    console.error(`Error: ${err.message}\\nRun with --help for usage.`)\n    process.exit(1)\n  }\n\n  if (args.help) {\n    printHelp()\n    process.exit(0)\n  }\n\n  if (!args.listScripts && !args.query.trim()) {\n    console.error('Error: --query \"<task>\" or --list-scripts is required.\\nRun with --help for usage.')\n    process.exit(1)\n  }\n\n  const vaultRoot = resolveVaultRoot(args.root)\n  const manifest = JSON.parse(fs.readFileSync(path.join(vaultRoot, 'manifest.json'), 'utf8'))\n  const branchesMeta = Array.isArray(manifest.branches) ? manifest.branches : []\n\n  if (args.listScripts) {\n    const withScripts = []\n    for (const b of branchesMeta) {\n      const bFile = path.join(vaultRoot, ...String(b.path).split('/'))\n      if (!fs.existsSync(bFile)) continue\n      const bData = JSON.parse(fs.readFileSync(bFile, 'utf8'))\n      for (const s of bData.skills ?? []) {\n        if (!s.scripts_dir) continue\n        const files = listScriptsInDir(vaultRoot, s.scripts_dir)\n        withScripts.push({\n          branch: b.id,\n          id: s.id,\n          name: s.name,\n          scripts_dir: s.scripts_dir,\n          scripts: files,\n        })\n      }\n    }\n    if (args.json) {\n      console.log(JSON.stringify({ root: vaultRoot, count: withScripts.length, skills: withScripts }, null, 2))\n    } else {\n      console.log(`Skills with bundled scripts/ (${withScripts.length}):`)\n      for (const item of withScripts) {\n        console.log(`- [${item.branch}] ${item.id} -> ${item.scripts_dir}/ (${item.scripts.length} files: ${item.scripts.join(', ')})`)\n      }\n    }\n    process.exit(0)\n  }\n\n  const { rawSet, expandedSet, spaceNorm } = extractQuerySignals(args.query)\n  const stackTokens = new Set(\n    args.stack\n      .split(',')\n      .map((s) => s.trim().toLowerCase())\n      .filter(Boolean),\n  )\n  const styleOptIn = args.style.trim().toLowerCase()\n  const manifestAlwaysOn = Array.isArray(manifest.always_on)\n    ? manifest.always_on\n    : DEFAULT_ALWAYS_ON\n  const alwaysOnIds =\n    styleOptIn === 'off'\n      ? manifestAlwaysOn.filter((id) => id !== 'caveman')\n      : manifestAlwaysOn\n  const alwaysOnIdSet = new Set(alwaysOnIds)\n  const manifestMaxSkills =\n    typeof manifest.routing?.max_active_skills === 'number' &&\n    manifest.routing.max_active_skills > 0\n      ? manifest.routing.max_active_skills\n      : Infinity\n  const maxSkills =\n    args.maxSkills > 0 ? Math.min(args.maxSkills, manifestMaxSkills) : manifestMaxSkills\n\n  // Local CLI scans all local branch JSON files (<1.5ms, 0 LLM tokens) to eliminate Tier-1 blind spots\n  const loadedBranches = []\n  for (const bMeta of branchesMeta) {\n    const bPath = path.join(vaultRoot, ...String(bMeta.path).split('/'))\n    if (!fs.existsSync(bPath)) continue\n    const bData = JSON.parse(fs.readFileSync(bPath, 'utf8'))\n    loadedBranches.push({ meta: bMeta, skills: bData.skills ?? [] })\n  }\n\n  const candidates = []\n\n  for (const { meta: bMeta, skills } of loadedBranches) {\n    for (const skill of skills) {\n      if (alwaysOnIdSet.has(skill.id)) continue\n      if (skill.profile === 'optional-style') {\n        if (!styleOptIn || styleOptIn === 'off') continue\n        const styleMatches =\n          skill.id.includes(styleOptIn) ||\n          (skill.triggers ?? []).some((tr) => tr.toLowerCase().includes(styleOptIn))\n        if (!styleMatches) continue\n      }\n\n      const rawTriggers = (skill.triggers ?? []).map((tr) => normalizeAscii(tr))\n      const singleWordTriggers = rawTriggers.filter((tr) => !tr.includes('-'))\n      const trigTokenSet = new Set(singleWordTriggers.flatMap((tr) => tokenize(tr, false)))\n      const stackName = String(skill.stack ?? '').toLowerCase()\n\n      const idTokenSet = new Set(\n        [...tokenize(skill.id, true), ...tokenize(skill.name, true)].filter(\n          (tok) => tok !== stackName && (!VENDOR_PREFIX_TOKENS.has(tok) || stackName === 'anthropic'),\n        ),\n      )\n      const sumTokenSet = new Set(tokenize(skill.summary, true))\n\n      let matchScore = 0\n      let directTriggerHits = 0\n\n      // 1. Exact compound trigger hits (e.g. \"gh-actions\", \"design-tokens\", \"root-cause\")\n      for (const tr of rawTriggers) {\n        if (rawSet.has(tr) || (tr.includes('-') && spaceNorm.includes(` ${tr.replace(/-/g, ' ')} `))) {\n          matchScore += 7\n          directTriggerHits += 1\n        } else if (expandedSet.has(tr)) {\n          matchScore += 4.5\n        }\n      }\n\n      // 2. Individual token hits across triggers, ID/name, and summary\n      for (const t of expandedSet) {\n        const isRaw = rawSet.has(t)\n        if (trigTokenSet.has(t) && !rawTriggers.includes(t)) {\n          matchScore += isRaw ? 4.5 : 2.5\n          if (isRaw) directTriggerHits += 1\n        }\n        if (idTokenSet.has(t)) {\n          matchScore += isRaw ? 3.5 : 1.5\n          if (isRaw) directTriggerHits += 1\n        }\n        if (sumTokenSet.has(t)) {\n          matchScore += isRaw ? 1.5 : 0.5\n        }\n      }\n\n      // 3. Stack match scored once (no triple-counting vendor prefixes)\n      if (stackName) {\n        if (rawSet.has(stackName) || expandedSet.has(stackName)) {\n          matchScore += 3\n        }\n        if (stackTokens.has(stackName)) {\n          matchScore += 2.5\n        }\n      }\n\n      // If --stack filter is passed, skip unrelated stack-specific skills that have no direct query hit\n      if (\n        skill.profile === 'stack-specific' &&\n        stackName &&\n        stackTokens.size > 0 &&\n        !stackTokens.has(stackName) &&\n        !expandedSet.has(stackName) &&\n        directTriggerHits === 0\n      ) {\n        continue\n      }\n\n      if (styleOptIn && styleOptIn !== 'off' && skill.profile === 'optional-style') {\n        matchScore += 12\n      }\n\n      if (matchScore < MIN_MATCH_SCORE) {\n        continue\n      }\n\n      const finalScore = Number(\n        (matchScore + (skill.profile === 'core' ? 0.5 : 0)).toFixed(2),\n      )\n      candidates.push({\n        branch: bMeta.id,\n        score: finalScore,\n        directTriggerHits,\n        skill,\n      })\n    }\n  }\n\n  candidates.sort((a, b) => b.score - a.score || b.directTriggerHits - a.directTriggerHits)\n\n  // If --max-branches was explicitly requested on CLI, restrict to top-scoring branches\n  let filteredCandidates = candidates\n  if (args.maxBranches > 0) {\n    const branchBest = new Map()\n    for (const c of candidates) {\n      branchBest.set(c.branch, Math.max(branchBest.get(c.branch) ?? 0, c.score))\n    }\n    const allowedBranches = new Set(\n      [...branchBest.entries()]\n        .sort((a, b) => b[1] - a[1])\n        .slice(0, args.maxBranches)\n        .map(([b]) => b),\n    )\n    filteredCandidates = candidates.filter((c) => allowedBranches.has(c.branch))\n  }\n\n  const chosen = []\n  const chosenIds = new Set()\n  const stackCounts = new Map()\n  const skippedConflicts = []\n\n  const topScore = filteredCandidates[0]?.score ?? 0\n  const relativeFloor = Math.max(MIN_MATCH_SCORE, topScore * 0.25)\n\n  for (const item of filteredCandidates) {\n    if (chosen.length >= maxSkills) break\n    if (item.score < relativeFloor) continue\n    const s = item.skill\n    const conflicts = Array.isArray(s.conflicts_with) ? s.conflicts_with : []\n    const blockedBy =\n      conflicts.find((c) => chosenIds.has(c)) ||\n      chosen.find((c) => (c.skill.conflicts_with ?? []).includes(s.id))?.skill.id\n\n    if (blockedBy) {\n      skippedConflicts.push({ id: s.id, blocked_by: blockedBy })\n      continue\n    }\n\n    // Stack diversity guard: max 2 skills from same stack unless 3rd has an explicit direct trigger hit\n    if (s.stack) {\n      const usedForStack = stackCounts.get(s.stack) ?? 0\n      if (usedForStack >= 2 && item.directTriggerHits === 0) {\n        continue\n      }\n      stackCounts.set(s.stack, usedForStack + 1)\n    }\n\n    chosenIds.add(s.id)\n    chosen.push(item)\n  }\n\n  const selectedBranches = [...new Set(chosen.map((c) => c.branch))]\n\n  const skillIndexById = new Map()\n  for (const { meta: bMeta, skills } of loadedBranches) {\n    for (const s of skills) {\n      skillIndexById.set(s.id, { branch: bMeta.id, skill: s })\n    }\n  }\n  const alwaysOnSkills = alwaysOnIds\n    .map((id) => skillIndexById.get(id))\n    .filter(Boolean)\n    .map(({ branch, skill }) => ({\n      branch,\n      id: skill.id,\n      name: skill.name,\n      path: skill.path,\n      summary: skill.summary,\n    }))\n\n  const output = {\n    root: vaultRoot,\n    query: args.query,\n    always_on: alwaysOnSkills,\n    selected_branches: selectedBranches,\n    selected_skills: chosen.map(({ branch, score, skill }) => ({\n      branch,\n      id: skill.id,\n      name: skill.name,\n      profile: skill.profile,\n      ...(skill.stack ? { stack: skill.stack } : {}),\n      score,\n      path: skill.path,\n      ...(skill.reference ? { reference: skill.reference } : {}),\n      ...(skill.scripts_dir\n        ? {\n            scripts_dir: skill.scripts_dir,\n            scripts: listScriptsInDir(vaultRoot, skill.scripts_dir),\n          }\n        : {}),\n      summary: skill.summary,\n    })),\n    skipped_conflicts: skippedConflicts,\n  }\n\n  if (args.json) {\n    console.log(JSON.stringify(output, null, 2))\n  } else if (output.selected_skills.length === 0) {\n    console.log(\n      `Always-on: ${alwaysOnSkills.map((s) => s.id).join(', ')}\\nNo extra matching skills above threshold (use AGENTS.md + docs/wiki/conventions.md).`,\n    )\n  } else {\n    console.log(\n      `Always-on: ${alwaysOnSkills.map((s) => s.id).join(', ')} | Branches (${output.selected_branches.join(', ')}):`,\n    )\n    for (const s of output.selected_skills) {\n      const sc = s.scripts?.length ? ` | scripts: ${s.scripts_dir}/ (${s.scripts.join(', ')})` : ''\n      console.log(`- [${s.branch}] ${s.id} (${s.path})${sc} — ${s.summary}`)\n    }\n    if (skippedConflicts.length > 0) {\n      console.log(\n        `Skipped conflicts: ${skippedConflicts.map((c) => `${c.id} (vs ${c.blocked_by})`).join(', ')}`,\n      )\n    }\n  }\n}\n\nmain()\n"
 
 export const SCAFFOLD_SKILL_MJS_SOURCE = "#!/usr/bin/env node\nimport fs from 'node:fs'\nimport path from 'node:path'\nimport { fileURLToPath } from 'node:url'\n\nconst __filename = fileURLToPath(import.meta.url)\nconst __dirname = path.dirname(__filename)\n\nconst ALLOWED_SCOPES = new Set([\n  'workflow',\n  'engineering',\n  'architecture-perf',\n  'review-security',\n  'frontend',\n  'ui-design',\n  'backend-cloud',\n  'testing-tools',\n  'security-ops',\n  'ai-docs',\n  'custom',\n])\n\nconst RESERVED_DIRS = new Set(['branches', '_scripts'])\nconst ALLOWED_PROFILES = new Set(['core', 'stack-specific', 'optional-style'])\nconst ALLOWED_SCRIPTS = new Set(['none', 'node', 'python', 'bash'])\n\nfunction printHelp() {\n  console.log(`Usage: node .agents/skills/_scripts/scaffold-skill.mjs --slug <kebab-case> [options]\n\nScaffold a new flat Agent Skill (<root>/<slug>/{SKILL.md, scripts/}) compliant with agentskills.io + 2-Tier Tree.\n\nOptions:\n  --slug <slug>          Required kebab-case slug (1-64 chars, no \"--\")\n  --scope <scope>        Logical branch in branches/<scope>.json (default: custom). Allowed: ${Array.from(ALLOWED_SCOPES).join(', ')}\n  --root <dir>           Vault root (auto-detects parent vault, .agents/skills, public/skills)\n  --name <title>         Human display name (default: title-cased slug)\n  --summary <text>       Concise summary <=100 chars (for branches/*.json)\n  --profile <profile>    core | stack-specific | optional-style (default: stack-specific)\n  --stack <stack>        Stack tag when profile=stack-specific (default: custom)\n  --with-script <kind>   none | node | python | bash (default: node)\n  --force                Overwrite existing skill directory\n  --json                 Output machine-readable JSON\n  -h, --help             Show this help message\n`)\n}\n\nfunction validateSlug(raw) {\n  const slug = String(raw ?? '').trim().toLowerCase()\n  if (\n    !slug ||\n    slug.length > 64 ||\n    RESERVED_DIRS.has(slug) ||\n    !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(slug) ||\n    slug.includes('--')\n  ) {\n    throw new Error(`Invalid --slug \"${raw}\". Use lowercase kebab-case (a-z, 0-9, single hyphens), 1-64 chars.`)\n  }\n  return slug\n}\n\nfunction resolveRoot(explicitRoot) {\n  if (explicitRoot) return path.resolve(explicitRoot)\n  const parentDir = path.resolve(__dirname, '..')\n  if (fs.existsSync(path.join(parentDir, 'manifest.json'))) return parentDir\n  if (fs.existsSync(path.resolve('.agents', 'skills'))) return path.resolve('.agents', 'skills')\n  return path.resolve('public', 'skills')\n}\n\nfunction toTitle(slug) {\n  return slug\n    .split('-')\n    .filter(Boolean)\n    .map((p) => p.charAt(0).toUpperCase() + p.slice(1))\n    .join(' ')\n}\n\nfunction parseArgs(argv) {\n  const args = {\n    slug: '',\n    scope: 'custom',\n    root: '',\n    name: '',\n    summary: '',\n    profile: 'stack-specific',\n    stack: 'custom',\n    withScript: 'node',\n    force: false,\n    json: false,\n    help: false,\n  }\n  for (let i = 0; i < argv.length; i++) {\n    const flag = argv[i]\n    if (flag === '-h' || flag === '--help') args.help = true\n    else if (flag === '--force') args.force = true\n    else if (flag === '--json') args.json = true\n    else if (flag === '--slug') args.slug = argv[++i] ?? ''\n    else if (flag === '--scope') args.scope = (argv[++i] ?? 'custom').trim().toLowerCase()\n    else if (flag === '--root') args.root = argv[++i] ?? ''\n    else if (flag === '--name') args.name = argv[++i] ?? ''\n    else if (flag === '--summary') args.summary = argv[++i] ?? ''\n    else if (flag === '--profile') args.profile = (argv[++i] ?? 'stack-specific').trim().toLowerCase()\n    else if (flag === '--stack') args.stack = (argv[++i] ?? 'custom').trim().toLowerCase()\n    else if (flag === '--with-script') args.withScript = (argv[++i] ?? 'node').trim().toLowerCase()\n    else throw new Error(`Unknown option: ${flag}`)\n  }\n  return args\n}\n\nfunction renderScriptTemplate(kind, slug) {\n  if (kind === 'node') {\n    return {\n      fileName: 'run.mjs',\n      runCmd: `node scripts/run.mjs --target . --json`,\n      content: `#!/usr/bin/env node\nimport fs from 'node:fs'\nimport path from 'node:path'\n\nfunction printHelp() {\n  console.log(\\`Usage: node scripts/run.mjs --target <dir> [--json]\n\nNon-interactive helper script for ${slug}.\n\\`)\n}\n\nconst argv = process.argv.slice(2)\nif (argv.includes('--help') || argv.includes('-h')) {\n  printHelp()\n  process.exit(0)\n}\n\nconst targetIdx = argv.indexOf('--target')\nconst target = targetIdx >= 0 ? argv[targetIdx + 1] : ''\nif (!target) {\n  console.error('Error: --target <dir> is required. Run with --help for usage.')\n  process.exit(1)\n}\n\nconst absTarget = path.resolve(target)\nif (!fs.existsSync(absTarget)) {\n  console.error(\\`Error: target not found: \\${absTarget}\\`)\n  process.exit(2)\n}\n\nconst result = { skill: '${slug}', target: absTarget, ok: true }\nif (argv.includes('--json')) {\n  console.log(JSON.stringify(result, null, 2))\n} else {\n  console.log(\\`[ok] \\${result.skill} checked \\${result.target}\\`)\n}\n`,\n    }\n  }\n\n  if (kind === 'python') {\n    return {\n      fileName: 'run.py',\n      runCmd: `uv run scripts/run.py --target . --json`,\n      content: `# /// script\n# requires-python = \">=3.10\"\n# dependencies = []\n# ///\n\"\"\"Non-interactive helper script for ${slug}.\"\"\"\n\nimport argparse\nimport json\nfrom pathlib import Path\nimport sys\n\n\ndef main() -> int:\n    parser = argparse.ArgumentParser(description=\"Helper script for ${slug}\")\n    parser.add_argument(\"--target\", required=True, help=\"Target file or directory\")\n    parser.add_argument(\"--json\", action=\"store_true\", help=\"Emit JSON output\")\n    args = parser.parse_args()\n\n    target = Path(args.target).resolve()\n    if not target.exists():\n        print(f\"Error: target not found: {target}\", file=sys.stderr)\n        return 2\n\n    payload = {\"skill\": \"${slug}\", \"target\": str(target), \"ok\": True}\n    if args.json:\n        print(json.dumps(payload, indent=2))\n    else:\n        print(f\"[ok] {payload['skill']} checked {payload['target']}\")\n    return 0\n\n\nif __name__ == \"__main__\":\n    raise SystemExit(main())\n`,\n    }\n  }\n\n  return {\n    fileName: 'run.sh',\n    runCmd: `bash scripts/run.sh --target .`,\n    content: `#!/usr/bin/env bash\nset -euo pipefail\n\nif [[ \"\\${1:-}\" == \"--help\" || \"\\${1:-}\" == \"-h\" ]]; then\n  echo \"Usage: bash scripts/run.sh --target <path>\"\n  exit 0\nfi\n\nTARGET=\"\"\nwhile [[ $# -gt 0 ]]; do\n  case \"$1\" in\n    --target) TARGET=\"\\${2:-}\"; shift 2 ;;\n    *) echo \"Unknown flag: $1\" >&2; exit 1 ;;\n  esac\ndone\n\nif [[ -z \"$TARGET\" || ! -e \"$TARGET\" ]]; then\n  echo \"Error: valid --target <path> is required. Run with --help for usage.\" >&2\n  exit 1\nfi\n\necho \"[ok] ${slug} checked $TARGET\"\n`,\n  }\n}\n\nfunction main() {\n  let args\n  try {\n    args = parseArgs(process.argv.slice(2))\n  } catch (err) {\n    console.error(`Error: ${err.message}\\nRun with --help for usage.`)\n    process.exit(1)\n  }\n\n  if (args.help) {\n    printHelp()\n    process.exit(0)\n  }\n\n  if (!args.slug) {\n    console.error('Error: --slug <kebab-case> is required. Run with --help for usage.')\n    process.exit(1)\n  }\n\n  const slug = validateSlug(args.slug)\n  if (!ALLOWED_SCOPES.has(args.scope)) {\n    console.error(`Error: invalid --scope \"${args.scope}\". Allowed: ${Array.from(ALLOWED_SCOPES).join(', ')}`)\n    process.exit(1)\n  }\n  if (!ALLOWED_PROFILES.has(args.profile)) {\n    console.error(`Error: invalid --profile \"${args.profile}\". Allowed: core, stack-specific, optional-style`)\n    process.exit(1)\n  }\n  if (!ALLOWED_SCRIPTS.has(args.withScript)) {\n    console.error(`Error: invalid --with-script \"${args.withScript}\". Allowed: none, node, python, bash`)\n    process.exit(1)\n  }\n\n  const displayName = args.name.trim() || toTitle(slug)\n  const rawSummary = args.summary.trim() || `Execute ${displayName} checklist and verification steps.`\n  const summary = rawSummary.length <= 100 ? rawSummary : `${rawSummary.slice(0, 97).trimEnd()}...`\n\n  const vaultRoot = resolveRoot(args.root)\n  const skillDir = path.join(vaultRoot, slug)\n  if (fs.existsSync(skillDir) && !args.force) {\n    console.error(`Error: skill directory already exists at ${skillDir}. Pass --force to overwrite.`)\n    process.exit(1)\n  }\n\n  fs.mkdirSync(skillDir, { recursive: true })\n  const createdFiles = []\n\n  let scriptMeta = null\n  if (args.withScript !== 'none') {\n    scriptMeta = renderScriptTemplate(args.withScript, slug)\n    const scriptsDir = path.join(skillDir, 'scripts')\n    fs.mkdirSync(scriptsDir, { recursive: true })\n    const scriptPath = path.join(scriptsDir, scriptMeta.fileName)\n    fs.writeFileSync(scriptPath, scriptMeta.content, 'utf8')\n    createdFiles.push(path.relative(vaultRoot, scriptPath).replace(/\\\\/g, '/'))\n  }\n\n  const scriptSection = scriptMeta\n    ? `\\n## Available Scripts\\n- \\`scripts/${scriptMeta.fileName}\\` — Run directly without reading source into context unless debugging:\\n  \\`\\`\\`bash\\n  ${scriptMeta.runCmd}\\n  \\`\\`\\`\\n`\n    : ''\n\n  const stackLine = args.profile === 'stack-specific' ? `stack: ${args.stack}\\n` : ''\n  const skillMd = `---\nname: ${slug}\nprofile: ${args.profile}\n${stackLine}description: ${summary} Use when tasks require ${displayName}.\n---\n\n# ${displayName}\n\n## When to Use / Skip\n- **Use:** ${summary}\n- **Skip:** Tasks unrelated to ${args.profile === 'stack-specific' ? args.stack : args.scope}.\n${scriptSection}\n## Execution Checklist\n1. Inspect target files before making edits.\n2. Apply minimal, verifiable changes matching repository conventions.\n3. Run verification checks and report exact command results.\n`\n  const skillMdPath = path.join(skillDir, 'SKILL.md')\n  fs.writeFileSync(skillMdPath, skillMd, 'utf8')\n  createdFiles.unshift(path.relative(vaultRoot, skillMdPath).replace(/\\\\/g, '/'))\n\n  const branchEntry = {\n    id: slug,\n    name: displayName,\n    path: `${slug}/SKILL.md`,\n    profile: args.profile,\n    ...(args.profile === 'stack-specific' ? { stack: args.stack } : {}),\n    ...(scriptMeta ? { scripts_dir: `${slug}/scripts` } : {}),\n    triggers: slug.split('-').slice(0, 3),\n    conflicts_with: [],\n    summary,\n  }\n\n  if (args.json) {\n    console.log(JSON.stringify({ root: vaultRoot, branch: args.scope, files: createdFiles, branch_entry: branchEntry }, null, 2))\n  } else {\n    console.log(`Created flat skill at ${skillDir}:`)\n    for (const f of createdFiles) console.log(`  - ${f}`)\n    console.log(`\\nAdd to branches/${args.scope}.json:`)\n    console.log(`  ${JSON.stringify(branchEntry)}`)\n  }\n}\n\nmain()\n"
 
 export const STATIC_SKILLS_MANIFEST: StaticSkillManifestEntry[] = [
   {
+    "id": "static-karpathy-guidelines",
+    "slug": "karpathy-guidelines",
+    "name": "Karpathy Rules",
+    "category": "Core Baseline",
+    "profile": "core",
+    "triggers": [
+      "surgical",
+      "refactor",
+      "simplicity"
+    ],
+    "conflictsWith": [],
+    "summary": "Default surgical diffs & verifiable goals",
+    "repoUrl": "https://github.com/multica-ai/andrej-karpathy-skills",
+    "skillMdUrl": "https://raw.githubusercontent.com/multica-ai/andrej-karpathy-skills/main/skills/karpathy-guidelines/SKILL.md",
+    "trigger": "Mặc định mọi tác vụ code: nghĩ trước khi làm, giữ diff tối giản (surgical), tự kiểm chứng.",
+    "description": "Default behavioral guardrails derived from Andrej Karpathy observations on LLM coding pitfalls: think first, stay surgical, verify.",
+    "tags": [
+      "karpathy",
+      "surgical",
+      "default"
+    ],
+    "scope": "core-baseline",
+    "staticPath": "/skills/karpathy-guidelines/SKILL.md",
+    "bytes": 2518,
+    "lines": 68,
+    "sha256": "6e22cc54cb02a5e98ae42d06d9d7292db0c1b43894831b32879beb0166b2aea7"
+  },
+  {
+    "id": "static-caveman",
+    "slug": "caveman",
+    "name": "Caveman Mode",
+    "category": "Core Baseline",
+    "profile": "core",
+    "triggers": [
+      "caveman",
+      "terse",
+      "token-saving"
+    ],
+    "conflictsWith": [],
+    "summary": "Default terse prose saving ~75% tokens",
+    "repoUrl": "https://github.com/JuliusBrussee/caveman",
+    "skillMdUrl": "https://raw.githubusercontent.com/JuliusBrussee/caveman/main/skills/caveman/SKILL.md",
+    "trigger": "Mặc định đi kèm Karpathy: phản hồi chat cô đọng tiết kiệm token, giữ nguyên văn code, path, docs và log.",
+    "description": "Default ultra-terse communication mode cutting filler tokens while keeping code, paths, docs, and commands verbatim.",
+    "tags": [
+      "caveman",
+      "tokens",
+      "default"
+    ],
+    "scope": "core-baseline",
+    "staticPath": "/skills/caveman/SKILL.md",
+    "bytes": 4678,
+    "lines": 90,
+    "sha256": "415d43518f2b1a9498c15a445d4657117b129ee5e81b19454ce348439cc6672b"
+  },
+  {
+    "id": "static-obsidian-markdown",
+    "slug": "obsidian-markdown",
+    "name": "Obsidian MD",
+    "category": "Core Baseline",
+    "profile": "core",
+    "triggers": [
+      "obsidian-md",
+      "wiki",
+      "wikilinks",
+      "callouts"
+    ],
+    "conflictsWith": [],
+    "summary": "Obsidian MD, wiki map, rules & custom skill index",
+    "repoUrl": "https://github.com/obsidianmd/obsidian-skills/tree/main/plugins/obsidian/skills/obsidian-markdown",
+    "skillMdUrl": "https://raw.githubusercontent.com/obsidianmd/obsidian-skills/main/plugins/obsidian/skills/obsidian-markdown/SKILL.md",
+    "trigger": "Đánh chỉ mục convention, rule dự án, custom skills và tài liệu docs/ bằng Obsidian Markdown (wikilinks, callouts, frontmatter).",
+    "description": "Obsidian Flavored Markdown authoring for wikilinks, callouts, frontmatter properties, convention indexes, and custom skill maps.",
+    "tags": [
+      "obsidian",
+      "markdown",
+      "wiki",
+      "conventions"
+    ],
+    "scope": "core-baseline",
+    "staticPath": "/skills/obsidian-markdown/SKILL.md",
+    "bytes": 9723,
+    "lines": 403,
+    "sha256": "596b4f5e4f2acc220246eb59a388c12aea301209c2446b031597c49ae7b49909"
+  },
+  {
     "id": "static-brainstorming",
     "slug": "brainstorming",
     "name": "Brainstorming",
-    "category": "Workflow & Planning",
+    "category": "Superpowers Workflow",
     "profile": "core",
     "triggers": [
       "ideation",
       "spec",
       "design-doc"
     ],
-    "conflictsWith": [
-      "grill-me"
-    ],
+    "conflictsWith": [],
     "summary": "Clarify spec & design before coding",
     "repoUrl": "https://github.com/obra/superpowers/tree/main/skills/brainstorming",
     "skillMdUrl": "https://raw.githubusercontent.com/obra/superpowers/main/skills/brainstorming/SKILL.md",
@@ -56,11 +140,11 @@ export const STATIC_SKILLS_MANIFEST: StaticSkillManifestEntry[] = [
       "design",
       "spec"
     ],
-    "scope": "workflow",
+    "scope": "superpowers",
     "staticPath": "/skills/brainstorming/SKILL.md",
-    "bytes": 1561,
-    "lines": 25,
-    "sha256": "c2c5e6a2eb525efe4ded11a17a52909dd9011dd1e072da2069e03164dd20653b",
+    "bytes": 1823,
+    "lines": 30,
+    "sha256": "322533150f07abbd33ef0ab632d4e3871f70894b30cbf772b2de830a77b3fb2f",
     "referenceStaticPath": "/skills/brainstorming/references/upstream-full.md",
     "referenceBytes": 17707,
     "referenceSha256": "76fc1645fc9f1d0945e523808d7cbcc4df5edc03dfa6b634f52bc20d7f7733d3",
@@ -98,59 +182,28 @@ export const STATIC_SKILLS_MANIFEST: StaticSkillManifestEntry[] = [
     ]
   },
   {
-    "id": "static-grill-me",
-    "slug": "grill-me",
-    "name": "Grill Me",
-    "category": "Workflow & Planning",
-    "profile": "core",
-    "triggers": [
-      "grill",
-      "decisions",
-      "interview"
-    ],
-    "conflictsWith": [
-      "brainstorming"
-    ],
-    "summary": "Interview to lock down spec",
-    "repoUrl": "https://github.com/mattpocock/skills/tree/main/skills/productivity/grilling",
-    "skillMdUrl": "https://raw.githubusercontent.com/mattpocock/skills/main/skills/productivity/grilling/SKILL.md",
-    "trigger": "Cần hỏi ngược từng nhánh quyết định để khóa chặt thiết kế/plan trước khi triển khai.",
-    "description": "Relentless decision-tree interview to resolve ambiguities and edge cases before implementation.",
-    "tags": [
-      "mattpocock",
-      "planning",
-      "requirements"
-    ],
-    "scope": "workflow",
-    "staticPath": "/skills/grill-me/SKILL.md",
-    "bytes": 1921,
-    "lines": 31,
-    "sha256": "f0596f6b01bf15857a2f237f1243cb70e38663d6bf44f13955c83fb0263ca5bb"
-  },
-  {
     "id": "static-writing-plans",
     "slug": "writing-plans",
     "name": "Writing Plans",
-    "category": "Workflow & Planning",
+    "category": "Superpowers Workflow",
     "profile": "core",
     "triggers": [
       "plan",
       "tasks",
-      "slices",
       "roadmap"
     ],
     "conflictsWith": [],
-    "summary": "Break design into vertical verifiable tasks",
+    "summary": "Break design into verifiable tasks",
     "repoUrl": "https://github.com/obra/superpowers/tree/main/skills/writing-plans",
     "skillMdUrl": "https://raw.githubusercontent.com/obra/superpowers/main/skills/writing-plans/SKILL.md",
-    "trigger": "Đã chốt thiết kế: tách thành plan từng bước nhỏ kèm đường dẫn file và lệnh verify.",
+    "trigger": "Đã chốt thiết kế: tách thành plan từng bước nhỏ trong docs/plans/ kèm lệnh verify.",
     "description": "Breaks approved designs into bite-sized, verifiable implementation tasks with exact file paths and checks.",
     "tags": [
       "superpowers",
       "planning",
       "tasks"
     ],
-    "scope": "workflow",
+    "scope": "superpowers",
     "staticPath": "/skills/writing-plans/SKILL.md",
     "bytes": 10307,
     "lines": 205,
@@ -160,18 +213,17 @@ export const STATIC_SKILLS_MANIFEST: StaticSkillManifestEntry[] = [
     "id": "static-subagent-driven-development",
     "slug": "subagent-driven-development",
     "name": "Subagent Dev",
-    "category": "Workflow & Planning",
+    "category": "Superpowers Workflow",
     "profile": "core",
     "triggers": [
       "subagents",
       "parallel",
-      "multi-task",
-      "fan-out"
+      "multi-task"
     ],
     "conflictsWith": [
       "executing-plans"
     ],
-    "summary": "Run parallel/isolated task subagents with gates",
+    "summary": "Parallel task subagents with review gates",
     "repoUrl": "https://github.com/obra/superpowers/tree/main/skills/subagent-driven-development",
     "skillMdUrl": "https://raw.githubusercontent.com/obra/superpowers/main/skills/subagent-driven-development/SKILL.md",
     "trigger": "Thực thi plan nhiều task độc lập song song bằng subagent có vòng review.",
@@ -181,11 +233,11 @@ export const STATIC_SKILLS_MANIFEST: StaticSkillManifestEntry[] = [
       "subagents",
       "execution"
     ],
-    "scope": "workflow",
+    "scope": "superpowers",
     "staticPath": "/skills/subagent-driven-development/SKILL.md",
-    "bytes": 2042,
-    "lines": 29,
-    "sha256": "6b9910a058ca7f07eaa5af58df5c801ac44fc2c818f9bfffd9ca408ed2b9d215",
+    "bytes": 2348,
+    "lines": 34,
+    "sha256": "3532950048788227d49fb58f3db0d27e393f2ef895d9c997d89298bbaa89a56e",
     "referenceStaticPath": "/skills/subagent-driven-development/references/upstream-full.md",
     "referenceBytes": 19980,
     "referenceSha256": "f1fb1d55d7d3b98b35c6991851fbdcb8183ea9c72fa95e87513e3e643eb6d25c",
@@ -217,39 +269,10 @@ export const STATIC_SKILLS_MANIFEST: StaticSkillManifestEntry[] = [
     ]
   },
   {
-    "id": "static-verification-before-completion",
-    "slug": "verification-before-completion",
-    "name": "Verify Done",
-    "category": "Workflow & Planning",
-    "profile": "core",
-    "triggers": [
-      "verify",
-      "build-check",
-      "typecheck",
-      "done-gate"
-    ],
-    "conflictsWith": [],
-    "summary": "Run build, typecheck & tests before done",
-    "repoUrl": "https://github.com/obra/superpowers/tree/main/skills/verification-before-completion",
-    "skillMdUrl": "https://raw.githubusercontent.com/obra/superpowers/main/skills/verification-before-completion/SKILL.md",
-    "trigger": "Trước khi báo hoàn thành/commit/PR: buộc chạy lệnh build/test thật và kiểm chứng output.",
-    "description": "Enforces running real build, lint, and test commands and reading actual output before claiming success.",
-    "tags": [
-      "superpowers",
-      "verification",
-      "quality"
-    ],
-    "scope": "workflow",
-    "staticPath": "/skills/verification-before-completion/SKILL.md",
-    "bytes": 3646,
-    "lines": 121,
-    "sha256": "2befe7fc55bcadaa3d97dd9e8efeb633d2561c0ebe74c5a8b17c4d9e7e4520b3"
-  },
-  {
     "id": "static-executing-plans",
     "slug": "executing-plans",
     "name": "Execute Plans",
-    "category": "Workflow & Planning",
+    "category": "Superpowers Workflow",
     "profile": "core",
     "triggers": [
       "exec-plan",
@@ -262,18 +285,18 @@ export const STATIC_SKILLS_MANIFEST: StaticSkillManifestEntry[] = [
     "summary": "Run plan tasks inline with verify gate",
     "repoUrl": "https://github.com/obra/superpowers/tree/main/skills/executing-plans",
     "skillMdUrl": "https://raw.githubusercontent.com/obra/superpowers/main/skills/executing-plans/SKILL.md",
-    "trigger": "Thực thi plan từng task tuần tự ngay trong phiên hiện tại kèm checkpoints.",
-    "description": "Executes written plans inline step-by-step with task scripts and verification gates.",
+    "trigger": "Thực thi plan tuần tự trong 1 phiên với checkpoint kiểm chứng từng bước.",
+    "description": "Executes written plans inline task-by-task with structured verification checkpoints.",
     "tags": [
       "superpowers",
-      "planning",
-      "execution"
+      "execution",
+      "plans"
     ],
-    "scope": "workflow",
+    "scope": "superpowers",
     "staticPath": "/skills/executing-plans/SKILL.md",
-    "bytes": 1305,
-    "lines": 26,
-    "sha256": "c53b61b905f8df0e86e26aa7f4631c0b2f586e1388afc9cd1f5f0a74087b5e2b",
+    "bytes": 1606,
+    "lines": 31,
+    "sha256": "24fcdcca4f81a66f62cccfecd2591152bebc23e2836ae28d4d6ecdd828a932ea",
     "referenceStaticPath": "/skills/executing-plans/references/upstream-full.md",
     "referenceBytes": 19928,
     "referenceSha256": "a567f05258a0613e5dce5f00c4e56a0d1be10f58278f8de0855365135890f45e",
@@ -296,25 +319,24 @@ export const STATIC_SKILLS_MANIFEST: StaticSkillManifestEntry[] = [
     "id": "static-using-git-worktrees",
     "slug": "using-git-worktrees",
     "name": "Git Worktrees",
-    "category": "Workflow & Planning",
+    "category": "Superpowers Workflow",
     "profile": "core",
     "triggers": [
       "worktree",
-      "branch",
-      "isolation"
+      "git-worktree"
     ],
     "conflictsWith": [],
-    "summary": "Isolate feature work in git worktrees",
+    "summary": "Isolate work in git worktrees",
     "repoUrl": "https://github.com/obra/superpowers/tree/main/skills/using-git-worktrees",
     "skillMdUrl": "https://raw.githubusercontent.com/obra/superpowers/main/skills/using-git-worktrees/SKILL.md",
-    "trigger": "Tạo git worktree cô lập sạch sẽ kèm verify test baseline trước khi code.",
-    "description": "Creates isolated git worktrees safely and verifies baseline test cleanliness.",
+    "trigger": "Cô lập feature lớn hoặc chạy song song nhiều nhánh sạch bằng git worktree.",
+    "description": "Creates and manages isolated git worktrees with clean baseline verification.",
     "tags": [
       "superpowers",
       "git",
       "worktree"
     ],
-    "scope": "workflow",
+    "scope": "superpowers",
     "staticPath": "/skills/using-git-worktrees/SKILL.md",
     "bytes": 8671,
     "lines": 191,
@@ -324,65 +346,35 @@ export const STATIC_SKILLS_MANIFEST: StaticSkillManifestEntry[] = [
     "id": "static-finishing-a-development-branch",
     "slug": "finishing-a-development-branch",
     "name": "Finish Branch",
-    "category": "Workflow & Planning",
+    "category": "Superpowers Workflow",
     "profile": "core",
     "triggers": [
       "merge",
       "pr-ready",
-      "cleanup"
+      "finish-branch"
     ],
     "conflictsWith": [],
     "summary": "Guide merge/PR/cleanup after task done",
     "repoUrl": "https://github.com/obra/superpowers/tree/main/skills/finishing-a-development-branch",
     "skillMdUrl": "https://raw.githubusercontent.com/obra/superpowers/main/skills/finishing-a-development-branch/SKILL.md",
-    "trigger": "Hoàn tất branch dev: kiểm tra test và chọn merge, tạo PR, giữ hoặc dọn worktree.",
+    "trigger": "Hoàn tất nhánh phát triển: verify test, chọn merge/PR và dọn dẹp worktree.",
     "description": "Structured branch completion workflow guiding merge, PR, or worktree cleanup options.",
     "tags": [
       "superpowers",
       "git",
       "branch"
     ],
-    "scope": "workflow",
+    "scope": "superpowers",
     "staticPath": "/skills/finishing-a-development-branch/SKILL.md",
     "bytes": 11376,
     "lines": 287,
     "sha256": "7824c297fbe22e14d21d7622c7ebdc24c23aac3e2887762586ab2de860a8f9b9"
   },
   {
-    "id": "static-karpathy-guidelines",
-    "slug": "karpathy-guidelines",
-    "name": "Karpathy Rules",
-    "category": "Engineering & Architecture",
-    "profile": "core",
-    "triggers": [
-      "surgical",
-      "refactor",
-      "simplicity"
-    ],
-    "conflictsWith": [
-      "ponytail"
-    ],
-    "summary": "Surgical diffs & verifiable goals",
-    "repoUrl": "https://github.com/multica-ai/andrej-karpathy-skills",
-    "skillMdUrl": "https://raw.githubusercontent.com/multica-ai/andrej-karpathy-skills/main/skills/karpathy-guidelines/SKILL.md",
-    "trigger": "Viết, sửa hoặc refactor code: giữ diff tối giản (surgical), nêu giả định, tránh over-engineer.",
-    "description": "Behavioral guardrails derived from Andrej Karpathy observations on LLM coding pitfalls: think first, stay surgical, verify.",
-    "tags": [
-      "karpathy",
-      "surgical",
-      "simplicity"
-    ],
-    "scope": "engineering",
-    "staticPath": "/skills/karpathy-guidelines/SKILL.md",
-    "bytes": 2518,
-    "lines": 68,
-    "sha256": "6e22cc54cb02a5e98ae42d06d9d7292db0c1b43894831b32879beb0166b2aea7"
-  },
-  {
-    "id": "static-mattpocock-tdd",
-    "slug": "mattpocock-tdd",
-    "name": "Real-World TDD",
-    "category": "Engineering & Architecture",
+    "id": "static-superpowers-tdd",
+    "slug": "superpowers-tdd",
+    "name": "Strict TDD",
+    "category": "Superpowers Workflow",
     "profile": "core",
     "triggers": [
       "tdd",
@@ -390,663 +382,118 @@ export const STATIC_SKILLS_MANIFEST: StaticSkillManifestEntry[] = [
       "red-green"
     ],
     "conflictsWith": [],
-    "summary": "Vertical-slice Red-Green-Refactor",
-    "repoUrl": "https://github.com/mattpocock/skills/tree/main/skills/engineering/tdd",
-    "skillMdUrl": "https://raw.githubusercontent.com/mattpocock/skills/main/skills/engineering/tdd/SKILL.md",
-    "trigger": "Xây feature hoặc fix bug theo vertical-slice TDD (Red-Green-Refactor tại public seam).",
-    "description": "Vertical-slice Test-Driven Development workflow from mattpocock/skills: Red-Green-Refactor without speculative boilerplate.",
+    "summary": "Strict failing-test-first TDD",
+    "repoUrl": "https://github.com/obra/superpowers/tree/main/skills/test-driven-development",
+    "skillMdUrl": "https://raw.githubusercontent.com/obra/superpowers/main/skills/test-driven-development/SKILL.md",
+    "trigger": "TDD kỷ luật cao (Superpowers): bắt buộc có failing test trước mọi dòng code production.",
+    "description": "Strict Red-Green-Refactor TDD discipline from obra/superpowers guarding against testing anti-patterns.",
     "tags": [
+      "superpowers",
       "tdd",
-      "testing",
-      "mattpocock"
+      "testing"
     ],
-    "scope": "engineering",
-    "staticPath": "/skills/mattpocock-tdd/SKILL.md",
-    "bytes": 3926,
-    "lines": 40,
-    "sha256": "b180fc844c93498d5b159496f6b6a8c70c91fcf758119b3a1d3137d67c3c55de"
+    "scope": "superpowers",
+    "staticPath": "/skills/superpowers-tdd/SKILL.md",
+    "bytes": 9578,
+    "lines": 331,
+    "sha256": "64b03fce4aee5a97a93160cea8111f3ba13a17b7c001db4bd5836d67fd10705d"
   },
   {
     "id": "static-systematic-debugging",
     "slug": "systematic-debugging",
     "name": "Sys Debugging",
-    "category": "Engineering & Architecture",
+    "category": "Superpowers Workflow",
     "profile": "core",
     "triggers": [
       "bug",
       "debug",
-      "root-cause",
-      "repro"
+      "root-cause"
     ],
     "conflictsWith": [],
-    "summary": "Reproduce & isolate root cause before fixing",
+    "summary": "4-phase root-cause debugging",
     "repoUrl": "https://github.com/obra/superpowers/tree/main/skills/systematic-debugging",
     "skillMdUrl": "https://raw.githubusercontent.com/obra/superpowers/main/skills/systematic-debugging/SKILL.md",
-    "trigger": "Gặp bug, test fail hoặc lỗi production: truy tìm root cause trước khi sửa code.",
-    "description": "Root-cause investigation workflow: reproduce reliably, isolate variables, form hypotheses, verify fixes.",
+    "trigger": "Debug chuyên sâu 4 pha: tái lập ổn định, cô lập biến, kiểm chứng giả thuyết trước khi sửa.",
+    "description": "Deep 4-phase root-cause investigation workflow from obra/superpowers: reproduce reliably, isolate variables, form hypotheses, verify fixes.",
     "tags": [
+      "superpowers",
       "debugging",
-      "root-cause",
-      "superpowers"
+      "root-cause"
     ],
-    "scope": "engineering",
+    "scope": "superpowers",
     "staticPath": "/skills/systematic-debugging/SKILL.md",
     "bytes": 9536,
     "lines": 284,
     "sha256": "4dde5f76c1be1fa303299b7396dfe628ea91ed46e77287886894192647ef7ea8"
   },
   {
-    "id": "static-codebase-design",
-    "slug": "codebase-design",
-    "name": "Codebase Design",
-    "category": "Engineering & Architecture",
+    "id": "static-verification-before-completion",
+    "slug": "verification-before-completion",
+    "name": "Verify Done",
+    "category": "Superpowers Workflow",
     "profile": "core",
     "triggers": [
-      "modules",
-      "seams",
-      "coupling",
-      "arch-refactor"
+      "verify",
+      "build-check",
+      "done-gate"
     ],
     "conflictsWith": [],
-    "summary": "Deep modules, clean seams & decoupling",
-    "repoUrl": "https://github.com/mattpocock/skills/tree/main/skills/engineering/codebase-design",
-    "skillMdUrl": "https://raw.githubusercontent.com/mattpocock/skills/main/skills/engineering/codebase-design/SKILL.md",
-    "trigger": "Thiết kế độ sâu module, public interface, seam/adapter khi tạo hoặc tách module mới.",
-    "description": "Shared vocabulary and design principles for deep modules, seams, adapters, leverage, and locality.",
+    "summary": "Run build & tests before done",
+    "repoUrl": "https://github.com/obra/superpowers/tree/main/skills/verification-before-completion",
+    "skillMdUrl": "https://raw.githubusercontent.com/obra/superpowers/main/skills/verification-before-completion/SKILL.md",
+    "trigger": "Trước khi báo hoàn thành/commit/PR: buộc chạy lệnh build/test thật và kiểm chứng output.",
+    "description": "Enforces running real build, lint, and test commands and reading actual output before claiming success.",
     "tags": [
-      "architecture",
-      "modules",
-      "mattpocock"
-    ],
-    "scope": "engineering",
-    "staticPath": "/skills/codebase-design/SKILL.md",
-    "bytes": 6446,
-    "lines": 115,
-    "sha256": "2c20617f87ec8af6a434859f381b2f061a69b530444e74eb39e78bb016a6d1e2"
-  },
-  {
-    "id": "static-caveman",
-    "slug": "caveman",
-    "name": "Caveman Mode",
-    "category": "Engineering & Architecture",
-    "profile": "optional-style",
-    "triggers": [
-      "caveman",
-      "terse",
-      "token-saving"
-    ],
-    "conflictsWith": [
-      "ponytail"
-    ],
-    "summary": "Opt-in terse prose saving tokens",
-    "repoUrl": "https://github.com/JuliusBrussee/caveman",
-    "skillMdUrl": "https://raw.githubusercontent.com/JuliusBrussee/caveman/main/skills/caveman/SKILL.md",
-    "trigger": "Cần giảm token trả lời: phản hồi siêu cô đọng nhưng giữ nguyên văn code, path và log lỗi.",
-    "description": "Ultra-terse communication mode cutting filler tokens while keeping code, paths, and commands 100% verbatim.",
-    "tags": [
-      "tokens",
-      "concise",
-      "caveman"
-    ],
-    "scope": "engineering",
-    "staticPath": "/skills/caveman/SKILL.md",
-    "bytes": 4678,
-    "lines": 90,
-    "sha256": "415d43518f2b1a9498c15a445d4657117b129ee5e81b19454ce348439cc6672b"
-  },
-  {
-    "id": "static-ponytail",
-    "slug": "ponytail",
-    "name": "Ponytail YAGNI",
-    "category": "Engineering & Architecture",
-    "profile": "optional-style",
-    "triggers": [
-      "ponytail",
-      "yagni",
-      "minimal"
-    ],
-    "conflictsWith": [
-      "caveman",
-      "karpathy-guidelines"
-    ],
-    "summary": "Opt-in YAGNI reuse-first coding",
-    "repoUrl": "https://github.com/DietrichGebert/ponytail",
-    "skillMdUrl": "https://raw.githubusercontent.com/DietrichGebert/ponytail/main/skills/ponytail/SKILL.md",
-    "trigger": "Chống over-engineering (YAGNI): ưu tiên giải pháp ngắn nhất, tận dụng stdlib & helper sẵn có.",
-    "description": "Minimalist senior-engineer discipline: YAGNI, reuse existing utilities, avoid speculative abstractions.",
-    "tags": [
-      "yagni",
-      "minimal",
-      "ponytail"
-    ],
-    "scope": "engineering",
-    "staticPath": "/skills/ponytail/SKILL.md",
-    "bytes": 3496,
-    "lines": 53,
-    "sha256": "9badd22a32e19cb884e46dfa8d3aae82bb81dfa5484105b8b4f0262df823a509"
-  },
-  {
-    "id": "static-caveman-commit",
-    "slug": "caveman-commit",
-    "name": "Caveman Commit",
-    "category": "Engineering & Architecture",
-    "profile": "optional-style",
-    "triggers": [
-      "commit-msg",
-      "git",
-      "commit"
-    ],
-    "conflictsWith": [],
-    "summary": "Concise commits <=50 chars",
-    "repoUrl": "https://github.com/JuliusBrussee/caveman/tree/main/skills/caveman-commit",
-    "skillMdUrl": "https://raw.githubusercontent.com/JuliusBrussee/caveman/main/skills/caveman-commit/SKILL.md",
-    "trigger": "Viết commit message theo Conventional Commits cực gọn (<=50 ký tự), giữ nguyên ý định và lý do.",
-    "description": "Ultra-compressed Conventional Commits generator preserving intent and reasoning.",
-    "tags": [
-      "caveman",
-      "git",
-      "commit"
-    ],
-    "scope": "engineering",
-    "staticPath": "/skills/caveman-commit/SKILL.md",
-    "bytes": 2371,
-    "lines": 64,
-    "sha256": "c788a282fc75b981b421dfdad5d84ea7f83f946c126daa39cfc7d3f97845e193"
-  },
-  {
-    "id": "static-caveman-compress",
-    "slug": "caveman-compress",
-    "name": "Caveman Compress",
-    "category": "Engineering & Architecture",
-    "profile": "optional-style",
-    "triggers": [
-      "compress",
-      "memory",
-      "docs"
-    ],
-    "conflictsWith": [],
-    "summary": "Compress memory/docs for tokens",
-    "repoUrl": "https://github.com/JuliusBrussee/caveman/tree/main/skills/caveman-compress",
-    "skillMdUrl": "https://raw.githubusercontent.com/JuliusBrussee/caveman/main/skills/caveman-compress/SKILL.md",
-    "trigger": "Nén file memory/docs (AGENTS.md, CLAUDE.md, notes) để giảm input token mà giữ nguyên kỹ thuật.",
-    "description": "Compresses natural-language memory and rules files into caveman format while preserving technical substance.",
-    "tags": [
-      "caveman",
-      "tokens",
-      "memory"
-    ],
-    "scope": "engineering",
-    "staticPath": "/skills/caveman-compress/SKILL.md",
-    "bytes": 5767,
-    "lines": 115,
-    "sha256": "86c5f0331fc686400ff5d5b49298c8440fb1e7e3c5479e0483f5ec91314bfeb9"
-  },
-  {
-    "id": "static-modern-python",
-    "slug": "modern-python",
-    "name": "Modern Python",
-    "category": "Engineering & Architecture",
-    "profile": "stack-specific",
-    "stack": "python",
-    "triggers": [
-      "python",
-      "uv",
-      "ruff"
-    ],
-    "conflictsWith": [],
-    "summary": "Python tooling via uv, ruff, ty, pytest",
-    "repoUrl": "https://github.com/trailofbits/skills/tree/main/plugins/modern-python",
-    "skillMdUrl": "https://raw.githubusercontent.com/trailofbits/skills/main/plugins/modern-python/skills/modern-python/SKILL.md",
-    "trigger": "Khởi tạo hoặc nâng cấp code Python hiện đại với uv, ruff, ty và pytest.",
-    "description": "Modern Python project conventions using uv, ruff, strict typing, and pytest.",
-    "tags": [
-      "trailofbits",
-      "python",
-      "uv",
-      "ruff"
-    ],
-    "scope": "engineering",
-    "staticPath": "/skills/modern-python/SKILL.md",
-    "bytes": 10015,
-    "lines": 334,
-    "sha256": "ef774b925eb1d1fc12e4f5ddc3f5ad925ecd795315827447228c70cc44c6170c"
-  },
-  {
-    "id": "static-mattpocock-domain-modeling",
-    "slug": "mattpocock-domain-modeling",
-    "name": "Domain Model",
-    "category": "Architecture, Perf & Observability",
-    "profile": "core",
-    "triggers": [
-      "domain",
-      "types",
-      "invariants"
-    ],
-    "conflictsWith": [],
-    "summary": "Make illegal states unrepresentable",
-    "repoUrl": "https://github.com/mattpocock/skills/tree/main/skills/engineering/domain-modeling",
-    "skillMdUrl": "https://raw.githubusercontent.com/mattpocock/skills/main/skills/engineering/domain-modeling/SKILL.md",
-    "trigger": "Thiết kế kiểu dữ liệu domain chặt chẽ để loại bỏ trạng thái bất hợp lệ ngay từ type system.",
-    "description": "Domain modeling patterns making illegal states unrepresentable via discriminated unions and types.",
-    "tags": [
-      "mattpocock",
-      "domain",
-      "types",
-      "architecture"
-    ],
-    "scope": "architecture-perf",
-    "staticPath": "/skills/mattpocock-domain-modeling/SKILL.md",
-    "bytes": 3426,
-    "lines": 75,
-    "sha256": "d0ad21ef16c6d77ef309b24916c4a0fa38f54fed61b9ec07d31e6f26ac967092"
-  },
-  {
-    "id": "static-addy-performance-optimization",
-    "slug": "addy-performance-optimization",
-    "name": "Perf Optimize",
-    "category": "Architecture, Perf & Observability",
-    "profile": "core",
-    "triggers": [
-      "latency",
-      "bottleneck",
-      "profiling"
-    ],
-    "conflictsWith": [],
-    "summary": "Measure-first CWV, CPU & SQL perf loop",
-    "repoUrl": "https://github.com/addyosmani/agent-skills/tree/main/skills/performance-optimization",
-    "skillMdUrl": "https://raw.githubusercontent.com/addyosmani/agent-skills/main/skills/performance-optimization/SKILL.md",
-    "trigger": "Đo baseline, khoanh vùng bottleneck (CPU, bundle, SQL N+1, CWV) và verify trước khi giữ fix.",
-    "description": "Addy Osmani measure-first performance optimization workflow across frontend, backend, and DB.",
-    "tags": [
-      "addyosmani",
-      "performance",
-      "profiling"
-    ],
-    "scope": "architecture-perf",
-    "staticPath": "/skills/addy-performance-optimization/SKILL.md",
-    "bytes": 1298,
-    "lines": 19,
-    "sha256": "c0971deaf2e93a3bdcf7d3b54fb52461e1bb7776bf521f939fbfe807bdd6c313",
-    "referenceStaticPath": "/skills/addy-performance-optimization/references/upstream-full.md",
-    "referenceBytes": 16904,
-    "referenceSha256": "4faf8222e2f1adf55458501bb3ab16fee81b229041421a8b733feb545af26853"
-  },
-  {
-    "id": "static-addy-observability",
-    "slug": "addy-observability",
-    "name": "Observability",
-    "category": "Architecture, Perf & Observability",
-    "profile": "stack-specific",
-    "stack": "observability",
-    "triggers": [
-      "logging",
-      "metrics",
-      "tracing"
-    ],
-    "conflictsWith": [],
-    "summary": "Structured logs, RED metrics & OTel traces",
-    "repoUrl": "https://github.com/addyosmani/agent-skills/tree/main/skills/observability-and-instrumentation",
-    "skillMdUrl": "https://raw.githubusercontent.com/addyosmani/agent-skills/main/skills/observability-and-instrumentation/SKILL.md",
-    "trigger": "Bổ sung structured JSON logging, metrics, distributed tracing & alerting cho production.",
-    "description": "Production observability and OpenTelemetry instrumentation standards.",
-    "tags": [
-      "addyosmani",
-      "observability",
-      "telemetry"
-    ],
-    "scope": "architecture-perf",
-    "staticPath": "/skills/addy-observability/SKILL.md",
-    "bytes": 1243,
-    "lines": 19,
-    "sha256": "91b58e32d024373a81d4d603204001f21fb18db405be0f2b0541cf3e42b69d32",
-    "referenceStaticPath": "/skills/addy-observability/references/upstream-full.md",
-    "referenceBytes": 13949,
-    "referenceSha256": "34a1c3889dfd2558692fcbf1ada020e71f41116722e30c1a7dbeb6268953d4cc"
-  },
-  {
-    "id": "static-addy-deprecation-migration",
-    "slug": "addy-deprecation-migration",
-    "name": "Safe Migration",
-    "category": "Architecture, Perf & Observability",
-    "profile": "core",
-    "triggers": [
-      "migration",
-      "deprecation",
-      "strangler"
-    ],
-    "conflictsWith": [],
-    "summary": "Zero-downtime Expand-Contract migrations",
-    "repoUrl": "https://github.com/addyosmani/agent-skills/tree/main/skills/deprecation-and-migration",
-    "skillMdUrl": "https://raw.githubusercontent.com/addyosmani/agent-skills/main/skills/deprecation-and-migration/SKILL.md",
-    "trigger": "Nâng cấp DB schema hoặc thay thế hệ thống cũ không downtime (Expand-Contract / Strangler Fig).",
-    "description": "Zero-downtime schema/API migration and deprecation playbook.",
-    "tags": [
-      "addyosmani",
-      "migration",
-      "architecture"
-    ],
-    "scope": "architecture-perf",
-    "staticPath": "/skills/addy-deprecation-migration/SKILL.md",
-    "bytes": 1172,
-    "lines": 18,
-    "sha256": "c0b6ba9b05b8f72c9381dc0459ca6f16551f5419d05a559f08b6f77929d0e9c7",
-    "referenceStaticPath": "/skills/addy-deprecation-migration/references/upstream-full.md",
-    "referenceBytes": 12839,
-    "referenceSha256": "1896d7db836fc067e2856739664db9ff5bb642526fdff2126d08ec0d588da4b7"
-  },
-  {
-    "id": "static-addy-constraint-driven-dev",
-    "slug": "addy-constraint-driven-dev",
-    "name": "Quality Gates",
-    "category": "Architecture, Perf & Observability",
-    "profile": "core",
-    "triggers": [
-      "constraints",
-      "quality-bar",
-      "ratchet"
-    ],
-    "conflictsWith": [],
-    "summary": "Enforce CONSTRAINTS.md quality ratchets",
-    "repoUrl": "https://github.com/addyosmani/agent-skills/tree/main/skills/constraint-driven-development",
-    "skillMdUrl": "https://raw.githubusercontent.com/addyosmani/agent-skills/main/skills/constraint-driven-development/SKILL.md",
-    "trigger": "Khóa chuẩn chất lượng dự án (CONSTRAINTS.md), chặn agent tự thêm @ts-ignore hoặc skip test.",
-    "description": "Codifies quality bars in CONSTRAINTS.md and runs quality-gate.mjs against regressions.",
-    "tags": [
-      "addyosmani",
-      "quality",
-      "constraints",
-      "scripts"
-    ],
-    "scope": "architecture-perf",
-    "staticPath": "/skills/addy-constraint-driven-dev/SKILL.md",
-    "bytes": 1195,
-    "lines": 20,
-    "sha256": "02c12edc84cea2a8197313aac3578a65cba8feefca7f6e409ef25db6f8700d69",
-    "referenceStaticPath": "/skills/addy-constraint-driven-dev/references/upstream-full.md",
-    "referenceBytes": 22205,
-    "referenceSha256": "4b8934e4026745ae663dbe80150230f2bbcdbb3dec49a6fbcaef23e07f34b22a",
-    "scripts": [
-      {
-        "name": "quality-gate.mjs",
-        "staticPath": "/skills/addy-constraint-driven-dev/scripts/quality-gate.mjs",
-        "bytes": 1927,
-        "sha256": "460decdd1365c8bedb2538e9e4b7b248693bd78ea662268b314df4f5907d5fc2"
-      }
-    ]
-  },
-  {
-    "id": "static-archify-test-value",
-    "slug": "archify-test-value",
-    "name": "Test Value",
-    "category": "Architecture, Perf & Observability",
-    "profile": "core",
-    "triggers": [
-      "test-audit",
-      "flaky",
-      "test-roi"
-    ],
-    "conflictsWith": [],
-    "summary": "Audit test suite ROI & prune brittle mocks",
-    "repoUrl": "https://github.com/tt-a1i/archify/tree/main/.agents/skills/test-value",
-    "skillMdUrl": "https://raw.githubusercontent.com/tt-a1i/archify/main/.agents/skills/test-value/SKILL.md",
-    "trigger": "Đánh giá chất lượng bộ test: tìm test giả tạo bám mock thừa và bổ sung test bắt bug thật.",
-    "description": "Evaluates test suite bug-catching signal versus brittle mock maintenance cost.",
-    "tags": [
-      "archify",
-      "testing",
+      "superpowers",
+      "verification",
       "quality"
     ],
-    "scope": "architecture-perf",
-    "staticPath": "/skills/archify-test-value/SKILL.md",
-    "bytes": 9584,
-    "lines": 93,
-    "sha256": "a47f7d9c739c726f16a59e669e384869b6ea6f2a0c47b49c6614e50539969c7b"
+    "scope": "superpowers",
+    "staticPath": "/skills/verification-before-completion/SKILL.md",
+    "bytes": 3646,
+    "lines": 121,
+    "sha256": "2befe7fc55bcadaa3d97dd9e8efeb633d2561c0ebe74c5a8b17c4d9e7e4520b3"
   },
   {
     "id": "static-requesting-code-review",
     "slug": "requesting-code-review",
     "name": "Code Review",
-    "category": "Code Review & Security",
+    "category": "Superpowers Workflow",
     "profile": "core",
     "triggers": [
       "code-review",
-      "pre-merge",
-      "diff"
+      "diff",
+      "pre-merge"
     ],
-    "conflictsWith": [
-      "caveman-review",
-      "ponytail-review"
-    ],
-    "summary": "Review diff vs spec & boundaries",
+    "conflictsWith": [],
+    "summary": "Review diff vs spec & trust boundaries",
     "repoUrl": "https://github.com/obra/superpowers/tree/main/skills/requesting-code-review",
     "skillMdUrl": "https://raw.githubusercontent.com/obra/superpowers/main/skills/requesting-code-review/SKILL.md",
     "trigger": "Review diff trước khi merge: đối chiếu spec, edge case, trust boundary và chất lượng code.",
     "description": "Reviews diffs against requirements, security boundaries, and maintainability before merging.",
     "tags": [
+      "superpowers",
       "review",
-      "diff",
-      "superpowers"
+      "diff"
     ],
-    "scope": "review-security",
+    "scope": "superpowers",
     "staticPath": "/skills/requesting-code-review/SKILL.md",
     "bytes": 2522,
     "lines": 70,
     "sha256": "945314838339f49893344b64a86a3efc6cefba961a369595d46d7c16ca82d331"
   },
   {
-    "id": "static-differential-review",
-    "slug": "differential-review",
-    "name": "Diff Review",
-    "category": "Code Review & Security",
-    "profile": "stack-specific",
-    "stack": "security",
-    "triggers": [
-      "security-pr",
-      "diff-audit",
-      "regression"
-    ],
-    "conflictsWith": [],
-    "summary": "Security PR audit & blast radius",
-    "repoUrl": "https://github.com/trailofbits/skills/tree/main/plugins/differential-review",
-    "skillMdUrl": "https://raw.githubusercontent.com/trailofbits/skills/main/plugins/differential-review/skills/differential-review/SKILL.md",
-    "trigger": "Audit bảo mật trên PR/commit diff: phát hiện regression, lỗ hổng logic và thay đổi rủi ro.",
-    "description": "Security-focused differential code review of PRs and commits using blast-radius and git history analysis.",
-    "tags": [
-      "trailofbits",
-      "security",
-      "pr-review"
-    ],
-    "scope": "review-security",
-    "staticPath": "/skills/differential-review/SKILL.md",
-    "bytes": 7439,
-    "lines": 226,
-    "sha256": "f9af6a8193fc1a9f8ca3c54bb8d19095a5f20c9472ca6d014488bbde50b67da0"
-  },
-  {
-    "id": "static-audit-context-building",
-    "slug": "audit-context-building",
-    "name": "Audit Context",
-    "category": "Code Review & Security",
-    "profile": "stack-specific",
-    "stack": "security",
-    "triggers": [
-      "security-audit",
-      "trust-boundary",
-      "audit-context"
-    ],
-    "conflictsWith": [
-      "openai-security-threat-model"
-    ],
-    "summary": "Map invariants & trust boundaries",
-    "repoUrl": "https://github.com/trailofbits/skills/tree/main/plugins/audit-context-building",
-    "skillMdUrl": "https://raw.githubusercontent.com/trailofbits/skills/main/plugins/audit-context-building/skills/audit-context-building/SKILL.md",
-    "trigger": "Phân tích sâu kiến trúc & invariant bảo mật của codebase lớn trước khi audit hoặc sửa lớn.",
-    "description": "Line-by-line architectural context building, invariants mapping, and trust-boundary analysis.",
-    "tags": [
-      "trailofbits",
-      "audit",
-      "invariants"
-    ],
-    "scope": "review-security",
-    "staticPath": "/skills/audit-context-building/SKILL.md",
-    "bytes": 3991,
-    "lines": 73,
-    "sha256": "33fa693dc6e166cfa4919e4373cb6578c009d296234c2ae7cb3cd4e79b443765"
-  },
-  {
-    "id": "static-static-analysis-semgrep",
-    "slug": "static-analysis-semgrep",
-    "name": "Semgrep SAST",
-    "category": "Code Review & Security",
-    "profile": "stack-specific",
-    "stack": "security",
-    "triggers": [
-      "semgrep",
-      "sast-rules",
-      "taint"
-    ],
-    "conflictsWith": [],
-    "summary": "Semgrep SAST scans with SARIF",
-    "repoUrl": "https://github.com/trailofbits/skills/tree/main/plugins/static-analysis/skills/semgrep",
-    "skillMdUrl": "https://raw.githubusercontent.com/trailofbits/skills/main/plugins/static-analysis/skills/semgrep/SKILL.md",
-    "trigger": "Quét lỗ hổng tĩnh (SAST) bằng Semgrep, viết/chạy rule phát hiện anti-pattern bảo mật.",
-    "description": "Static analysis workflows with Semgrep for vulnerability scanning, taint tracking, and custom rules.",
-    "tags": [
-      "trailofbits",
-      "semgrep",
-      "sast"
-    ],
-    "scope": "review-security",
-    "staticPath": "/skills/static-analysis-semgrep/SKILL.md",
-    "bytes": 1714,
-    "lines": 28,
-    "sha256": "e73073aba37c1c1a42da1ae2708342cb24b6b64bf7e3b66a0f126a084e8c240c",
-    "referenceStaticPath": "/skills/static-analysis-semgrep/references/upstream-full.md",
-    "referenceBytes": 15678,
-    "referenceSha256": "52162605593f871cf45f48f9cf00b7c2d7e0759ccb7507981088442b7cc5d76c",
-    "scripts": [
-      {
-        "name": "run-scans.sh",
-        "staticPath": "/skills/static-analysis-semgrep/scripts/run-scans.sh",
-        "bytes": 34393,
-        "sha256": "ac3d815dbd5cdfa0419596411058378ab659bd243c7dc87495114e773aa40347"
-      },
-      {
-        "name": "merge_sarif.py",
-        "staticPath": "/skills/static-analysis-semgrep/scripts/merge_sarif.py",
-        "bytes": 14034,
-        "sha256": "8b6094e18a0e4d36250c72c81903edac914552df7eb2a7eebd1ac449d105f7ba"
-      }
-    ]
-  },
-  {
-    "id": "static-rust-review",
-    "slug": "rust-review",
-    "name": "Rust Review",
-    "category": "Code Review & Security",
-    "profile": "stack-specific",
-    "stack": "rust",
-    "triggers": [
-      "rust",
-      "unsafe",
-      "ffi"
-    ],
-    "conflictsWith": [],
-    "summary": "Rust unsafe, FFI, concurrency audit",
-    "repoUrl": "https://github.com/trailofbits/skills/tree/main/plugins/rust-review",
-    "skillMdUrl": "https://raw.githubusercontent.com/trailofbits/skills/main/plugins/rust-review/skills/rust-review/SKILL.md",
-    "trigger": "Review code Rust/WASM: kiểm tra unsafe, panic, integer overflow, memory và concurrency.",
-    "description": "Security and reliability review playbook for Rust codebases, unsafe blocks, and WASM boundaries.",
-    "tags": [
-      "trailofbits",
-      "rust",
-      "security"
-    ],
-    "scope": "review-security",
-    "staticPath": "/skills/rust-review/SKILL.md",
-    "bytes": 1892,
-    "lines": 28,
-    "sha256": "b8b12ca91c3c56a5aace4088441d0b79ea15fde48ab93f1074658f4f2811ee81",
-    "referenceStaticPath": "/skills/rust-review/references/upstream-full.md",
-    "referenceBytes": 44520,
-    "referenceSha256": "52ee8b08876b0ad90ecdf4a58de8d41fb2d8627f1e4d259a806a35a6e187ae91"
-  },
-  {
-    "id": "static-caveman-review",
-    "slug": "caveman-review",
-    "name": "Caveman Review",
-    "category": "Code Review & Security",
-    "profile": "optional-style",
-    "triggers": [
-      "caveman-review",
-      "pr",
-      "1-line"
-    ],
-    "conflictsWith": [
-      "requesting-code-review",
-      "ponytail-review"
-    ],
-    "summary": "Opt-in 1-line PR review comments",
-    "repoUrl": "https://github.com/JuliusBrussee/caveman/tree/main/skills/caveman-review",
-    "skillMdUrl": "https://raw.githubusercontent.com/JuliusBrussee/caveman/main/skills/caveman-review/SKILL.md",
-    "trigger": "Review PR/diff siêu ngắn: mỗi nhận xét 1 dòng (vị trí, lỗi, cách sửa) giữ trọn tín hiệu.",
-    "description": "Ultra-compressed 1-line PR and diff code review feedback.",
-    "tags": [
-      "caveman",
-      "review",
-      "pr"
-    ],
-    "scope": "review-security",
-    "staticPath": "/skills/caveman-review/SKILL.md",
-    "bytes": 2567,
-    "lines": 53,
-    "sha256": "599330563f19b5c59c3efddffcd7e8d9098b74c29817ab422ccd3253b103fcb8"
-  },
-  {
-    "id": "static-ponytail-review",
-    "slug": "ponytail-review",
-    "name": "Ponytail Review",
-    "category": "Code Review & Security",
-    "profile": "optional-style",
-    "triggers": [
-      "ponytail-review",
-      "bloat",
-      "simplify"
-    ],
-    "conflictsWith": [
-      "requesting-code-review",
-      "caveman-review"
-    ],
-    "summary": "Opt-in PR & repo review hunting bloat",
-    "repoUrl": "https://github.com/DietrichGebert/ponytail/tree/main/skills/ponytail-review",
-    "skillMdUrl": "https://raw.githubusercontent.com/DietrichGebert/ponytail/main/skills/ponytail-review/SKILL.md",
-    "trigger": "Review diff chuyên săn over-engineering: chỉ ra code thừa, abstraction dư và hàm stdlib thay thế.",
-    "description": "Code review hunting over-engineering, reinvented stdlib, and speculative abstractions.",
-    "tags": [
-      "ponytail",
-      "review",
-      "yagni"
-    ],
-    "scope": "review-security",
-    "staticPath": "/skills/ponytail-review/SKILL.md",
-    "bytes": 5314,
-    "lines": 104,
-    "sha256": "d8cd6b9566e0c92907a6fd9a503860a4e332548f4a2c078aba63ab213d5a89da"
-  },
-  {
     "id": "static-receiving-code-review",
     "slug": "receiving-code-review",
     "name": "Handle Review",
-    "category": "Code Review & Security",
+    "category": "Superpowers Workflow",
     "profile": "core",
     "triggers": [
       "pr-feedback",
       "review-fix",
       "review-reply"
     ],
-    "conflictsWith": [
-      "gh-address-comments"
-    ],
+    "conflictsWith": [],
     "summary": "Verify PR comments before patching",
     "repoUrl": "https://github.com/obra/superpowers/tree/main/skills/receiving-code-review",
     "skillMdUrl": "https://raw.githubusercontent.com/obra/superpowers/main/skills/receiving-code-review/SKILL.md",
@@ -1057,1192 +504,80 @@ export const STATIC_SKILLS_MANIFEST: StaticSkillManifestEntry[] = [
       "code-review",
       "pr"
     ],
-    "scope": "review-security",
+    "scope": "superpowers",
     "staticPath": "/skills/receiving-code-review/SKILL.md",
     "bytes": 6203,
     "lines": 206,
     "sha256": "091df1629510af1b92fc4abd6f96732ebedb4cb2c0f3457e8f2740b0504a2438"
   },
   {
-    "id": "static-ecc-change-impact",
-    "slug": "ecc-change-impact",
-    "name": "Change Impact",
-    "category": "Code Review & Security",
-    "profile": "core",
-    "triggers": [
-      "blast-radius",
-      "callers",
-      "breaking"
-    ],
-    "conflictsWith": [],
-    "summary": "Trace downstream callers & breaking risk",
-    "repoUrl": "https://github.com/affaan-m/ECC/tree/main/.agents/skills/change-impact",
-    "skillMdUrl": "https://raw.githubusercontent.com/affaan-m/ECC/main/.agents/skills/change-impact/SKILL.md",
-    "trigger": "Đánh giá blast radius (callers, schema, API contract, tests) trước/sau khi sửa module dùng chung.",
-    "description": "Analyzes downstream blast radius, contract compatibility, and regression risk of code changes.",
-    "tags": [
-      "ecc",
-      "review",
-      "impact"
-    ],
-    "scope": "review-security",
-    "staticPath": "/skills/ecc-change-impact/SKILL.md",
-    "bytes": 6216,
-    "lines": 87,
-    "sha256": "b8d8a11417af8b84e93983a8eb682e3b9a16d04f926778eb635c96e90019bf18"
-  },
-  {
-    "id": "static-angular-developer",
-    "slug": "angular-developer",
-    "name": "Angular Signals",
-    "category": "Frontend & UI Craft",
-    "profile": "stack-specific",
-    "stack": "angular",
-    "triggers": [
-      "angular",
-      "signals",
-      "ng-standalone",
-      "rxjs"
-    ],
-    "conflictsWith": [
-      "vercel-react-best-practices",
-      "vercel-composition-patterns"
-    ],
-    "summary": "Official Google Angular Signals, Standalone & OnPush",
-    "repoUrl": "https://github.com/angular/skills/tree/main/angular-developer",
-    "skillMdUrl": "https://raw.githubusercontent.com/angular/skills/main/angular-developer/SKILL.md",
-    "trigger": "Xây dựng/tối ưu Angular hiện đại (v17–v21+): Standalone, OnPush, Signals, inject(), @if/@for, Typed Forms & Lazy Routing.",
-    "description": "Official Google Angular developer guidelines covering Signals, Standalone Components, OnPush, inject(), built-in control flow, forms, and routing.",
-    "tags": [
-      "angular",
-      "signals",
-      "google",
-      "frontend"
-    ],
-    "scope": "frontend",
-    "staticPath": "/skills/angular-developer/SKILL.md",
-    "bytes": 2579,
-    "lines": 28,
-    "sha256": "a97d01269828924558c597facacc5c3b809ca623f8b89ec40220f610f3485ada",
-    "referenceStaticPath": "/skills/angular-developer/references/upstream-full.md",
-    "referenceBytes": 12181,
-    "referenceSha256": "dfdcfd791dc19428a1e376584ed76a3a11a3af744a2cb091d8de19ee68f7c850"
-  },
-  {
-    "id": "static-vercel-react-best-practices",
-    "slug": "vercel-react-best-practices",
-    "name": "React Perf",
-    "category": "Frontend & UI Craft",
-    "profile": "stack-specific",
-    "stack": "react",
-    "triggers": [
-      "react",
-      "nextjs",
-      "bundle"
-    ],
-    "conflictsWith": [
-      "angular-developer"
-    ],
-    "summary": "Fix React waterfalls & re-renders",
-    "repoUrl": "https://github.com/vercel-labs/agent-skills/tree/main/skills/react-best-practices",
-    "skillMdUrl": "https://raw.githubusercontent.com/vercel-labs/agent-skills/main/skills/react-best-practices/SKILL.md",
-    "trigger": "Tối ưu React/Next.js: loại bỏ waterfall, giảm bundle size, tối ưu re-render & RSC.",
-    "description": "Vercel Engineering React & Next.js performance playbook: eliminating waterfalls, bundle splitting, and re-render hygiene.",
-    "tags": [
-      "react",
-      "nextjs",
-      "vercel",
-      "performance"
-    ],
-    "scope": "frontend",
-    "staticPath": "/skills/vercel-react-best-practices/SKILL.md",
-    "bytes": 7254,
-    "lines": 150,
-    "sha256": "0d00155e1626c715a89a7d006f46b388df2bbe955cf46f67ca05dce49babeec5"
-  },
-  {
-    "id": "static-vercel-composition-patterns",
-    "slug": "vercel-composition-patterns",
-    "name": "React Patterns",
-    "category": "Frontend & UI Craft",
-    "profile": "stack-specific",
-    "stack": "react",
-    "triggers": [
-      "compound",
-      "react-props",
-      "components"
-    ],
-    "conflictsWith": [
-      "angular-developer"
-    ],
-    "summary": "Compound React component patterns",
-    "repoUrl": "https://github.com/vercel-labs/agent-skills/tree/main/skills/composition-patterns",
-    "skillMdUrl": "https://raw.githubusercontent.com/vercel-labs/agent-skills/main/skills/composition-patterns/SKILL.md",
-    "trigger": "Thiết kế React component tái sử dụng: compound components, tránh phình to boolean props.",
-    "description": "Scalable React component composition patterns using compound components, context state, and explicit variants.",
-    "tags": [
-      "react",
-      "components",
-      "vercel"
-    ],
-    "scope": "frontend",
-    "staticPath": "/skills/vercel-composition-patterns/SKILL.md",
-    "bytes": 2889,
-    "lines": 90,
-    "sha256": "bb3fd3c7778f65e40abcdb4eebac909ea563e72ad30dd7fa28e655c45d64113b"
-  },
-  {
-    "id": "static-vercel-optimize",
-    "slug": "vercel-optimize",
-    "name": "Vercel Optimize",
-    "category": "Frontend & UI Craft",
-    "profile": "stack-specific",
-    "stack": "vercel",
-    "triggers": [
-      "vercel-cost",
-      "cwv",
-      "isr-cache"
-    ],
-    "conflictsWith": [
-      "cloudflare-web-perf"
-    ],
-    "summary": "Metric-backed Vercel cost & CWV audit",
-    "repoUrl": "https://github.com/vercel-labs/agent-skills/tree/main/skills/vercel-optimize",
-    "skillMdUrl": "https://raw.githubusercontent.com/vercel-labs/agent-skills/main/skills/vercel-optimize/SKILL.md",
-    "trigger": "Tối ưu chi phí Vercel, caching, ISR, Function Invocations & Core Web Vitals dựa trên metrics.",
-    "description": "Metric-backed Vercel cost and performance audit pipeline using bundled .mjs signal scanners.",
-    "tags": [
-      "vercel",
-      "performance",
-      "cwv",
-      "scripts"
-    ],
-    "scope": "frontend",
-    "staticPath": "/skills/vercel-optimize/SKILL.md",
-    "bytes": 1570,
-    "lines": 24,
-    "sha256": "f380c918d898c5cd8ecd1280ce5ec1e2998f23f323621be49f5a02f59aa98497",
-    "referenceStaticPath": "/skills/vercel-optimize/references/upstream-full.md",
-    "referenceBytes": 17311,
-    "referenceSha256": "95ae2683b30d892d165af92a350c5628b68106f395a59b448857b654e306ed91",
-    "scripts": [
-      {
-        "name": "budget-summary.mjs",
-        "staticPath": "/skills/vercel-optimize/scripts/budget-summary.mjs",
-        "bytes": 2096,
-        "sha256": "4dc6cb8ab9278ac9196e4cd70c36ecc1ffe2afeaffe09e99e562de42e62f94ea"
-      },
-      {
-        "name": "build-docs.mjs",
-        "staticPath": "/skills/vercel-optimize/scripts/build-docs.mjs",
-        "bytes": 3414,
-        "sha256": "ce426e5bb4a803b86981588b733fc97aff13fea1c393d6d6559b97518df31ad8"
-      },
-      {
-        "name": "check-citations.mjs",
-        "staticPath": "/skills/vercel-optimize/scripts/check-citations.mjs",
-        "bytes": 3531,
-        "sha256": "47acb1d9deba97531ad46ef81cccaa9349bec4a3cf57d8fdc2bd601411b57fdb"
-      },
-      {
-        "name": "check-docs-fresh.mjs",
-        "staticPath": "/skills/vercel-optimize/scripts/check-docs-fresh.mjs",
-        "bytes": 3910,
-        "sha256": "6c47f5595c6e317426606d67afa53d52d822fcc071fee27885cc25df38e7949e"
-      },
-      {
-        "name": "collect-signals.mjs",
-        "staticPath": "/skills/vercel-optimize/scripts/collect-signals.mjs",
-        "bytes": 21576,
-        "sha256": "bc1dcba99aa20ad7863450bc1a336d0ec8d78aac0f3f26f8b6be9183e52e944a"
-      },
-      {
-        "name": "collect-sub-agent-outputs.mjs",
-        "staticPath": "/skills/vercel-optimize/scripts/collect-sub-agent-outputs.mjs",
-        "bytes": 10123,
-        "sha256": "21bd960b11c75711e1f51cb362efb5243f19bc8db65a3bfdab48549bb47bf9fb"
-      },
-      {
-        "name": "deep-dive.mjs",
-        "staticPath": "/skills/vercel-optimize/scripts/deep-dive.mjs",
-        "bytes": 12332,
-        "sha256": "f90c74b28a1a1580a45d7d12ab64f683c8c6f1b59d32aa7299980e74980550aa"
-      },
-      {
-        "name": "gate-investigations.mjs",
-        "staticPath": "/skills/vercel-optimize/scripts/gate-investigations.mjs",
-        "bytes": 6353,
-        "sha256": "b30d756a3af5bc1170e4eec95e2fca7241999a516d8871497bd4e5a1cd681535"
-      },
-      {
-        "name": "merge-signals.mjs",
-        "staticPath": "/skills/vercel-optimize/scripts/merge-signals.mjs",
-        "bytes": 6325,
-        "sha256": "2d16f83d221ea6bb28f1a05f48829c2e67e315d0acc2125fc8b642813a527f06"
-      },
-      {
-        "name": "prepare-investigation-brief.mjs",
-        "staticPath": "/skills/vercel-optimize/scripts/prepare-investigation-brief.mjs",
-        "bytes": 8071,
-        "sha256": "8a9c9a840e907985f8a84218251c33c38f3dc17956b851a8b5d7e28c56689edc"
-      },
-      {
-        "name": "reconcile-candidates.mjs",
-        "staticPath": "/skills/vercel-optimize/scripts/reconcile-candidates.mjs",
-        "bytes": 2442,
-        "sha256": "ef8d6ae2f1e7e43c62a46dfe7af14e9618fd2b550724823448f8badf266cccaf"
-      },
-      {
-        "name": "render-report.mjs",
-        "staticPath": "/skills/vercel-optimize/scripts/render-report.mjs",
-        "bytes": 17424,
-        "sha256": "ab0a3f0188215fe0f9a464858b3a42c74e2d4daea6fe857b6a969595f27ebf5b"
-      },
-      {
-        "name": "scan-codebase.mjs",
-        "staticPath": "/skills/vercel-optimize/scripts/scan-codebase.mjs",
-        "bytes": 11521,
-        "sha256": "4b5c847899604831aafd3fcdf860968792e99203670a3ba6f3947cb7ae708705"
-      },
-      {
-        "name": "verify-and-regen.mjs",
-        "staticPath": "/skills/vercel-optimize/scripts/verify-and-regen.mjs",
-        "bytes": 15238,
-        "sha256": "9211268107c17f577d24a8994515946b9fd3a1fc1d2353a79dd0a139df25f706"
-      },
-      {
-        "name": "verify-finding.mjs",
-        "staticPath": "/skills/vercel-optimize/scripts/verify-finding.mjs",
-        "bytes": 698,
-        "sha256": "534590f7900e20648f67cc2d6845502960709ddfeb10cbb6733ade37b2eebe8e"
-      }
-    ]
-  },
-  {
-    "id": "static-cloudflare-web-perf",
-    "slug": "cloudflare-web-perf",
-    "name": "CF Web Perf",
-    "category": "Frontend & UI Craft",
-    "profile": "stack-specific",
-    "stack": "cloudflare",
-    "triggers": [
-      "lighthouse",
-      "ttfb",
-      "edge-cache"
-    ],
-    "conflictsWith": [
-      "vercel-optimize"
-    ],
-    "summary": "Audit TTFB, edge caching & CWV scores",
-    "repoUrl": "https://github.com/cloudflare/skills/tree/main/skills/web-perf",
-    "skillMdUrl": "https://raw.githubusercontent.com/cloudflare/skills/main/skills/web-perf/SKILL.md",
-    "trigger": "Chẩn đoán và tối ưu TTFB, HTTP caching headers, LCP/INP/CLS và điểm Lighthouse.",
-    "description": "Cloudflare web performance diagnostic and Core Web Vitals optimization playbook.",
-    "tags": [
-      "cloudflare",
-      "performance",
-      "cwv"
-    ],
-    "scope": "frontend",
-    "staticPath": "/skills/cloudflare-web-perf/SKILL.md",
-    "bytes": 8446,
-    "lines": 206,
-    "sha256": "0160c9e7f1b73eb80347efd899a6082219d43bb9de30424667c8017628a48469"
-  },
-  {
-    "id": "static-anthropic-frontend-design",
-    "slug": "anthropic-frontend-design",
-    "name": "Frontend UI",
-    "category": "UI Craft & Design Systems",
-    "profile": "stack-specific",
-    "stack": "ui",
-    "triggers": [
-      "new-ui",
-      "typography",
-      "layout"
-    ],
-    "conflictsWith": [
-      "taste-skill"
-    ],
-    "summary": "Craft bold new UI & typography",
-    "repoUrl": "https://github.com/anthropics/skills/tree/main/skills/frontend-design",
-    "skillMdUrl": "https://raw.githubusercontent.com/anthropics/skills/main/skills/frontend-design/SKILL.md",
-    "trigger": "Xây giao diện web mới hoặc redesign có cá tính thẩm mỹ rõ ràng, tránh template AI mặc định.",
-    "description": "Official Anthropic frontend-design skill for distinctive typography, bold visual hierarchy, and production-grade UI polish.",
-    "tags": [
-      "anthropic",
-      "frontend",
-      "design"
-    ],
-    "scope": "ui-design",
-    "staticPath": "/skills/anthropic-frontend-design/SKILL.md",
-    "bytes": 9390,
-    "lines": 72,
-    "sha256": "d91970639e9f5c37682ac7ab60094d35f1c7c1f38d731bd56396563aee10c1d3"
-  },
-  {
-    "id": "static-emil-design-eng",
-    "slug": "emil-design-eng",
-    "name": "Design Eng",
-    "category": "UI Craft & Design Systems",
-    "profile": "stack-specific",
-    "stack": "ui",
-    "triggers": [
-      "animation",
-      "springs",
-      "easing"
-    ],
-    "conflictsWith": [],
-    "summary": "UI motion curves & <300ms polish",
-    "repoUrl": "https://github.com/emilkowalski/skills/tree/main/skills/emil-design-eng",
-    "skillMdUrl": "https://raw.githubusercontent.com/emilkowalski/skills/main/skills/emil-design-eng/SKILL.md",
-    "trigger": "Tinh chỉnh micro-interaction, animation 60fps và chi tiết design engineering trên UI.",
-    "description": "High-craft UI motion, tactile interactions, and design engineering heuristics from Emil Kowalski.",
-    "tags": [
-      "animation",
-      "motion",
-      "ui-craft"
-    ],
-    "scope": "ui-design",
-    "staticPath": "/skills/emil-design-eng/SKILL.md",
-    "bytes": 1952,
-    "lines": 34,
-    "sha256": "196c569de69aa91271b62c6a5d6aa0253f0561fba945566fa968bff1ff5b21d0",
-    "referenceStaticPath": "/skills/emil-design-eng/references/upstream-full.md",
-    "referenceBytes": 27822,
-    "referenceSha256": "890c640904144ceb5ebc6cd6ba82453fb2f35f9df2b3dec14930c42a2f11e4d7"
-  },
-  {
-    "id": "static-ui-ux-pro-max",
-    "slug": "ui-ux-pro-max",
-    "name": "UI/UX Pro Max",
-    "category": "UI Craft & Design Systems",
-    "profile": "stack-specific",
-    "stack": "ui",
-    "triggers": [
-      "design-system",
-      "design-tokens",
-      "palettes",
-      "ui-ux"
-    ],
-    "conflictsWith": [],
-    "summary": "Semantic UI tokens, palettes & UX rules",
-    "repoUrl": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill/tree/main/.claude/skills/ui-ux-pro-max",
-    "skillMdUrl": "https://raw.githubusercontent.com/nextlevelbuilder/ui-ux-pro-max-skill/main/.claude/skills/ui-ux-pro-max/SKILL.md",
-    "trigger": "Tra cứu bảng màu, cặp font, design tokens và 140+ UX guidelines cho web/mobile/desktop.",
-    "description": "Design intelligence toolkit with Python scripts for palettes, font pairings, and UX rules.",
-    "tags": [
-      "ui-ux",
-      "design-system",
-      "frontend",
-      "scripts"
-    ],
-    "scope": "ui-design",
-    "staticPath": "/skills/ui-ux-pro-max/SKILL.md",
-    "bytes": 1640,
-    "lines": 24,
-    "sha256": "e24597297f0d5b03f7aa4486eddbae307dc4848ff12ca075739b33a2bece7502",
-    "referenceStaticPath": "/skills/ui-ux-pro-max/references/upstream-full.md",
-    "referenceBytes": 18653,
-    "referenceSha256": "e395a1377174ffd6e2aa00a63e7e16df6afe6fcb32c2210bbac2b60117e4e0fd",
-    "scripts": [
-      {
-        "name": "core.py",
-        "staticPath": "/skills/ui-ux-pro-max/scripts/core.py",
-        "bytes": 52301,
-        "sha256": "34a51ceb9f2a5264b00154bb5aa98a266104899ddfe76dab8c65c349272759a4"
-      },
-      {
-        "name": "design_system.py",
-        "staticPath": "/skills/ui-ux-pro-max/scripts/design_system.py",
-        "bytes": 95953,
-        "sha256": "80630f9b17bda3f113ee247380052b99455ae478507b5df782cb26dd7382bbab"
-      },
-      {
-        "name": "preview.py",
-        "staticPath": "/skills/ui-ux-pro-max/scripts/preview.py",
-        "bytes": 20602,
-        "sha256": "da5cd285784563fc081bdf4d225c8e2e774cf1b2cfa98591d967b62656916256"
-      },
-      {
-        "name": "reasoning_contract.py",
-        "staticPath": "/skills/ui-ux-pro-max/scripts/reasoning_contract.py",
-        "bytes": 5824,
-        "sha256": "b8bac1af82aa280d3e06f00aabaeac4337e632996b07fed874e2b6ee6e9c5913"
-      },
-      {
-        "name": "search.py",
-        "staticPath": "/skills/ui-ux-pro-max/scripts/search.py",
-        "bytes": 16607,
-        "sha256": "29dba5894aa4252f79a04d6b14bf40ff374870ca421d77679d87f6fbfd9742f3"
-      },
-      {
-        "name": "validate_data.py",
-        "staticPath": "/skills/ui-ux-pro-max/scripts/validate_data.py",
-        "bytes": 52683,
-        "sha256": "78afcf554f71644cf6c2c5201fba6fded1c77c4a8e362376cf4826720374ae65"
-      }
-    ]
-  },
-  {
-    "id": "static-taste-skill",
-    "slug": "taste-skill",
-    "name": "Taste UI",
-    "category": "UI Craft & Design Systems",
-    "profile": "stack-specific",
-    "stack": "ui",
-    "triggers": [
-      "art-direction",
-      "copy-lint",
-      "taste"
-    ],
-    "conflictsWith": [
-      "anthropic-frontend-design"
-    ],
-    "summary": "Art direction & UI copy/visual gate scripts",
-    "repoUrl": "https://github.com/Leonxlnx/taste-skill/tree/main/skills/taste-skill",
-    "skillMdUrl": "https://raw.githubusercontent.com/Leonxlnx/taste-skill/main/skills/taste-skill/SKILL.md",
-    "trigger": "Định hướng thẩm mỹ UI theo đúng ngành sản phẩm, chạy script lint copy/icon/gate chống giao diện AI rập khuôn.",
-    "description": "Frontend art-direction rules with .mjs copy-lint, icon, performance, and visual gate scripts.",
-    "tags": [
-      "taste",
-      "frontend",
-      "ui",
-      "scripts"
-    ],
-    "scope": "ui-design",
-    "staticPath": "/skills/taste-skill/SKILL.md",
-    "bytes": 1389,
-    "lines": 22,
-    "sha256": "1b86cf4245a92867293b73a64dbf9d868f67d4dd8eaba8943c6ecc18948ef1c0",
-    "referenceStaticPath": "/skills/taste-skill/references/upstream-full.md",
-    "referenceBytes": 30970,
-    "referenceSha256": "0c7a5852a5217be79cab422c6d58329b776f0c25bd6da8a7a01707ce75be6206",
-    "scripts": [
-      {
-        "name": "copy-lint.mjs",
-        "staticPath": "/skills/taste-skill/scripts/copy-lint.mjs",
-        "bytes": 41437,
-        "sha256": "1d9238959378867f24fdc232279c8526fe985aa09435d36ad745c0573b646bdb"
-      },
-      {
-        "name": "effects.mjs",
-        "staticPath": "/skills/taste-skill/scripts/effects.mjs",
-        "bytes": 33361,
-        "sha256": "65069543a7dd4b635357b757e32da4b48db855614ea74a6d123910b9c8a7be0a"
-      },
-      {
-        "name": "gate.mjs",
-        "staticPath": "/skills/taste-skill/scripts/gate.mjs",
-        "bytes": 68364,
-        "sha256": "f5b9b70ea93dbbbff73e9df72259385573d37b97f2634f258bf5954ed993fd4c"
-      },
-      {
-        "name": "icons.mjs",
-        "staticPath": "/skills/taste-skill/scripts/icons.mjs",
-        "bytes": 46035,
-        "sha256": "b3ed816fb6c60a3746dade9283b0e5db93e0c08e8b532439f41250d0a148a359"
-      },
-      {
-        "name": "moments.mjs",
-        "staticPath": "/skills/taste-skill/scripts/moments.mjs",
-        "bytes": 42632,
-        "sha256": "0e4d0afb3a4a7ae75a353f76adf02c3b6ef5bbcbd25e53418a5c52d48a83e707"
-      },
-      {
-        "name": "perf.mjs",
-        "staticPath": "/skills/taste-skill/scripts/perf.mjs",
-        "bytes": 34716,
-        "sha256": "b17f9ebd37746c2526b03b331310c86ddfd9289db47f1e7cbbee29f50b59ed30"
-      },
-      {
-        "name": "shoot.mjs",
-        "staticPath": "/skills/taste-skill/scripts/shoot.mjs",
-        "bytes": 40467,
-        "sha256": "183cde0444a7a17310e157c031f565d36d9b704afd0c9ce7aadde05d933647fd"
-      },
-      {
-        "name": "start.mjs",
-        "staticPath": "/skills/taste-skill/scripts/start.mjs",
-        "bytes": 32384,
-        "sha256": "0aae0d87b7b43bf5543d456bed4029c6986e835143a32c6b05c51d89035029ee"
-      }
-    ]
-  },
-  {
-    "id": "static-addy-accessibility-engineering",
-    "slug": "addy-accessibility-engineering",
-    "name": "A11y Eng",
-    "category": "UI Craft & Design Systems",
-    "profile": "stack-specific",
-    "stack": "ui",
-    "triggers": [
-      "a11y",
-      "wcag",
-      "aria",
-      "keyboard-nav"
-    ],
-    "conflictsWith": [],
-    "summary": "WCAG semantic HTML, ARIA & keyboard audit",
-    "repoUrl": "https://github.com/addyosmani/agent-skills/tree/main/skills/accessibility-engineering",
-    "skillMdUrl": "https://raw.githubusercontent.com/addyosmani/agent-skills/main/skills/accessibility-engineering/SKILL.md",
-    "trigger": "Kiểm tra và sửa lỗi accessibility (WCAG AA, ARIA, focus trap, screen reader, contrast).",
-    "description": "WCAG accessibility engineering guide with automated audit-a11y.sh script.",
-    "tags": [
-      "addyosmani",
-      "a11y",
-      "wcag",
-      "scripts"
-    ],
-    "scope": "ui-design",
-    "staticPath": "/skills/addy-accessibility-engineering/SKILL.md",
-    "bytes": 7846,
-    "lines": 134,
-    "sha256": "75890ff5b6ec110606d023905a2905294b5fd87de60ae7b5f675099ee24dcebe",
-    "scripts": [
-      {
-        "name": "audit-a11y.sh",
-        "staticPath": "/skills/addy-accessibility-engineering/scripts/audit-a11y.sh",
-        "bytes": 8048,
-        "sha256": "cee1d6a07eba48006da838edbda72d0682aa688616ec9bb61d5555ba5ac811e0"
-      }
-    ]
-  },
-  {
-    "id": "static-cloudflare-workers-best-practices",
-    "slug": "cloudflare-workers-best-practices",
-    "name": "CF Workers",
-    "category": "Backend, Cloud & DB",
-    "profile": "stack-specific",
-    "stack": "cloudflare",
-    "triggers": [
-      "workers",
-      "wrangler",
-      "d1-r2"
-    ],
-    "conflictsWith": [],
-    "summary": "CF Workers, D1/R2, Wrangler rules",
-    "repoUrl": "https://github.com/cloudflare/skills/tree/main/skills/workers-best-practices",
-    "skillMdUrl": "https://raw.githubusercontent.com/cloudflare/skills/main/skills/workers-best-practices/SKILL.md",
-    "trigger": "Viết/review Cloudflare Workers: bindings, D1/R2, streaming, bảo mật & Wrangler config.",
-    "description": "Official Cloudflare Workers production guidance covering bindings, D1/R2 patterns, streaming, security, and Wrangler config.",
-    "tags": [
-      "cloudflare",
-      "workers",
-      "d1",
-      "r2"
-    ],
-    "scope": "backend-cloud",
-    "staticPath": "/skills/cloudflare-workers-best-practices/SKILL.md",
-    "bytes": 6237,
-    "lines": 69,
-    "sha256": "01c452fd0b6b3caeb4c3b06f87893e52d8e95e32f691911c1644060e00dafa0e"
-  },
-  {
-    "id": "static-cloudflare-durable-objects",
-    "slug": "cloudflare-durable-objects",
-    "name": "Durable Objects",
-    "category": "Backend, Cloud & DB",
-    "profile": "stack-specific",
-    "stack": "cloudflare",
-    "triggers": [
-      "durable-objects",
-      "ws-do",
-      "sqlite-do"
-    ],
-    "conflictsWith": [],
-    "summary": "Stateful Durable Objects & WS",
-    "repoUrl": "https://github.com/cloudflare/skills/tree/main/skills/durable-objects",
-    "skillMdUrl": "https://raw.githubusercontent.com/cloudflare/skills/main/skills/durable-objects/SKILL.md",
-    "trigger": "Xây state bền vững, WebSocket realtime hoặc coordination bằng Cloudflare Durable Objects.",
-    "description": "Patterns for stateful Cloudflare Durable Objects, SQLite storage, alarms, and WebSocket hibernation.",
-    "tags": [
-      "cloudflare",
-      "durable-objects",
-      "websocket"
-    ],
-    "scope": "backend-cloud",
-    "staticPath": "/skills/cloudflare-durable-objects/SKILL.md",
-    "bytes": 6259,
-    "lines": 185,
-    "sha256": "ef690603d7d998a25ba9748c79f399bb75d943fe1955ba258167116c101ef98c"
-  },
-  {
-    "id": "static-better-auth-best-practices",
-    "slug": "better-auth-best-practices",
-    "name": "Better Auth",
-    "category": "Backend, Cloud & DB",
-    "profile": "stack-specific",
-    "stack": "auth",
-    "triggers": [
-      "auth",
-      "jwt",
-      "oauth",
-      "rbac"
-    ],
-    "conflictsWith": [],
-    "summary": "Auth flows, OAuth, 2FA, RBAC",
-    "repoUrl": "https://github.com/better-auth/skills/tree/main/better-auth/best-practices",
-    "skillMdUrl": "https://raw.githubusercontent.com/better-auth/skills/main/better-auth/best-practices/SKILL.md",
-    "trigger": "Triển khai hoặc audit luồng xác thực (auth, session, OAuth, RBAC, security) trong web app.",
-    "description": "Authentication, session management, OAuth, 2FA, and RBAC implementation patterns.",
-    "tags": [
-      "auth",
-      "security",
-      "sessions"
-    ],
-    "scope": "backend-cloud",
-    "staticPath": "/skills/better-auth-best-practices/SKILL.md",
-    "bytes": 8231,
-    "lines": 193,
-    "sha256": "a5337f186300d187fea2c8f7af339e091afdd130d36c070d0a2dcb8ca04dd413"
-  },
-  {
-    "id": "static-vercel-deploy",
-    "slug": "vercel-deploy",
-    "name": "Vercel Deploy",
-    "category": "Backend, Cloud & DB",
-    "profile": "stack-specific",
-    "stack": "vercel",
-    "triggers": [
-      "vercel",
-      "deploy",
-      "preview"
-    ],
-    "conflictsWith": [],
-    "summary": "Deploy & verify apps on Vercel",
-    "repoUrl": "https://github.com/vercel-labs/agent-skills/tree/main/skills/deploy-to-vercel",
-    "skillMdUrl": "https://raw.githubusercontent.com/vercel-labs/agent-skills/main/skills/deploy-to-vercel/SKILL.md",
-    "trigger": "Deploy hoặc cấu hình preview deployment trên Vercel.",
-    "description": "Official Vercel deployment workflow and configuration guidance.",
-    "tags": [
-      "vercel",
-      "deploy",
-      "cloud"
-    ],
-    "scope": "backend-cloud",
-    "staticPath": "/skills/vercel-deploy/SKILL.md",
-    "bytes": 9721,
-    "lines": 231,
-    "sha256": "418ca2a60d35c551e6cb645f4e82c1b704a8335486ffe74b1b3d0617a17504e5"
-  },
-  {
-    "id": "static-ecc-api-design",
-    "slug": "ecc-api-design",
-    "name": "REST API Design",
-    "category": "Backend, Cloud & DB",
-    "profile": "stack-specific",
-    "stack": "rest-api",
-    "triggers": [
-      "rest-api",
-      "endpoint",
-      "pagination",
-      "status-codes"
-    ],
-    "conflictsWith": [],
-    "summary": "REST resource URLs, status codes & errors",
-    "repoUrl": "https://github.com/affaan-m/ECC/tree/main/.agents/skills/api-design",
-    "skillMdUrl": "https://raw.githubusercontent.com/affaan-m/ECC/main/.agents/skills/api-design/SKILL.md",
-    "trigger": "Thiết kế hoặc review REST API: đặt tên endpoint, HTTP status codes, cursor pagination, error schema.",
-    "description": "Production REST API conventions for endpoints, pagination, errors, versioning, and rate limiting.",
-    "tags": [
-      "ecc",
-      "api",
-      "rest",
-      "backend"
-    ],
-    "scope": "backend-cloud",
-    "staticPath": "/skills/ecc-api-design/SKILL.md",
-    "bytes": 1310,
-    "lines": 19,
-    "sha256": "2cbb6c81ac6a384772e45794308bd88c3e79b311d74b3dfd4bd896d7b0d630f3",
-    "referenceStaticPath": "/skills/ecc-api-design/references/upstream-full.md",
-    "referenceBytes": 13216,
-    "referenceSha256": "5568a8b1e2e9ea1cc1433535ba8fcf9c21309b996108887343150d4fc76992e6"
-  },
-  {
-    "id": "static-ecc-backend-patterns",
-    "slug": "ecc-backend-patterns",
-    "name": "Node/TS Backend",
-    "category": "Backend, Cloud & DB",
-    "profile": "stack-specific",
-    "stack": "nodejs",
-    "triggers": [
-      "service-layer",
-      "n-plus-1",
-      "caching"
-    ],
-    "conflictsWith": [],
-    "summary": "Service/repo layering, N+1 & cache-aside",
-    "repoUrl": "https://github.com/affaan-m/ECC/tree/main/.agents/skills/backend-patterns",
-    "skillMdUrl": "https://raw.githubusercontent.com/affaan-m/ECC/main/.agents/skills/backend-patterns/SKILL.md",
-    "trigger": "Tổ chức kiến trúc backend Node/TS: tách controller-service-repo, chống N+1 query, transaction & cache.",
-    "description": "Server-side architecture patterns for clean layering, query optimization, and resilient error handling.",
-    "tags": [
-      "ecc",
-      "backend",
-      "nodejs",
-      "database"
-    ],
-    "scope": "backend-cloud",
-    "staticPath": "/skills/ecc-backend-patterns/SKILL.md",
-    "bytes": 1197,
-    "lines": 19,
-    "sha256": "68360d871a9fd3c4760f9e54195aff643f7973419b1e6a9fd166bb08a7250603",
-    "referenceStaticPath": "/skills/ecc-backend-patterns/references/upstream-full.md",
-    "referenceBytes": 13932,
-    "referenceSha256": "d4d3c9c54b5bf5af3c1711fe16ef28db1538d4c272cfa0e4420da60c368fef02"
-  },
-  {
-    "id": "static-cloudflare-wrangler",
-    "slug": "cloudflare-wrangler",
-    "name": "CF Wrangler",
-    "category": "Backend, Cloud & DB",
-    "profile": "stack-specific",
-    "stack": "cloudflare",
-    "triggers": [
-      "wrangler-cli",
-      "d1-migrate",
-      "cf-deploy"
-    ],
-    "conflictsWith": [],
-    "summary": "Wrangler dev, D1/KV/R2 & deploy commands",
-    "repoUrl": "https://github.com/cloudflare/skills/tree/main/skills/wrangler",
-    "skillMdUrl": "https://raw.githubusercontent.com/cloudflare/skills/main/skills/wrangler/SKILL.md",
-    "trigger": "Chạy lệnh Wrangler CLI: local dev, preview, deploy, secrets, D1 migrations và bindings.",
-    "description": "Official Cloudflare Wrangler CLI reference for local dev, bindings, and deployments.",
-    "tags": [
-      "cloudflare",
-      "wrangler",
-      "cli"
-    ],
-    "scope": "backend-cloud",
-    "staticPath": "/skills/cloudflare-wrangler/SKILL.md",
-    "bytes": 11813,
-    "lines": 76,
-    "sha256": "a39de5c69f50e88759736a6ec7ad07f402c15f7a58a3224bcf979dce42013b13"
-  },
-  {
-    "id": "static-cloudflare-agents-sdk",
-    "slug": "cloudflare-agents-sdk",
-    "name": "CF Agents SDK",
-    "category": "Backend, Cloud & DB",
-    "profile": "stack-specific",
-    "stack": "cloudflare",
-    "triggers": [
-      "cf-agents",
-      "stateful-ai",
-      "hibernation"
-    ],
-    "conflictsWith": [],
-    "summary": "Stateful AI agents on Cloudflare Workers",
-    "repoUrl": "https://github.com/cloudflare/skills/tree/main/skills/agents-sdk",
-    "skillMdUrl": "https://raw.githubusercontent.com/cloudflare/skills/main/skills/agents-sdk/SKILL.md",
-    "trigger": "Xây AI Agent có state, WebSocket, scheduling và MCP trên Cloudflare Agents SDK.",
-    "description": "Official Cloudflare Agents SDK guide for stateful Durable Object AI agents.",
-    "tags": [
-      "cloudflare",
-      "agents",
-      "workers",
-      "ai"
-    ],
-    "scope": "backend-cloud",
-    "staticPath": "/skills/cloudflare-agents-sdk/SKILL.md",
-    "bytes": 1367,
-    "lines": 19,
-    "sha256": "69963d7f8e35867d1adb24402381b3e40b44ff1531a86f74f9fa6d27f096ba88",
-    "referenceStaticPath": "/skills/cloudflare-agents-sdk/references/upstream-full.md",
-    "referenceBytes": 12275,
-    "referenceSha256": "9bda4bd3adc5ab09e30c19ea6b9a0bf673f0a4b190bf7624fc1b0dc5f1fcf9c1"
-  },
-  {
-    "id": "static-supabase-platform",
-    "slug": "supabase-platform",
-    "name": "Postgres & Supabase",
-    "category": "Backend, Cloud & DB",
-    "profile": "stack-specific",
-    "stack": "postgres",
-    "triggers": [
-      "postgres",
-      "supabase",
-      "rls",
-      "sql-index"
-    ],
-    "conflictsWith": [],
-    "summary": "Postgres indexes/RLS & Supabase SSR/CLI",
-    "repoUrl": "https://github.com/supabase/agent-skills/tree/main/skills/supabase",
-    "skillMdUrl": "https://raw.githubusercontent.com/supabase/agent-skills/main/skills/supabase/SKILL.md",
-    "trigger": "Làm việc với toàn bộ hệ sinh thái Supabase (Auth SSR, CLI migrations, Edge Functions, Storage, Realtime).",
-    "description": "Official end-to-end Supabase skill covering Auth SSR, migrations, RLS, Edge Functions, and debugging.",
-    "tags": [
-      "supabase",
-      "postgres",
-      "auth",
-      "backend"
-    ],
-    "scope": "backend-cloud",
-    "staticPath": "/skills/supabase-platform/SKILL.md",
-    "bytes": 1792,
-    "lines": 22,
-    "sha256": "a5379c2e879e7cb5374f9cf8f60da5eaa0d7fc70cf83661f0ae53c73824c7ae2",
-    "referenceStaticPath": "/skills/supabase-platform/references/upstream-full.md",
-    "referenceBytes": 14307,
-    "referenceSha256": "697e0e949f97621c6fc1784169eb3ccbf673747d6bb8299a52962d3d84d93dc6"
-  },
-  {
-    "id": "static-vercel-agent-browser",
-    "slug": "vercel-agent-browser",
-    "name": "Agent Browser",
-    "category": "Testing, Browser & AI Tools",
-    "profile": "stack-specific",
-    "stack": "browser",
-    "triggers": [
-      "browser-cli",
-      "dom",
-      "screenshot"
-    ],
-    "conflictsWith": [
-      "anthropic-webapp-testing"
-    ],
-    "summary": "Headless browser CLI & DOM checks",
-    "repoUrl": "https://github.com/vercel-labs/agent-browser/tree/main/skills/agent-browser",
-    "skillMdUrl": "https://raw.githubusercontent.com/vercel-labs/agent-browser/main/skills/agent-browser/SKILL.md",
-    "trigger": "Tự động hóa trình duyệt, kiểm thử luồng UI thực tế, chụp screenshot & debug DOM.",
-    "description": "Headless browser CLI automation with ref-based DOM targeting, screenshots, and interactive verification.",
-    "tags": [
-      "browser",
-      "automation",
-      "vercel"
-    ],
-    "scope": "testing-tools",
-    "staticPath": "/skills/vercel-agent-browser/SKILL.md",
-    "bytes": 3306,
-    "lines": 52,
-    "sha256": "7d46deeb0101e84f8d70fd2e5cd18e3b6017edfb973607ff23e95e22c92ce73e"
-  },
-  {
-    "id": "static-anthropic-webapp-testing",
-    "slug": "anthropic-webapp-testing",
-    "name": "Webapp E2E",
-    "category": "Testing, Browser & AI Tools",
-    "profile": "stack-specific",
-    "stack": "browser",
-    "triggers": [
-      "playwright",
-      "e2e",
-      "webapp-test"
-    ],
-    "conflictsWith": [
-      "vercel-agent-browser"
-    ],
-    "summary": "Playwright E2E tests for web apps",
-    "repoUrl": "https://github.com/anthropics/skills/tree/main/skills/webapp-testing",
-    "skillMdUrl": "https://raw.githubusercontent.com/anthropics/skills/main/skills/webapp-testing/SKILL.md",
-    "trigger": "Viết & chạy E2E test ứng dụng web local với Playwright, bắt console log và kiểm tra UI.",
-    "description": "Playwright toolkit for testing local web applications, capturing browser logs, and verifying DOM behavior.",
-    "tags": [
-      "playwright",
-      "e2e",
-      "testing",
-      "anthropic"
-    ],
-    "scope": "testing-tools",
-    "staticPath": "/skills/anthropic-webapp-testing/SKILL.md",
-    "bytes": 3913,
-    "lines": 96,
-    "sha256": "51b7349e77ec63b7744a6f63647e7566a0b4d2e301121cc10e8c2113af6556a2",
-    "scripts": [
-      {
-        "name": "with_server.py",
-        "staticPath": "/skills/anthropic-webapp-testing/scripts/with_server.py",
-        "bytes": 3693,
-        "sha256": "b0dcf4918935b795f4eda9821579b9902119235ff4447f687a30286e7d0925fd"
-      }
-    ]
-  },
-  {
-    "id": "static-anthropic-mcp-builder",
-    "slug": "anthropic-mcp-builder",
-    "name": "MCP Builder",
-    "category": "Testing, Browser & AI Tools",
-    "profile": "stack-specific",
-    "stack": "mcp",
-    "triggers": [
-      "mcp",
-      "tool-schema",
-      "fastmcp"
-    ],
-    "conflictsWith": [],
-    "summary": "Build MCP servers with Zod/Pydantic",
-    "repoUrl": "https://github.com/anthropics/skills/tree/main/skills/mcp-builder",
-    "skillMdUrl": "https://raw.githubusercontent.com/anthropics/skills/main/skills/mcp-builder/SKILL.md",
-    "trigger": "Xây dựng MCP server (TypeScript/Python) với tool schema chuẩn, error handling & evals.",
-    "description": "Official Anthropic guide for building reliable Model Context Protocol (MCP) servers and evaluations.",
-    "tags": [
-      "mcp",
-      "ai-tools",
-      "anthropic"
-    ],
-    "scope": "testing-tools",
-    "staticPath": "/skills/anthropic-mcp-builder/SKILL.md",
-    "bytes": 11129,
-    "lines": 253,
-    "sha256": "b483b56d6673134497e45489c317f26ae0f1429c194db0297e43073e17e6748c",
-    "scripts": [
-      {
-        "name": "connections.py",
-        "staticPath": "/skills/anthropic-mcp-builder/scripts/connections.py",
-        "bytes": 4875,
-        "sha256": "9403668a2041568772082a8b334122c1f88daf0541fb393af4522d0094a47a6e"
-      },
-      {
-        "name": "evaluation.py",
-        "staticPath": "/skills/anthropic-mcp-builder/scripts/evaluation.py",
-        "bytes": 12579,
-        "sha256": "49ed1d17cdce5da101b210197740713f49b935c29d4f339542a14b132658e6f7"
-      },
-      {
-        "name": "example_evaluation.xml",
-        "staticPath": "/skills/anthropic-mcp-builder/scripts/example_evaluation.xml",
-        "bytes": 1194,
-        "sha256": "9272b348ddcc4b06ba562367ccd0770e018158c0068ac5116d5e34aaeff8777a"
-      },
-      {
-        "name": "requirements.txt",
-        "staticPath": "/skills/anthropic-mcp-builder/scripts/requirements.txt",
-        "bytes": 29,
-        "sha256": "d5d7558b2368ecea9dfeed7d1fbc71ee9e0750bebd1282faa527d528a344c3c7"
-      }
-    ]
-  },
-  {
-    "id": "static-obsidian-markdown",
-    "slug": "obsidian-markdown",
-    "name": "Obsidian MD",
-    "category": "AI SDK, Skill Authoring & Docs",
-    "profile": "stack-specific",
-    "stack": "obsidian",
-    "triggers": [
-      "obsidian-md",
-      "wiki",
-      "wikilinks",
-      "callouts"
-    ],
-    "conflictsWith": [],
-    "summary": "Obsidian MD, wiki map, wikilinks & callouts",
-    "repoUrl": "https://github.com/obsidianmd/obsidian-skills/tree/main/plugins/obsidian/skills/obsidian-markdown",
-    "skillMdUrl": "https://raw.githubusercontent.com/obsidianmd/obsidian-skills/main/plugins/obsidian/skills/obsidian-markdown/SKILL.md",
-    "trigger": "Viết/tổ chức tài liệu docs/ dạng Obsidian Markdown (Wiki Map, wikilinks, callouts, YAML frontmatter).",
-    "description": "Obsidian Flavored Markdown authoring for wikilinks, callouts, frontmatter properties, and knowledge vaults.",
-    "tags": [
-      "obsidian",
-      "markdown",
-      "wiki",
-      "docs"
-    ],
-    "scope": "ai-docs",
-    "staticPath": "/skills/obsidian-markdown/SKILL.md",
-    "bytes": 9723,
-    "lines": 403,
-    "sha256": "596b4f5e4f2acc220246eb59a388c12aea301209c2446b031597c49ae7b49909"
-  },
-  {
-    "id": "static-json-canvas",
-    "slug": "json-canvas",
-    "name": "JSON Canvas",
-    "category": "AI SDK, Skill Authoring & Docs",
-    "profile": "stack-specific",
-    "stack": "obsidian",
-    "triggers": [
-      "canvas",
-      "diagram",
-      "topology"
-    ],
-    "conflictsWith": [],
-    "summary": "Author .canvas topology diagrams",
-    "repoUrl": "https://github.com/obsidianmd/obsidian-skills/tree/main/plugins/obsidian/skills/json-canvas",
-    "skillMdUrl": "https://raw.githubusercontent.com/obsidianmd/obsidian-skills/main/plugins/obsidian/skills/json-canvas/SKILL.md",
-    "trigger": "Tạo hoặc cập nhật sơ đồ kiến trúc/topology Obsidian JSON Canvas (docs/architecture/*.canvas).",
-    "description": "Creates and updates valid Obsidian JSON Canvas (.canvas) architecture and flow diagrams.",
-    "tags": [
-      "obsidian",
-      "canvas",
-      "architecture"
-    ],
-    "scope": "ai-docs",
-    "staticPath": "/skills/json-canvas/SKILL.md",
-    "bytes": 8748,
-    "lines": 254,
-    "sha256": "4db4e69eea910b598c249e41bcdda85a70856348adaf11c35371198e258d50a6"
-  },
-  {
-    "id": "static-obsidian-bases",
-    "slug": "obsidian-bases",
-    "name": "Obsidian Bases",
-    "category": "AI SDK, Skill Authoring & Docs",
-    "profile": "stack-specific",
-    "stack": "obsidian",
-    "triggers": [
-      "bases",
-      "kanban",
-      "base-yaml"
-    ],
-    "conflictsWith": [],
-    "summary": "Author .base views & filters",
-    "repoUrl": "https://github.com/obsidianmd/obsidian-skills/tree/main/plugins/obsidian/skills/obsidian-bases",
-    "skillMdUrl": "https://raw.githubusercontent.com/obsidianmd/obsidian-skills/main/plugins/obsidian/skills/obsidian-bases/SKILL.md",
-    "trigger": "Tạo hoặc chỉnh sửa bảng quản lý/kanban Obsidian Bases (*.base) với filter và view.",
-    "description": "Authors Obsidian Bases (.base) views, filters, formulas, and kanban/table trackers.",
-    "tags": [
-      "obsidian",
-      "bases",
-      "tracking"
-    ],
-    "scope": "ai-docs",
-    "staticPath": "/skills/obsidian-bases/SKILL.md",
-    "bytes": 1322,
-    "lines": 39,
-    "sha256": "52233d18ea306e07b530857856f1cf30fa4defadf58d502df26b30613c1ae094",
-    "referenceStaticPath": "/skills/obsidian-bases/references/upstream-full.md",
-    "referenceBytes": 17121,
-    "referenceSha256": "7a1659e2c00e7b74c8767002213dd977967ddd30dd15a7f33b693e783a4546e9"
-  },
-  {
-    "id": "static-defuddle",
-    "slug": "defuddle",
-    "name": "Defuddle",
-    "category": "AI SDK, Skill Authoring & Docs",
-    "profile": "stack-specific",
-    "stack": "obsidian",
-    "triggers": [
-      "defuddle",
-      "html-to-md",
-      "scrape"
-    ],
-    "conflictsWith": [],
-    "summary": "Clean Markdown from HTML via CLI",
-    "repoUrl": "https://github.com/obsidianmd/obsidian-skills/tree/main/plugins/obsidian/skills/defuddle",
-    "skillMdUrl": "https://raw.githubusercontent.com/obsidianmd/obsidian-skills/main/plugins/obsidian/skills/defuddle/SKILL.md",
-    "trigger": "Trích xuất nội dung Markdown sạch từ trang web HTML trước khi lưu docs hoặc nạp context.",
-    "description": "Extracts clean Markdown from HTML web pages using Defuddle CLI to avoid raw web clutter.",
-    "tags": [
-      "obsidian",
-      "defuddle",
-      "markdown",
-      "web"
-    ],
-    "scope": "ai-docs",
-    "staticPath": "/skills/defuddle/SKILL.md",
-    "bytes": 1103,
-    "lines": 44,
-    "sha256": "03f6b519e691cc79290369f05305c1608c0d9f2cfd82e1a8ca430d339b9f862f"
-  },
-  {
-    "id": "static-property-based-testing",
-    "slug": "property-based-testing",
-    "name": "Property Testing",
-    "category": "Testing, Browser & AI Tools",
-    "profile": "stack-specific",
-    "stack": "testing",
-    "triggers": [
-      "pbt",
-      "hypothesis",
-      "fast-check"
-    ],
-    "conflictsWith": [],
-    "summary": "Property-based invariants & fuzzing",
-    "repoUrl": "https://github.com/trailofbits/skills/tree/main/plugins/property-based-testing",
-    "skillMdUrl": "https://raw.githubusercontent.com/trailofbits/skills/main/plugins/property-based-testing/skills/property-based-testing/SKILL.md",
-    "trigger": "Viết property-based tests (Hypothesis/fast-check/proptest) kiểm tra parser & bất biến dữ liệu.",
-    "description": "Property-based testing patterns to verify invariants, roundtrips, and parsers.",
-    "tags": [
-      "trailofbits",
-      "testing",
-      "pbt",
-      "fuzzing"
-    ],
-    "scope": "testing-tools",
-    "staticPath": "/skills/property-based-testing/SKILL.md",
-    "bytes": 4306,
-    "lines": 69,
-    "sha256": "9448cacb65c6237a7c22dc59602667177ecae405524079ae9ff92240590b995a"
-  },
-  {
-    "id": "static-static-analysis-codeql",
-    "slug": "static-analysis-codeql",
-    "name": "CodeQL SAST",
-    "category": "Security Audits & GitHub Ops",
+    "id": "static-cloudflare-security-audit",
+    "slug": "cloudflare-security-audit",
+    "name": "CF Security Audit",
+    "category": "Security Audits",
     "profile": "stack-specific",
     "stack": "security",
     "triggers": [
-      "codeql",
-      "sast",
-      "sarif"
+      "security-audit",
+      "pentest",
+      "trust-boundary",
+      "vuln-review"
     ],
     "conflictsWith": [],
-    "summary": "CodeQL DB, quality & SARIF query suites",
-    "repoUrl": "https://github.com/trailofbits/skills/tree/main/plugins/static-analysis/skills/codeql",
-    "skillMdUrl": "https://raw.githubusercontent.com/trailofbits/skills/main/plugins/static-analysis/skills/codeql/SKILL.md",
-    "trigger": "Tạo/kiểm tra CodeQL database và chạy query suite phát hiện lỗ hổng toàn codebase.",
-    "description": "CodeQL static analysis workflow with database quality checks and suite verification scripts.",
+    "summary": "Full-repo / API source-first security audit (Cloudflare)",
+    "repoUrl": "https://github.com/cloudflare/security-audit-skill",
+    "skillMdUrl": "https://raw.githubusercontent.com/cloudflare/security-audit-skill/main/skills/security-audit/SKILL.md",
+    "trigger": "Kiểm toán bảo mật mã nguồn/API/diff theo chuẩn Cloudflare (86.8k★): tìm lỗi vượt ranh giới tin cậy kèm bằng chứng.",
+    "description": "Defensive source-first security audit framework from Cloudflare (86k+ GitHub stars) covering diff, unit, cross-unit, and lifecycle reviews.",
+    "tags": [
+      "cloudflare",
+      "security",
+      "audit",
+      "appsec"
+    ],
+    "scope": "security",
+    "staticPath": "/skills/cloudflare-security-audit/SKILL.md",
+    "bytes": 2138,
+    "lines": 35,
+    "sha256": "a8b2c9b809ad5285f426e5414035a93230ecbcae94042b1b05c1e92e35cad4ba",
+    "referenceStaticPath": "/skills/cloudflare-security-audit/references/upstream-full.md",
+    "referenceBytes": 37237,
+    "referenceSha256": "84a0ca736d4079141e148b9b5710b84f72b3c7c8428f279d8602b045bfd08ffc"
+  },
+  {
+    "id": "static-differential-review",
+    "slug": "differential-review",
+    "name": "Diff Security",
+    "category": "Security Audits",
+    "profile": "stack-specific",
+    "stack": "security",
+    "triggers": [
+      "security-pr",
+      "diff-audit",
+      "regression"
+    ],
+    "conflictsWith": [],
+    "summary": "Security audit for 1 PR/commit diff & blast radius",
+    "repoUrl": "https://github.com/trailofbits/skills/tree/main/plugins/differential-review",
+    "skillMdUrl": "https://raw.githubusercontent.com/trailofbits/skills/main/plugins/differential-review/skills/differential-review/SKILL.md",
+    "trigger": "Audit bảo mật trên PR/commit diff (Trail of Bits): phát hiện regression, lỗ hổng logic và blast radius.",
+    "description": "Security-focused differential code review of PRs and commits using blast-radius and git history analysis.",
     "tags": [
       "trailofbits",
-      "codeql",
-      "sast",
-      "scripts"
+      "security",
+      "pr-review"
     ],
-    "scope": "security-ops",
-    "staticPath": "/skills/static-analysis-codeql/SKILL.md",
-    "bytes": 1430,
-    "lines": 27,
-    "sha256": "ad5302d95acb74a99cbe14ebf930c5a99117be83dd62817ce36e0ac554afddef",
-    "referenceStaticPath": "/skills/static-analysis-codeql/references/upstream-full.md",
-    "referenceBytes": 18600,
-    "referenceSha256": "1a6d919ff80f83b262daf650552af6eb6d2c32b19d0c529b70efe0c116b675cf",
-    "scripts": [
-      {
-        "name": "build_log.sh",
-        "staticPath": "/skills/static-analysis-codeql/scripts/build_log.sh",
-        "bytes": 2144,
-        "sha256": "83c98d08c85a96b0b46246c14f3ffbe61370f5d184338455c6c288ddcf8df5de"
-      },
-      {
-        "name": "check_db_quality.py",
-        "staticPath": "/skills/static-analysis-codeql/scripts/check_db_quality.py",
-        "bytes": 15069,
-        "sha256": "fca99a149eb4689730b7d3a3314527a5716823fb5f19b6b79114f4949b726c36"
-      },
-      {
-        "name": "find_databases.sh",
-        "staticPath": "/skills/static-analysis-codeql/scripts/find_databases.sh",
-        "bytes": 2515,
-        "sha256": "a56995c048b322bce45baf4482388a3cdf78dd59d562eca39e169c065f7f9b18"
-      },
-      {
-        "name": "generate_suite.sh",
-        "staticPath": "/skills/static-analysis-codeql/scripts/generate_suite.sh",
-        "bytes": 3406,
-        "sha256": "489516c52155c2061ec2a53d8190ebe474f4bdcb53ddc53b1216dc72ff7b1d9f"
-      },
-      {
-        "name": "pyproject.toml",
-        "staticPath": "/skills/static-analysis-codeql/scripts/pyproject.toml",
-        "bytes": 585,
-        "sha256": "c78fce8eeb7d91895dfc44296bdf547bcf77a156c8c057ae5238032883dfa41b"
-      },
-      {
-        "name": "verify_query_suite.py",
-        "staticPath": "/skills/static-analysis-codeql/scripts/verify_query_suite.py",
-        "bytes": 2802,
-        "sha256": "ad1bb120201c9af5ae199d3d36a727ba12d897162f817045e8a8006e691154f8"
-      }
-    ]
+    "scope": "security",
+    "staticPath": "/skills/differential-review/SKILL.md",
+    "bytes": 7439,
+    "lines": 226,
+    "sha256": "f9af6a8193fc1a9f8ca3c54bb8d19095a5f20c9472ca6d014488bbde50b67da0"
   },
   {
     "id": "static-supply-chain-risk-auditor",
     "slug": "supply-chain-risk-auditor",
     "name": "Supply Chain",
-    "category": "Security Audits & GitHub Ops",
+    "category": "Security Audits",
     "profile": "stack-specific",
     "stack": "security",
     "triggers": [
@@ -2251,10 +586,10 @@ export const STATIC_SKILLS_MANIFEST: StaticSkillManifestEntry[] = [
       "lockfile"
     ],
     "conflictsWith": [],
-    "summary": "Audit third-party dependency risk",
+    "summary": "Audit third-party dependency & install-script risk",
     "repoUrl": "https://github.com/trailofbits/skills/tree/main/plugins/supply-chain-risk-auditor",
     "skillMdUrl": "https://raw.githubusercontent.com/trailofbits/skills/main/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor/SKILL.md",
-    "trigger": "Đánh giá rủi ro chuỗi cung ứng của dependencies (npm/PyPI/Cargo) trước khi thêm vào dự án.",
+    "trigger": "Đánh giá rủi ro chuỗi cung ứng dependencies (npm/PyPI/Go) trước khi thêm vào dự án.",
     "description": "Audits third-party package supply-chain risk using bundled collector and scorer scripts.",
     "tags": [
       "trailofbits",
@@ -2262,7 +597,7 @@ export const STATIC_SKILLS_MANIFEST: StaticSkillManifestEntry[] = [
       "security",
       "scripts"
     ],
-    "scope": "security-ops",
+    "scope": "security",
     "staticPath": "/skills/supply-chain-risk-auditor/SKILL.md",
     "bytes": 6991,
     "lines": 123,
@@ -2301,39 +636,90 @@ export const STATIC_SKILLS_MANIFEST: StaticSkillManifestEntry[] = [
     ]
   },
   {
-    "id": "static-sharp-edges",
-    "slug": "sharp-edges",
-    "name": "Sharp Edges",
-    "category": "Security Audits & GitHub Ops",
+    "id": "static-static-analysis-semgrep",
+    "slug": "static-analysis-semgrep",
+    "name": "Semgrep SAST",
+    "category": "Security Audits",
     "profile": "stack-specific",
     "stack": "security",
     "triggers": [
-      "footgun",
-      "api-misuse",
-      "crypto"
+      "semgrep",
+      "sast-rules",
+      "taint"
     ],
     "conflictsWith": [],
-    "summary": "Spot error-prone APIs & footguns",
-    "repoUrl": "https://github.com/trailofbits/skills/tree/main/plugins/sharp-edges",
-    "skillMdUrl": "https://raw.githubusercontent.com/trailofbits/skills/main/plugins/sharp-edges/skills/sharp-edges/SKILL.md",
-    "trigger": "Kiểm tra API thiết kế dễ dùng sai (silent downgrade, insecure defaults, primitive types).",
-    "description": "Identifies dangerous defaults, footgun configurations, and error-prone API surfaces.",
+    "summary": "Semgrep SAST scans with --metrics=off & SARIF",
+    "repoUrl": "https://github.com/trailofbits/skills/tree/main/plugins/static-analysis/skills/semgrep",
+    "skillMdUrl": "https://raw.githubusercontent.com/trailofbits/skills/main/plugins/static-analysis/skills/semgrep/SKILL.md",
+    "trigger": "Quét lỗ hổng tĩnh (SAST) bằng Semgrep, viết/chạy rule phát hiện anti-pattern bảo mật.",
+    "description": "Static analysis workflows with Semgrep for vulnerability scanning, taint tracking, and custom rules.",
     "tags": [
       "trailofbits",
-      "security",
-      "api-design"
+      "semgrep",
+      "sast",
+      "scripts"
     ],
-    "scope": "security-ops",
-    "staticPath": "/skills/sharp-edges/SKILL.md",
-    "bytes": 11814,
-    "lines": 294,
-    "sha256": "3b69a709c2f8f0cfcf57d40a3186e166f307865cc8ed924be4098e549a121e9c"
+    "scope": "security",
+    "staticPath": "/skills/static-analysis-semgrep/SKILL.md",
+    "bytes": 1994,
+    "lines": 33,
+    "sha256": "dfdaed29c4023016058c7ee89a04c2ee7246993f5a722c56cb730de7e13b7e70",
+    "referenceStaticPath": "/skills/static-analysis-semgrep/references/upstream-full.md",
+    "referenceBytes": 15678,
+    "referenceSha256": "52162605593f871cf45f48f9cf00b7c2d7e0759ccb7507981088442b7cc5d76c",
+    "scripts": [
+      {
+        "name": "run-scans.sh",
+        "staticPath": "/skills/static-analysis-semgrep/scripts/run-scans.sh",
+        "bytes": 34393,
+        "sha256": "ac3d815dbd5cdfa0419596411058378ab659bd243c7dc87495114e773aa40347"
+      },
+      {
+        "name": "merge_sarif.py",
+        "staticPath": "/skills/static-analysis-semgrep/scripts/merge_sarif.py",
+        "bytes": 14034,
+        "sha256": "8b6094e18a0e4d36250c72c81903edac914552df7eb2a7eebd1ac449d105f7ba"
+      }
+    ]
+  },
+  {
+    "id": "static-agentic-actions-auditor",
+    "slug": "agentic-actions-auditor",
+    "name": "GH Actions Audit",
+    "category": "Security Audits",
+    "profile": "stack-specific",
+    "stack": "security",
+    "triggers": [
+      "gh-actions",
+      "ci-security",
+      "prompt-injection"
+    ],
+    "conflictsWith": [],
+    "summary": "Audit GitHub Actions CI/CD & AI agent triggers",
+    "repoUrl": "https://github.com/trailofbits/skills/tree/main/plugins/agentic-actions-auditor",
+    "skillMdUrl": "https://raw.githubusercontent.com/trailofbits/skills/main/plugins/agentic-actions-auditor/skills/agentic-actions-auditor/SKILL.md",
+    "trigger": "Kiểm toán bảo mật .github/workflows/*.yml: phát hiện pull_request_target, expression/prompt injection và lộ secrets.",
+    "description": "Static security analysis for GitHub Actions workflows invoking AI agents or untrusted external triggers (Trail of Bits).",
+    "tags": [
+      "trailofbits",
+      "github-actions",
+      "ci-security",
+      "security"
+    ],
+    "scope": "security",
+    "staticPath": "/skills/agentic-actions-auditor/SKILL.md",
+    "bytes": 1960,
+    "lines": 30,
+    "sha256": "ad435d51edd2da531ef29ed305c423f59e2e98dcced92c28864def5ee41d3be5",
+    "referenceStaticPath": "/skills/agentic-actions-auditor/references/upstream-full.md",
+    "referenceBytes": 21743,
+    "referenceSha256": "b2bdb88d559bc37e6c2c8314e28e7a2eb47e7cdd9da51e77da347d3517326dc0"
   },
   {
     "id": "static-openai-security-threat-model",
     "slug": "openai-security-threat-model",
     "name": "Threat Model",
-    "category": "Security Audits & GitHub Ops",
+    "category": "Security Audits",
     "profile": "stack-specific",
     "stack": "security",
     "triggers": [
@@ -2341,10 +727,8 @@ export const STATIC_SKILLS_MANIFEST: StaticSkillManifestEntry[] = [
       "stride",
       "attack-path"
     ],
-    "conflictsWith": [
-      "audit-context-building"
-    ],
-    "summary": "AppSec threat model grounded in code",
+    "conflictsWith": [],
+    "summary": "AppSec threat model grounded in repo code",
     "repoUrl": "https://github.com/openai/skills/tree/main/skills/.curated/security-threat-model",
     "skillMdUrl": "https://raw.githubusercontent.com/openai/skills/main/skills/.curated/security-threat-model/SKILL.md",
     "trigger": "Lập mô hình mối đe dọa bảo mật (trust boundaries, attack paths, mitigations) từ repo thật.",
@@ -2354,462 +738,10 @@ export const STATIC_SKILLS_MANIFEST: StaticSkillManifestEntry[] = [
       "security",
       "threat-model"
     ],
-    "scope": "security-ops",
+    "scope": "security",
     "staticPath": "/skills/openai-security-threat-model/SKILL.md",
     "bytes": 5561,
     "lines": 82,
     "sha256": "1283c0dd62a8104d9edda4583569b5d8510b4ddaa45120687c999250fd96bad2"
-  },
-  {
-    "id": "static-gh-fix-ci",
-    "slug": "gh-fix-ci",
-    "name": "GH Fix CI",
-    "category": "Security Audits & GitHub Ops",
-    "profile": "stack-specific",
-    "stack": "github",
-    "triggers": [
-      "ci-fail",
-      "gh-actions",
-      "pr-checks",
-      "flaky-ci"
-    ],
-    "conflictsWith": [],
-    "summary": "Inspect failing GitHub Actions CI logs",
-    "repoUrl": "https://github.com/openai/skills/tree/main/skills/.curated/gh-fix-ci",
-    "skillMdUrl": "https://raw.githubusercontent.com/openai/skills/main/skills/.curated/gh-fix-ci/SKILL.md",
-    "trigger": "Debug GitHub Actions / CI bị fail trên PR bằng script đọc log và lên plan sửa lỗi.",
-    "description": "Inspects failing GitHub PR CI checks via bundled script and drafts targeted fixes.",
-    "tags": [
-      "openai",
-      "github",
-      "ci",
-      "scripts"
-    ],
-    "scope": "security-ops",
-    "staticPath": "/skills/gh-fix-ci/SKILL.md",
-    "bytes": 3651,
-    "lines": 70,
-    "sha256": "7b326b4a2f0f5f85122144628ec02077e48841e0e0e82efce88b3415bcfb7c26",
-    "scripts": [
-      {
-        "name": "inspect_pr_checks.py",
-        "staticPath": "/skills/gh-fix-ci/scripts/inspect_pr_checks.py",
-        "bytes": 15222,
-        "sha256": "9459e5b03f86785d184a83e5cd8d621b832e918ec04158a2962d867785812c6c"
-      }
-    ]
-  },
-  {
-    "id": "static-gh-address-comments",
-    "slug": "gh-address-comments",
-    "name": "GH PR Comments",
-    "category": "Security Audits & GitHub Ops",
-    "profile": "stack-specific",
-    "stack": "github",
-    "triggers": [
-      "gh-pr",
-      "pr-comments",
-      "review-threads"
-    ],
-    "conflictsWith": [
-      "receiving-code-review"
-    ],
-    "summary": "Fetch & resolve GitHub PR review threads",
-    "repoUrl": "https://github.com/openai/skills/tree/main/skills/.curated/gh-address-comments",
-    "skillMdUrl": "https://raw.githubusercontent.com/openai/skills/main/skills/.curated/gh-address-comments/SKILL.md",
-    "trigger": "Lấy danh sách comment review trên GitHub PR bằng gh CLI script và xử lý từng thread.",
-    "description": "Fetches GitHub PR review comments via bundled script and guides systematic resolution.",
-    "tags": [
-      "openai",
-      "github",
-      "pr",
-      "scripts"
-    ],
-    "scope": "security-ops",
-    "staticPath": "/skills/gh-address-comments/SKILL.md",
-    "bytes": 1278,
-    "lines": 26,
-    "sha256": "77389eefd3fb6584210668ca8e43f4b8de87e7722ddd953474bc9e24cdfaaedd",
-    "scripts": [
-      {
-        "name": "fetch_comments.py",
-        "staticPath": "/skills/gh-address-comments/scripts/fetch_comments.py",
-        "bytes": 6537,
-        "sha256": "d7bc64f6b26f7482f9ca9dd7c923a5b8b20e1ef13491ae2d9052cd208a7c1ad1"
-      }
-    ]
-  },
-  {
-    "id": "static-anthropic-skill-creator",
-    "slug": "anthropic-skill-creator",
-    "name": "Skill Creator",
-    "category": "AI SDK, Skill Authoring & Docs",
-    "profile": "stack-specific",
-    "stack": "skills",
-    "triggers": [
-      "skill-eval",
-      "create-skill",
-      "llm-evals",
-      "graders"
-    ],
-    "conflictsWith": [],
-    "summary": "Author skills & run code/LLM eval suites",
-    "repoUrl": "https://github.com/anthropics/skills/tree/main/skills/skill-creator",
-    "skillMdUrl": "https://raw.githubusercontent.com/anthropics/skills/main/skills/skill-creator/SKILL.md",
-    "trigger": "Tạo skill mới, chạy A/B evals (with_skill vs baseline) và tối ưu description trigger.",
-    "description": "Official Anthropic skill authoring, A/B eval benchmarking, and trigger optimization toolkit.",
-    "tags": [
-      "anthropic",
-      "skills",
-      "evals",
-      "scripts"
-    ],
-    "scope": "ai-docs",
-    "staticPath": "/skills/anthropic-skill-creator/SKILL.md",
-    "bytes": 1882,
-    "lines": 27,
-    "sha256": "357bd0989f68c32871945ed671806907c0689498bfb7de1bc67f110737625288",
-    "referenceStaticPath": "/skills/anthropic-skill-creator/references/upstream-full.md",
-    "referenceBytes": 33168,
-    "referenceSha256": "dcd4803e61e913e6fc27294184cd3a71f09f5e924ff20c8a9a20173e7b3c2bcf",
-    "scripts": [
-      {
-        "name": "__init__.py",
-        "staticPath": "/skills/anthropic-skill-creator/scripts/__init__.py",
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-      },
-      {
-        "name": "aggregate_benchmark.py",
-        "staticPath": "/skills/anthropic-skill-creator/scripts/aggregate_benchmark.py",
-        "bytes": 14386,
-        "sha256": "123ef128ea5ccc01a4b1ac212ef5567f21e9c13d3d240609780beeb3200c49aa"
-      },
-      {
-        "name": "generate_report.py",
-        "staticPath": "/skills/anthropic-skill-creator/scripts/generate_report.py",
-        "bytes": 12847,
-        "sha256": "13df7118a3c50c83c4c3250a606d5f2b20b25a3d44cbc392b3d669ec75281453"
-      },
-      {
-        "name": "improve_description.py",
-        "staticPath": "/skills/anthropic-skill-creator/scripts/improve_description.py",
-        "bytes": 11116,
-        "sha256": "87d864570220b699fac52da309d2d6efdb060647bfebc74f768128e646accf80"
-      },
-      {
-        "name": "package_skill.py",
-        "staticPath": "/skills/anthropic-skill-creator/scripts/package_skill.py",
-        "bytes": 4234,
-        "sha256": "1a33059b0db1ef73375d46d513e5ea81369d2e8838c970597b0d52ddef8d1c0f"
-      },
-      {
-        "name": "quick_validate.py",
-        "staticPath": "/skills/anthropic-skill-creator/scripts/quick_validate.py",
-        "bytes": 3972,
-        "sha256": "67cf5703402013936c8fb75ad6a1afecd8841d45cc5e606b634eb05825fde365"
-      },
-      {
-        "name": "run_eval.py",
-        "staticPath": "/skills/anthropic-skill-creator/scripts/run_eval.py",
-        "bytes": 11464,
-        "sha256": "43e3b8f80dbf69c343967ba77e268fae991d9fa3ed68b32a0ff02532cd48657f"
-      },
-      {
-        "name": "run_loop.py",
-        "staticPath": "/skills/anthropic-skill-creator/scripts/run_loop.py",
-        "bytes": 13605,
-        "sha256": "7bd6f674203168520517eec94c55f493c0d154339b061b4d7c0f0dad187d0f21"
-      },
-      {
-        "name": "utils.py",
-        "staticPath": "/skills/anthropic-skill-creator/scripts/utils.py",
-        "bytes": 1661,
-        "sha256": "3af8ae62c40c73ab712207436a0d9a981e845f25c5a7040229eb189cc8e45bb1"
-      }
-    ]
-  },
-  {
-    "id": "static-anthropic-claude-api",
-    "slug": "anthropic-claude-api",
-    "name": "Claude API SDK",
-    "category": "AI SDK, Skill Authoring & Docs",
-    "profile": "stack-specific",
-    "stack": "anthropic",
-    "triggers": [
-      "claude-api",
-      "anthropic-sdk",
-      "tool-use"
-    ],
-    "conflictsWith": [],
-    "summary": "Official Anthropic SDK & Claude API guide",
-    "repoUrl": "https://github.com/anthropics/skills/tree/main/skills/claude-api",
-    "skillMdUrl": "https://raw.githubusercontent.com/anthropics/skills/main/skills/claude-api/SKILL.md",
-    "trigger": "Xây ứng dụng dùng Claude API / Anthropic SDK (streaming, tool use, caching, batching).",
-    "description": "Official Anthropic SDK patterns for Claude messages, streaming, adaptive thinking, and tools.",
-    "tags": [
-      "anthropic",
-      "claude",
-      "sdk",
-      "llm"
-    ],
-    "scope": "ai-docs",
-    "staticPath": "/skills/anthropic-claude-api/SKILL.md",
-    "bytes": 1468,
-    "lines": 22,
-    "sha256": "70e28ad6cacf77224d802100690c65f968f2843feabbce0ff3b16d708c262ce8",
-    "referenceStaticPath": "/skills/anthropic-claude-api/references/upstream-full.md",
-    "referenceBytes": 114980,
-    "referenceSha256": "d5907e45353aa67e513b800cc7c68a7f869e254f3a3bbd94e295b459e4fd9118"
-  },
-  {
-    "id": "static-anthropic-pdf",
-    "slug": "anthropic-pdf",
-    "name": "PDF Toolkit",
-    "category": "AI SDK, Skill Authoring & Docs",
-    "profile": "stack-specific",
-    "stack": "pdf",
-    "triggers": [
-      "pdf",
-      "pdf-form",
-      "extract-pdf"
-    ],
-    "conflictsWith": [],
-    "summary": "Extract, merge, fill & validate PDFs",
-    "repoUrl": "https://github.com/anthropics/skills/tree/main/skills/pdf",
-    "skillMdUrl": "https://raw.githubusercontent.com/anthropics/skills/main/skills/pdf/SKILL.md",
-    "trigger": "Xử lý PDF (đọc, tách, gộp, điền form & kiểm tra bounding box) bằng Python scripts.",
-    "description": "PDF text/table extraction, form filling, and validation scripts from anthropics/skills.",
-    "tags": [
-      "anthropic",
-      "pdf",
-      "python",
-      "scripts"
-    ],
-    "scope": "ai-docs",
-    "staticPath": "/skills/anthropic-pdf/SKILL.md",
-    "bytes": 8058,
-    "lines": 315,
-    "sha256": "d1c7caf5f35eb7d37877dd7fc33a095037be2b34fb5d2f7f4d43bde3165bb4ee",
-    "scripts": [
-      {
-        "name": "check_bounding_boxes.py",
-        "staticPath": "/skills/anthropic-pdf/scripts/check_bounding_boxes.py",
-        "bytes": 2774,
-        "sha256": "0ced522402dd7b3c82a0be9518cf4e485fa9cc0467d7beab6ddb04cb36fcc3e1"
-      },
-      {
-        "name": "check_fillable_fields.py",
-        "staticPath": "/skills/anthropic-pdf/scripts/check_fillable_fields.py",
-        "bytes": 268,
-        "sha256": "1fe10b9980a5493c9bbec8c20630c603eaa475b45403751c08f26738736647b8"
-      },
-      {
-        "name": "convert_pdf_to_images.py",
-        "staticPath": "/skills/anthropic-pdf/scripts/convert_pdf_to_images.py",
-        "bytes": 1008,
-        "sha256": "7f58e292a67e18a8ff000d30bad2469389546731f7e8a698cc1d0aed001ea15d"
-      },
-      {
-        "name": "create_validation_image.py",
-        "staticPath": "/skills/anthropic-pdf/scripts/create_validation_image.py",
-        "bytes": 1258,
-        "sha256": "8fa9fd7962c9f940045b81cf6b991e7c1057c1838e3f9cc6d305007a222ffebf"
-      },
-      {
-        "name": "extract_form_field_info.py",
-        "staticPath": "/skills/anthropic-pdf/scripts/extract_form_field_info.py",
-        "bytes": 4300,
-        "sha256": "bb235b36f497bbb1c7c6821cecf527bbba7213520de11219da99f7b13a38c109"
-      },
-      {
-        "name": "extract_form_structure.py",
-        "staticPath": "/skills/anthropic-pdf/scripts/extract_form_structure.py",
-        "bytes": 3945,
-        "sha256": "6814e3fe8f78c2b16d766c132b5a727ff7a31b71d76a7d46bd6e40fe50bc97c5"
-      },
-      {
-        "name": "fill_fillable_fields.py",
-        "staticPath": "/skills/anthropic-pdf/scripts/fill_fillable_fields.py",
-        "bytes": 3819,
-        "sha256": "d140872c2e92e41b1e05370ae8d270c5b7f5ebdf55d9905f03bc974a9c708ff5"
-      },
-      {
-        "name": "fill_pdf_form_with_annotations.py",
-        "staticPath": "/skills/anthropic-pdf/scripts/fill_pdf_form_with_annotations.py",
-        "bytes": 3235,
-        "sha256": "8a56e063a49ed53c0b0e1d312ecf8023af76816ed139486ec3b539873de202fd"
-      }
-    ]
-  },
-  {
-    "id": "static-openai-cli-creator",
-    "slug": "openai-cli-creator",
-    "name": "CLI Creator",
-    "category": "Testing, Browser & AI Tools",
-    "profile": "stack-specific",
-    "stack": "cli",
-    "triggers": [
-      "cli-design",
-      "flags",
-      "exit-codes"
-    ],
-    "conflictsWith": [],
-    "summary": "Design ergonomic, scriptable CLIs",
-    "repoUrl": "https://github.com/openai/skills/tree/main/skills/.curated/cli-creator",
-    "skillMdUrl": "https://raw.githubusercontent.com/openai/skills/main/skills/.curated/cli-creator/SKILL.md",
-    "trigger": "Thiết kế CLI tool chuẩn UX (--json, --help, exit codes, non-interactive scriptability).",
-    "description": "CLI ergonomics guidelines covering arguments, machine-readable outputs, exit codes, and safety.",
-    "tags": [
-      "openai",
-      "cli",
-      "dx"
-    ],
-    "scope": "testing-tools",
-    "staticPath": "/skills/openai-cli-creator/SKILL.md",
-    "bytes": 10502,
-    "lines": 161,
-    "sha256": "24058eabf0aafce6def3fb937ac93cbe3fa341c653c658dc589edb77f73d6152"
-  },
-  {
-    "id": "static-graphify",
-    "slug": "graphify",
-    "name": "Graphify AST",
-    "category": "Testing, Browser & AI Tools",
-    "profile": "stack-specific",
-    "stack": "architecture",
-    "triggers": [
-      "graphify",
-      "ast-graph",
-      "code-map"
-    ],
-    "conflictsWith": [],
-    "summary": "Local AST knowledge graph for codebases",
-    "repoUrl": "https://github.com/Graphify-Labs/graphify/tree/v8/skills/graphify",
-    "skillMdUrl": "https://raw.githubusercontent.com/Graphify-Labs/graphify/v8/skills/graphify/SKILL.md",
-    "trigger": "Dựng và truy vấn đồ thị tri thức AST local (graphify-out/) để hiểu kiến trúc & liên kết file.",
-    "description": "Deterministic AST codebase knowledge graph builder and query workflow.",
-    "tags": [
-      "graphify",
-      "ast",
-      "architecture",
-      "graph"
-    ],
-    "scope": "testing-tools",
-    "staticPath": "/skills/graphify/SKILL.md",
-    "bytes": 1274,
-    "lines": 21,
-    "sha256": "881a80b194cca1573329680011671017ac498c34a8a1c89b50f63e0c856cfb5b",
-    "referenceStaticPath": "/skills/graphify/references/upstream-full.md",
-    "referenceBytes": 52253,
-    "referenceSha256": "1f6ebb5c412624a19b7447bed0c9d2ee4f29a104be307cb90819c8ffcc2bf902"
-  },
-  {
-    "id": "static-archify",
-    "slug": "archify",
-    "name": "Archify Diagrams",
-    "category": "AI SDK, Skill Authoring & Docs",
-    "profile": "stack-specific",
-    "stack": "architecture",
-    "triggers": [
-      "archify",
-      "mermaid",
-      "explainer"
-    ],
-    "conflictsWith": [],
-    "summary": "Code-backed diagrams & HTML explainers",
-    "repoUrl": "https://github.com/tt-a1i/archify/tree/main/archify",
-    "skillMdUrl": "https://raw.githubusercontent.com/tt-a1i/archify/main/archify/SKILL.md",
-    "trigger": "Sinh sơ đồ kiến trúc/sequence/ERD hoặc trang HTML explainer đối chiếu trực tiếp từ code thật.",
-    "description": "Generates validated code-backed architecture diagrams and standalone interactive HTML explainers.",
-    "tags": [
-      "archify",
-      "diagrams",
-      "architecture",
-      "scripts"
-    ],
-    "scope": "ai-docs",
-    "staticPath": "/skills/archify/SKILL.md",
-    "bytes": 1328,
-    "lines": 22,
-    "sha256": "0eb90a48fc34f7171d8d6da4950e31377c60c1fcaecc67ee9732d9db815c80b4",
-    "referenceStaticPath": "/skills/archify/references/upstream-full.md",
-    "referenceBytes": 26071,
-    "referenceSha256": "f3f2d1f3c8f08a8ec506d340279d1eeff58265fd248c5c7edf8a647b5431ef3f",
-    "scripts": [
-      {
-        "name": "check-render-output.mjs",
-        "staticPath": "/skills/archify/scripts/check-render-output.mjs",
-        "bytes": 90524,
-        "sha256": "0072241c21bdcdfbf39452d17d3bd79595296cad84b2391e41256a3830cddd0d"
-      },
-      {
-        "name": "check-update.mjs",
-        "staticPath": "/skills/archify/scripts/check-update.mjs",
-        "bytes": 61231,
-        "sha256": "15e356135d440bd0afc35526365aadef562c33ece4d1cf02f2f74d5d48f8dbc0"
-      },
-      {
-        "name": "delivery-update-child.mjs",
-        "staticPath": "/skills/archify/scripts/delivery-update-child.mjs",
-        "bytes": 3212,
-        "sha256": "3b20449f9eb44e8f86ac0f2cc5c0d60d9f962bac7d29a17f96ce3e53fb942165"
-      },
-      {
-        "name": "generate-brand-marks.mjs",
-        "staticPath": "/skills/archify/scripts/generate-brand-marks.mjs",
-        "bytes": 5136,
-        "sha256": "0434c31903b831382a91e85a329bcbcb39b32f29c656273a273f896b3b0a42e7"
-      },
-      {
-        "name": "generate-validators.mjs",
-        "staticPath": "/skills/archify/scripts/generate-validators.mjs",
-        "bytes": 4389,
-        "sha256": "d7100787d8647a2b507857d4b670a39ef9e2aa901bb6323e23c00c4f2b2e2b26"
-      },
-      {
-        "name": "render-examples.mjs",
-        "staticPath": "/skills/archify/scripts/render-examples.mjs",
-        "bytes": 2522,
-        "sha256": "9b5db7264c44bfd848bd9fd73dc5efd4830e91a92caceae71723cd36b5a0351d"
-      },
-      {
-        "name": "update-contract.mjs",
-        "staticPath": "/skills/archify/scripts/update-contract.mjs",
-        "bytes": 6812,
-        "sha256": "7ef4ec47653768207c5703dc242df57553467c1a5fe4254046661b1d1af8ba9c"
-      }
-    ]
-  },
-  {
-    "id": "static-addy-context-engineering",
-    "slug": "addy-context-engineering",
-    "name": "Context Eng",
-    "category": "AI SDK, Skill Authoring & Docs",
-    "profile": "core",
-    "triggers": [
-      "context-rot",
-      "agents-md",
-      "handoff"
-    ],
-    "conflictsWith": [],
-    "summary": "Structure AGENTS.md & handoffs against rot",
-    "repoUrl": "https://github.com/addyosmani/agent-skills/tree/main/skills/context-engineering",
-    "skillMdUrl": "https://raw.githubusercontent.com/addyosmani/agent-skills/main/skills/context-engineering/SKILL.md",
-    "trigger": "Thiết kế AGENTS.md, phân tầng context và checkpoint bàn giao phiên để chống suy giảm chất lượng agent.",
-    "description": "Context hierarchy and session handoff patterns for coding agents from Addy Osmani.",
-    "tags": [
-      "addyosmani",
-      "context",
-      "agents-md"
-    ],
-    "scope": "ai-docs",
-    "staticPath": "/skills/addy-context-engineering/SKILL.md",
-    "bytes": 1201,
-    "lines": 19,
-    "sha256": "c718c9870dd168837ae8021d46c4b1217209d495d6a5be1652e78d0619f686f7",
-    "referenceStaticPath": "/skills/addy-context-engineering/references/upstream-full.md",
-    "referenceBytes": 15734,
-    "referenceSha256": "aaa46e0956c9c46a303772134fde44aab75db05a36b851b0b72526fb545650a7"
   }
 ]

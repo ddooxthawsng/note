@@ -32,32 +32,10 @@ import {
 } from './types.ts'
 
 export const STACK_DISPLAY_LABELS: Record<string, string> = {
-  angular: 'Angular',
-  react: 'React / Next.js',
-  ui: 'UI, Tokens & A11y',
-  browser: 'Playwright / E2E',
-  java: 'Java 21 / Spring',
-  nodejs: 'Node.js / TS',
-  'rest-api': 'REST API',
-  auth: 'Auth & RBAC',
-  python: 'Python (uv/ruff)',
-  rust: 'Rust / WASM',
-  oracle: 'Oracle & Liquibase',
-  postgres: 'Postgres / Supabase',
-  cloudflare: 'Cloudflare',
-  vercel: 'Vercel',
-  observability: 'Observability',
-  github: 'GitHub CI & PR',
-  security: 'Security & SAST',
-  testing: 'Property Test',
-  docx: 'DOCX Word',
-  pdf: 'PDF Toolkit',
-  obsidian: 'Obsidian Docs',
-  architecture: 'AST & Diagrams',
-  mcp: 'MCP Server',
-  anthropic: 'Claude SDK',
-  cli: 'CLI Design',
-  skills: 'Skill Evals',
+  security: 'Security Audits (CF + ToB)',
+  java: 'Custom: Java 21 / Spring',
+  oracle: 'Custom: Oracle & Liquibase',
+  docx: 'Custom: DOCX Word',
 }
 
 export interface StackGroupDefinition {
@@ -68,29 +46,14 @@ export interface StackGroupDefinition {
 
 export const STACK_GROUPS: StackGroupDefinition[] = [
   {
-    id: 'frontend-ui',
-    label: 'Frontend & UI',
-    stacks: ['angular', 'react', 'ui', 'browser'],
+    id: 'security-audits',
+    label: 'Bảo mật GitHub (On-Demand)',
+    stacks: ['security'],
   },
   {
-    id: 'backend-lang',
-    label: 'Backend & Ngôn ngữ',
-    stacks: ['java', 'nodejs', 'rest-api', 'auth', 'python', 'rust'],
-  },
-  {
-    id: 'db-cloud',
-    label: 'Database, Cloud & Ops',
-    stacks: ['oracle', 'postgres', 'cloudflare', 'vercel', 'observability', 'github'],
-  },
-  {
-    id: 'sec-test',
-    label: 'Security & Testing',
-    stacks: ['security', 'testing'],
-  },
-  {
-    id: 'docs-ai',
-    label: 'Docs, Office & AI',
-    stacks: ['docx', 'pdf', 'obsidian', 'architecture', 'mcp', 'anthropic', 'cli', 'skills'],
+    id: 'custom-enterprise',
+    label: 'Custom Skills tự điều phối',
+    stacks: ['java', 'oracle', 'docx'],
   },
 ]
 
@@ -120,56 +83,46 @@ export interface StackPresetDefinition {
   stacks: string[] | 'all'
   styleMode?: ExportStyleMode
   zeroConflict?: boolean
+  /** Fork IDs kept active together so the Agent auto-selects 1 at runtime (e.g. fork-plan-exec). */
+  allowConflictForkIds?: string[]
 }
 
 export const EXPORT_STACK_PRESETS: StackPresetDefinition[] = [
   {
-    id: 'angular-java',
-    label: 'Angular + Java',
-    hint: 'Kiến trúc 0 Conflict: Angular Signals + UI + Spring Boot 3 / Java 21 + Oracle/Liquibase + REST + Auth + E2E + DOCX + Obsidian',
-    stacks: ['angular', 'ui', 'java', 'oracle', 'rest-api', 'auth', 'browser', 'docx', 'github', 'obsidian'],
+    id: 'obsidian-superpowers-security',
+    label: 'Obsidian + Superpowers + Security',
+    hint: 'Khuyên dùng: Obsidian index rule/custom skills + Superpowers (Agent tự chọn Subagent/Inline) + Security + Init CLI',
+    stacks: ['security'],
     styleMode: 'none',
     zeroConflict: true,
+    allowConflictForkIds: ['fork-plan-exec'],
   },
   {
-    id: 'cf-fullstack',
-    label: 'React + Cloudflare',
-    hint: 'Kiến trúc 0 Conflict: React + UI + CF Workers/DO + Node/REST + Auth + Browser + Obsidian',
-    stacks: ['react', 'ui', 'cloudflare', 'nodejs', 'rest-api', 'auth', 'browser', 'github', 'obsidian'],
-    styleMode: 'none',
-    zeroConflict: true,
-  },
-  {
-    id: 'web-postgres',
-    label: 'React + Postgres',
-    hint: 'Kiến trúc 0 Conflict: React + UI + Vercel + Node/REST + Postgres/Supabase + Auth + Obsidian',
-    stacks: ['react', 'ui', 'vercel', 'nodejs', 'rest-api', 'postgres', 'auth', 'browser', 'github', 'obsidian'],
-    styleMode: 'none',
-    zeroConflict: true,
-  },
-  {
-    id: 'core-minimal',
-    label: 'Core Minimal',
-    hint: 'Kiến trúc 0 Conflict: Chỉ giữ bộ Core kỷ luật kỹ thuật tinh gọn nhất',
+    id: 'obsidian-superpowers-minimal',
+    label: 'Obsidian + Superpowers',
+    hint: 'Tối giản: Chỉ giữ Karpathy/Caveman + Obsidian + Superpowers (Agent tự chọn Subagent/Inline)',
     stacks: [],
     styleMode: 'none',
     zeroConflict: true,
+    allowConflictForkIds: ['fork-plan-exec'],
   },
   {
-    id: 'max-zero-conflict',
-    label: 'Full 0-Conflict',
-    hint: 'Tập độc lập cực đại (MWIS): Giữ tối đa skill toàn Vault với 0 xung đột',
-    stacks: 'all',
+    id: 'obsidian-enterprise-custom',
+    label: 'Full + Custom Skills',
+    hint: 'Obsidian + Superpowers (Agent tự chọn Subagent/Inline) + Security + toàn bộ Custom Skills (Java, Oracle, DOCX)',
+    stacks: ['security', 'java', 'oracle', 'docx'],
     styleMode: 'none',
     zeroConflict: true,
+    allowConflictForkIds: ['fork-plan-exec'],
   },
   {
     id: 'all',
     label: 'Tất cả (Raw)',
-    hint: 'Toàn bộ vault gốc (giữ cả các cặp đối kháng để route-skill.mjs lọc lúc chạy)',
+    hint: 'Toàn bộ vault gốc (giữ cả executing-plans & subagent-driven-development để Agent chọn lúc chạy)',
     stacks: 'all',
     styleMode: 'all',
     zeroConflict: false,
+    allowConflictForkIds: ['fork-plan-exec'],
   },
 ]
 
@@ -261,59 +214,31 @@ function escapeShDoubleQuoted(input: string): string {
 }
 
 const BRANCH_SCOPE_DESCRIPTIONS: Record<string, { name: string; scope: string }> = {
-  workflow: {
-    name: 'Workflow & Planning',
-    scope: 'Specs, plans, worktrees, subagents, verify.',
+  'core-baseline': {
+    name: 'Core Baseline',
+    scope: 'Always-on Karpathy + Caveman + Markdown rule/wiki indexing.',
   },
-  engineering: {
-    name: 'Engineering & Architecture',
-    scope: 'TDD, debug, surgical code, Python, styles.',
+  superpowers: {
+    name: 'Superpowers Workflow',
+    scope: 'On-demand deep workflow: spec, plan, subagent, TDD, debug.',
   },
-  'architecture-perf': {
-    name: 'Architecture, Perf & Observability',
-    scope: 'Domain types, perf, telemetry, migrations.',
-  },
-  'review-security': {
-    name: 'Code Review & Security',
-    scope: 'Diff/PR review, feedback, Semgrep, Rust.',
-  },
-  frontend: {
-    name: 'Frontend & UI Craft',
-    scope: 'Angular/React perf, Signals, Vercel/CF CWV.',
-  },
-  'ui-design': {
-    name: 'UI Craft & Design Systems',
-    scope: 'Design tokens, palettes, UI taste, motion, a11y.',
-  },
-  'backend-cloud': {
-    name: 'Backend, Cloud & DB',
-    scope: 'REST API, CF Workers/Wrangler, Supabase, auth.',
-  },
-  'testing-tools': {
-    name: 'Testing, Browser & AI Tools',
-    scope: 'Browser CLI, Playwright, PBT, MCP, CLI, AST graph.',
-  },
-  'security-ops': {
-    name: 'Security Audits & GitHub Ops',
-    scope: 'CodeQL, supply-chain, threat model, GH CI.',
-  },
-  'ai-docs': {
-    name: 'AI SDK, Skill Authoring & Docs',
-    scope: 'Obsidian wiki/bases/canvas, PDF, diagrams, Claude SDK.',
+  security: {
+    name: 'Security Audits',
+    scope: 'Cloudflare Audit, Trail of Bits SAST/Diff/CI, Threat Model.',
   },
   custom: {
     name: 'Custom',
-    scope: 'Project-specific custom skills.',
+    scope: 'Project custom skills self-orchestrated via docs/00-Index.md.',
   },
 }
 
+const ALWAYS_ON_SLUGS = ['karpathy-guidelines', 'caveman']
+
 const DEFAULT_CORE_SLUGS = new Set([
   'karpathy-guidelines',
-  'mattpocock-tdd',
-  'systematic-debugging',
+  'caveman',
+  'obsidian-markdown',
   'verification-before-completion',
-  'requesting-code-review',
-  'writing-plans',
 ])
 
 function inferProfileAndStack(skill: SkillItem): { profile: SkillProfile; stack?: string } {
@@ -471,10 +396,13 @@ export function buildRootManifestJson(
     })}`
   })
 
+  const alwaysOn = ALWAYS_ON_SLUGS.filter((slug) => resolved.some((s) => s.safeSlug === slug))
+
   return `{
   "version": 4,
   "generated_at": ${JSON.stringify(generatedAt)},
-  "routing": { "max_branches": 2, "max_active_skills": 3, "style_opt_in": true },
+  "routing": { "max_branches": null, "max_active_skills": null, "mode": "obsidian-superpowers-security" },
+  "always_on": ${JSON.stringify(alwaysOn)},
   "core_skills": ${JSON.stringify(coreSkills)},
   "branches": [
 ${branches.join(',\n')}
@@ -555,8 +483,8 @@ export function buildSkillsIndexMarkdown(
     '',
     '> [!IMPORTANT] Progressive Tree Routing (Root -> Branch -> Skill)',
     '> 1. **Bước A:** Chỉ đọc `.agents/skills/manifest.json` (tầng Root, `≤ 2 KB`).',
-    '> 2. **Bước B:** Chỉ mở **1–2 file** nhánh `.agents/skills/branches/<branch>.json` (`≤ 3 KB`).',
-    '> 3. **Bước C:** Nạp tối đa **2–3 `SKILL.md`**; tuân thủ `conflicts_with`, `optional-style` opt-in, và `stack-specific` đúng repo.',
+    '> 2. **Bước B:** Mở các file nhánh `.agents/skills/branches/<branch>.json` (`≤ 3 KB`) khớp tác vụ.',
+    '> 3. **Bước C:** Tự quyết định số lượng `SKILL.md` cần nạp theo input; nạp đủ skill khớp tác vụ, tuân thủ `conflicts_with`, `optional-style` opt-in, và `stack-specific` đúng repo.',
     '',
     `- **Tổng skill:** ${resolved.length} · **Root Index:** \`${linkPrefix}/manifest.json\``,
     '',
@@ -607,29 +535,42 @@ function renderAgentsMd(projectName: string, totalSkills: number, branchCount: n
 
 ## 1. Progressive Tree Routing (3 Steps — Mandatory)
 1. **Step A (Session Start):** Read ONLY \`AGENTS.md\` + \`.agents/skills/manifest.json\` (Root Index \`≤ 2.5 KB\`, ${branchCount} branches). Or run \`node .agents/skills/_scripts/route-skill.mjs --query "<task>" --json\`. Do **not** bulk-load \`SKILL.md\`.
-2. **Step B (Narrow Branch):** Open only **1–2 files** in \`.agents/skills/branches/<branch>.json\` (\`≤ 3 KB\`) matching the task.
-3. **Step C (Load Execution Skills):** Read at most **2–3 \`.agents/skills/<slug>/SKILL.md\`** files directly matching the task (open \`references/upstream-full.md\` only when deep examples/flags are needed).
+2. **Step B (Narrow Branch):** Open the matching \`.agents/skills/branches/<branch>.json\` files (\`≤ 3 KB\`) relevant to the task.
+3. **Step C (Load Execution Skills):** Decide which and how many \`.agents/skills/<slug>/SKILL.md\` files to load based on the task input — load all directly relevant non-conflicting skills without a hard cap (open \`references/upstream-full.md\` only when deep examples/flags are needed).
 4. **Scripts Execution (\`scripts/\`):** Every skill groups its own \`SKILL.md\`, \`references/\`, and \`scripts/\` together inside \`.agents/skills/<slug>/\`. Run \`scripts/\` directly without reading script source into context unless debugging.
 
-## 2. Conflicts & Profile Activation Rules
-- **Mutual Exclusion (\`conflicts_with\`):** Never load conflicting skills together.
-  - **\`optional-style\` (\`caveman*\`, \`ponytail*\`):** Off by default unless user explicitly asks; never mix \`caveman*\` with \`ponytail*\`.
-  - **Frontend / UI:** Load at most **2 UI/design skills** per task (\`anthropic-frontend-design\` conflicts with \`taste-skill\`; \`vercel-optimize\` conflicts with \`cloudflare-web-perf\`).
-  - **Browser E2E:** Pick 1 (\`vercel-agent-browser\` OR \`anthropic-webapp-testing\`).
-  - **Plan Execution:** Pick 1 (\`subagent-driven-development\` OR \`executing-plans\`).
-- **\`stack-specific\` Gating:** Only load when the repo/task actually uses that stack (\`angular\`, \`react\`, \`ui\`, \`browser\`, \`java\`, \`nodejs\`, \`rest-api\`, \`auth\`, \`python\`, \`rust\`, \`oracle\`, \`postgres\`, \`cloudflare\`, \`vercel\`, \`observability\`, \`github\`, \`security\`, \`testing\`, \`docx\`, \`pdf\`, \`obsidian\`, \`architecture\`, \`mcp\`, \`anthropic\`, \`cli\`, \`skills\`).
+## 2. Obsidian-First Indexing, Superpowers On-Demand & Security Audits
+- **Default Always-On Baseline:** \`karpathy-guidelines\` (think first, minimal surgical diffs, verify) + \`caveman\` (terse chat/status prose saving ~75% tokens; keep standard clear prose when writing \`docs/\`, ADRs, specs, and design questions).
+- **Obsidian Knowledge & Custom Skill Self-Orchestration (\`docs/\`):**
+  - Store and index **all project conventions, stack rules, and custom skills** inside Obsidian (\`docs/00-Index.md\` → \`docs/wiki/conventions.md\` + \`docs/wiki/skills-index.md\`).
+  - For small/direct tasks (\`≤ 2–3\` files), follow \`AGENTS.md\` + \`docs/wiki/conventions.md\` + matching \`custom\` skills directly without heavy workflow ceremony.
+- **Superpowers (On-Demand Deep Workflow):** Load only when needed for ambiguous specs, multi-step plans, parallel subagents, git worktrees, strict TDD, or deep debugging (\`brainstorming\`, \`writing-plans\`, \`subagent-driven-development\` OR \`executing-plans\`, \`using-git-worktrees\`, \`superpowers-tdd\`, \`systematic-debugging\`, \`verification-before-completion\`, \`requesting-code-review\`, \`receiving-code-review\`, \`finishing-a-development-branch\`).
+- **Security Audits (On-Demand \`stack:security\`):** Load for security reviews, SAST, dependency checks, GitHub Actions CI audits, or threat modeling (\`cloudflare-security-audit\`, \`differential-review\`, \`supply-chain-risk-auditor\`, \`static-analysis-semgrep\`, \`agentic-actions-auditor\`, \`openai-security-threat-model\`).
+- **Plan Execution — Agent Auto-Decide (1 of 2, Mutual Exclusion at Runtime):** Both \`subagent-driven-development\` and \`executing-plans\` are bundled on disk; **never load both at the same time**. Assess task independence before executing a plan:
+  - Choose **\`subagent-driven-development\`** when tasks/modules are **independent** (disjoint files, no shared mutable state, benefit from parallel fan-out + 2-stage review).
+  - Choose **\`executing-plans\`** when tasks are **sequential / tightly coupled** (build on prior schemas/interfaces/migrations or fit cleanly in 1 inline session).
+- **Mutual Exclusion (\`conflicts_with\`):** Respect \`conflicts_with\` at runtime so conflicting skills are never loaded simultaneously.
 
 ## 3. On-Disk Context, Split Change Tracking & Done Gate (${totalSkills} Skills)
-- **Always-On:** Keep changes surgical, reuse existing helpers, preserve trust-boundary validation, and verify builds/tests before reporting done. Optional CLIs if installed: \`rtk\`, \`markitdown\`, CodeGraph MCP if \`.codegraph/\` exists (\`docs/INIT.md\`).
-- **Snapshot vs Sharded Change Log (\`docs/\` Obsidian Vault):**
-  - Read \`docs/00-Index.md\` first (Anti Re-Init: never overwrite \`docs/wiki/\` agreements silently; keep \`[[wikilinks]]\` intact).
-  - \`docs/wiki/{architecture,conventions,runbook}.md\` + \`docs/architecture/system-topology.canvas\` store **live current state only** (update in-place when architecture/ops change).
-  - **Same-Commit Change Shard (Blocker):** Whenever a change alters **DB schema/migrations, data/state flows, public API/CLI contracts, external integrations, or auth/env config**, write **1 small immutable file** \`docs/changes/YYYY-MM-DD-<module>-<slug>.md\` (see \`docs/changes/README.md\`, auto-indexed by \`docs/Change-Log.base\`). *Exempt (0 noise):* internal refactors, local bugfixes with unchanged contracts, renames, minor UI tweaks, or perf-only indexes/tests.
-- **Split Plans & Session Checkpoints (\`docs/plans/\` only — overrides \`writing-plans\` path):**
-  - Never create \`docs/superpowers/\` or \`.agents/plan/\`. Every plan file requires YAML frontmatter (\`status: draft|in-progress|done\`, \`module\`, \`tags\`, \`updated\`) for \`docs/Task-Board.base\`.
-  - **Single-session task:** \`docs/plans/YYYY-MM-DD-<slug>.md\`.
-  - **Multi-session / multi-module epic:** Split into \`docs/plans/<epic>/00-master.md\` (with \`> [!IMPORTANT] Resume Here\` checkpoint + Decision Gates) and small slice files \`docs/plans/<epic>/01-<slice>.md..NN-<slice>.md\` (load 1 slice per turn/subagent; flush \`[x]\`, test evidence, and \`status\` to disk after each slice so context is never lost across sessions).
-- **Done Gate:** Before claiming completion, verify fresh test/build output **and** confirm triggered \`docs/wiki/*\`, \`docs/changes/*.md\`, and active \`docs/plans/*\` status are synced on disk (or state \`Wiki sync: no contract/flow impact\`).
+- **Always-On:** Keep changes surgical, reuse existing helpers, preserve trust-boundary validation, and verify builds/tests before reporting done.
+- **Local CLI & CodeGraph Routing (check \`.agents/local-tools.json\` or \`.codegraph/\`, fallback gracefully if absent):**
+  - **CodeGraph:** When \`.codegraph/\` exists or \`codegraph\` MCP/CLI is available, use it **before** refactoring, changing function/API signatures, or editing large flows to inspect call-graph, callers, and blast radius instead of blind \`grep\`. Re-run \`codegraph init\` after major structural changes if the graph is stale.
+  - **RTK:** When \`rtk\` is installed, wrap noisy shell commands (\`rtk git status\`, \`rtk git diff\`, \`rtk <test-cmd>\`) to compress verbose logs and save context tokens.
+  - **MarkItDown:** When \`markitdown\` is installed, use \`markitdown <file>\` to read \`.docx\`, \`.pdf\`, \`.xlsx\`, or \`.pptx\` (e.g. specs in \`docs/srs/\`) instead of reading binary files directly.
+- **Project Rules & Index Routing (\`docs/00-Index.md\` is the live Rule Router):**
+  - **Read on startup:** Read \`docs/00-Index.md\` first (Anti Re-Init: never overwrite \`docs/wiki/\` agreements silently; keep \`[[wikilinks]]\` intact) and open \`docs/wiki/conventions.md\` plus any linked \`[[rules-<topic>]]\` doc matching the current module/task.
+  - **When adding a new project rule:**
+    - *Short / global rule:* Append cleanly into \`docs/wiki/conventions.md\` under the matching section.
+    - *Dedicated domain / stack rule file:* Save as \`docs/wiki/rules-<topic>.md\` (YAML frontmatter \`status: active\`, \`tags: [rules, <topic>]\`, \`updated\`) **and register a \`[[rules-<topic>]]\` entry with a 1-line "When to apply" trigger in \`docs/00-Index.md\` (Section 3: Wiki & Rules Map)** so every future session routes to it automatically.
+  - \`docs/wiki/{architecture,conventions,runbook}.md\` store **live current state only** (update on milestone/architecture changes or repeated gotchas).
+  - **SRS / Business Rules (\`docs/srs/\`, no static index):** When a task involves specs or large flows and \`docs/srs/\` exists, list files and grep \`^#{1,2} \` headings on demand (convert \`.docx\`/\`.pdf\`/\`.xlsx\` once via \`markitdown\`), and always cross-check \`docs/changes/\` for newer overrides.
+  - **Same-Commit Change Shard (Blocker):** Whenever a change alters **DB schema/migrations, data/state flows, public API/CLI contracts, external integrations, or auth/env config**, write **1 small immutable file** \`docs/changes/YYYY-MM-DD-<module>-<slug>.md\` (see \`docs/changes/README.md\`). *Exempt (0 noise):* internal refactors, local bugfixes with unchanged contracts, renames, minor UI tweaks, or perf-only indexes/tests.
+- **Split Plans & Sizing Thresholds (\`docs/plans/\` only — overrides \`writing-plans\` path):**
+  - Never create \`docs/superpowers/\` or \`.agents/plan/\`. Every plan file requires YAML frontmatter (\`status: draft|in-progress|done\`, \`module\`, \`tags\`, \`updated\`).
+  - **Skip plan (≤ 2–3 files, no contract/flow change):** Execute directly without creating a plan file.
+  - **Single-session plan (\`docs/plans/YYYY-MM-DD-<slug>.md\`):** ≥ 4 files or ≥ 2 layers, or contracts/edge-cases to confirm in 1 session.
+  - **Multi-session / multi-module epic:** Split into \`docs/plans/<epic>/00-master.md\` (with \`> [!IMPORTANT] Resume Here\` checkpoint + Decision Gates) and small slice files \`docs/plans/<epic>/01-<slice>.md..NN-<slice>.md\` when touching ≥ 3 modules / ≥ 10 files, DB+API+UI together, multi-session/subagent work, or open Decision Gates (load 1 slice per turn/subagent; flush \`[x]\`, test evidence, and \`status\` to disk after each slice).
+- **Done Gate:** Before claiming completion, verify fresh test/build output and confirm triggered \`docs/wiki/*\`, \`docs/changes/*.md\`, and active \`docs/plans/*\` status are synced on disk (or state \`Wiki sync: no contract/flow impact\`).
 - **Adding Skills:** Scaffold flat into \`.agents/skills/<slug>/\` via \`node .agents/skills/_scripts/scaffold-skill.mjs --slug <slug> --scope <scope> --with-script node\`, keep \`SKILL.md ≤ 12 KB\`, update \`branches/<scope>.json\` (\`≤ 3 KB\`), and run \`./.agents/skills/_scripts/ensure-global-stack.ps1 -ValidateOnly\` (or \`.sh --validate\`).
 `
 }
@@ -650,6 +591,9 @@ updated: ${today}
 
 Tài liệu này dành cho người dùng chạy **1 lần duy nhất** khi khởi tạo môi trường máy mới trước khi giao việc cho Agent.
 Toàn bộ ${totalSkills} skills + \`scripts/\` gốc + bộ công cụ quản lý \`_scripts/\` được gom gọn chung trong **1 thư mục duy nhất \`.agents/skills/\`** chuẩn \`agentskills.io\`, đi kèm **Menu cây 2 tầng (${branchCount} nhánh)**.
+- **Nền mặc định (Always-On):** \`karpathy-guidelines\` + \`caveman\` (code gọn đúng chỗ, chat nén token, giữ văn phong chuẩn cho \`docs/\` & spec).
+- **Obsidian làm trung tâm chỉ mục:** Toàn bộ convention, rule dự án và **Custom Skills** được quản lý & tự điều phối qua \`docs/00-Index.md\`, \`docs/wiki/conventions.md\` và \`docs/wiki/skills-index.md\`.
+- **On-Demand chuyên sâu:** Dùng **Superpowers** cho task lớn/phức tạp và bộ **GitHub Security Audits** (Cloudflare + Trail of Bits + Threat Model) khi audit bảo mật.
 
 ---
 
@@ -689,6 +633,10 @@ Kiểm tra: (1) Root \`manifest.json ≤ 2.5 KB\`, (2) ${branchCount} file \`bra
 \`\`\`bash
 codegraph init
 \`\`\`
+Sau khi chạy \`codegraph init\`, chạy lại Bước 2 (\`-ValidateOnly\` / \`--validate\`) để tự động cập nhật trạng thái \`"indexed": true\` vào \`.agents/local-tools.json\`.
+
+> [!TIP] File local theo từng máy (\`.gitignore\`)
+> Script Bước 1 & Bước 2 tự ghi file \`.agents/local-tools.json\` (~200 bytes) liệt kê các CLI đã cài (\`codegraph\`, \`rtk\`, \`markitdown\`) và trạng thái \`.codegraph/\` để AI đọc là biết ngay. Nên thêm \`.agents/local-tools.json\` vào \`.gitignore\` vì trạng thái cài đặt khác nhau giữa các máy.
 
 ## Bước 4: Kiến trúc gom gọn trong \`.agents/skills/\` đã sẵn sàng
 - \`AGENTS.md\` — Luật định tuyến 3 bước (Bước A -> B -> C) + chuẩn cập nhật vault
@@ -697,103 +645,6 @@ codegraph init
 - \`.agents/skills/<slug>/\` — Folder phẳng chuẩn \`agentskills.io\` gom chung \`SKILL.md\` (\`≤ 12 KB\`), \`references/upstream-full.md\` (nếu có) và \`scripts/*\` gốc (nếu có)
 - \`.agents/skills/_scripts/route-skill.mjs\` — CLI định tuyến skill & liệt kê \`scripts/\`
 - \`.agents/skills/_scripts/scaffold-skill.mjs\` — CLI tạo skill phẳng mới kèm \`scripts/run.*\`
-`
-}
-
-function renderTaskBoardBase(): string {
-  return `filters:
-  and:
-    - 'file.inFolder("docs/plans")'
-    - 'file.ext == "md"'
-    - 'file.name != "README"'
-
-properties:
-  note.status:
-    displayName: "Status"
-  note.module:
-    displayName: "Module"
-  note.wave:
-    displayName: "Wave / Slice"
-  note.tags:
-    displayName: "Tags"
-  note.updated:
-    displayName: "Updated"
-
-views:
-  - type: table
-    name: "Plans Table"
-    sort:
-      - property: note.updated
-        direction: DESC
-    order:
-      - file.name
-      - note.status
-      - note.module
-      - note.wave
-      - note.tags
-      - note.updated
-  - type: kanban
-    name: "Plans Kanban"
-    groupBy:
-      property: note.status
-      direction: ASC
-    groupOrder:
-      - draft
-      - in-progress
-      - done
-    order:
-      - file.name
-      - note.module
-      - note.wave
-      - note.updated
-`
-}
-
-function renderChangeLogBase(): string {
-  return `filters:
-  and:
-    - 'file.inFolder("docs/changes")'
-    - 'file.ext == "md"'
-    - 'file.name != "README"'
-
-properties:
-  note.module:
-    displayName: "Module"
-  note.kind:
-    displayName: "Kind"
-  note.status:
-    displayName: "Status"
-  note.supersedes:
-    displayName: "Supersedes"
-  note.updated:
-    displayName: "Date"
-
-views:
-  - type: table
-    name: "Changes Timeline"
-    sort:
-      - property: note.updated
-        direction: DESC
-    order:
-      - file.name
-      - note.module
-      - note.kind
-      - note.status
-      - note.supersedes
-      - note.updated
-  - type: table
-    name: "By Module"
-    groupBy:
-      property: note.module
-      direction: ASC
-    sort:
-      - property: note.updated
-        direction: DESC
-    order:
-      - file.name
-      - note.kind
-      - note.status
-      - note.updated
 `
 }
 
@@ -806,9 +657,9 @@ updated: ${today}
 
 # Sharded Change Log (\`docs/changes/\`)
 
-Liên kết: [[00-Index]] · [[Change-Log.base|Change-Log]] · [[architecture]]
+Liên kết: [[00-Index]] · [[architecture]]
 
-Thư mục lưu **từng bản ghi thay đổi nhỏ độc lập** (\`1 thay đổi = 1 file .md\`, tự gom lên bảng \`docs/Change-Log.base\`) thay vì dồn chung 1 file \`TRACKLOG.md\` khổng lồ — tránh tràn token và tránh xung đột Git khi chạy nhiều nhánh/subagent.
+Thư mục lưu **từng bản ghi thay đổi nhỏ độc lập** (\`1 thay đổi = 1 file .md\`) thay vì dồn chung 1 file \`TRACKLOG.md\` khổng lồ — tránh tràn token và tránh xung đột Git khi chạy nhiều nhánh/subagent.
 
 ## 1. Khi nào PHẢI tạo file (Same-Commit Blocker)
 - Thêm/bỏ/đổi bảng, cột khóa, migration DB, hoặc dữ liệu lịch sử.
@@ -851,104 +702,21 @@ updated: ${today}
 
 # Split Plans & Session Checkpoints (\`docs/plans/\`)
 
-Liên kết: [[00-Index]] · [[Task-Board.base|Task-Board]]
+Liên kết: [[00-Index]]
 
-Mọi kế hoạch lưu **duy nhất** tại \`docs/plans/\` (không tạo \`docs/superpowers/\` hay \`.agents/plan/\`), tự động hiển thị Kanban trên \`docs/Task-Board.base\`.
+Mọi kế hoạch lưu **duy nhất** tại \`docs/plans/\` (không tạo \`docs/superpowers/\` hay \`.agents/plan/\`).
 
-## 1. Task đơn (1 phiên): \`docs/plans/YYYY-MM-DD-<slug>.md\`
-Dùng YAML frontmatter (\`status: draft | in-progress | done\`, \`module\`, \`tags\`, \`updated\`) + checklist \`- [ ]\`. Khi xong việc đổi \`status: done\`.
-
-## 2. Epic lớn / Đa phân hệ (Tách nhỏ chống mất context xuyên phiên)
-Khi việc trải qua nhiều phiên hoặc nhiều phân hệ, tách thành **1 Master Checkpoint mỏng + các file Lô con**:
-1. **\`docs/plans/<epic>/00-master.md\`:**
-   - Mở đầu bằng callout \`> [!IMPORTANT] Resume Here\` ghi rõ lô nào \`[x]\` đã xong (kèm commit + số test pass), lô nào \`[ ]\` chạy tiếp.
-   - Chứa bảng **Decision Gates** (chốt các điểm mơ hồ BA/BE/FE trước khi code) và thứ tự **Waves** (nhóm nào chạy tuần tự, nhóm nào chạy song song không đụng file).
-2. **\`docs/plans/<epic>/01-<slice>.md\`, \`02-<slice>.md\`...:**
-   - Mỗi phiên / mỗi subagent **chỉ nạp 1 file lô nhỏ** (\`≤ 100\` dòng): \`Phạm vi file\` → \`Checklist Step 1..N\` → \`Bằng chứng test/build\` → \`Ghi chú thực hiện & độ lệch\`.
-   - Xong lô nào phải tick \`[x]\`, ghi bằng chứng test và cập nhật \`00-master.md\` xuống ổ đĩa ngay trước khi qua lô mới.
+## Ngưỡng tự tạo plan (3 mức)
+- **Mức 0 — Không tạo plan (làm thẳng):** Đụng \`≤ 2–3\` file, không đổi DB/API/luồng nghiệp vụ, xong trong 1 lượt.
+- **Mức 1 — Task đơn (1 phiên): \`docs/plans/YYYY-MM-DD-<slug>.md\`:** Đụng \`≥ 4\` file hoặc \`≥ 2\` layer, hoặc có edge-case/contract cần chốt trước khi code. Dùng YAML frontmatter (\`status: draft | in-progress | done\`, \`module\`, \`tags\`, \`updated\`) + checklist \`- [ ]\`. Khi xong việc đổi \`status: done\`.
+- **Mức 2 — Epic lớn / Đa phân hệ (Tách nhỏ chống mất context xuyên phiên):** Khi chạm \`≥ 3\` module hoặc \`≥ 10\` file, đổi đồng thời DB+API+UI, chạy nhiều phiên/subagent, hoặc có Decision Gates:
+  1. **\`docs/plans/<epic>/00-master.md\`:**
+     - Mở đầu bằng callout \`> [!IMPORTANT] Resume Here\` ghi rõ lô nào \`[x]\` đã xong (kèm commit + số test pass), lô nào \`[ ]\` chạy tiếp.
+     - Chứa bảng **Decision Gates** (chốt các điểm mơ hồ BA/BE/FE trước khi code) và thứ tự **Waves** (nhóm nào chạy tuần tự, nhóm nào chạy song song không đụng file).
+  2. **\`docs/plans/<epic>/01-<slice>.md\`, \`02-<slice>.md\`...:**
+     - Mỗi phiên / mỗi subagent **chỉ nạp 1 file lô nhỏ** (\`≤ 100\` dòng): \`Phạm vi file\` → \`Checklist Step 1..N\` → \`Bằng chứng test/build\` → \`Ghi chú thực hiện & độ lệch\`.
+     - Xong lô nào phải tick \`[x]\`, ghi bằng chứng test và cập nhật \`00-master.md\` xuống ổ đĩa ngay trước khi qua lô mới.
 `
-}
-
-function renderSystemTopologyCanvas(projectName: string): string {
-  const canvas = {
-    nodes: [
-      {
-        id: 'a100000000000001',
-        type: 'file',
-        file: 'docs/00-Index.md',
-        x: -360,
-        y: -220,
-        width: 300,
-        height: 120,
-      },
-      {
-        id: 'a100000000000002',
-        type: 'file',
-        file: 'docs/wiki/architecture.md',
-        x: 60,
-        y: -220,
-        width: 300,
-        height: 120,
-      },
-      {
-        id: 'b200000000000001',
-        type: 'text',
-        text: '### Client / Entry\nHTTP, CLI, or UI boundary',
-        x: -440,
-        y: 0,
-        width: 240,
-        height: 120,
-        color: '5',
-      },
-      {
-        id: 'b200000000000002',
-        type: 'text',
-        text: `### ${projectName}\nCore application & domain logic`,
-        x: -120,
-        y: 0,
-        width: 260,
-        height: 120,
-        color: '4',
-      },
-      {
-        id: 'b200000000000003',
-        type: 'text',
-        text: '### Data & External\nDatabase, cache, queues, 3rd-party APIs',
-        x: 220,
-        y: 0,
-        width: 260,
-        height: 120,
-        color: '2',
-      },
-    ],
-    edges: [
-      {
-        id: 'e300000000000001',
-        fromNode: 'a100000000000001',
-        fromSide: 'right',
-        toNode: 'a100000000000002',
-        toSide: 'left',
-        label: 'Wiki Map',
-      },
-      {
-        id: 'e300000000000002',
-        fromNode: 'b200000000000001',
-        fromSide: 'right',
-        toNode: 'b200000000000002',
-        toSide: 'left',
-        label: 'Request',
-      },
-      {
-        id: 'e300000000000003',
-        fromNode: 'b200000000000002',
-        fromSide: 'right',
-        toNode: 'b200000000000003',
-        toSide: 'left',
-        label: 'Read / Write',
-      },
-    ],
-  }
-  return `${JSON.stringify(canvas, null, 2)}\n`
 }
 
 export function generateStackFiles(
@@ -987,38 +755,27 @@ updated: ${today}
 
 ## 1. Anti Re-Init & Tree Routing Rule
 - **Step A:** Read \`AGENTS.md\` + \`.agents/skills/manifest.json\` (Root Index \`≤ 2 KB\`). Do not read \`skills-index.md\` or bulk-load \`SKILL.md\` at startup.
-- **Step B:** Open 1–2 matching \`.agents/skills/branches/<branch>.json\` files.
-- **Step C:** Load max **2–3 \`SKILL.md\`** files matching \`profile\`, \`triggers\`, and \`conflicts_with\`.
+- **Step B:** Open matching \`.agents/skills/branches/<branch>.json\` files.
+- **Step C:** Load the matching \`SKILL.md\` files needed for the task input (AI decides count; respect \`profile\`, \`triggers\`, and \`conflicts_with\`).
 - Never overwrite existing \`docs/wiki/\` agreements silently; keep \`[[wikilinks]]\` intact.
 
 ## 2. Repository Structure
 - \`<src-root>/\` — Source code
 - \`<test-root>/\` — Unit & integration tests
 - \`.agents/skills/\` — Unified flat \`agentskills.io\` Skills Vault (\`manifest.json\` -> \`branches/*.json\` -> \`<slug>/{SKILL.md, references/, scripts/}\` + \`_scripts/\` Vault CLIs)
-- \`docs/wiki/\` — Live current-state Obsidian snapshots (fast startup context)
-- \`docs/changes/\` — Sharded immutable change records (\`YYYY-MM-DD-<module>-<slug>.md\`, indexed by \`docs/Change-Log.base\`)
-- \`docs/plans/\` — Single plans or split multi-session wave slices (\`<epic>/00-master.md\` + \`01-<slice>.md\`, indexed by \`docs/Task-Board.base\`)
-- \`docs/architecture/\` — JSON Canvas topology maps (\`system-topology.canvas\`)
+- \`docs/wiki/\` — Live current-state Markdown snapshots (fast startup context)
+- \`docs/changes/\` — Sharded immutable change records (\`YYYY-MM-DD-<module>-<slug>.md\`)
+- \`docs/plans/\` — Single plans or split multi-session wave slices (\`<epic>/00-master.md\` + \`01-<slice>.md\`)
 
-## 3. Wiki Map
+## 3. Wiki & Project Rules Map
 - [[INIT]] — First-time user setup & tree validator guide (run once)
-- [[skills-index]] — Human-readable Wiki overview of the ${resolved.length} skills across ${branchCount} branches
-- [[Task-Board.base|Task-Board]] — Obsidian Base (Table & Kanban) tracking plans & wave slices in \`docs/plans/\`
-- [[Change-Log.base|Change-Log]] — Obsidian Base indexing sharded schema/API/flow changes in \`docs/changes/\`
-- [[system-topology.canvas|system-topology]] — Obsidian JSON Canvas architecture & data-flow topology
+- [[skills-index]] — Overview of the ${resolved.length} skills across ${branchCount} branches (incl. Custom Skills)
 - [[architecture]] — Current system boundaries, data flow, and external dependencies
-- [[conventions]] — Naming, layering, code style, and boundary guardrails
+- [[conventions]] — Naming, layering, code style, and global project rules
 - [[runbook]] — Build, test, run commands, and known gotchas
 - [[adr-log]] — Architectural decisions and trade-offs
+<!-- Register dedicated domain/module rules below (docs/wiki/rules-<topic>.md) as a wikilink + 1-line "When to apply" trigger -->
 `,
-      },
-      {
-        path: 'docs/Task-Board.base',
-        content: renderTaskBoardBase(),
-      },
-      {
-        path: 'docs/Change-Log.base',
-        content: renderChangeLogBase(),
       },
       {
         path: 'docs/changes/README.md',
@@ -1027,10 +784,6 @@ updated: ${today}
       {
         path: 'docs/plans/README.md',
         content: renderPlansReadme(today),
-      },
-      {
-        path: 'docs/architecture/system-topology.canvas',
-        content: renderSystemTopologyCanvas(projectName),
       },
       {
         path: 'docs/wiki/skills-index.md',
@@ -1046,7 +799,7 @@ updated: ${today}
 
 # Architecture Overview — ${projectName}
 
-Liên kết: [[00-Index]] · [[system-topology.canvas|system-topology]]
+Liên kết: [[00-Index]]
 
 - **System type:** \`<ví dụ: REST API / CLI / Web App / Worker>\`
 - **Core modules:**
@@ -1091,7 +844,8 @@ updated: ${today}
 Liên kết: [[00-Index]] · [[INIT]]
 
 - **First-time setup & validate tree:** \`./.agents/skills/_scripts/ensure-global-stack.ps1\` (see \`docs/INIT.md\`)
-- **Validate 2-tier tree only:** \`./.agents/skills/_scripts/ensure-global-stack.ps1 -ValidateOnly\` / \`bash ./.agents/skills/_scripts/ensure-global-stack.sh --validate\`
+- **Validate 2-tier tree only:** \`./.agents/skills/_scripts/ensure-global-stack.ps1 -ValidateOnly\` / \`bash ./.agents/skills/_scripts/ensure-global-stack.sh --validate\` (also refreshes \`.agents/local-tools.json\`)
+- **Local CLI status (gitignore):** \`.agents/local-tools.json\` — auto-generated snapshot of \`codegraph\` (installed/indexed), \`rtk\`, \`markitdown\`, and \`gh\` for AI routing
 - **Install / Build:** \`<lệnh build>\`
 - **Run tests:** \`<lệnh test>\`
 - **Known gotchas:** \`<ghi nhanh các lỗi môi trường/build đã gặp để các phiên sau không mò lại>\`
@@ -1112,7 +866,7 @@ Liên kết: [[00-Index]] · [[architecture]]
 ## ADR-001: 2-Tier Tree Menu Skills Architecture (Root -> Branch -> Skill)
 - **Status:** Accepted (${today})
 - **Context:** Flat routing manifests grow linearly with skill count, inflating startup context and risking conflicting instructions across domains.
-- **Decision:** Split routing into Tier 1 Root \`manifest.json\` (≤ 2 KB) -> Tier 2 \`branches/<branch>.json\` (≤ 3 KB each) -> Tier 3 \`SKILL.md\` (≤ 12 KB) + verbatim \`references/upstream-full.md\`; enforce 3-step Progressive Tree Routing, max 2–3 skills, mutual exclusion, and \`stack-specific\` gating in \`AGENTS.md\`.
+- **Decision:** Split routing into Tier 1 Root \`manifest.json\` (≤ 2 KB) -> Tier 2 \`branches/<branch>.json\` (≤ 3 KB each) -> Tier 3 \`SKILL.md\` (≤ 12 KB) + verbatim \`references/upstream-full.md\`; enforce 3-step Progressive Tree Routing, input-driven skill selection (no hard cap), mutual exclusion, and \`stack-specific\` gating in \`AGENTS.md\`.
 - **Consequences:** Startup skill discovery stays under ~2 KB regardless of total catalog size.
 `,
       },
@@ -1246,8 +1000,32 @@ function Test-SkillsVault {
     Write-Host "[ok] 2-Tier Skills Tree valid: $($root.branches.Count) branches, $totalSkills skills, 0 orphans."
 }
 
+function Write-LocalToolsManifest {
+    param([string]$RootDir)
+    $agentsDir = (Resolve-Path (Join-Path $RootDir "..")).Path
+    $repoDir = (Resolve-Path (Join-Path $RootDir "..\\..")).Path
+    $outPath = Join-Path $agentsDir "local-tools.json"
+    $hasCodegraph = [bool](Get-Command codegraph -ErrorAction SilentlyContinue)
+    $hasCodegraphIdx = Test-Path (Join-Path $repoDir ".codegraph")
+    $hasRtk = [bool](Get-Command rtk -ErrorAction SilentlyContinue)
+    $hasMarkitdown = [bool](Get-Command markitdown -ErrorAction SilentlyContinue)
+    $hasGh = [bool](Get-Command gh -ErrorAction SilentlyContinue)
+    $payload = [ordered]@{
+        generated_at = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+        always_on    = @("karpathy-guidelines", "caveman")
+        mode         = "obsidian-superpowers-security"
+        codegraph    = [ordered]@{ installed = $hasCodegraph; indexed = $hasCodegraphIdx }
+        rtk          = [ordered]@{ installed = $hasRtk }
+        markitdown   = [ordered]@{ installed = $hasMarkitdown }
+        gh           = [ordered]@{ installed = $hasGh }
+    }
+    $payload | ConvertTo-Json -Depth 4 | Set-Content -Path $outPath -Encoding UTF8
+    Write-Host "[ok] Updated .agents/local-tools.json (codegraph=$hasCodegraph/indexed=$hasCodegraphIdx, rtk=$hasRtk, markitdown=$hasMarkitdown, gh=$hasGh)"
+}
+
 if ($ValidateOnly) {
     Test-SkillsVault -RootDir $skillsDir
+    Write-LocalToolsManifest -RootDir $skillsDir
     exit 0
 }
 
@@ -1270,11 +1048,14 @@ Ensure-CargoRepo -BinName "codegraph" -RepoUrl "https://github.com/colbymchenry/
 
 if (Get-Command markitdown -ErrorAction SilentlyContinue) {
     Write-Host "[ok] markitdown already installed"
+} elseif (Get-Command uv -ErrorAction SilentlyContinue) {
+    Write-Host "[install] Installing markitdown[all] via uv ..."
+    uv tool install "markitdown[all]"
 } elseif (Get-Command pip -ErrorAction SilentlyContinue) {
-    Write-Host "[install] Installing markitdown[all] ..."
+    Write-Host "[install] Installing markitdown[all] via pip ..."
     pip install "markitdown[all]"
 } else {
-    Write-Warning "markitdown not found and pip is not installed. Repo: https://github.com/microsoft/markitdown"
+    Write-Warning "markitdown not found and neither uv nor pip is installed. Repo: https://github.com/microsoft/markitdown"
 }
 
 New-Item -ItemType Directory -Force -Path $skillsDir | Out-Null
@@ -1294,6 +1075,7 @@ foreach ($item in $skills) {
 }
 
 Test-SkillsVault -RootDir $skillsDir
+Write-LocalToolsManifest -RootDir $skillsDir
 `,
       },
       {
@@ -1398,8 +1180,43 @@ PYEOF
   fi
 }
 
+write_local_tools_manifest() {
+  local agents_dir
+  local repo_dir
+  agents_dir="$(cd "$SKILLS_DIR/.." && pwd)"
+  repo_dir="$(cd "$SKILLS_DIR/../.." && pwd)"
+  local out_path="$agents_dir/local-tools.json"
+
+  local has_codegraph="false"
+  local has_codegraph_idx="false"
+  local has_rtk="false"
+  local has_markitdown="false"
+  local has_gh="false"
+  command -v codegraph >/dev/null 2>&1 && has_codegraph="true"
+  [ -d "$repo_dir/.codegraph" ] && has_codegraph_idx="true"
+  command -v rtk >/dev/null 2>&1 && has_rtk="true"
+  command -v markitdown >/dev/null 2>&1 && has_markitdown="true"
+  command -v gh >/dev/null 2>&1 && has_gh="true"
+
+  local ts
+  ts="$(date -u +"%Y-%m-%dT%H:%M:%SZ" 2>/dev/null || echo "unknown")"
+  cat > "$out_path" << JSONEOF
+{
+  "generated_at": "$ts",
+  "always_on": ["karpathy-guidelines", "caveman"],
+  "mode": "obsidian-superpowers-security",
+  "codegraph": { "installed": $has_codegraph, "indexed": $has_codegraph_idx },
+  "rtk": { "installed": $has_rtk },
+  "markitdown": { "installed": $has_markitdown },
+  "gh": { "installed": $has_gh }
+}
+JSONEOF
+  echo "[ok] Updated .agents/local-tools.json (codegraph=$has_codegraph/indexed=$has_codegraph_idx, rtk=$has_rtk, markitdown=$has_markitdown, gh=$has_gh)"
+}
+
 if [ "\${1:-}" = "--validate" ]; then
   validate_skills_vault
+  write_local_tools_manifest
   exit 0
 fi
 
@@ -1423,11 +1240,14 @@ ensure_cargo_repo "codegraph" "https://github.com/colbymchenry/codegraph"
 
 if command -v markitdown >/dev/null 2>&1; then
   echo "[ok] markitdown already installed"
+elif command -v uv >/dev/null 2>&1; then
+  echo "[install] Installing markitdown[all] via uv ..."
+  uv tool install "markitdown[all]"
 elif command -v pip >/dev/null 2>&1; then
-  echo "[install] Installing markitdown[all] ..."
+  echo "[install] Installing markitdown[all] via pip ..."
   pip install "markitdown[all]"
 else
-  echo "[skip] markitdown not found and pip is not installed. Repo: https://github.com/microsoft/markitdown"
+  echo "[skip] markitdown not found and neither uv nor pip is installed. Repo: https://github.com/microsoft/markitdown"
 fi
 
 mkdir -p "$SKILLS_DIR"
@@ -1448,6 +1268,7 @@ for entry in "\${SKILLS[@]}"; do
 done
 
 validate_skills_vault
+write_local_tools_manifest
 `,
       },
       {

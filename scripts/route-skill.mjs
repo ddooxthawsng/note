@@ -23,7 +23,13 @@ const VI_PHRASES = [
   ['ke hoach', ['plan', 'roadmap', 'tasks']],
   ['lo trinh', ['roadmap', 'plan']],
   ['chia nho', ['slices', 'tasks', 'plan']],
-  [' tung buoc', ['plan', 'tasks', 'exec-plan']],
+  [' tung buoc', ['plan', 'tasks', 'exec-plan', 'inline']],
+  ['tuan tu', ['exec-plan', 'inline', 'milestones']],
+  ['phu thuoc', ['exec-plan', 'inline']],
+  ['1 phien', ['exec-plan', 'inline']],
+  ['doc lap', ['subagents', 'parallel', 'multi-task']],
+  ['song song', ['subagents', 'parallel', 'multi-task']],
+  ['tach biet', ['subagents', 'parallel']],
   ['thiet ke', ['design', 'spec']],
   ['kien truc', ['architecture', 'modules', 'diagram']],
   ['so do', ['diagram', 'canvas', 'archify']],
@@ -57,96 +63,53 @@ const VI_PHRASES = [
 ]
 
 const EN_PHRASES = [
-  ['zero downtime', ['migration', 'strangler', 'deprecation']],
-  ['root cause', ['root-cause', 'debug', 'repro']],
-  ['blast radius', ['blast-radius', 'callers', 'breaking']],
-  ['design token', ['design-tokens', 'design-system', 'palettes']],
-  ['css variable', ['design-tokens', 'design-system']],
-  ['pull request', ['pr', 'diff', 'code-review']],
-  ['github action', ['gh-actions', 'ci-fail', 'pr-checks']],
-  ['row level security', ['rls', 'postgres']],
-  ['core web vital', ['cwv', 'lighthouse']],
-  ['durable object', ['durable-objects', 'ws-do']],
-  ['re render', ['react', 'bundle', 'bottleneck']],
-  ['n plus 1', ['n-plus-1', 'sql-index']],
-  ['property based', ['pbt', 'hypothesis', 'fast-check']],
+  ['root cause', ['root-cause', 'debug']],
+  ['blast radius', ['diff-audit', 'security-pr']],
+  ['review comment', ['pr-feedback', 'review-reply']],
+  ['review feedback', ['pr-feedback', 'review-reply']],
+  ['pull request', ['diff', 'code-review']],
+  ['github action', ['gh-actions', 'ci-security']],
+  ['ci workflow', ['gh-actions', 'ci-security']],
+  ['prompt injection', ['prompt-injection', 'ci-security', 'gh-actions']],
   ['supply chain', ['supply-chain', 'deps', 'lockfile']],
   ['threat model', ['threat-model', 'stride', 'attack-path']],
+  ['security audit', ['security-audit', 'trust-boundary', 'vuln-review']],
+  ['security diff', ['security-pr', 'diff-audit', 'regression']],
+  ['security pr', ['security-pr', 'diff-audit', 'regression']],
   ['code review', ['code-review', 'diff', 'pre-merge']],
-  ['over engineering', ['bloat', 'yagni', 'simplify']],
-  ['over engineered', ['bloat', 'yagni', 'simplify']],
+  ['independent tasks', ['subagents', 'parallel', 'multi-task']],
+  ['disjoint files', ['subagents', 'parallel', 'multi-task']],
+  ['sequential tasks', ['exec-plan', 'inline', 'milestones']],
+  ['tightly coupled', ['exec-plan', 'inline']],
   ['spring boot', ['spring-boot', 'java21', 'jakarta-valid']],
   ['virtual thread', ['java21', 'spring-boot']],
   ['transactional outbox', ['outbox', 'spring-boot']],
   ['word template', ['word-template', 'docx', 'doc-tags']],
-  ['api contract', ['rest-api', 'endpoint']],
   ['wiki map', ['wiki', 'obsidian-md', 'wikilinks']],
   ['knowledge base', ['wiki', 'obsidian-md', 'wikilinks']],
-  ['task board', ['bases', 'kanban', 'base-yaml']],
 ]
 
 const QUERY_SYNONYMS = {
-  github: ['gh', 'pr', 'ci-fail', 'gh-actions'],
-  actions: ['ci-fail', 'gh-actions'],
-  ci: ['ci-fail', 'gh-actions', 'pr-checks'],
-  workflow: ['plan', 'spec', 'gh-actions'],
-  audit: ['security-audit', 'code-review', 'sast'],
-  vulnerability: ['security-pr', 'sast', 'codeql', 'semgrep'],
-  vulnerabilities: ['security-pr', 'sast', 'codeql', 'semgrep'],
-  pr: ['code-review', 'gh-pr', 'diff'],
-  ui: ['new-ui', 'ui-ux', 'design-system', 'a11y'],
-  ux: ['ui-ux', 'ux-audit', 'a11y'],
-  css: ['design-tokens', 'new-ui', 'layout'],
-  keyboard: ['keyboard-nav', 'a11y', 'wcag'],
-  accessibility: ['a11y', 'wcag', 'aria'],
-  screenreader: ['aria', 'a11y'],
-  nextjs: ['react', 'bundle', 'vercel'],
-  rerender: ['react', 'bundle'],
-  database: ['postgres', 'sql-index', 'supabase'],
-  postgresql: ['postgres', 'sql-index', 'rls'],
-  psql: ['postgres', 'sql-index'],
-  sql: ['postgres', 'sql-index'],
-  sqlite: ['d1-r2', 'workers'],
-  d1: ['workers', 'd1-r2', 'd1-migrate'],
-  r2: ['workers', 'd1-r2'],
-  login: ['auth', 'jwt', 'oauth'],
-  signup: ['auth', 'oauth'],
-  session: ['auth', 'jwt'],
-  jwt: ['auth', 'jwt', 'rbac'],
-  endpoint: ['rest-api', 'service-layer'],
-  api: ['rest-api', 'service-layer'],
-  base: ['bases', 'base-yaml', 'kanban'],
-  kanban: ['bases', 'base-yaml'],
-  canvas: ['canvas', 'diagram', 'topology'],
-  obsidian: ['obsidian-md', 'wiki', 'bases', 'canvas', 'wikilinks'],
-  markdown: ['obsidian-md', 'wikilinks', 'html-to-md'],
+  github: ['gh-actions', 'ci-security'],
+  actions: ['gh-actions', 'ci-security'],
+  ci: ['gh-actions', 'ci-security'],
+  audit: ['security-audit', 'diff-audit', 'sast-rules'],
+  vulnerability: ['vuln-review', 'security-pr', 'sast-rules', 'semgrep'],
+  vulnerabilities: ['vuln-review', 'security-pr', 'sast-rules', 'semgrep'],
+  sast: ['semgrep', 'sast-rules', 'taint'],
+  pentest: ['security-audit', 'trust-boundary', 'vuln-review'],
+  obsidian: ['obsidian-md', 'wiki', 'wikilinks'],
+  markdown: ['obsidian-md', 'wikilinks'],
   wiki: ['wiki', 'obsidian-md', 'wikilinks'],
   wikilink: ['wikilinks', 'obsidian-md', 'wiki'],
   wikilinks: ['wikilinks', 'obsidian-md', 'wiki'],
   callout: ['callouts', 'obsidian-md'],
-  frontmatter: ['obsidian-md', 'wikilinks', 'base-yaml'],
+  frontmatter: ['obsidian-md', 'wikilinks'],
   docs: ['obsidian-md', 'wiki', 'wikilinks'],
-  evals: ['skill-eval', 'llm-evals', 'graders'],
-  eval: ['skill-eval', 'llm-evals', 'graders'],
-  claude: ['claude-api', 'anthropic-sdk'],
-  telemetry: ['logging', 'tracing', 'metrics'],
-  otel: ['tracing', 'metrics', 'logging'],
-  diagram: ['archify', 'canvas', 'mermaid'],
-  ast: ['graphify', 'ast-graph', 'code-map'],
-  flaky: ['flaky', 'test-audit', 'root-cause', 'repro'],
-  vitest: ['tdd', 'unit-test', 'test-audit'],
-  jest: ['tdd', 'unit-test', 'test-audit'],
-  pytest: ['python', 'tdd', 'pbt'],
-  playwright: ['playwright', 'e2e', 'webapp-test'],
-  downtime: ['migration', 'strangler'],
-  rename: ['migration', 'deprecation'],
-  bloat: ['bloat', 'yagni', 'simplify'],
-  abstraction: ['bloat', 'yagni', 'simplify'],
-  angular: ['angular', 'signals', 'ng-standalone', 'rxjs'],
-  primeng: ['angular', 'signals', 'ui-ux'],
-  rxjs: ['rxjs', 'angular', 'signals'],
-  onpush: ['angular', 'signals', 'ng-standalone'],
-  standalone: ['ng-standalone', 'angular'],
+  flaky: ['root-cause', 'debug'],
+  vitest: ['tdd', 'unit-test'],
+  jest: ['tdd', 'unit-test'],
+  pytest: ['tdd', 'unit-test'],
   java: ['spring-boot', 'java21', 'jpa'],
   spring: ['spring-boot', 'java21', 'jakarta-valid'],
   lombok: ['spring-boot', 'java21'],
@@ -163,18 +126,22 @@ const QUERY_SYNONYMS = {
 
 const MIN_MATCH_SCORE = 3.5
 
+const DEFAULT_ALWAYS_ON = ['karpathy-guidelines', 'caveman']
+
 function printHelp() {
   console.log(`Usage: node .agents/skills/_scripts/route-skill.mjs [options]
 
 Deterministic 2-Tier Tree Router for flat .agents/skills/ (or public/skills/).
+Architecture: Obsidian (rules & custom skill index) + Superpowers (on-demand) + Security Audits + Init CLI tools.
+Default always-on baseline: karpathy-guidelines + caveman.
 
 Options:
   --query <text>         Task prompt/description to match (EN or VI)
-  --stack <csv>          Comma-separated active repo stacks (e.g. react,cloudflare,auth)
-  --style <name>         Explicit opt-in for optional-style skills (caveman|ponytail)
+  --stack <csv>          Comma-separated active repo stacks (e.g. security,java,oracle,docx)
+  --style <name>         Optional style override (off to disable caveman from always_on)
   --root <dir>           Skills root directory (auto-detects parent vault, .agents/skills, public/skills)
   --max-branches <n>     Max branches reported/inspected when explicitly capped
-  --max-skills <n>       Max non-conflicting skills to return (default: 3)
+  --max-skills <n>       Optional cap on non-conflicting skills to return (default: unlimited)
   --list-scripts         List all skills that ship executable scripts/
   --json                 Output machine-readable JSON
   -h, --help             Show this help message
@@ -303,11 +270,12 @@ function listScriptsInDir(vaultRoot, scriptsDirRel) {
 function parseArgs(argv) {
   const args = {
     query: '',
+    track: 'auto',
     stack: '',
     style: '',
     root: '',
     maxBranches: 0,
-    maxSkills: 3,
+    maxSkills: 0,
     listScripts: false,
     json: false,
     help: false,
@@ -318,11 +286,12 @@ function parseArgs(argv) {
     else if (flag === '--json') args.json = true
     else if (flag === '--list-scripts') args.listScripts = true
     else if (flag === '--query') args.query = argv[++i] ?? ''
+    else if (flag === '--track') args.track = argv[++i] ?? 'auto'
     else if (flag === '--stack') args.stack = argv[++i] ?? ''
     else if (flag === '--style') args.style = argv[++i] ?? ''
     else if (flag === '--root') args.root = argv[++i] ?? ''
     else if (flag === '--max-branches') args.maxBranches = Math.max(1, Number(argv[++i] ?? 2) || 2)
-    else if (flag === '--max-skills') args.maxSkills = Math.max(1, Number(argv[++i] ?? 3) || 3)
+    else if (flag === '--max-skills') args.maxSkills = Math.max(1, Number(argv[++i] ?? 0) || 0)
     else throw new Error(`Unknown option: ${flag}`)
   }
   return args
@@ -388,7 +357,21 @@ function main() {
       .filter(Boolean),
   )
   const styleOptIn = args.style.trim().toLowerCase()
-  const maxSkills = Math.min(args.maxSkills, manifest.routing?.max_active_skills ?? 3)
+  const manifestAlwaysOn = Array.isArray(manifest.always_on)
+    ? manifest.always_on
+    : DEFAULT_ALWAYS_ON
+  const alwaysOnIds =
+    styleOptIn === 'off'
+      ? manifestAlwaysOn.filter((id) => id !== 'caveman')
+      : manifestAlwaysOn
+  const alwaysOnIdSet = new Set(alwaysOnIds)
+  const manifestMaxSkills =
+    typeof manifest.routing?.max_active_skills === 'number' &&
+    manifest.routing.max_active_skills > 0
+      ? manifest.routing.max_active_skills
+      : Infinity
+  const maxSkills =
+    args.maxSkills > 0 ? Math.min(args.maxSkills, manifestMaxSkills) : manifestMaxSkills
 
   // Local CLI scans all local branch JSON files (<1.5ms, 0 LLM tokens) to eliminate Tier-1 blind spots
   const loadedBranches = []
@@ -403,8 +386,9 @@ function main() {
 
   for (const { meta: bMeta, skills } of loadedBranches) {
     for (const skill of skills) {
+      if (alwaysOnIdSet.has(skill.id)) continue
       if (skill.profile === 'optional-style') {
-        if (!styleOptIn) continue
+        if (!styleOptIn || styleOptIn === 'off') continue
         const styleMatches =
           skill.id.includes(styleOptIn) ||
           (skill.triggers ?? []).some((tr) => tr.toLowerCase().includes(styleOptIn))
@@ -474,7 +458,7 @@ function main() {
         continue
       }
 
-      if (styleOptIn && skill.profile === 'optional-style') {
+      if (styleOptIn && styleOptIn !== 'off' && skill.profile === 'optional-style') {
         matchScore += 12
       }
 
@@ -482,7 +466,9 @@ function main() {
         continue
       }
 
-      const finalScore = Number((matchScore + (skill.profile === 'core' ? 0.5 : 0)).toFixed(2))
+      const finalScore = Number(
+        (matchScore + (skill.profile === 'core' ? 0.5 : 0)).toFixed(2),
+      )
       candidates.push({
         branch: bMeta.id,
         score: finalScore,
@@ -547,9 +533,27 @@ function main() {
 
   const selectedBranches = [...new Set(chosen.map((c) => c.branch))]
 
+  const skillIndexById = new Map()
+  for (const { meta: bMeta, skills } of loadedBranches) {
+    for (const s of skills) {
+      skillIndexById.set(s.id, { branch: bMeta.id, skill: s })
+    }
+  }
+  const alwaysOnSkills = alwaysOnIds
+    .map((id) => skillIndexById.get(id))
+    .filter(Boolean)
+    .map(({ branch, skill }) => ({
+      branch,
+      id: skill.id,
+      name: skill.name,
+      path: skill.path,
+      summary: skill.summary,
+    }))
+
   const output = {
     root: vaultRoot,
     query: args.query,
+    always_on: alwaysOnSkills,
     selected_branches: selectedBranches,
     selected_skills: chosen.map(({ branch, score, skill }) => ({
       branch,
@@ -574,9 +578,13 @@ function main() {
   if (args.json) {
     console.log(JSON.stringify(output, null, 2))
   } else if (output.selected_skills.length === 0) {
-    console.log('No matching skills above threshold (use baseline AGENTS.md rules).')
+    console.log(
+      `Always-on: ${alwaysOnSkills.map((s) => s.id).join(', ')}\nNo extra matching skills above threshold (use AGENTS.md + docs/wiki/conventions.md).`,
+    )
   } else {
-    console.log(`Branches (${output.selected_branches.join(', ')}):`)
+    console.log(
+      `Always-on: ${alwaysOnSkills.map((s) => s.id).join(', ')} | Branches (${output.selected_branches.join(', ')}):`,
+    )
     for (const s of output.selected_skills) {
       const sc = s.scripts?.length ? ` | scripts: ${s.scripts_dir}/ (${s.scripts.join(', ')})` : ''
       console.log(`- [${s.branch}] ${s.id} (${s.path})${sc} — ${s.summary}`)

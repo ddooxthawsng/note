@@ -1,14 +1,7 @@
 export const SKILL_CATEGORIES = [
-  'Workflow & Planning',
-  'Engineering & Architecture',
-  'Architecture, Perf & Observability',
-  'Code Review & Security',
-  'Frontend & UI Craft',
-  'UI Craft & Design Systems',
-  'Backend, Cloud & DB',
-  'Testing, Browser & AI Tools',
-  'Security Audits & GitHub Ops',
-  'AI SDK, Skill Authoring & Docs',
+  'Core Baseline',
+  'Superpowers Workflow',
+  'Security Audits',
   'Custom',
 ] as const
 
@@ -19,16 +12,9 @@ export const SKILL_PROFILES = ['core', 'stack-specific', 'optional-style'] as co
 export type SkillProfile = (typeof SKILL_PROFILES)[number]
 
 export const CATEGORY_TO_SCOPE: Record<SkillCategory, string> = {
-  'Workflow & Planning': 'workflow',
-  'Engineering & Architecture': 'engineering',
-  'Architecture, Perf & Observability': 'architecture-perf',
-  'Code Review & Security': 'review-security',
-  'Frontend & UI Craft': 'frontend',
-  'UI Craft & Design Systems': 'ui-design',
-  'Backend, Cloud & DB': 'backend-cloud',
-  'Testing, Browser & AI Tools': 'testing-tools',
-  'Security Audits & GitHub Ops': 'security-ops',
-  'AI SDK, Skill Authoring & Docs': 'ai-docs',
+  'Core Baseline': 'core-baseline',
+  'Superpowers Workflow': 'superpowers',
+  'Security Audits': 'security',
   Custom: 'custom',
 }
 
@@ -76,7 +62,7 @@ export interface SkillItem {
   updatedAt?: number | null
 }
 
-export type ExportStyleMode = 'none' | 'caveman' | 'ponytail' | 'all'
+export type ExportStyleMode = 'none' | 'caveman' | 'all'
 
 export interface ExportProfileFilter {
   includeCore: boolean

@@ -1,0 +1,19 @@
+{
+  "version": 4,
+  "branch": "superpowers",
+  "name": "Superpowers Workflow",
+  "scope": "On-demand deep workflow: spec, plan, subagent, TDD, debug.",
+  "skills": [
+    {"id":"brainstorming","name":"Brainstorming","path":"brainstorming/SKILL.md","profile":"core","reference":"brainstorming/references/upstream-full.md","scripts_dir":"brainstorming/scripts","triggers":["ideation","spec","design-doc"],"conflicts_with":[],"summary":"Clarify spec & design before coding"},
+    {"id":"writing-plans","name":"Writing Plans","path":"writing-plans/SKILL.md","profile":"core","triggers":["plan","tasks","roadmap"],"conflicts_with":[],"summary":"Break design into verifiable tasks"},
+    {"id":"subagent-driven-development","name":"Subagent Dev","path":"subagent-driven-development/SKILL.md","profile":"core","reference":"subagent-driven-development/references/upstream-full.md","scripts_dir":"subagent-driven-development/scripts","triggers":["subagents","parallel","multi-task"],"conflicts_with":["executing-plans"],"summary":"Parallel task subagents with review gates"},
+    {"id":"executing-plans","name":"Execute Plans","path":"executing-plans/SKILL.md","profile":"core","reference":"executing-plans/references/upstream-full.md","scripts_dir":"executing-plans/scripts","triggers":["exec-plan","inline","milestones"],"conflicts_with":["subagent-driven-development"],"summary":"Run plan tasks inline with verify gate"},
+    {"id":"using-git-worktrees","name":"Git Worktrees","path":"using-git-worktrees/SKILL.md","profile":"core","triggers":["worktree","git-worktree"],"conflicts_with":[],"summary":"Isolate work in git worktrees"},
+    {"id":"finishing-a-development-branch","name":"Finish Branch","path":"finishing-a-development-branch/SKILL.md","profile":"core","triggers":["merge","pr-ready","finish-branch"],"conflicts_with":[],"summary":"Guide merge/PR/cleanup after task done"},
+    {"id":"superpowers-tdd","name":"Strict TDD","path":"superpowers-tdd/SKILL.md","profile":"core","triggers":["tdd","unit-test","red-green"],"conflicts_with":[],"summary":"Strict failing-test-first TDD"},
+    {"id":"systematic-debugging","name":"Sys Debugging","path":"systematic-debugging/SKILL.md","profile":"core","triggers":["bug","debug","root-cause"],"conflicts_with":[],"summary":"4-phase root-cause debugging"},
+    {"id":"verification-before-completion","name":"Verify Done","path":"verification-before-completion/SKILL.md","profile":"core","triggers":["verify","build-check","done-gate"],"conflicts_with":[],"summary":"Run build & tests before done"},
+    {"id":"requesting-code-review","name":"Code Review","path":"requesting-code-review/SKILL.md","profile":"core","triggers":["code-review","diff","pre-merge"],"conflicts_with":[],"summary":"Review diff vs spec & trust boundaries"},
+    {"id":"receiving-code-review","name":"Handle Review","path":"receiving-code-review/SKILL.md","profile":"core","triggers":["pr-feedback","review-fix","review-reply"],"conflicts_with":[],"summary":"Verify PR comments before patching"}
+  ]
+}

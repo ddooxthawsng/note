@@ -1,7 +1,7 @@
 ---
 status: active
 tags: [runbook, ops, cloudflare, rust]
-updated: 2026-12-07
+updated: 2026-12-14
 ---
 
 # Runbook, Reusable Scripts & Gotchas
@@ -35,11 +35,13 @@ updated: 2026-12-07
 - Legacy Firebase Hosting (`https://thangdo-note.web.app/` và `https://random-note-6c0e3.web.app/`, đều thuộc project `random-note-6c0e3`) chỉ giữ 1 trang HTML tĩnh thông báo ngừng hoạt động, tự hủy Service Worker cũ và dẫn link sang `https://thangdo-note.pages.dev/`.
 - Để tắt hoàn toàn Firebase Hosting nếu cần: `npx.cmd firebase-tools hosting:disable --project random-note-6c0e3`
 
-## Reusable Scripts (`scripts/`)
-- **Sync static coding skills vault (flat `agentskills.io` `<slug>/` + 2-tier tree: Root `manifest.json <= 2.5KB` + 10 `branches/*.json <= 3KB` + 90 skills + 22 upstream `scripts/` + `_scripts/` -> `public/skills/`):** `node scripts/sync-static-skills.mjs`
+## Reusable Scripts (`scripts/` & `public/skills/_scripts/`)
+- **Sync static coding skills vault (flat `agentskills.io` `<slug>/` + 2-tier tree: Root `manifest.json <= 2.5KB` + 3 `branches/*.json <= 3KB` + 20 static skills + 5 bundled `scripts/` -> `public/skills/`):** `node scripts/sync-static-skills.mjs`
 - **Route skills or list bundled scripts:** `node public/skills/_scripts/route-skill.mjs --query "<task>" --json` | `node public/skills/_scripts/route-skill.mjs --list-scripts`
-- **Scaffold a new flat skill + non-interactive script:** `node public/skills/_scripts/scaffold-skill.mjs --slug <kebab> --scope <scope> --with-script node`
-- **Verify static skills vault & Wiki router:** `node --test scripts/skills-vault.test.mjs`
+- **Scaffold a new flat custom skill + non-interactive script:** `node public/skills/_scripts/scaffold-skill.mjs --slug <kebab> --scope custom --with-script node`
+- **Verify static skills vault & Wiki router (10 tests):** `node --test scripts/skills-vault.test.mjs`
+- **First-time machine init & validate (in exported repos):** `./.agents/skills/_scripts/ensure-global-stack.ps1` (`-ValidateOnly` to validate & refresh `.agents/local-tools.json` for `rtk`, `codegraph`, `markitdown`, `gh`) or `bash ./.agents/skills/_scripts/ensure-global-stack.sh --validate`
+- **Security scripts (on-demand):** Run Semgrep via `static-analysis-semgrep/scripts/run-scans.sh` (always `--metrics=off`, require explicit user approval first); audit dependencies via `supply-chain-risk-auditor/scripts/collect.py` & `render.py`.
 - **Build & pack Jira/Workhub extensions (Chrome/Edge + Firefox MV3):** `node scripts/build-jira-extensions.mjs` (builds `extensions/jira-bulk-updater`, packs 4 `.zip` files into `public/extensions/`, updates `src/tools/jira/extensionsMeta.generated.ts`)
 - **Verify Jira extension archives:** `node scripts/jira-extensions.test.mjs` (verifies POSIX ZIP paths, Chrome/Edge + Firefox MV3 manifests, and guarded `sidePanel` / `showDirectoryPicker` usage)
 
@@ -56,3 +58,7 @@ updated: 2026-12-07
 - **D1 Nullable Columns in `worker 0.9.0`:** Always map nullable SQLite columns to `Option<T>` (`Option<String>`, `Option<i64>`, `Option<f64>`) with `#[serde(default)]` to avoid D1 row deserialization errors.
 - **D1 Statement Size Limit:** D1 remote SQL files cap individual raw SQL statements around 100 KB; `scripts/export-firestore-to-d1.mjs` chunks large `content` / `history_json` fields into `35 KB` `UPDATE ... || ...` statements.
 - **Secrets safety:** Never commit `scripts/firestore-backup.json`, `cloudflare/migrations/0003_*.sql`, or `cloudflare/.dev.vars`.
+- **Skills Vault validator failures:**
+  - *Branch JSON `> 3072B`:* Shorten `summary` (`<= 60` chars) or trim redundant `triggers` in `scripts/sync-static-skills.mjs` and re-sync.
+  - *Duplicate trigger / non-reciprocal `conflictsWith`:* Keep every trigger globally unique across all branches and declare conflicts on both slugs.
+  - *Broken `[[wikilink]]` in `docs/00-Index.md`:* Ensure target files exist under `docs/`; do not put placeholder `[[...]]` examples inside HTML comments.

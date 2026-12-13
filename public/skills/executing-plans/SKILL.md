@@ -22,4 +22,9 @@ Use when executing a multi-step plan directly in the current session (instead of
 4. **Completion Contract:** Never mark done without fresh passing check output; run `scripts/task-done`.
 5. **Final Review:** Run full build/test suite and review git diff against the whole plan before handoff.
 
-> **Deep Reference:** For full workflow details, blocker rules, and anti-rationalization table, read [references/upstream-full.md](references/upstream-full.md).
+## Selective Deep Reference (`references/upstream-full.md` — ~20 KB, DO NOT bulk-read)
+Open only the section you need (grep `^## ` or read a narrow line range):
+- **Task claim/complete script usage:** `task-start` / `task-done` sections
+- **Blocker & deviation handling:** `Blocker` / `When to Stop` sections
+- **Anti-rationalization checks:** `Red Flags` / `Rationalization` tables
+> Reference file: [references/upstream-full.md](references/upstream-full.md)
