@@ -1,0 +1,17 @@
+{
+  "version": 4,
+  "branch": "ai-docs",
+  "name": "AI SDK, Skill Authoring & Docs",
+  "scope": "Obsidian wiki/bases/canvas, PDF, diagrams, Claude SDK.",
+  "skills": [
+    {"id":"obsidian-markdown","name":"Obsidian MD","path":"obsidian-markdown/SKILL.md","profile":"stack-specific","stack":"obsidian","triggers":["obsidian-md","wiki","wikilinks","callouts"],"conflicts_with":[],"summary":"Obsidian MD, wiki map, wikilinks & callouts"},
+    {"id":"json-canvas","name":"JSON Canvas","path":"json-canvas/SKILL.md","profile":"stack-specific","stack":"obsidian","triggers":["canvas","diagram","topology"],"conflicts_with":[],"summary":"Author .canvas topology diagrams"},
+    {"id":"obsidian-bases","name":"Obsidian Bases","path":"obsidian-bases/SKILL.md","profile":"stack-specific","stack":"obsidian","reference":"obsidian-bases/references/upstream-full.md","triggers":["bases","kanban","base-yaml"],"conflicts_with":[],"summary":"Author .base views & filters"},
+    {"id":"defuddle","name":"Defuddle","path":"defuddle/SKILL.md","profile":"stack-specific","stack":"obsidian","triggers":["defuddle","html-to-md","scrape"],"conflicts_with":[],"summary":"Clean Markdown from HTML via CLI"},
+    {"id":"anthropic-skill-creator","name":"Skill Creator","path":"anthropic-skill-creator/SKILL.md","profile":"stack-specific","stack":"skills","reference":"anthropic-skill-creator/references/upstream-full.md","scripts_dir":"anthropic-skill-creator/scripts","triggers":["skill-eval","create-skill","llm-evals","graders"],"conflicts_with":[],"summary":"Author skills & run code/LLM eval suites"},
+    {"id":"anthropic-claude-api","name":"Claude API SDK","path":"anthropic-claude-api/SKILL.md","profile":"stack-specific","stack":"anthropic","reference":"anthropic-claude-api/references/upstream-full.md","triggers":["claude-api","anthropic-sdk","tool-use"],"conflicts_with":[],"summary":"Official Anthropic SDK & Claude API guide"},
+    {"id":"anthropic-pdf","name":"PDF Toolkit","path":"anthropic-pdf/SKILL.md","profile":"stack-specific","stack":"pdf","scripts_dir":"anthropic-pdf/scripts","triggers":["pdf","pdf-form","extract-pdf"],"conflicts_with":[],"summary":"Extract, merge, fill & validate PDFs"},
+    {"id":"archify","name":"Archify Diagrams","path":"archify/SKILL.md","profile":"stack-specific","stack":"architecture","reference":"archify/references/upstream-full.md","scripts_dir":"archify/scripts","triggers":["archify","mermaid","explainer"],"conflicts_with":[],"summary":"Code-backed diagrams & HTML explainers"},
+    {"id":"addy-context-engineering","name":"Context Eng","path":"addy-context-engineering/SKILL.md","profile":"core","reference":"addy-context-engineering/references/upstream-full.md","triggers":["context-rot","agents-md","handoff"],"conflicts_with":[],"summary":"Structure AGENTS.md & handoffs against rot"}
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "version": 4,
+  "branch": "review-security",
+  "name": "Code Review & Security",
+  "scope": "Diff/PR review, feedback, Semgrep, Rust.",
+  "skills": [
+    {"id":"requesting-code-review","name":"Code Review","path":"requesting-code-review/SKILL.md","profile":"core","triggers":["code-review","pre-merge","diff"],"conflicts_with":["caveman-review","ponytail-review"],"summary":"Review diff vs spec & boundaries"},
+    {"id":"differential-review","name":"Diff Review","path":"differential-review/SKILL.md","profile":"stack-specific","stack":"security","triggers":["security-pr","diff-audit","regression"],"conflicts_with":[],"summary":"Security PR audit & blast radius"},
+    {"id":"audit-context-building","name":"Audit Context","path":"audit-context-building/SKILL.md","profile":"stack-specific","stack":"security","triggers":["security-audit","trust-boundary","audit-context"],"conflicts_with":["openai-security-threat-model"],"summary":"Map invariants & trust boundaries"},
+    {"id":"static-analysis-semgrep","name":"Semgrep SAST","path":"static-analysis-semgrep/SKILL.md","profile":"stack-specific","stack":"security","reference":"static-analysis-semgrep/references/upstream-full.md","scripts_dir":"static-analysis-semgrep/scripts","triggers":["semgrep","sast-rules","taint"],"conflicts_with":[],"summary":"Semgrep SAST scans with SARIF"},
+    {"id":"rust-review","name":"Rust Review","path":"rust-review/SKILL.md","profile":"stack-specific","stack":"rust","reference":"rust-review/references/upstream-full.md","triggers":["rust","unsafe","ffi"],"conflicts_with":[],"summary":"Rust unsafe, FFI, concurrency audit"},
+    {"id":"caveman-review","name":"Caveman Review","path":"caveman-review/SKILL.md","profile":"optional-style","triggers":["caveman-review","pr","1-line"],"conflicts_with":["requesting-code-review","ponytail-review"],"summary":"Opt-in 1-line PR review comments"},
+    {"id":"ponytail-review","name":"Ponytail Review","path":"ponytail-review/SKILL.md","profile":"optional-style","triggers":["ponytail-review","bloat","simplify"],"conflicts_with":["requesting-code-review","caveman-review"],"summary":"Opt-in PR & repo review hunting bloat"},
+    {"id":"receiving-code-review","name":"Handle Review","path":"receiving-code-review/SKILL.md","profile":"core","triggers":["pr-feedback","review-fix","review-reply"],"conflicts_with":["gh-address-comments"],"summary":"Verify PR comments before patching"},
+    {"id":"ecc-change-impact","name":"Change Impact","path":"ecc-change-impact/SKILL.md","profile":"core","triggers":["blast-radius","callers","breaking"],"conflicts_with":[],"summary":"Trace downstream callers & breaking risk"}
+  ]
+}

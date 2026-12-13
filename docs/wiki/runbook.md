@@ -36,7 +36,10 @@ updated: 2026-12-07
 - Để tắt hoàn toàn Firebase Hosting nếu cần: `npx.cmd firebase-tools hosting:disable --project random-note-6c0e3`
 
 ## Reusable Scripts (`scripts/`)
-- **Fetch & seed 10 famous GitHub skills:** `node scripts/fetch-famous-skills.mjs` (writes `cloudflare/migrations/0006_seed_famous_skills.sql` and `src/tools/skills/famousSkillsData.ts`)
+- **Sync static coding skills vault (flat `agentskills.io` `<slug>/` + 2-tier tree: Root `manifest.json <= 2.5KB` + 10 `branches/*.json <= 3KB` + 90 skills + 22 upstream `scripts/` + `_scripts/` -> `public/skills/`):** `node scripts/sync-static-skills.mjs`
+- **Route skills or list bundled scripts:** `node public/skills/_scripts/route-skill.mjs --query "<task>" --json` | `node public/skills/_scripts/route-skill.mjs --list-scripts`
+- **Scaffold a new flat skill + non-interactive script:** `node public/skills/_scripts/scaffold-skill.mjs --slug <kebab> --scope <scope> --with-script node`
+- **Verify static skills vault & Wiki router:** `node --test scripts/skills-vault.test.mjs`
 - **Build & pack Jira/Workhub extensions (Chrome/Edge + Firefox MV3):** `node scripts/build-jira-extensions.mjs` (builds `extensions/jira-bulk-updater`, packs 4 `.zip` files into `public/extensions/`, updates `src/tools/jira/extensionsMeta.generated.ts`)
 - **Verify Jira extension archives:** `node scripts/jira-extensions.test.mjs` (verifies POSIX ZIP paths, Chrome/Edge + Firefox MV3 manifests, and guarded `sidePanel` / `showDirectoryPicker` usage)
 

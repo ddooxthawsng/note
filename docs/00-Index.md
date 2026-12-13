@@ -8,7 +8,7 @@ updated: 2026-12-07
 
 ## 1. Session Bootstrap Rule (Anti Re-Init)
 - **Do NOT re-initialize or re-scaffold** project structure, conventions, or wiki files that already exist here.
-- Read `docs/00-Index.md` first. Open only the specific `[[wikilinks]]` below that match the current task.
+- Read `AGENTS.md` and `docs/00-Index.md` first. Open only the specific `[[wikilinks]]` below that match the current task.
 - If a rule or convention is missing for a new module, append it to `[[conventions]]` and update the relevant `[[wikilinks]]` before writing code — never overwrite existing agreements silently.
 
 ## 2. Ponytail & Self-Tooling Rules
@@ -24,7 +24,7 @@ updated: 2026-12-07
 - `src/shared/` — `apiClient`, `localCache` (IndexedDB offline cache & queue), Zustand stores, hooks, shared UI, Rust WASM core (`tool_core`).
 - `src/tools/notes/` — Notes, folders, tasks, sharing, 30-version history.
 - `src/tools/telegram/` — Telegram Drive chunked storage (retained as large-file fallback).
-- `src/tools/skills/` — *(Planned)* Agent Stack & GitHub Skills Builder / Exporter (`.zip` & local directory).
+- `src/tools/skills/` — 2-Tier Tree Menu Static Skills Vault & Exporter (`public/skills/`, `.zip` & local directory).
 - `src/tools/chat/` — *(Planned)* Realtime Chat & Quick File Drop (R2 primary + Telegram fallback).
 - `cloudflare/` — *(Planned)* Cloudflare Workers API, D1 SQLite migrations, R2 file handlers, Durable Objects WebSocket (`ChatRoomDO`).
 - `scripts/` — Deterministic local scripts (`telegram-core-selfcheck.mjs`, planned `export-firestore-to-d1.mjs`).

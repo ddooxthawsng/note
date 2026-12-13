@@ -19,9 +19,10 @@ export default function SkillModal({ open, editingSkill, onClose, onSave }: Skil
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [category, setCategory] = useState('Custom')
+  const [stack, setStack] = useState('')
+  const [conflictsText, setConflictsText] = useState('')
   const [tagsText, setTagsText] = useState('')
   const [cachedSkillMd, setCachedSkillMd] = useState('')
-  const [defaultSelected, setDefaultSelected] = useState(false)
   const [fetching, setFetching] = useState(false)
   const [saving, setSaving] = useState(false)
 
@@ -32,11 +33,12 @@ export default function SkillModal({ open, editingSkill, onClose, onSave }: Skil
       setSkillMdUrl(editingSkill.skillMdUrl)
       setSlug(editingSkill.slug)
       setName(editingSkill.name)
-      setDescription(editingSkill.description)
+      setDescription(editingSkill.trigger || editingSkill.description)
       setCategory(editingSkill.category || 'Custom')
+      setStack(editingSkill.stack || '')
+      setConflictsText((editingSkill.conflictsWith ?? []).join(', '))
       setTagsText(editingSkill.tags.join(', '))
       setCachedSkillMd(editingSkill.cachedSkillMd)
-      setDefaultSelected(editingSkill.defaultSelected)
     } else {
       setRepoUrl('')
       setSkillMdUrl('')
@@ -44,9 +46,10 @@ export default function SkillModal({ open, editingSkill, onClose, onSave }: Skil
       setName('')
       setDescription('')
       setCategory('Custom')
+      setStack('')
+      setConflictsText('')
       setTagsText('')
       setCachedSkillMd('')
-      setDefaultSelected(false)
     }
   }, [open, editingSkill])
 
@@ -83,8 +86,8 @@ export default function SkillModal({ open, editingSkill, onClose, onSave }: Skil
       .toLowerCase()
       .replace(/[^a-z0-9-_]+/g, '-')
       .replace(/^-+|-+$/g, '')
-    if (!cleanSlug || !name.trim() || !repoUrl.trim()) {
-      toast.error('Cần điền Slug, Name và GitHub URL')
+    if (!cleanSlug || !name.trim()) {
+      toast.error('Cần điền Slug và Display Name')
       return
     }
 
@@ -97,13 +100,19 @@ export default function SkillModal({ open, editingSkill, onClose, onSave }: Skil
           repoUrl: repoUrl.trim(),
           skillMdUrl: skillMdUrl.trim(),
           description: description.trim(),
+          trigger: description.trim(),
           category: category.trim() || 'Custom',
+          stack: stack.trim().toLowerCase(),
+          conflictsWith: conflictsText
+            .split(',')
+            .map((c) => c.trim().toLowerCase())
+            .filter(Boolean),
           tags: tagsText
             .split(',')
             .map((t) => t.trim())
             .filter(Boolean),
           cachedSkillMd,
-          defaultSelected,
+          defaultSelected: true,
         },
         editingSkill?.id,
       )
@@ -127,7 +136,7 @@ export default function SkillModal({ open, editingSkill, onClose, onSave }: Skil
           <div className="flex items-center gap-2">
             <Sparkles size={18} className="text-primary" />
             <h2 className="font-serif text-xl font-normal text-ink dark:text-gray-100">
-              {editingSkill ? 'Edit GitHub Skill' : 'Add GitHub Skill'}
+              {editingSkill ? 'Sửa Custom Skill' : 'Thêm / Kéo GitHub Skill'}
             </h2>
           </div>
           <button
@@ -143,15 +152,14 @@ export default function SkillModal({ open, editingSkill, onClose, onSave }: Skil
         <form onSubmit={handleSubmit} className="flex flex-1 flex-col gap-4 overflow-y-auto p-5">
           <div>
             <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-ink-muted">
-              GitHub Repository / Folder / SKILL.md URL
+              GitHub Repository / SKILL.md URL (Tùy chọn — bỏ trống cho Custom nội bộ)
             </label>
             <div className="flex flex-col gap-2 sm:flex-row">
               <input
                 type="url"
                 value={repoUrl}
                 onChange={(e) => setRepoUrl(e.target.value)}
-                placeholder="https://github.com/obra/superpowers/tree/main/skills/brainstorming"
-                required
+                placeholder="https://github.com/obra/superpowers/... (hoặc để trống)"
                 className="flex-1 rounded-xl border border-hairline bg-canvas-card/50 px-3 py-2 text-sm text-ink outline-none transition focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
               />
               <button
@@ -161,7 +169,7 @@ export default function SkillModal({ open, editingSkill, onClose, onSave }: Skil
                 className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-primary/40 bg-primary/10 px-3.5 py-2 text-sm font-medium text-primary transition hover:bg-primary/20 disabled:opacity-50"
               >
                 {fetching ? <Loader2 size={15} className="animate-spin" /> : <DownloadCloud size={15} />}
-                <span>Fetch from GitHub</span>
+                <span>Kéo từ GitHub</span>
               </button>
             </div>
           </div>
@@ -199,7 +207,7 @@ export default function SkillModal({ open, editingSkill, onClose, onSave }: Skil
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-ink-muted">
-                Category
+                Domain / Category
               </label>
               <CustomSelect
                 ariaLabel="Category"
@@ -224,6 +232,34 @@ export default function SkillModal({ open, editingSkill, onClose, onSave }: Skil
             </div>
           </div>
 
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                Tech Stack ID (tùy chọn)
+              </label>
+              <input
+                type="text"
+                value={stack}
+                onChange={(e) => setStack(e.target.value)}
+                placeholder="angular, java, oracle, docx..."
+                className="w-full rounded-xl border border-hairline bg-canvas-card/50 px-3 py-2 font-mono text-xs text-ink outline-none transition focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                Conflicts With Slugs (cách dấu phẩy)
+              </label>
+              <input
+                type="text"
+                value={conflictsText}
+                onChange={(e) => setConflictsText(e.target.value)}
+                placeholder="vd: requesting-code-review, ecc-api-design"
+                className="w-full rounded-xl border border-hairline bg-canvas-card/50 px-3 py-2 font-mono text-xs text-ink outline-none transition focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+              />
+            </div>
+          </div>
+
           <div>
             <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-ink-muted">
               Raw SKILL.md URL
@@ -239,39 +275,29 @@ export default function SkillModal({ open, editingSkill, onClose, onSave }: Skil
 
           <div>
             <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-ink-muted">
-              Description
+              Trigger / Mô tả ngắn (Khớp -&gt; gọi skill)
             </label>
             <input
               type="text"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Short summary of when agents should use this skill..."
+              placeholder="VD: Khi refactor hoặc fix bug phức tạp: đối chiếu root cause trước khi sửa..."
               className="w-full rounded-xl border border-hairline bg-canvas-card/50 px-3 py-2 text-sm text-ink outline-none transition focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
             />
           </div>
 
           <div>
             <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-ink-muted">
-              Cached SKILL.md Content
+              Nội dung SKILL.md tĩnh
             </label>
             <textarea
               rows={8}
               value={cachedSkillMd}
               onChange={(e) => setCachedSkillMd(e.target.value)}
-              placeholder="Paste or fetch SKILL.md Markdown..."
+              placeholder="Dán hoặc kéo nội dung SKILL.md Markdown..."
               className="w-full rounded-xl border border-hairline bg-canvas-card/50 p-3 font-mono text-xs text-ink outline-none transition focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
             />
           </div>
-
-          <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-ink-body dark:text-gray-300">
-            <input
-              type="checkbox"
-              checked={defaultSelected}
-              onChange={(e) => setDefaultSelected(e.target.checked)}
-              className="h-4 w-4 rounded accent-[#cc785c]"
-            />
-            <span>Pre-select by default when opening Skills Builder</span>
-          </label>
 
           <div className="flex items-center justify-end gap-2 border-t border-hairline pt-4 dark:border-gray-800">
             <button

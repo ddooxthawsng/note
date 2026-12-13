@@ -1,0 +1,13 @@
+{
+  "version": 4,
+  "branch": "ui-design",
+  "name": "UI Craft & Design Systems",
+  "scope": "Design tokens, palettes, UI taste, motion, a11y.",
+  "skills": [
+    {"id":"anthropic-frontend-design","name":"Frontend UI","path":"anthropic-frontend-design/SKILL.md","profile":"stack-specific","stack":"ui","triggers":["new-ui","typography","layout"],"conflicts_with":["taste-skill"],"summary":"Craft bold new UI & typography"},
+    {"id":"emil-design-eng","name":"Design Eng","path":"emil-design-eng/SKILL.md","profile":"stack-specific","stack":"ui","reference":"emil-design-eng/references/upstream-full.md","triggers":["animation","springs","easing"],"conflicts_with":[],"summary":"UI motion curves & <300ms polish"},
+    {"id":"ui-ux-pro-max","name":"UI/UX Pro Max","path":"ui-ux-pro-max/SKILL.md","profile":"stack-specific","stack":"ui","reference":"ui-ux-pro-max/references/upstream-full.md","scripts_dir":"ui-ux-pro-max/scripts","triggers":["design-system","design-tokens","palettes","ui-ux"],"conflicts_with":[],"summary":"Semantic UI tokens, palettes & UX rules"},
+    {"id":"taste-skill","name":"Taste UI","path":"taste-skill/SKILL.md","profile":"stack-specific","stack":"ui","reference":"taste-skill/references/upstream-full.md","scripts_dir":"taste-skill/scripts","triggers":["art-direction","copy-lint","taste"],"conflicts_with":["anthropic-frontend-design"],"summary":"Art direction & UI copy/visual gate scripts"},
+    {"id":"addy-accessibility-engineering","name":"A11y Eng","path":"addy-accessibility-engineering/SKILL.md","profile":"stack-specific","stack":"ui","scripts_dir":"addy-accessibility-engineering/scripts","triggers":["a11y","wcag","aria","keyboard-nav"],"conflicts_with":[],"summary":"WCAG semantic HTML, ARIA & keyboard audit"}
+  ]
+}

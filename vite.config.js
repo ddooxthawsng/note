@@ -17,6 +17,7 @@ function collectFiles(dir, baseDir = dir) {
             if (rel === 'sw.js' ||
                 rel === 'offline-manifest.json' ||
                 rel.startsWith('extensions/') ||
+                rel.startsWith('skills/') ||
                 rel.endsWith('.map'))
                 continue;
             result.push(rel);

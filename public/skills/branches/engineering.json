@@ -1,0 +1,17 @@
+{
+  "version": 4,
+  "branch": "engineering",
+  "name": "Engineering & Architecture",
+  "scope": "TDD, debug, surgical code, Python, styles.",
+  "skills": [
+    {"id":"karpathy-guidelines","name":"Karpathy Rules","path":"karpathy-guidelines/SKILL.md","profile":"core","triggers":["surgical","refactor","simplicity"],"conflicts_with":["ponytail"],"summary":"Surgical diffs & verifiable goals"},
+    {"id":"mattpocock-tdd","name":"Real-World TDD","path":"mattpocock-tdd/SKILL.md","profile":"core","triggers":["tdd","unit-test","red-green"],"conflicts_with":[],"summary":"Vertical-slice Red-Green-Refactor"},
+    {"id":"systematic-debugging","name":"Sys Debugging","path":"systematic-debugging/SKILL.md","profile":"core","triggers":["bug","debug","root-cause","repro"],"conflicts_with":[],"summary":"Reproduce & isolate root cause before fixing"},
+    {"id":"codebase-design","name":"Codebase Design","path":"codebase-design/SKILL.md","profile":"core","triggers":["modules","seams","coupling","arch-refactor"],"conflicts_with":[],"summary":"Deep modules, clean seams & decoupling"},
+    {"id":"caveman","name":"Caveman Mode","path":"caveman/SKILL.md","profile":"optional-style","triggers":["caveman","terse","token-saving"],"conflicts_with":["ponytail"],"summary":"Opt-in terse prose saving tokens"},
+    {"id":"ponytail","name":"Ponytail YAGNI","path":"ponytail/SKILL.md","profile":"optional-style","triggers":["ponytail","yagni","minimal"],"conflicts_with":["caveman","karpathy-guidelines"],"summary":"Opt-in YAGNI reuse-first coding"},
+    {"id":"caveman-commit","name":"Caveman Commit","path":"caveman-commit/SKILL.md","profile":"optional-style","triggers":["commit-msg","git","commit"],"conflicts_with":[],"summary":"Concise commits <=50 chars"},
+    {"id":"caveman-compress","name":"Caveman Compress","path":"caveman-compress/SKILL.md","profile":"optional-style","triggers":["compress","memory","docs"],"conflicts_with":[],"summary":"Compress memory/docs for tokens"},
+    {"id":"modern-python","name":"Modern Python","path":"modern-python/SKILL.md","profile":"stack-specific","stack":"python","triggers":["python","uv","ruff"],"conflicts_with":[],"summary":"Python tooling via uv, ruff, ty, pytest"}
+  ]
+}

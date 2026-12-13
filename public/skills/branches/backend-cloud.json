@@ -1,0 +1,17 @@
+{
+  "version": 4,
+  "branch": "backend-cloud",
+  "name": "Backend, Cloud & DB",
+  "scope": "REST API, CF Workers/Wrangler, Supabase, auth.",
+  "skills": [
+    {"id":"cloudflare-workers-best-practices","name":"CF Workers","path":"cloudflare-workers-best-practices/SKILL.md","profile":"stack-specific","stack":"cloudflare","triggers":["workers","wrangler","d1-r2"],"conflicts_with":[],"summary":"CF Workers, D1/R2, Wrangler rules"},
+    {"id":"cloudflare-durable-objects","name":"Durable Objects","path":"cloudflare-durable-objects/SKILL.md","profile":"stack-specific","stack":"cloudflare","triggers":["durable-objects","ws-do","sqlite-do"],"conflicts_with":[],"summary":"Stateful Durable Objects & WS"},
+    {"id":"better-auth-best-practices","name":"Better Auth","path":"better-auth-best-practices/SKILL.md","profile":"stack-specific","stack":"auth","triggers":["auth","jwt","oauth","rbac"],"conflicts_with":[],"summary":"Auth flows, OAuth, 2FA, RBAC"},
+    {"id":"vercel-deploy","name":"Vercel Deploy","path":"vercel-deploy/SKILL.md","profile":"stack-specific","stack":"vercel","triggers":["vercel","deploy","preview"],"conflicts_with":[],"summary":"Deploy & verify apps on Vercel"},
+    {"id":"ecc-api-design","name":"REST API Design","path":"ecc-api-design/SKILL.md","profile":"stack-specific","stack":"rest-api","reference":"ecc-api-design/references/upstream-full.md","triggers":["rest-api","endpoint","pagination","status-codes"],"conflicts_with":[],"summary":"REST resource URLs, status codes & errors"},
+    {"id":"ecc-backend-patterns","name":"Node/TS Backend","path":"ecc-backend-patterns/SKILL.md","profile":"stack-specific","stack":"nodejs","reference":"ecc-backend-patterns/references/upstream-full.md","triggers":["service-layer","n-plus-1","caching"],"conflicts_with":[],"summary":"Service/repo layering, N+1 & cache-aside"},
+    {"id":"cloudflare-wrangler","name":"CF Wrangler","path":"cloudflare-wrangler/SKILL.md","profile":"stack-specific","stack":"cloudflare","triggers":["wrangler-cli","d1-migrate","cf-deploy"],"conflicts_with":[],"summary":"Wrangler dev, D1/KV/R2 & deploy commands"},
+    {"id":"cloudflare-agents-sdk","name":"CF Agents SDK","path":"cloudflare-agents-sdk/SKILL.md","profile":"stack-specific","stack":"cloudflare","reference":"cloudflare-agents-sdk/references/upstream-full.md","triggers":["cf-agents","stateful-ai","hibernation"],"conflicts_with":[],"summary":"Stateful AI agents on Cloudflare Workers"},
+    {"id":"supabase-platform","name":"Postgres & Supabase","path":"supabase-platform/SKILL.md","profile":"stack-specific","stack":"postgres","reference":"supabase-platform/references/upstream-full.md","triggers":["postgres","supabase","rls","sql-index"],"conflicts_with":[],"summary":"Postgres indexes/RLS & Supabase SSR/CLI"}
+  ]
+}

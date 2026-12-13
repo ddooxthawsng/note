@@ -1,0 +1,14 @@
+{
+  "version": 4,
+  "branch": "architecture-perf",
+  "name": "Architecture, Perf & Observability",
+  "scope": "Domain types, perf, telemetry, migrations.",
+  "skills": [
+    {"id":"mattpocock-domain-modeling","name":"Domain Model","path":"mattpocock-domain-modeling/SKILL.md","profile":"core","triggers":["domain","types","invariants"],"conflicts_with":[],"summary":"Make illegal states unrepresentable"},
+    {"id":"addy-performance-optimization","name":"Perf Optimize","path":"addy-performance-optimization/SKILL.md","profile":"core","reference":"addy-performance-optimization/references/upstream-full.md","triggers":["latency","bottleneck","profiling"],"conflicts_with":[],"summary":"Measure-first CWV, CPU & SQL perf loop"},
+    {"id":"addy-observability","name":"Observability","path":"addy-observability/SKILL.md","profile":"stack-specific","stack":"observability","reference":"addy-observability/references/upstream-full.md","triggers":["logging","metrics","tracing"],"conflicts_with":[],"summary":"Structured logs, RED metrics & OTel traces"},
+    {"id":"addy-deprecation-migration","name":"Safe Migration","path":"addy-deprecation-migration/SKILL.md","profile":"core","reference":"addy-deprecation-migration/references/upstream-full.md","triggers":["migration","deprecation","strangler"],"conflicts_with":[],"summary":"Zero-downtime Expand-Contract migrations"},
+    {"id":"addy-constraint-driven-dev","name":"Quality Gates","path":"addy-constraint-driven-dev/SKILL.md","profile":"core","reference":"addy-constraint-driven-dev/references/upstream-full.md","scripts_dir":"addy-constraint-driven-dev/scripts","triggers":["constraints","quality-bar","ratchet"],"conflicts_with":[],"summary":"Enforce CONSTRAINTS.md quality ratchets"},
+    {"id":"archify-test-value","name":"Test Value","path":"archify-test-value/SKILL.md","profile":"core","triggers":["test-audit","flaky","test-roi"],"conflicts_with":[],"summary":"Audit test suite ROI & prune brittle mocks"}
+  ]
+}

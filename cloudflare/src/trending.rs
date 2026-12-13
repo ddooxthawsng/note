@@ -27,7 +27,15 @@ pub struct TrendingRepoDto {
     pub language: Option<String>,
     pub stars: u64,
     pub forks: u64,
+    #[serde(default)]
+    pub open_issues: u64,
     pub topics: Vec<String>,
+    #[serde(default)]
+    pub license: Option<String>,
+    #[serde(default)]
+    pub updated_at: Option<String>,
+    #[serde(default)]
+    pub pushed_at: Option<String>,
     pub pinned: bool,
     pub custom_note: Option<String>,
 }
@@ -40,6 +48,12 @@ struct TrendingPinRow {
     #[serde(default)]
     #[allow(dead_code)]
     sort_order: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GithubLicenseApi {
+    #[serde(default)]
+    spdx_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -57,7 +71,15 @@ struct GithubRepoApi {
     #[serde(default)]
     forks_count: u64,
     #[serde(default)]
+    open_issues_count: u64,
+    #[serde(default)]
     topics: Option<Vec<String>>,
+    #[serde(default)]
+    license: Option<GithubLicenseApi>,
+    #[serde(default)]
+    updated_at: Option<String>,
+    #[serde(default)]
+    pushed_at: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -67,6 +89,8 @@ struct GithubOwnerApi {
 
 #[derive(Debug, Deserialize)]
 struct GithubSearchApi {
+    #[serde(default)]
+    total_count: u64,
     #[serde(default)]
     items: Vec<GithubRepoApi>,
 }
@@ -80,8 +104,10 @@ struct PinBody {
     custom_note: Option<String>,
 }
 
+#[derive(Clone)]
 struct CachedSearch {
     repos: Vec<TrendingRepoDto>,
+    total_count: u64,
     exp: i64,
 }
 
@@ -119,6 +145,7 @@ fn fallback_obscura(custom_note: Option<String>) -> TrendingRepoDto {
         language: Some("Rust".to_string()),
         stars: 39191,
         forks: 3160,
+        open_issues: 0,
         topics: vec![
             "antidetect".to_string(),
             "antidetect-browser".to_string(),
@@ -130,12 +157,19 @@ fn fallback_obscura(custom_note: Option<String>) -> TrendingRepoDto {
             "puppeteer".to_string(),
             "rust".to_string(),
         ],
+        license: None,
+        updated_at: None,
+        pushed_at: None,
         pinned: true,
         custom_note: custom_note.or_else(|| Some(DEFAULT_PIN_NOTE.to_string())),
     }
 }
 
 fn map_github_repo(api: GithubRepoApi, pinned: bool, custom_note: Option<String>) -> TrendingRepoDto {
+    let license = api
+        .license
+        .and_then(|l| l.spdx_id)
+        .filter(|id| !id.is_empty() && id != "NOASSERTION");
     TrendingRepoDto {
         rank: 0,
         full_name: api.full_name,
@@ -146,7 +180,11 @@ fn map_github_repo(api: GithubRepoApi, pinned: bool, custom_note: Option<String>
         language: api.language,
         stars: api.stargazers_count,
         forks: api.forks_count,
+        open_issues: api.open_issues_count,
         topics: api.topics.unwrap_or_default(),
+        license,
+        updated_at: api.updated_at,
+        pushed_at: api.pushed_at,
         pinned,
         custom_note,
     }
@@ -316,49 +354,159 @@ async fn fetch_pinned_repo(
         language: None,
         stars: 0,
         forks: 0,
+        open_issues: 0,
         topics: Vec::new(),
+        license: None,
+        updated_at: None,
+        pushed_at: None,
         pinned: true,
         custom_note,
     }
 }
 
-async fn fetch_trending_search(
-    language: &str,
-    since: &str,
-    token: Option<&str>,
-) -> Vec<TrendingRepoDto> {
-    let cache_key = format!("{}:{}", language.to_lowercase(), since);
-    let now = now_ms();
-    let cached = TRENDING_CACHE.with(|c| {
-        c.borrow()
-            .searches
-            .get(&cache_key)
-            .filter(|entry| entry.exp > now)
-            .map(|entry| entry.repos.clone())
-    });
-    if let Some(repos) = cached {
-        return repos;
+#[derive(Debug, Clone)]
+pub struct TrendingSearchParams {
+    pub language: String,
+    pub since: String,
+    pub mode: String,
+    pub sort: String,
+    pub topic: String,
+    pub query_text: String,
+    pub min_stars: u64,
+    pub exclude_forks: bool,
+    pub limit: usize,
+    pub page: usize,
+    pub refresh: bool,
+}
+
+fn sanitize_language_qualifier(raw: &str) -> String {
+    raw.trim()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '#' | '-' | '.'))
+        .take(32)
+        .collect()
+}
+
+fn sanitize_topic_qualifier(raw: &str) -> String {
+    raw.trim()
+        .trim_start_matches('#')
+        .to_lowercase()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .take(48)
+        .collect()
+}
+
+fn sanitize_free_query(raw: &str) -> String {
+    raw.trim()
+        .chars()
+        .filter(|c| !c.is_control() && *c != '"' && *c != '\\')
+        .take(80)
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+pub fn build_trending_github_query(params: &TrendingSearchParams, now_unix_secs: i64) -> String {
+    let mut parts: Vec<String> = Vec::new();
+
+    let clean_q = sanitize_free_query(&params.query_text);
+    let has_clean_q = !clean_q.is_empty();
+    if has_clean_q {
+        parts.push(clean_q);
     }
 
-    let days = match since {
-        "weekly" => 7,
-        "monthly" => 30,
-        _ => 1,
+    let days_opt = match params.since.as_str() {
+        "daily" => Some(1),
+        "weekly" => Some(7),
+        "monthly" => Some(30),
+        "quarterly" => Some(90),
+        "yearly" => Some(365),
+        "all" => None,
+        _ => Some(1),
     };
-    let since_date = days_ago_ymd(now_secs(), days);
-    let mut query = format!("created:>{since_date}");
-    if !language.is_empty() {
-        query.push_str(&format!(" language:{language}"));
+
+    if let Some(days) = days_opt {
+        let since_date = days_ago_ymd(now_unix_secs, days);
+        if params.mode == "pushed" {
+            parts.push(format!("pushed:>{since_date}"));
+        } else {
+            parts.push(format!("created:>{since_date}"));
+        }
     }
+
+    let lang = sanitize_language_qualifier(&params.language);
+    if !lang.is_empty() {
+        parts.push(format!("language:{lang}"));
+    }
+
+    let topic = sanitize_topic_qualifier(&params.topic);
+    let has_topic = !topic.is_empty();
+    if has_topic {
+        parts.push(format!("topic:{topic}"));
+    }
+
+    let effective_min_stars = if params.min_stars > 0 {
+        params.min_stars
+    } else if days_opt.is_none() && !has_clean_q && !has_topic {
+        500
+    } else if params.mode == "pushed" && params.min_stars == 0 {
+        20
+    } else {
+        0
+    };
+    if effective_min_stars > 0 {
+        parts.push(format!("stars:>={effective_min_stars}"));
+    }
+
+    if params.exclude_forks {
+        parts.push("fork:false".to_string());
+        parts.push("archived:false".to_string());
+    }
+
+    if parts.is_empty() {
+        parts.push("stars:>=500".to_string());
+    }
+
+    parts.join(" ")
+}
+
+async fn fetch_trending_search(
+    params: &TrendingSearchParams,
+    token: Option<&str>,
+) -> (Vec<TrendingRepoDto>, u64, bool) {
+    let query = build_trending_github_query(params, now_secs());
+    let cache_key = format!(
+        "q={}|sort={}|limit={}|page={}",
+        query.to_lowercase(),
+        params.sort,
+        params.limit,
+        params.page
+    );
+    let now = now_ms();
+    if !params.refresh {
+        let cached = TRENDING_CACHE.with(|c| {
+            c.borrow()
+                .searches
+                .get(&cache_key)
+                .filter(|entry| entry.exp > now)
+                .cloned()
+        });
+        if let Some(hit) = cached {
+            return (hit.repos, hit.total_count, true);
+        }
+    }
+
     let encoded_q: String = url::form_urlencoded::byte_serialize(query.as_bytes()).collect();
     let url = format!(
-        "https://api.github.com/search/repositories?q={encoded_q}&sort=stars&order=desc&per_page=25"
+        "https://api.github.com/search/repositories?q={encoded_q}&sort={}&order=desc&per_page={}&page={}",
+        params.sort, params.limit, params.page
     );
 
-    let items = github_get_json::<GithubSearchApi>(&url, token)
-        .await
-        .map(|s| s.items)
-        .unwrap_or_default();
+    let parsed = github_get_json::<GithubSearchApi>(&url, token).await;
+    let total_count = parsed.as_ref().map(|s| s.total_count).unwrap_or(0);
+    let items = parsed.map(|s| s.items).unwrap_or_default();
 
     let repos: Vec<TrendingRepoDto> = items
         .into_iter()
@@ -371,13 +519,14 @@ async fn fetch_trending_search(
                 cache_key,
                 CachedSearch {
                     repos: repos.clone(),
+                    total_count,
                     exp: now + CACHE_TTL_MS,
                 },
             );
         });
     }
 
-    repos
+    (repos, total_count, false)
 }
 
 pub async fn handle_trending_routes(
@@ -393,64 +542,147 @@ pub async fn handle_trending_routes(
         require_feature_permission(&user, FeaturePermission::GithubTrending)?;
 
         let url = req.url()?;
-        let language = url
-            .query_pairs()
-            .find(|(k, _)| k == "language")
-            .map(|(_, v)| v.trim().to_string())
-            .unwrap_or_default();
-        let since = match url
-            .query_pairs()
-            .find(|(k, _)| k == "since")
-            .map(|(_, v)| v.trim().to_lowercase())
-            .as_deref()
-        {
-            Some("weekly") => "weekly",
-            Some("monthly") => "monthly",
-            _ => "daily",
+        let mut language = String::new();
+        let mut since = "daily".to_string();
+        let mut mode = "created".to_string();
+        let mut sort = "stars".to_string();
+        let mut topic = String::new();
+        let mut query_text = String::new();
+        let mut min_stars: u64 = 0;
+        let mut exclude_forks = true;
+        let mut limit: usize = 60;
+        let mut page: usize = 1;
+        let mut refresh = false;
+
+        for (k, v) in url.query_pairs() {
+            match k.as_ref() {
+                "language" => language = v.trim().to_string(),
+                "since" => {
+                    since = match v.trim().to_lowercase().as_str() {
+                        "weekly" => "weekly",
+                        "monthly" => "monthly",
+                        "quarterly" => "quarterly",
+                        "yearly" => "yearly",
+                        "all" => "all",
+                        _ => "daily",
+                    }
+                    .to_string();
+                }
+                "mode" => {
+                    mode = if v.trim().eq_ignore_ascii_case("pushed") {
+                        "pushed".to_string()
+                    } else {
+                        "created".to_string()
+                    };
+                }
+                "sort" => {
+                    sort = match v.trim().to_lowercase().as_str() {
+                        "forks" => "forks",
+                        "updated" => "updated",
+                        "help-wanted-issues" => "help-wanted-issues",
+                        _ => "stars",
+                    }
+                    .to_string();
+                }
+                "topic" => topic = v.trim().to_string(),
+                "q" => query_text = v.trim().to_string(),
+                "minStars" | "min_stars" => {
+                    min_stars = v.trim().parse::<u64>().unwrap_or(0).min(500_000);
+                }
+                "excludeForks" => {
+                    exclude_forks = !matches!(v.trim(), "0" | "false");
+                }
+                "limit" | "per_page" => {
+                    limit = v.trim().parse::<usize>().unwrap_or(60).clamp(10, 100);
+                }
+                "page" => {
+                    page = v.trim().parse::<usize>().unwrap_or(1).clamp(1, 10);
+                }
+                "refresh" => {
+                    refresh = matches!(v.trim(), "1" | "true");
+                }
+                _ => {}
+            }
+        }
+
+        let search_params = TrendingSearchParams {
+            language: language.clone(),
+            since: since.clone(),
+            mode: mode.clone(),
+            sort: sort.clone(),
+            topic: topic.clone(),
+            query_text: query_text.clone(),
+            min_stars,
+            exclude_forks,
+            limit,
+            page,
+            refresh,
         };
 
-        let pin_rows = db
-            .prepare(
-                "SELECT repo_full_name, custom_note, sort_order
-                 FROM trending_pins
-                 ORDER BY CASE WHEN LOWER(repo_full_name) = 'h4ckf0r0day/obscura' THEN -1 ELSE sort_order END ASC, created_at ASC",
-            )
-            .all()
-            .await?
-            .results::<TrendingPinRow>()?;
-
-        let mut pin_entries: Vec<(String, Option<String>)> = pin_rows
-            .into_iter()
-            .map(|r| (r.repo_full_name, r.custom_note))
-            .collect();
-
-        if !pin_entries
-            .iter()
-            .any(|(name, _)| name.eq_ignore_ascii_case(PINNED_DEFAULT_REPO))
-        {
-            pin_entries.insert(
-                0,
-                (
-                    PINNED_DEFAULT_REPO.to_string(),
-                    Some(DEFAULT_PIN_NOTE.to_string()),
-                ),
-            );
-        }
-
         let token = github_token(env);
-        let mut pinned_dtos = Vec::with_capacity(pin_entries.len());
-        for (full_name, note) in pin_entries {
-            pinned_dtos.push(fetch_pinned_repo(&full_name, note, token.as_deref()).await);
-        }
+        let (mut search_dtos, total_count, was_cached) =
+            fetch_trending_search(&search_params, token.as_deref()).await;
 
-        let search_dtos = fetch_trending_search(&language, since, token.as_deref()).await;
-        let repos = merge_and_rank_trending(pinned_dtos, search_dtos);
+        let repos = if page == 1 {
+            let pin_rows = db
+                .prepare(
+                    "SELECT repo_full_name, custom_note, sort_order
+                     FROM trending_pins
+                     ORDER BY CASE WHEN LOWER(repo_full_name) = 'h4ckf0r0day/obscura' THEN -1 ELSE sort_order END ASC, created_at ASC",
+                )
+                .all()
+                .await?
+                .results::<TrendingPinRow>()?;
+
+            let mut pin_entries: Vec<(String, Option<String>)> = pin_rows
+                .into_iter()
+                .map(|r| (r.repo_full_name, r.custom_note))
+                .collect();
+
+            if !pin_entries
+                .iter()
+                .any(|(name, _)| name.eq_ignore_ascii_case(PINNED_DEFAULT_REPO))
+            {
+                pin_entries.insert(
+                    0,
+                    (
+                        PINNED_DEFAULT_REPO.to_string(),
+                        Some(DEFAULT_PIN_NOTE.to_string()),
+                    ),
+                );
+            }
+
+            let mut pinned_dtos = Vec::with_capacity(pin_entries.len());
+            for (full_name, note) in pin_entries {
+                pinned_dtos.push(fetch_pinned_repo(&full_name, note, token.as_deref()).await);
+            }
+            merge_and_rank_trending(pinned_dtos, search_dtos)
+        } else {
+            let rank_offset = (page - 1) * limit;
+            for (idx, repo) in search_dtos.iter_mut().enumerate() {
+                repo.rank = rank_offset + idx + 1;
+            }
+            search_dtos
+        };
+
+        let max_accessible = total_count.min(1000) as usize;
+        let has_more = page < 10 && (page * limit) < max_accessible;
 
         return Ok(Some(json_response(
             &serde_json::json!({
                 "repos": repos,
                 "since": since,
+                "mode": mode,
+                "sort": sort,
                 "language": language,
+                "topic": topic,
+                "q": query_text,
+                "minStars": min_stars,
+                "page": page,
+                "limit": limit,
+                "totalCount": total_count,
+                "hasMore": has_more,
+                "cached": was_cached,
                 "updatedAt": now_ms(),
             }),
             200,
@@ -560,10 +792,54 @@ mod tests {
             language: Some("Rust".to_string()),
             stars,
             forks: 10,
+            open_issues: 0,
             topics: vec![],
+            license: None,
+            updated_at: None,
+            pushed_at: None,
             pinned,
             custom_note: None,
         }
+    }
+
+    #[test]
+    fn build_trending_github_query_sanitizes_and_supports_all_filters() {
+        let p = TrendingSearchParams {
+            language: "Java; DROP".to_string(),
+            since: "monthly".to_string(),
+            mode: "pushed".to_string(),
+            sort: "stars".to_string(),
+            topic: "#Spring-Boot!".to_string(),
+            query_text: "outbox \"injection\"\n\rtest".to_string(),
+            min_stars: 250,
+            exclude_forks: true,
+            limit: 60,
+            page: 1,
+            refresh: false,
+        };
+        let q = build_trending_github_query(&p, 1_709_294_400);
+        assert_eq!(
+            q,
+            "outbox injection test pushed:>2024-01-31 language:JavaDROP topic:spring-boot stars:>=250 fork:false archived:false"
+        );
+
+        let all_time = TrendingSearchParams {
+            language: String::new(),
+            since: "all".to_string(),
+            mode: "created".to_string(),
+            sort: "stars".to_string(),
+            topic: String::new(),
+            query_text: String::new(),
+            min_stars: 0,
+            exclude_forks: true,
+            limit: 100,
+            page: 2,
+            refresh: false,
+        };
+        assert_eq!(
+            build_trending_github_query(&all_time, 1_709_294_400),
+            "stars:>=500 fork:false archived:false"
+        );
     }
 
     #[test]

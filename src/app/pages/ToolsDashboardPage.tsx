@@ -61,11 +61,11 @@ const TOOLS: DashboardToolDef[] = [
     feature: 'docToMarkdown',
   },
   {
-    title: 'Agent Stack & Skills',
-    description: 'Manage GitHub & Superpowers skills, preview docs/scripts, and export .zip or local folder.',
+    title: 'Static Coding Skills Vault',
+    description: 'Kho lưu trữ file tĩnh top coding skills kèm Wiki router mô tả trigger ngắn gọn (khớp là gọi), hỗ trợ xuất .zip hoặc thư mục.',
     href: '/tools/skills',
     icon: Blocks,
-    label: 'Open Skills',
+    label: 'Open Skills Vault',
     feature: 'skills',
   },
   {

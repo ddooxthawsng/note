@@ -8,6 +8,8 @@ properties:
     displayName: "Status"
   note.module:
     displayName: "Module"
+  note.tags:
+    displayName: "Tags"
   note.updated:
     displayName: "Updated"
 
@@ -21,6 +23,7 @@ views:
       - file.name
       - note.status
       - note.module
+      - note.tags
       - note.updated
   - type: kanban
     name: "Plans Kanban"

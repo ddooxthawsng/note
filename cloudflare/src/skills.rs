@@ -458,9 +458,9 @@ pub async fn handle_skills_routes(
             .and_then(|v| v.as_str())
             .map(str::trim)
             .unwrap_or("");
-        if name.is_empty() || repo_url.is_empty() {
+        if name.is_empty() {
             return Err(AppError::BadRequest(
-                "name and repoUrl are required".to_string(),
+                "name is required".to_string(),
             ));
         }
 

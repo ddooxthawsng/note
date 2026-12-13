@@ -1,0 +1,14 @@
+{
+  "version": 4,
+  "branch": "testing-tools",
+  "name": "Testing, Browser & AI Tools",
+  "scope": "Browser CLI, Playwright, PBT, MCP, CLI, AST graph.",
+  "skills": [
+    {"id":"vercel-agent-browser","name":"Agent Browser","path":"vercel-agent-browser/SKILL.md","profile":"stack-specific","stack":"browser","triggers":["browser-cli","dom","screenshot"],"conflicts_with":["anthropic-webapp-testing"],"summary":"Headless browser CLI & DOM checks"},
+    {"id":"anthropic-webapp-testing","name":"Webapp E2E","path":"anthropic-webapp-testing/SKILL.md","profile":"stack-specific","stack":"browser","scripts_dir":"anthropic-webapp-testing/scripts","triggers":["playwright","e2e","webapp-test"],"conflicts_with":["vercel-agent-browser"],"summary":"Playwright E2E tests for web apps"},
+    {"id":"anthropic-mcp-builder","name":"MCP Builder","path":"anthropic-mcp-builder/SKILL.md","profile":"stack-specific","stack":"mcp","scripts_dir":"anthropic-mcp-builder/scripts","triggers":["mcp","tool-schema","fastmcp"],"conflicts_with":[],"summary":"Build MCP servers with Zod/Pydantic"},
+    {"id":"property-based-testing","name":"Property Testing","path":"property-based-testing/SKILL.md","profile":"stack-specific","stack":"testing","triggers":["pbt","hypothesis","fast-check"],"conflicts_with":[],"summary":"Property-based invariants & fuzzing"},
+    {"id":"openai-cli-creator","name":"CLI Creator","path":"openai-cli-creator/SKILL.md","profile":"stack-specific","stack":"cli","triggers":["cli-design","flags","exit-codes"],"conflicts_with":[],"summary":"Design ergonomic, scriptable CLIs"},
+    {"id":"graphify","name":"Graphify AST","path":"graphify/SKILL.md","profile":"stack-specific","stack":"architecture","reference":"graphify/references/upstream-full.md","triggers":["graphify","ast-graph","code-map"],"conflicts_with":[],"summary":"Local AST knowledge graph for codebases"}
+  ]
+}

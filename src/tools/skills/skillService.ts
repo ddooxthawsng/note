@@ -1,9 +1,43 @@
 import { apiRequest } from '@/shared/lib/apiClient'
 import type { TrendingRepo } from '@/tools/trending/types'
+import { SEEDED_CUSTOM_SKILLS } from './customSeedSkills'
 import { DEFAULT_SKILLS } from './defaultSkills'
 import type { GithubSkillPreview, SkillCategory, SkillItem, SkillPayload } from './types'
 
-const LOCAL_SKILLS_KEY = 'tool_skills_local_cache_v1'
+const LOCAL_SKILLS_KEY = 'tool_skills_local_cache_v2'
+const DELETED_SEEDED_CUSTOM_KEY = 'tool_skills_deleted_custom_slugs_v1'
+const STATIC_MD_CACHE = new Map<string, string>()
+const SEEDED_CUSTOM_BY_SLUG = new Map(SEEDED_CUSTOM_SKILLS.map((s) => [s.slug, s]))
+const SEEDED_CUSTOM_BY_ID = new Map(SEEDED_CUSTOM_SKILLS.map((s) => [s.id, s]))
+
+const LEGACY_SEED_IDS = new Set([
+  'skill-caveman',
+  'skill-ponytail',
+  'skill-obsidian-skills',
+  'skill-ui-ux-pro-max',
+  'skill-mattpocock-tdd',
+  'skill-everything-claude-code',
+  'skill-karpathy-guidelines',
+  'skill-anthropic-frontend-design',
+  'skill-impeccable-design',
+  'skill-composio-mcp-builder',
+  'skill-openai-skill-creator',
+  'skill-vercel-react-best-practices',
+  'skill-cloudflare-workers-best-practices',
+  'skill-marketing-seo-audit',
+  'custom-spring-boot-enterprise',
+  'custom-jpa-sql-oracle',
+  'custom-transactional-outbox-audit',
+  'custom-code-first-api-audit',
+])
+
+function isLegacySeedSkill(skill: SkillItem): boolean {
+  return (
+    skill.id.startsWith('seed-') ||
+    skill.id.startsWith('static-') ||
+    LEGACY_SEED_IDS.has(skill.id)
+  )
+}
 
 function normalizeSkill(raw: Record<string, unknown>): SkillItem {
   const tagsRaw = raw.tags ?? raw.tagsJson ?? raw.tags_json
@@ -24,65 +58,155 @@ function normalizeSkill(raw: Record<string, unknown>): SkillItem {
     }
   }
 
+  const description = String(raw.description ?? '')
+  const triggerRaw = raw.trigger ? String(raw.trigger).trim() : ''
+  const slugVal = String(raw.slug ?? '')
+  const seedFallback = SEEDED_CUSTOM_BY_SLUG.get(slugVal)
+
   return {
     id: String(raw.id ?? raw.slug ?? crypto.randomUUID()),
-    slug: String(raw.slug ?? ''),
+    slug: slugVal,
+    scope: typeof raw.scope === 'string' ? raw.scope : seedFallback?.scope,
     name: String(raw.name ?? raw.slug ?? 'Untitled Skill'),
     repoUrl: String(raw.repoUrl ?? raw.repo_url ?? ''),
     skillMdUrl: String(raw.skillMdUrl ?? raw.skill_md_url ?? ''),
-    description: String(raw.description ?? ''),
+    description,
+    profile:
+      raw.profile === 'core' || raw.profile === 'stack-specific' || raw.profile === 'optional-style'
+        ? raw.profile
+        : seedFallback?.profile,
+    stack: typeof raw.stack === 'string' ? raw.stack : seedFallback?.stack,
+    triggers: Array.isArray(raw.triggers)
+      ? raw.triggers.filter((t): t is string => typeof t === 'string')
+      : seedFallback?.triggers,
+    conflictsWith: Array.isArray(raw.conflictsWith)
+      ? raw.conflictsWith.filter((t): t is string => typeof t === 'string')
+      : seedFallback?.conflictsWith,
+    summary: typeof raw.summary === 'string' ? raw.summary : seedFallback?.summary,
+    trigger: triggerRaw || description,
+    staticPath: raw.staticPath ? String(raw.staticPath) : undefined,
+    source: raw.source === 'static' ? 'static' : 'custom',
+    bytes: typeof raw.bytes === 'number' ? raw.bytes : undefined,
+    lines: typeof raw.lines === 'number' ? raw.lines : undefined,
     category: normalizeCategory(String(raw.category ?? 'Custom')),
     tags,
     cachedSkillMd: String(raw.cachedSkillMd ?? raw.cached_skill_md ?? ''),
-    defaultSelected: Boolean(raw.defaultSelected ?? raw.default_selected ?? false),
-    createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : typeof raw.created_at === 'number' ? raw.created_at : null,
-    updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : typeof raw.updated_at === 'number' ? raw.updated_at : null,
+    defaultSelected: Boolean(raw.defaultSelected ?? raw.default_selected ?? true),
+    createdAt:
+      typeof raw.createdAt === 'number'
+        ? raw.createdAt
+        : typeof raw.created_at === 'number'
+          ? raw.created_at
+          : null,
+    updatedAt:
+      typeof raw.updatedAt === 'number'
+        ? raw.updatedAt
+        : typeof raw.updated_at === 'number'
+          ? raw.updated_at
+          : null,
   }
 }
 
 export function normalizeCategory(category: string): SkillCategory {
   const lower = category.trim().toLowerCase()
-  if (lower === 'superpowers') return 'Superpowers'
-  if (lower === 'design' || lower === 'ui' || lower === 'ux') return 'Design'
   if (
+    lower === 'workflow & planning' ||
+    lower === 'superpowers' ||
+    lower === 'workflow' ||
+    lower === 'planning'
+  ) {
+    return 'Workflow & Planning'
+  }
+  if (
+    lower === 'architecture, perf & observability' ||
+    lower === 'architecture-perf' ||
+    lower === 'observability' ||
+    lower === 'performance'
+  ) {
+    return 'Architecture, Perf & Observability'
+  }
+  if (
+    lower === 'engineering & architecture' ||
     lower === 'engineering' ||
     lower === 'dev' ||
-    lower === 'testing' ||
-    lower === 'tdd'
-  ) {
-    return 'Engineering'
-  }
-  if (
-    lower === 'cloud & framework' ||
-    lower === 'cloud' ||
-    lower === 'framework' ||
-    lower === 'cloudflare' ||
-    lower === 'vercel'
-  ) {
-    return 'Cloud & Framework'
-  }
-  if (
-    lower === 'ai & agents' ||
-    lower === 'ai' ||
-    lower === 'agents' ||
-    lower === 'mcp'
-  ) {
-    return 'AI & Agents'
-  }
-  if (lower === 'marketing' || lower === 'growth' || lower === 'seo') {
-    return 'Marketing'
-  }
-  if (
+    lower === 'architecture' ||
     lower === 'global stack' ||
     lower === 'global-stack' ||
     lower === 'global_stack' ||
     lower === 'communication' ||
     lower === 'knowledge'
   ) {
-    return 'Global Stack'
+    return 'Engineering & Architecture'
   }
-  if (lower === 'custom' || lower === 'general' || lower === 'github' || !lower) {
-    return 'Custom'
+  if (
+    lower === 'code review & security' ||
+    lower === 'security' ||
+    lower === 'review' ||
+    lower === 'code review' ||
+    lower === 'audit'
+  ) {
+    return 'Code Review & Security'
+  }
+  if (
+    lower === 'ui craft & design systems' ||
+    lower === 'ui-design' ||
+    lower === 'design-system' ||
+    lower === 'tokens'
+  ) {
+    return 'UI Craft & Design Systems'
+  }
+  if (
+    lower === 'frontend & ui craft' ||
+    lower === 'design' ||
+    lower === 'ui' ||
+    lower === 'ux' ||
+    lower === 'frontend'
+  ) {
+    return 'Frontend & UI Craft'
+  }
+  if (
+    lower === 'backend, cloud & db' ||
+    lower === 'cloud & framework' ||
+    lower === 'cloud' ||
+    lower === 'framework' ||
+    lower === 'cloudflare' ||
+    lower === 'vercel' ||
+    lower === 'backend' ||
+    lower === 'database'
+  ) {
+    return 'Backend, Cloud & DB'
+  }
+  if (
+    lower === 'testing, browser & ai tools' ||
+    lower === 'ai & agents' ||
+    lower === 'ai' ||
+    lower === 'agents' ||
+    lower === 'mcp' ||
+    lower === 'testing' ||
+    lower === 'tdd' ||
+    lower === 'browser'
+  ) {
+    return 'Testing, Browser & AI Tools'
+  }
+  if (
+    lower === 'security audits & github ops' ||
+    lower === 'security-ops' ||
+    lower === 'codeql' ||
+    lower === 'gh-cli' ||
+    lower === 'supply-chain' ||
+    lower === 'threat-model'
+  ) {
+    return 'Security Audits & GitHub Ops'
+  }
+  if (
+    lower === 'ai sdk, skill authoring & docs' ||
+    lower === 'ai-docs' ||
+    lower === 'claude-api' ||
+    lower === 'skill-creator' ||
+    lower === 'pdf' ||
+    lower === 'cli-creator'
+  ) {
+    return 'AI SDK, Skill Authoring & Docs'
   }
   return 'Custom'
 }
@@ -109,53 +233,76 @@ export function inferSkillCategory(input: {
   const hasPrefix = (prefixes: string[]) =>
     tokens.some((t) => prefixes.some((p) => t.startsWith(p)))
 
-  if (hasPrefix(['superpower'])) return 'Superpowers'
-  if (hasExact(['ui', 'ux', 'css', 'figma']) || hasPrefix(['design', 'tailwind', 'frontend'])) {
-    return 'Design'
+  if (hasPrefix(['superpower', 'plan', 'brainstorm', 'grill'])) {
+    return 'Workflow & Planning'
   }
   if (
-    hasExact(['vue', 'react', 'nextjs', 'astro', 'svelte']) ||
+    hasExact(['codeql', 'supply', 'threat', 'gh', 'walkthrough']) ||
+    hasPrefix(['threat', 'supply', 'walkthrough'])
+  ) {
+    return 'Security Audits & GitHub Ops'
+  }
+  if (
+    hasExact(['security', 'audit', 'semgrep', 'cve', 'pr']) ||
+    hasPrefix(['review', 'vuln', 'audit', 'diff'])
+  ) {
+    return 'Code Review & Security'
+  }
+  if (
+    hasExact(['anthropic', 'claude', 'pdf', 'docx', 'word', 'docs', 'markdown', 'wiki', 'canvas', 'bases']) ||
+    hasPrefix(['skill-creator', 'prompt', 'obsidian', 'defuddle', 'archify'])
+  ) {
+    return 'AI SDK, Skill Authoring & Docs'
+  }
+  if (
+    hasExact(['ui', 'ux', 'css', 'figma', 'react', 'nextjs']) ||
+    hasPrefix(['design', 'tailwind', 'frontend', 'animat'])
+  ) {
+    return 'Frontend & UI Craft'
+  }
+  if (
+    hasExact(['sql', 'postgres', 'oracle', 'jpa', 'java', 'kafka', 'outbox', 'auth', 'd1', 'r2', 'oauth']) ||
     hasPrefix([
       'cloudflare',
       'worker',
-      'vercel',
-      'next',
+      'supabase',
+      'spring',
+      'hibernate',
+      'liquibase',
+      'durable',
+      'database',
+      'postgres',
       'docker',
       'kubernetes',
-      'supabase',
     ])
   ) {
-    return 'Cloud & Framework'
-  }
-  if (hasExact(['seo', 'cro', 'ads']) || hasPrefix(['marketing', 'growth', 'copywrit'])) {
-    return 'Marketing'
+    return 'Backend, Cloud & DB'
   }
   if (
-    hasExact(['mcp', 'llm', 'ai']) ||
-    hasPrefix(['agent', 'codex', 'claude', 'openai', 'prompt'])
+    hasExact(['mcp', 'llm', 'ai', 'playwright', 'e2e', 'cli', 'ast']) ||
+    hasPrefix(['browser', 'test', 'agent', 'scrap', 'graphify'])
   ) {
-    return 'AI & Agents'
+    return 'Testing, Browser & AI Tools'
   }
   if (
-    hasExact(['docs', 'note', 'notes']) ||
-    hasPrefix(['obsidian', 'caveman', 'ponytail', 'markdown', 'knowledge'])
+    hasExact(['observability', 'telemetry', 'tracing', 'metrics', 'migration', 'graph']) ||
+    hasPrefix(['perf', 'observ', 'deprecat', 'graphify', 'archify'])
   ) {
-    return 'Global Stack'
+    return 'Architecture, Perf & Observability'
   }
   if (
-    hasExact(['tdd', 'go', 'cli', 'rust', 'python']) ||
+    hasExact(['tdd', 'go', 'cli', 'rust', 'python', 'yagni']) ||
     hasPrefix([
-      'test',
       'debug',
       'refactor',
       'engineer',
       'typescript',
-      'compil',
-      'browser',
-      'scrap',
+      'architect',
+      'caveman',
+      'ponytail',
     ])
   ) {
-    return 'Engineering'
+    return 'Engineering & Architecture'
   }
   return 'Custom'
 }
@@ -173,7 +320,9 @@ function readLocalCache(): SkillItem[] | null {
     const raw = localStorage.getItem(LOCAL_SKILLS_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) ? parsed.map((item) => normalizeSkill(item as Record<string, unknown>)) : null
+    return Array.isArray(parsed)
+      ? parsed.map((item) => normalizeSkill(item as Record<string, unknown>))
+      : null
   } catch {
     return null
   }
@@ -187,86 +336,360 @@ function writeLocalCache(skills: SkillItem[]) {
   }
 }
 
-export async function listSkills(): Promise<{ skills: SkillItem[]; fromFallback: boolean }> {
+function readDeletedSeededSlugs(): Set<string> {
   try {
-    const data = await apiRequest<SkillItem[] | { skills: Record<string, unknown>[] }>('/api/skills')
-    const list = Array.isArray(data) ? data : Array.isArray(data?.skills) ? data.skills : []
-    const normalized = list.map((item) => normalizeSkill(item as unknown as Record<string, unknown>))
-    if (normalized.length > 0) {
-      writeLocalCache(normalized)
-      return { skills: normalized, fromFallback: false }
-    }
-    return { skills: readLocalCache() ?? DEFAULT_SKILLS, fromFallback: true }
+    const raw = localStorage.getItem(DELETED_SEEDED_CUSTOM_KEY)
+    if (!raw) return new Set()
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed)
+      ? new Set(parsed.filter((s): s is string => typeof s === 'string'))
+      : new Set()
   } catch {
-    return { skills: readLocalCache() ?? DEFAULT_SKILLS, fromFallback: true }
+    return new Set()
   }
+}
+
+function writeDeletedSeededSlugs(slugs: Set<string>) {
+  try {
+    localStorage.setItem(DELETED_SEEDED_CUSTOM_KEY, JSON.stringify(Array.from(slugs)))
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function hasDeletedSeededCustomSkills(): boolean {
+  return readDeletedSeededSlugs().size > 0
+}
+
+export function restoreSeededCustomSkills(): SkillItem[] {
+  writeDeletedSeededSlugs(new Set())
+  return mergeStaticAndCustomSkills(readLocalCache()).skills
+}
+
+function mergeStaticAndCustomSkills(remoteOrCached: SkillItem[] | null): {
+  skills: SkillItem[]
+  customCount: number
+} {
+  const staticSlugs = new Set(DEFAULT_SKILLS.map((s) => s.slug))
+  const deletedSeedSlugs = readDeletedSeededSlugs()
+  const seenCustomSlugs = new Set<string>()
+  const customSkills: SkillItem[] = []
+
+  for (const item of remoteOrCached ?? []) {
+    if (isLegacySeedSkill(item)) continue
+    if (!item.slug || staticSlugs.has(item.slug) || seenCustomSlugs.has(item.slug)) continue
+    seenCustomSlugs.add(item.slug)
+    const seedFallback = SEEDED_CUSTOM_BY_SLUG.get(item.slug)
+    customSkills.push({
+      ...(seedFallback ?? {}),
+      ...item,
+      source: 'custom',
+      trigger: item.trigger?.trim() || item.description,
+    })
+  }
+
+  for (const seeded of SEEDED_CUSTOM_SKILLS) {
+    if (deletedSeedSlugs.has(seeded.slug)) continue
+    if (staticSlugs.has(seeded.slug) || seenCustomSlugs.has(seeded.slug)) continue
+    seenCustomSlugs.add(seeded.slug)
+    customSkills.push({ ...seeded, source: 'custom' })
+  }
+
+  return {
+    skills: [...DEFAULT_SKILLS, ...customSkills],
+    customCount: customSkills.length,
+  }
+}
+
+export async function loadStaticVaultSkills(): Promise<{
+  skills: SkillItem[]
+  customCount: number
+}> {
+  const localCached = readLocalCache() ?? []
+  try {
+    const data = await apiRequest<SkillItem[] | { skills: Record<string, unknown>[] }>(
+      '/api/skills',
+    )
+    const list = Array.isArray(data)
+      ? data
+      : Array.isArray(data?.skills)
+        ? data.skills
+        : []
+    const normalized = list
+      .map((item) => normalizeSkill(item as unknown as Record<string, unknown>))
+      .filter((s) => !isLegacySeedSkill(s))
+    const remoteSlugs = new Set(normalized.map((s) => s.slug))
+    const localUnsynced = localCached.filter(
+      (s) => !isLegacySeedSkill(s) && !remoteSlugs.has(s.slug),
+    )
+    const combined = [...normalized, ...localUnsynced]
+    writeLocalCache(combined)
+    return mergeStaticAndCustomSkills(combined)
+  } catch {
+    return mergeStaticAndCustomSkills(localCached)
+  }
+}
+
+export async function fetchStaticSkillMarkdown(skill: SkillItem): Promise<string> {
+  if (skill.cachedSkillMd.trim().length > 0) {
+    return skill.cachedSkillMd
+  }
+  const cacheKey = skill.staticPath || skill.slug
+  const cached = STATIC_MD_CACHE.get(cacheKey)
+  if (cached) return cached
+
+  if (skill.staticPath) {
+    try {
+      const res = await fetch(skill.staticPath)
+      if (res.ok) {
+        const text = await res.text()
+        if (text.trim().length > 0) {
+          STATIC_MD_CACHE.set(cacheKey, text)
+          return text
+        }
+      }
+    } catch {
+      // Fallback below
+    }
+  }
+
+  return ''
+}
+
+export async function fetchStaticReferenceMarkdown(skill: SkillItem): Promise<string> {
+  if (skill.cachedReferenceMd && skill.cachedReferenceMd.trim().length > 0) {
+    return skill.cachedReferenceMd
+  }
+  if (!skill.referenceStaticPath) return ''
+  const cached = STATIC_MD_CACHE.get(skill.referenceStaticPath)
+  if (cached) return cached
+
+  try {
+    const res = await fetch(skill.referenceStaticPath)
+    if (res.ok) {
+      const text = await res.text()
+      if (text.trim().length > 0) {
+        STATIC_MD_CACHE.set(skill.referenceStaticPath, text)
+        return text
+      }
+    }
+  } catch {
+    // Fallback below
+  }
+
+  return ''
+}
+
+export async function fetchStaticScriptFile(staticPath: string): Promise<string> {
+  if (!staticPath) return ''
+  const cached = STATIC_MD_CACHE.get(staticPath)
+  if (cached !== undefined) return cached
+
+  try {
+    const res = await fetch(staticPath)
+    if (res.ok) {
+      const text = await res.text()
+      STATIC_MD_CACHE.set(staticPath, text)
+      return text
+    }
+  } catch {
+    // Fallback below
+  }
+
+  return ''
+}
+
+export async function hydrateVaultSkills(skills: SkillItem[]): Promise<SkillItem[]> {
+  const results = new Array<SkillItem>(skills.length)
+  let nextIdx = 0
+  const concurrency = Math.min(8, Math.max(1, skills.length))
+
+  async function worker() {
+    while (true) {
+      const idx = nextIdx++
+      if (idx >= skills.length) return
+      const skill = skills[idx]
+      const needSkillMd = skill.cachedSkillMd.length === 0 && Boolean(skill.staticPath)
+      const needRefMd =
+        (!skill.cachedReferenceMd || skill.cachedReferenceMd.length === 0) &&
+        Boolean(skill.referenceStaticPath)
+      const missingScripts = (skill.scripts ?? []).filter(
+        (sc) => !skill.cachedScripts || skill.cachedScripts[sc.name] === undefined,
+      )
+
+      if (!needSkillMd && !needRefMd && missingScripts.length === 0) {
+        results[idx] = skill
+        continue
+      }
+
+      const [md, refMd, scriptEntries] = await Promise.all([
+        needSkillMd ? fetchStaticSkillMarkdown(skill) : Promise.resolve(skill.cachedSkillMd),
+        needRefMd ? fetchStaticReferenceMarkdown(skill) : Promise.resolve(skill.cachedReferenceMd ?? ''),
+        missingScripts.length > 0
+          ? Promise.all(
+              missingScripts.map(async (sc) => [
+                sc.name,
+                await fetchStaticScriptFile(sc.staticPath),
+              ] as const),
+            )
+          : Promise.resolve([]),
+      ])
+
+      const nextCachedScripts =
+        scriptEntries.length > 0
+          ? {
+              ...(skill.cachedScripts ?? {}),
+              ...Object.fromEntries(scriptEntries.filter(([, txt]) => txt.length > 0)),
+            }
+          : skill.cachedScripts
+
+      results[idx] = {
+        ...skill,
+        ...(md ? { cachedSkillMd: md } : {}),
+        ...(refMd ? { cachedReferenceMd: refMd } : {}),
+        ...(nextCachedScripts ? { cachedScripts: nextCachedScripts } : {}),
+      }
+    }
+  }
+
+  await Promise.all(Array.from({ length: concurrency }, () => worker()))
+  return results
+}
+
+export async function listSkills(): Promise<{ skills: SkillItem[]; fromFallback: boolean }> {
+  const { skills } = await loadStaticVaultSkills()
+  return { skills, fromFallback: false }
 }
 
 export async function createSkill(payload: SkillPayload): Promise<SkillItem> {
+  const deleted = readDeletedSeededSlugs()
+  if (deleted.has(payload.slug)) {
+    deleted.delete(payload.slug)
+    writeDeletedSeededSlugs(deleted)
+  }
   try {
-    const data = await apiRequest<{ skill?: Record<string, unknown> } & Record<string, unknown>>(
-      '/api/skills',
-      {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      },
-    )
+    const data = await apiRequest<
+      { skill?: Record<string, unknown> } & Record<string, unknown>
+    >('/api/skills', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
     const raw = data.skill ?? data
-    const created = normalizeSkill(raw)
-    const cached = readLocalCache() ?? DEFAULT_SKILLS
-    writeLocalCache([created, ...cached.filter((s) => s.id !== created.id && s.slug !== created.slug)])
+    const created = normalizeSkill({
+      ...raw,
+      trigger: payload.trigger || payload.description,
+      source: 'custom',
+    })
+    const cached = readLocalCache() ?? []
+    writeLocalCache([
+      created,
+      ...cached.filter((s) => s.id !== created.id && s.slug !== created.slug),
+    ])
     return created
-  } catch (error) {
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      const offlineSkill: SkillItem = {
-        ...payload,
-        id: `local-${crypto.randomUUID()}`,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      }
-      const cached = readLocalCache() ?? DEFAULT_SKILLS
-      writeLocalCache([offlineSkill, ...cached])
-      return offlineSkill
+  } catch {
+    const seedBase = SEEDED_CUSTOM_BY_SLUG.get(payload.slug)
+    const cleanStack = payload.stack?.trim().toLowerCase() || seedBase?.stack
+    const cleanConflicts =
+      payload.conflictsWith && payload.conflictsWith.length > 0
+        ? payload.conflictsWith
+        : seedBase?.conflictsWith
+    const localSkill: SkillItem = {
+      ...(seedBase ?? {}),
+      ...payload,
+      id: `local-${crypto.randomUUID()}`,
+      profile: cleanStack ? 'stack-specific' : seedBase?.profile,
+      stack: cleanStack,
+      conflictsWith: cleanConflicts,
+      trigger: payload.trigger || payload.description,
+      source: 'custom',
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
     }
-    throw error
+    const cached = readLocalCache() ?? []
+    writeLocalCache([
+      localSkill,
+      ...cached.filter((s) => s.id !== localSkill.id && s.slug !== localSkill.slug),
+    ])
+    return localSkill
   }
 }
 
-export async function updateSkill(id: string, payload: Partial<SkillPayload>): Promise<SkillItem> {
+export async function updateSkill(
+  id: string,
+  payload: Partial<SkillPayload>,
+): Promise<SkillItem> {
   try {
-    const data = await apiRequest<{ skill?: Record<string, unknown> } & Record<string, unknown>>(
-      `/api/skills/${encodeURIComponent(id)}`,
-      {
-        method: 'PATCH',
-        body: JSON.stringify(payload),
-      },
-    )
+    const data = await apiRequest<
+      { skill?: Record<string, unknown> } & Record<string, unknown>
+    >(`/api/skills/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    })
     const raw = data.skill ?? data
-    const updated = normalizeSkill(raw)
-    const cached = readLocalCache() ?? DEFAULT_SKILLS
-    writeLocalCache(cached.map((s) => (s.id === id ? updated : s)))
+    const updated = normalizeSkill({
+      ...raw,
+      trigger: payload.trigger || payload.description,
+      source: 'custom',
+    })
+    const cached = readLocalCache() ?? []
+    const others = cached.filter((s) => s.id !== id && s.slug !== updated.slug)
+    writeLocalCache([updated, ...others])
     return updated
-  } catch (error) {
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      const cached = readLocalCache() ?? DEFAULT_SKILLS
-      const existing = cached.find((s) => s.id === id)
-      if (!existing) throw error
-      const updated: SkillItem = { ...existing, ...payload, updatedAt: Date.now() }
-      writeLocalCache(cached.map((s) => (s.id === id ? updated : s)))
-      return updated
+  } catch {
+    const cached = readLocalCache() ?? []
+    const existing =
+      cached.find((s) => s.id === id) ??
+      SEEDED_CUSTOM_BY_ID.get(id) ??
+      (payload.slug ? SEEDED_CUSTOM_BY_SLUG.get(payload.slug) : undefined)
+    const fallbackSlug = payload.slug || existing?.slug || 'custom-skill'
+    const nextStack =
+      payload.stack !== undefined
+        ? payload.stack.trim().toLowerCase() || undefined
+        : existing?.stack
+    const nextConflicts =
+      payload.conflictsWith !== undefined ? payload.conflictsWith : existing?.conflictsWith
+    const updated: SkillItem = {
+      id,
+      slug: fallbackSlug,
+      name: payload.name ?? existing?.name ?? fallbackSlug,
+      repoUrl: payload.repoUrl ?? existing?.repoUrl ?? '',
+      skillMdUrl: payload.skillMdUrl ?? existing?.skillMdUrl ?? '',
+      description: payload.description ?? existing?.description ?? '',
+      trigger: payload.trigger ?? payload.description ?? existing?.trigger ?? '',
+      category: payload.category ?? existing?.category ?? 'Custom',
+      tags: payload.tags ?? existing?.tags ?? [],
+      cachedSkillMd: payload.cachedSkillMd ?? existing?.cachedSkillMd ?? '',
+      defaultSelected: payload.defaultSelected ?? existing?.defaultSelected ?? true,
+      scope: existing?.scope,
+      profile: nextStack ? 'stack-specific' : existing?.profile,
+      stack: nextStack,
+      triggers: existing?.triggers,
+      conflictsWith: nextConflicts,
+      summary: existing?.summary,
+      source: 'custom',
+      createdAt: existing?.createdAt ?? Date.now(),
+      updatedAt: Date.now(),
     }
-    throw error
+    const others = cached.filter((s) => s.id !== id && s.slug !== updated.slug)
+    writeLocalCache([updated, ...others])
+    return updated
   }
 }
 
 export async function deleteSkill(id: string): Promise<void> {
+  const cached = readLocalCache() ?? []
+  const targetSlug =
+    cached.find((s) => s.id === id)?.slug ?? SEEDED_CUSTOM_BY_ID.get(id)?.slug
+  if (targetSlug && SEEDED_CUSTOM_BY_SLUG.has(targetSlug)) {
+    const deleted = readDeletedSeededSlugs()
+    deleted.add(targetSlug)
+    writeDeletedSeededSlugs(deleted)
+  }
+  writeLocalCache(cached.filter((s) => s.id !== id && (!targetSlug || s.slug !== targetSlug)))
   try {
     await apiRequest(`/api/skills/${encodeURIComponent(id)}`, { method: 'DELETE' })
-  } finally {
-    const cached = readLocalCache()
-    if (cached) {
-      writeLocalCache(cached.filter((s) => s.id !== id))
-    }
+  } catch {
+    // Local/seeded custom skill may not exist in remote D1 table
   }
 }
 
@@ -276,7 +699,8 @@ export async function fetchGithubSkill(url: string): Promise<GithubSkillPreview>
 
   try {
     const data = await apiRequest<
-      Record<string, unknown> | { skill?: Record<string, unknown>; preview?: Record<string, unknown> }
+      | Record<string, unknown>
+      | { skill?: Record<string, unknown>; preview?: Record<string, unknown> }
     >('/api/skills/fetch-github', {
       method: 'POST',
       body: JSON.stringify({ url: trimmed }),
@@ -388,10 +812,11 @@ export async function importTrendingRepoAsSkill(repo: TrendingRepo): Promise<Ski
     repoUrl: repo.htmlUrl,
     skillMdUrl: preview?.skillMdUrl || '',
     description,
+    trigger: description,
     category,
     tags: mergedTags,
     cachedSkillMd,
-    defaultSelected: false,
+    defaultSelected: true,
   })
 }
 
@@ -405,7 +830,9 @@ function parseGithubSkillUrl(input: string) {
       const folder = rest.slice(0, -1).join('/')
       const slug = rest.length >= 2 ? rest[rest.length - 2] : repo
       return {
-        repoUrl: folder ? `https://github.com/${owner}/${repo}/tree/${branch}/${folder}` : `https://github.com/${owner}/${repo}`,
+        repoUrl: folder
+          ? `https://github.com/${owner}/${repo}/tree/${branch}/${folder}`
+          : `https://github.com/${owner}/${repo}`,
         defaultSlug: slugify(slug),
         candidates: [input],
       }
@@ -441,7 +868,11 @@ function parseGithubSkillUrl(input: string) {
   }
 }
 
-function extractSkillFrontmatter(md: string): { name: string; description: string; tags: string[] } {
+function extractSkillFrontmatter(md: string): {
+  name: string
+  description: string
+  tags: string[]
+} {
   const match = md.match(/^---\r?\n([\s\S]*?)\r?\n---/)
   if (!match) return { name: '', description: '', tags: [] }
   const block = match[1]
@@ -470,11 +901,13 @@ function extractFirstParagraph(md: string): string {
 }
 
 function slugify(value: string): string {
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9-_]+/g, '-')
-    .replace(/^-+|-+$/g, '') || 'custom-skill'
+  return (
+    value
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9-_]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'custom-skill'
+  )
 }
 
 function toTitleCase(slug: string): string {
