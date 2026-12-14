@@ -563,7 +563,7 @@ function renderAgentsMd(projectName: string, totalSkills: number, branchCount: n
     - *Short / global rule:* Append cleanly into \`docs/wiki/conventions.md\` under the matching section.
     - *Dedicated domain / stack rule file:* Save as \`docs/wiki/rules-<topic>.md\` (YAML frontmatter \`status: active\`, \`tags: [rules, <topic>]\`, \`updated\`) **and register a \`[[rules-<topic>]]\` entry with a 1-line "When to apply" trigger in \`docs/00-Index.md\` (Section 3: Wiki & Rules Map)** so every future session routes to it automatically.
   - \`docs/wiki/{architecture,conventions,runbook}.md\` store **live current state only** (update on milestone/architecture changes or repeated gotchas).
-  - **SRS / Business Rules (\`docs/srs/\`, no static index):** When a task involves specs or large flows and \`docs/srs/\` exists, list files and grep \`^#{1,2} \` headings on demand (convert \`.docx\`/\`.pdf\`/\`.xlsx\` once via \`markitdown\`), and always cross-check \`docs/changes/\` for newer overrides.
+  - **SRS / Business Rules (\`docs/srs/\`, no static index):** When a task involves specs or large flows and \`docs/srs/\` exists, convert \`.docx\`/\`.pdf\`/\`.xlsx\` once via \`markitdown <file> > docs/srs/<name>.md\` (re-convert when the BA updates the SRS), grep \`^#{1,2} \` headings on demand, and always cross-check \`docs/changes/\` for newer overrides. When the BA changes a rule: update \`docs/wiki/conventions.md\` or \`docs/wiki/rules-<topic>.md\` in place **and** write an immutable override in \`docs/changes/YYYY-MM-DD-<module>-<slug>.md\` (with \`supersedes\` if replacing an older rule).
   - **Same-Commit Change Shard (Blocker):** Whenever a change alters **DB schema/migrations, data/state flows, public API/CLI contracts, external integrations, or auth/env config**, write **1 small immutable file** \`docs/changes/YYYY-MM-DD-<module>-<slug>.md\` (see \`docs/changes/README.md\`). *Exempt (0 noise):* internal refactors, local bugfixes with unchanged contracts, renames, minor UI tweaks, or perf-only indexes/tests.
 - **Split Plans & Sizing Thresholds (\`docs/plans/\` only — overrides \`writing-plans\` path):**
   - Never create \`docs/superpowers/\` or \`.agents/plan/\`. Every plan file requires YAML frontmatter (\`status: draft|in-progress|done\`, \`module\`, \`tags\`, \`updated\`).
@@ -587,64 +587,122 @@ tags: [init, setup, onboarding]
 updated: ${today}
 ---
 
-# Hướng dẫn Init lần đầu (Chạy 1 lần) — ${projectName}
+# Hướng dẫn Init & Update (Quy hoạch & Nâng cấp dự án) — ${projectName}
 
-Tài liệu này dành cho người dùng chạy **1 lần duy nhất** khi khởi tạo môi trường máy mới trước khi giao việc cho Agent.
-Toàn bộ ${totalSkills} skills + \`scripts/\` gốc + bộ công cụ quản lý \`_scripts/\` được gom gọn chung trong **1 thư mục duy nhất \`.agents/skills/\`** chuẩn \`agentskills.io\`, đi kèm **Menu cây 2 tầng (${branchCount} nhánh)**.
+Tài liệu này hỗ trợ **2 chế độ** rõ ràng:
+- **\`init\`** — Khởi tạo dự án mới **hoặc quy hoạch dự án cũ có sẵn** vào chuẩn chỉ mục \`docs/00-Index.md\` + \`.agents/skills/\` (không bao giờ ghi đè file \`docs/\` đã tồn tại).
+- **\`update\`** — Nâng cấp bộ skills, \`AGENTS.md\` & scripts cho dự án đang chạy — **bảo toàn 100%** \`docs/00-Index.md\`, \`docs/wiki/{architecture,conventions,runbook,adr-log,rules-*}.md\`, \`docs/srs/*\`, \`docs/changes/*\`, \`docs/plans/*\` và các \`custom\` skills.
+
+Toàn bộ ${totalSkills} skills + \`scripts/\` gốc + bộ công cụ quản lý \`_scripts/\` nằm gọn trong **\`.agents/skills/\`** chuẩn \`agentskills.io\` (${branchCount} nhánh).
 - **Nền mặc định (Always-On):** \`karpathy-guidelines\` + \`caveman\` (code gọn đúng chỗ, chat nén token, giữ văn phong chuẩn cho \`docs/\` & spec).
-- **Obsidian làm trung tâm chỉ mục:** Toàn bộ convention, rule dự án và **Custom Skills** được quản lý & tự điều phối qua \`docs/00-Index.md\`, \`docs/wiki/conventions.md\` và \`docs/wiki/skills-index.md\`.
-- **On-Demand chuyên sâu:** Dùng **Superpowers** cho task lớn/phức tạp và bộ **GitHub Security Audits** (Cloudflare + Trail of Bits + Threat Model) khi audit bảo mật.
+- **Trung tâm chỉ mục Markdown:** Toàn bộ convention, rule dự án (\`docs/wiki/rules-<topic>.md\`) và **Custom Skills** được điều phối qua \`docs/00-Index.md\`.
+- **On-Demand chuyên sâu:** **Superpowers** (Agent tự chọn \`subagent-driven-development\` vs \`executing-plans\`) và bộ **GitHub Security Audits** (Cloudflare + Trail of Bits + Threat Model).
 
 ---
 
-## Bước 1: Chạy script cài đặt CLI tùy chọn & Validate cây 2 tầng (1 lần)
+## Chế độ 1: \`init\` — Khởi tạo máy mới / Quy hoạch dự án cũ
 
 ### Windows (PowerShell)
 \`\`\`powershell
-./.agents/skills/_scripts/ensure-global-stack.ps1
+./.agents/skills/_scripts/ensure-global-stack.ps1 -Mode init
 \`\`\`
 
 ### Linux / macOS (Bash)
 \`\`\`bash
-bash ./.agents/skills/_scripts/ensure-global-stack.sh
+bash ./.agents/skills/_scripts/ensure-global-stack.sh --init
 \`\`\`
 
 ### Hoặc cài tay từng CLI (tùy chọn)
 - **RTK (nén log CLI \`git\`/\`docker\`/tests):** \`cargo install --git https://github.com/rtk-ai/rtk\`
-- **MarkItDown (đọc PDF/Office/HTML sang Markdown):** \`pip install "markitdown[all]"\`
+- **MarkItDown (đọc SRS \`.docx\`/\`.pdf\`/\`.xlsx\` sang Markdown):** \`uv tool install "markitdown[all]"\` (hoặc \`pip install "markitdown[all]"\`)
 - **CodeGraph (truy vết call-graph & blast radius):** \`cargo install --git https://github.com/colbymchenry/codegraph\`
+
+### Prompt mẫu để Agent tự quy hoạch dự án cũ có sẵn vào chuẩn Index
+Sau khi chạy \`init\`, dán câu này cho Agent ở phiên đầu tiên:
+> *"Hãy đọc \`AGENTS.md\` và \`docs/00-Index.md\`, quét cấu trúc codebase hiện tại (không sửa code nghiệp vụ) để điền thực tế vào \`docs/wiki/architecture.md\`, \`docs/wiki/conventions.md\` và \`docs/wiki/runbook.md\`, giữ nguyên cấu trúc \`[[wikilinks]]\` trong \`docs/00-Index.md\`."*
 
 ---
 
-## Bước 2: Validate cây Skills 2 tầng (sau khi thêm/sửa skill)
+## Chế độ 2: \`update\` — Nâng cấp bộ Skills & Đồng bộ cho dự án đang chạy
+
+Khi bạn muốn cập nhật bộ skills mới nhất vào dự án đang dùng sẵn (hoặc sau khi Export bằng chế độ **Update dự án**):
+
+### Windows (PowerShell)
+\`\`\`powershell
+./.agents/skills/_scripts/ensure-global-stack.ps1 -Mode update
+\`\`\`
+
+### Linux / macOS (Bash)
+\`\`\`bash
+bash ./.agents/skills/_scripts/ensure-global-stack.sh --update
+\`\`\`
+
+Chế độ \`update\` chỉ làm mới static skills (giữ nguyên các skill split có \`references/upstream-full.md\` và toàn bộ \`custom\` skills), **tuyệt đối không ghi đè \`docs/00-Index.md\` / \`docs/wiki/*\` / \`docs/changes/*\` / \`docs/plans/*\` / \`docs/srs/*\`**, đồng thời kiểm tra lại toàn bộ \`[[wikilinks]]\` và cập nhật \`.agents/local-tools.json\`.
+
+---
+
+## Chế độ 3: \`validate\` — Kiểm tra cây 2 tầng & làm mới \`.agents/local-tools.json\`
 
 \`\`\`powershell
-./.agents/skills/_scripts/ensure-global-stack.ps1 -ValidateOnly
+./.agents/skills/_scripts/ensure-global-stack.ps1 -Mode validate
+# (tương thích ngược: -ValidateOnly)
 \`\`\`
 \`\`\`bash
 bash ./.agents/skills/_scripts/ensure-global-stack.sh --validate
 \`\`\`
 
-Kiểm tra: (1) Root \`manifest.json ≤ 2.5 KB\`, (2) ${branchCount} file \`branches/*.json ≤ 3 KB\`, (3) mọi \`path\`, \`reference\` & \`scripts_dir\` tồn tại thật trong \`.agents/skills/<slug>/\`, (4) không có \`SKILL.md\` mồ côi, (5) cảnh báo nếu \`SKILL.md > 12 KB\`.
+Kiểm tra: (1) Root \`manifest.json ≤ 2.5 KB\`, (2) ${branchCount} file \`branches/*.json ≤ 3 KB\`, (3) mọi \`path\`, \`reference\` & \`scripts_dir\` tồn tại thật trong \`.agents/skills/<slug>/\`, (4) không có \`SKILL.md\` mồ côi, (5) không có \`[[wikilink]]\` gãy trong \`docs/00-Index.md\`.
 
 ---
 
-## Bước 3: Khởi tạo CodeGraph index (Tùy chọn)
+## Khởi tạo CodeGraph index (Tùy chọn)
 \`\`\`bash
 codegraph init
 \`\`\`
-Sau khi chạy \`codegraph init\`, chạy lại Bước 2 (\`-ValidateOnly\` / \`--validate\`) để tự động cập nhật trạng thái \`"indexed": true\` vào \`.agents/local-tools.json\`.
+Sau khi chạy \`codegraph init\`, chạy lại chế độ \`validate\` để tự động cập nhật \`"indexed": true\` vào \`.agents/local-tools.json\`.
 
 > [!TIP] File local theo từng máy (\`.gitignore\`)
-> Script Bước 1 & Bước 2 tự ghi file \`.agents/local-tools.json\` (~200 bytes) liệt kê các CLI đã cài (\`codegraph\`, \`rtk\`, \`markitdown\`) và trạng thái \`.codegraph/\` để AI đọc là biết ngay. Nên thêm \`.agents/local-tools.json\` vào \`.gitignore\` vì trạng thái cài đặt khác nhau giữa các máy.
+> Script tự ghi \`.agents/local-tools.json\` (~220 bytes) liệt kê các CLI đã cài (\`codegraph\`, \`rtk\`, \`markitdown\`, \`gh\`) và trạng thái \`.codegraph/\`. Nên thêm \`.agents/local-tools.json\` vào \`.gitignore\`.
 
-## Bước 4: Kiến trúc gom gọn trong \`.agents/skills/\` đã sẵn sàng
-- \`AGENTS.md\` — Luật định tuyến 3 bước (Bước A -> B -> C) + chuẩn cập nhật vault
-- \`.agents/skills/manifest.json\` — **Tầng 1 (Root, ≤ 2.5 KB):** danh sách ${branchCount} nhánh + \`core_skills\`
+## Cấu trúc sẵn sàng trong \`.agents/skills/\`
+- \`AGENTS.md\` — Luật định tuyến 3 bước (Bước A -> B -> C) + chuẩn cập nhật rule/docs
+- \`.agents/skills/manifest.json\` — **Tầng 1 (Root, ≤ 2.5 KB):** \`always_on\` + danh sách ${branchCount} nhánh
 - \`.agents/skills/branches/<branch>.json\` — **Tầng 2 (${branchCount} nhánh, ≤ 3 KB/file):** routing entry (\`profile\`, \`triggers\`, \`conflicts_with\`, \`scripts_dir\`, \`summary\`)
-- \`.agents/skills/<slug>/\` — Folder phẳng chuẩn \`agentskills.io\` gom chung \`SKILL.md\` (\`≤ 12 KB\`), \`references/upstream-full.md\` (nếu có) và \`scripts/*\` gốc (nếu có)
+- \`.agents/skills/<slug>/\` — Folder phẳng chuẩn \`agentskills.io\` gom chung \`SKILL.md\` (\`≤ 12 KB\`), \`references/upstream-full.md\` và \`scripts/*\`
 - \`.agents/skills/_scripts/route-skill.mjs\` — CLI định tuyến skill & liệt kê \`scripts/\`
-- \`.agents/skills/_scripts/scaffold-skill.mjs\` — CLI tạo skill phẳng mới kèm \`scripts/run.*\`
+- \`.agents/skills/_scripts/scaffold-skill.mjs\` — CLI tạo custom skill phẳng mới kèm \`scripts/run.*\`
+`
+}
+
+function renderSrsReadme(today: string): string {
+  return `---
+status: active
+tags: [srs, audit, business-rules]
+updated: ${today}
+---
+
+# SRS, Prototype Audit & BA Rule Updates (\`docs/srs/\`)
+
+Liên kết: [[00-Index]] · [[conventions]]
+
+## 1. Cache SRS sang Markdown (1 lần để đọc nhanh)
+Đặt file SRS gốc (\`.docx\`, \`.pdf\`, \`.xlsx\`) vào thư mục này và chuyển sang \`.md\` 1 lần bằng \`markitdown\`:
+
+\`\`\`bash
+markitdown docs/srs/<ten-srs>.docx > docs/srs/<ten-srs>.md
+\`\`\`
+
+Agent chỉ cần \`grep\` theo tiêu đề \`^#{1,2} \` trên file \`.md\` và đối chiếu \`docs/changes/\` thay vì đọc lại toàn bộ file nhị phân mỗi phiên.
+
+## 2. Mẫu bảng rà soát SRS × Prototype × Rule
+| Mục SRS / Màn hình | Điều khoản Rule | Mức độ | Trạng thái | Bằng chứng (\`file:line\` / SRS) | Đề xuất / Câu hỏi BA |
+| --- | --- | --- | --- | --- | --- |
+| \`<màn hình / mục>\` | \`<rule>\` | \`Blocker / Major / Minor\` | \`Đạt / Thiếu / Lệch / Mơ hồ (hỏi BA)\` | \`<bằng chứng cụ thể>\` | \`<sửa tối giản hoặc câu hỏi chốt BA>\` |
+
+## 3. Quy trình khi BA đổi rule hoặc cập nhật SRS mới
+1. **Cập nhật bản cache (nếu có file SRS mới):** Chạy lại \`markitdown\` đè lên \`docs/srs/<ten-srs>.md\` (dùng \`git diff docs/srs/<ten-srs>.md\` để thấy chính xác đoạn BA vừa đổi).
+2. **Cập nhật rule hiện hành:** Sửa trực tiếp \`docs/wiki/conventions.md\` hoặc \`docs/wiki/rules-<topic>.md\` (đăng ký \`[[rules-<topic>]]\` trong \`docs/00-Index.md\` nếu là file rule mới).
+3. **Ghi vết bất biến:** Tạo 1 file \`docs/changes/YYYY-MM-DD-<module>-<slug>.md\` (nếu thay thế quyết định cũ, ghi \`supersedes: "[[file-cũ]]"\` và đổi file cũ sang \`status: superseded\`).
 `
 }
 
@@ -736,6 +794,8 @@ export function generateStackFiles(
     })
   }
 
+  const exportMode = options.exportMode ?? 'init'
+
   if (options.includeDocs) {
     files.push(
       {
@@ -743,7 +803,15 @@ export function generateStackFiles(
         content: renderInitMd(projectName, today, resolved.length, branchCount),
       },
       {
-        path: 'docs/00-Index.md',
+        path: 'docs/wiki/skills-index.md',
+        content: buildSkillsIndexMarkdown(allSkills, '../../.agents/skills'),
+      },
+    )
+
+    if (exportMode === 'init') {
+      files.push(
+        {
+          path: 'docs/00-Index.md',
         content: `---
 status: active
 project: ${projectName}
@@ -764,6 +832,7 @@ updated: ${today}
 - \`<test-root>/\` — Unit & integration tests
 - \`.agents/skills/\` — Unified flat \`agentskills.io\` Skills Vault (\`manifest.json\` -> \`branches/*.json\` -> \`<slug>/{SKILL.md, references/, scripts/}\` + \`_scripts/\` Vault CLIs)
 - \`docs/wiki/\` — Live current-state Markdown snapshots (fast startup context)
+- \`docs/srs/\` — SRS source docs (\`.docx\`/\`.pdf\`/\`.xlsx\`), cached \`.md\` via \`markitdown\`, and prototype audit template
 - \`docs/changes/\` — Sharded immutable change records (\`YYYY-MM-DD-<module>-<slug>.md\`)
 - \`docs/plans/\` — Single plans or split multi-session wave slices (\`<epic>/00-master.md\` + \`01-<slice>.md\`)
 
@@ -778,16 +847,16 @@ updated: ${today}
 `,
       },
       {
+        path: 'docs/srs/README.md',
+        content: renderSrsReadme(today),
+      },
+      {
         path: 'docs/changes/README.md',
         content: renderChangesReadme(today),
       },
       {
         path: 'docs/plans/README.md',
         content: renderPlansReadme(today),
-      },
-      {
-        path: 'docs/wiki/skills-index.md',
-        content: buildSkillsIndexMarkdown(allSkills, '../../.agents/skills'),
       },
       {
         path: 'docs/wiki/architecture.md',
@@ -869,8 +938,9 @@ Liên kết: [[00-Index]] · [[architecture]]
 - **Decision:** Split routing into Tier 1 Root \`manifest.json\` (≤ 2 KB) -> Tier 2 \`branches/<branch>.json\` (≤ 3 KB each) -> Tier 3 \`SKILL.md\` (≤ 12 KB) + verbatim \`references/upstream-full.md\`; enforce 3-step Progressive Tree Routing, input-driven skill selection (no hard cap), mutual exclusion, and \`stack-specific\` gating in \`AGENTS.md\`.
 - **Consequences:** Startup skill discovery stays under ~2 KB regardless of total catalog size.
 `,
-      },
-    )
+        },
+      )
+    }
   }
 
   if (options.includeScripts) {
@@ -892,11 +962,14 @@ Liên kết: [[00-Index]] · [[architecture]]
       {
         path: '.agents/skills/_scripts/ensure-global-stack.ps1',
         content: `#Requires -Version 5.1
-# Usage: ./.agents/skills/_scripts/ensure-global-stack.ps1 [-ValidateOnly]
+# Usage: ./.agents/skills/_scripts/ensure-global-stack.ps1 [-Mode init|update|validate] [-ValidateOnly]
 param(
+    [ValidateSet("init", "update", "validate")]
+    [string]$Mode = "init",
     [switch]$ValidateOnly
 )
 $ErrorActionPreference = "Stop"
+if ($ValidateOnly) { $Mode = "validate" }
 
 $skillsDir = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 
@@ -1023,13 +1096,26 @@ function Write-LocalToolsManifest {
     Write-Host "[ok] Updated .agents/local-tools.json (codegraph=$hasCodegraph/indexed=$hasCodegraphIdx, rtk=$hasRtk, markitdown=$hasMarkitdown, gh=$hasGh)"
 }
 
-if ($ValidateOnly) {
+if ($Mode -eq "validate") {
     Test-SkillsVault -RootDir $skillsDir
     Write-LocalToolsManifest -RootDir $skillsDir
     exit 0
 }
 
-Write-Host "First-time setup for ${projectName} (CLI tools + 2-tier skills check)..."
+$repoRoot = (Resolve-Path (Join-Path $skillsDir "..\\..")).Path
+
+if ($Mode -eq "init") {
+    Write-Host "[init] Initializing ${projectName} (CLI tools + docs skeleton + 2-tier skills check)..."
+    foreach ($sub in @("docs\\wiki", "docs\\srs", "docs\\changes", "docs\\plans")) {
+        $dirPath = Join-Path $repoRoot $sub
+        if (-not (Test-Path $dirPath)) {
+            New-Item -ItemType Directory -Force -Path $dirPath | Out-Null
+            Write-Host "[init] Created $sub"
+        }
+    }
+} else {
+    Write-Host "[update] Updating ${projectName} skills vault (preserving docs/wiki, docs/00-Index.md & custom skills)..."
+}
 
 function Ensure-CargoRepo {
     param([string]$BinName, [string]$RepoUrl)
@@ -1067,9 +1153,11 @@ ${psEntries}
 foreach ($item in $skills) {
   $dir = Join-Path $skillsDir ($item.RelPath -replace '/', '\\')
   $file = Join-Path $dir "SKILL.md"
-  if (-not (Test-Path $file)) {
+  $refFile = Join-Path $dir "references\\upstream-full.md"
+  $shouldFetch = (-not (Test-Path $file)) -or ($Mode -eq "update" -and -not (Test-Path $refFile))
+  if ($shouldFetch) {
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
-    Write-Host "Fetching $($item.RelPath)..."
+    Write-Host "[$Mode] Fetching $($item.RelPath)..."
     Invoke-WebRequest -Uri $item.Url -OutFile $file -UseBasicParsing
   }
 }
@@ -1214,13 +1302,35 @@ JSONEOF
   echo "[ok] Updated .agents/local-tools.json (codegraph=$has_codegraph/indexed=$has_codegraph_idx, rtk=$has_rtk, markitdown=$has_markitdown, gh=$has_gh)"
 }
 
-if [ "\${1:-}" = "--validate" ]; then
+MODE="init"
+case "\${1:-}" in
+  --validate) MODE="validate" ;;
+  --update)   MODE="update" ;;
+  --init|"")  MODE="init" ;;
+  *)
+    echo "Usage: bash ./.agents/skills/_scripts/ensure-global-stack.sh [--init|--update|--validate]" >&2
+    exit 1
+    ;;
+esac
+
+if [ "$MODE" = "validate" ]; then
   validate_skills_vault
   write_local_tools_manifest
   exit 0
 fi
 
-echo "First-time setup for ${projectName} (CLI tools + 2-tier skills check)..."
+REPO_ROOT="$(cd "$SKILLS_DIR/../.." && pwd)"
+if [ "$MODE" = "init" ]; then
+  echo "[init] Initializing ${projectName} (CLI tools + docs skeleton + 2-tier skills check)..."
+  for sub in docs/wiki docs/srs docs/changes docs/plans; do
+    if [ ! -d "$REPO_ROOT/$sub" ]; then
+      mkdir -p "$REPO_ROOT/$sub"
+      echo "[init] Created $sub"
+    fi
+  done
+else
+  echo "[update] Updating ${projectName} skills vault (preserving docs/wiki, docs/00-Index.md & custom skills)..."
+fi
 
 ensure_cargo_repo() {
   local bin_name="$1"
@@ -1260,9 +1370,10 @@ for entry in "\${SKILLS[@]}"; do
   rel="\${entry%%|*}"
   url="\${entry#*|}"
   target="$SKILLS_DIR/$rel/SKILL.md"
-  if [ ! -f "$target" ]; then
+  ref_file="$SKILLS_DIR/$rel/references/upstream-full.md"
+  if [ ! -f "$target" ] || { [ "$MODE" = "update" ] && [ ! -f "$ref_file" ]; }; then
     mkdir -p "$SKILLS_DIR/$rel"
-    echo "Fetching $rel..."
+    echo "[$MODE] Fetching $rel..."
     curl -fsSL "$url" -o "$target"
   fi
 done

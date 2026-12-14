@@ -163,6 +163,7 @@ export default function SkillsToolPage() {
 
   const [options, setOptions] = useState<StackExportOptions>({
     projectName: 'my-agent-project',
+    exportMode: 'init',
     includeSystemPrompt: true,
     includeDocs: true,
     includeScripts: true,
@@ -1327,6 +1328,37 @@ export default function SkillsToolPage() {
                   placeholder="my-agent-project"
                   className="w-full rounded-xl border border-hairline bg-canvas/90 px-3 py-1.5 text-sm font-medium text-ink outline-none transition focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
                 />
+              </div>
+
+              {/* Init vs Update Mode */}
+              <div className="space-y-1">
+                <div className="grid grid-cols-2 gap-1 rounded-xl border border-hairline bg-canvas/80 p-0.5 dark:border-gray-700 dark:bg-dark">
+                  {(
+                    [
+                      { id: 'init', label: 'Init mới / Quy hoạch' },
+                      { id: 'update', label: 'Update (giữ docs/)' },
+                    ] as const
+                  ).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setOptions((prev) => ({ ...prev, exportMode: m.id }))}
+                      className={cn(
+                        'rounded-lg px-2 py-1 text-[11px] font-medium transition',
+                        (options.exportMode ?? 'init') === m.id
+                          ? 'bg-primary/15 text-primary'
+                          : 'text-ink-muted hover:text-ink dark:text-gray-400',
+                      )}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[10px] leading-snug text-ink-muted">
+                  {(options.exportMode ?? 'init') === 'update'
+                    ? 'Chỉ xuất AGENTS.md, INIT.md, skills-index.md & .agents/skills/* — không ghi đè docs/00-Index.md, docs/wiki/*, docs/srs/*, docs/changes/*.'
+                    : 'Xuất đủ AGENTS.md + khung docs/ chuẩn chỉ mục + .agents/skills/* cho dự án mới hoặc quy hoạch dự án cũ.'}
+                </p>
               </div>
 
               <div className="space-y-1.5">

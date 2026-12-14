@@ -309,6 +309,7 @@ test('vaultGenerator outputs unified .agents/skills/ flat layout + _scripts/ (no
     'AGENTS.md',
     'docs/INIT.md',
     'docs/00-Index.md',
+    'docs/srs/README.md',
     'docs/changes/README.md',
     'docs/plans/README.md',
     'docs/wiki/skills-index.md',
@@ -393,6 +394,11 @@ test('vaultGenerator outputs unified .agents/skills/ flat layout + _scripts/ (no
     }
   }
 
+  assert.ok(
+    (byPath.get('docs/srs/README.md') ?? '').includes('Mơ hồ (hỏi BA)') &&
+      (byPath.get('docs/srs/README.md') ?? '').includes('supersedes'),
+    'docs/srs/README.md must include 4-state audit table and BA rule update supersedes workflow',
+  )
   assert.ok(
     (byPath.get('docs/changes/README.md') ?? '').includes('supersedes') &&
       (byPath.get('docs/plans/README.md') ?? '').includes('Resume Here'),
@@ -894,9 +900,39 @@ test('local-tools.json manifest & ensure-global-stack -ValidateOnly work cleanly
   )
   assert.ok(
     byPath.get('.agents/skills/_scripts/ensure-global-stack.ps1')?.includes('Write-LocalToolsManifest') &&
-      byPath.get('.agents/skills/_scripts/ensure-global-stack.sh')?.includes('write_local_tools_manifest'),
-    'Both ensure-global-stack scripts must write .agents/local-tools.json',
+      byPath.get('.agents/skills/_scripts/ensure-global-stack.ps1')?.includes('[ValidateSet("init", "update", "validate")]') &&
+      byPath.get('.agents/skills/_scripts/ensure-global-stack.sh')?.includes('write_local_tools_manifest') &&
+      byPath.get('.agents/skills/_scripts/ensure-global-stack.sh')?.includes('--update'),
+    'Both ensure-global-stack scripts must support init/update/validate modes and write .agents/local-tools.json',
   )
+
+  // Verify exportMode: 'update' preserves project docs/wiki/*, docs/00-Index.md, docs/srs/*, docs/changes/*, docs/plans/*
+  const updateFiles = generateStackFiles(
+    {
+      projectName: 'existing-project',
+      exportMode: 'update',
+      includeSystemPrompt: true,
+      includeDocs: true,
+      includeScripts: true,
+      embedSkillFiles: true,
+    },
+    STATIC_SKILLS_MANIFEST.slice(0, 3).map((s) => ({ ...s, cachedSkillMd: '', defaultSelected: true })),
+  )
+  const updatePaths = new Set(updateFiles.map((f) => f.path))
+  assert.ok(updatePaths.has('AGENTS.md') && updatePaths.has('docs/INIT.md') && updatePaths.has('docs/wiki/skills-index.md'))
+  assert.ok(updatePaths.has('.agents/skills/manifest.json'))
+  for (const preserved of [
+    'docs/00-Index.md',
+    'docs/wiki/architecture.md',
+    'docs/wiki/conventions.md',
+    'docs/wiki/runbook.md',
+    'docs/wiki/adr-log.md',
+    'docs/srs/README.md',
+    'docs/changes/README.md',
+    'docs/plans/README.md',
+  ]) {
+    assert.ok(!updatePaths.has(preserved), `Update mode must NOT overwrite existing ${preserved}`)
+  }
 
   if (process.platform === 'win32') {
     const psTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'local-tools-ps-'))

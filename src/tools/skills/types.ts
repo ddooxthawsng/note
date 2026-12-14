@@ -81,8 +81,11 @@ export interface ExportProfileFilter {
   allowConflictForkIds?: string[]
 }
 
+export type StackExportMode = 'init' | 'update'
+
 export interface StackExportOptions {
   projectName: string
+  exportMode?: StackExportMode
   includeSystemPrompt: boolean
   includeDocs: boolean
   includeScripts: boolean
