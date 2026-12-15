@@ -32,10 +32,13 @@ import {
 } from './types.ts'
 
 export const STACK_DISPLAY_LABELS: Record<string, string> = {
-  security: 'Security Audits (CF + ToB)',
-  java: 'Custom: Java 21 / Spring',
-  oracle: 'Custom: Oracle & Liquibase',
-  docx: 'Custom: DOCX Word',
+  angular: 'Angular (Signals)',
+  react: 'React / Next.js',
+  typescript: 'TypeScript Strict',
+  java: 'Java 21 / Spring Boot',
+  oracle: 'Oracle DB & Liquibase',
+  architecture: 'Architecture (API / Hexagonal)',
+  security: 'AppSec Security Review',
 }
 
 export interface StackGroupDefinition {
@@ -46,14 +49,19 @@ export interface StackGroupDefinition {
 
 export const STACK_GROUPS: StackGroupDefinition[] = [
   {
-    id: 'security-audits',
-    label: 'Bảo mật GitHub (On-Demand)',
-    stacks: ['security'],
+    id: 'frontend-frameworks',
+    label: 'Frontend (Chọn 1 + TS)',
+    stacks: ['angular', 'react', 'typescript'],
   },
   {
-    id: 'custom-enterprise',
-    label: 'Custom Skills tự điều phối',
-    stacks: ['java', 'oracle', 'docx'],
+    id: 'backend-java',
+    label: 'Backend Java & DB',
+    stacks: ['java', 'oracle'],
+  },
+  {
+    id: 'arch-security',
+    label: 'Kiến trúc & Bảo mật',
+    stacks: ['architecture', 'security'],
   },
 ]
 
@@ -85,32 +93,63 @@ export interface StackPresetDefinition {
   zeroConflict?: boolean
   /** Fork IDs kept active together so the Agent auto-selects 1 at runtime (e.g. fork-plan-exec). */
   allowConflictForkIds?: string[]
+  /** Skill slugs excluded when applying this preset (e.g. backend-only skills in FE-only presets). */
+  excludedSlugs?: string[]
 }
 
 export const EXPORT_STACK_PRESETS: StackPresetDefinition[] = [
   {
-    id: 'obsidian-superpowers-security',
-    label: 'Obsidian + Superpowers + Security',
-    hint: 'Khuyên dùng: Obsidian index rule/custom skills + Superpowers (Agent tự chọn Subagent/Inline) + Security + Init CLI',
-    stacks: ['security'],
+    id: 'java-angular',
+    label: 'Java + Angular',
+    hint: 'Khuyên dùng: Core + Superpowers + Angular/TS + Spring Boot/Oracle + Kiến trúc & AppSec',
+    stacks: ['angular', 'typescript', 'java', 'oracle', 'architecture', 'security'],
     styleMode: 'none',
     zeroConflict: true,
     allowConflictForkIds: ['fork-plan-exec'],
   },
   {
-    id: 'obsidian-superpowers-minimal',
-    label: 'Obsidian + Superpowers',
-    hint: 'Tối giản: Chỉ giữ Karpathy/Caveman + Obsidian + Superpowers (Agent tự chọn Subagent/Inline)',
+    id: 'java-react',
+    label: 'Java + React',
+    hint: 'Core + Superpowers + React/RTL/TS + Spring Boot/Oracle + Kiến trúc & AppSec',
+    stacks: ['react', 'typescript', 'java', 'oracle', 'architecture', 'security'],
+    styleMode: 'none',
+    zeroConflict: true,
+    allowConflictForkIds: ['fork-plan-exec'],
+  },
+  {
+    id: 'java-only',
+    label: 'Java Backend',
+    hint: 'Core + Superpowers + Spring Boot/Oracle + Kiến trúc & AppSec (không kèm Frontend)',
+    stacks: ['java', 'oracle', 'architecture', 'security'],
+    styleMode: 'none',
+    zeroConflict: true,
+    allowConflictForkIds: ['fork-plan-exec'],
+  },
+  {
+    id: 'angular-only',
+    label: 'Angular Frontend',
+    hint: 'Core + Superpowers + Angular/TS + Contract-First & AppSec (không kèm Backend/API Design)',
+    stacks: ['angular', 'typescript', 'architecture', 'security'],
+    styleMode: 'none',
+    zeroConflict: true,
+    allowConflictForkIds: ['fork-plan-exec'],
+    excludedSlugs: ['api-design', 'hexagonal-architecture'],
+  },
+  {
+    id: 'react-only',
+    label: 'React Frontend',
+    hint: 'Core + Superpowers + React/RTL/TS + Contract-First & AppSec (không kèm Backend/API Design)',
+    stacks: ['react', 'typescript', 'architecture', 'security'],
+    styleMode: 'none',
+    zeroConflict: true,
+    allowConflictForkIds: ['fork-plan-exec'],
+    excludedSlugs: ['api-design', 'hexagonal-architecture'],
+  },
+  {
+    id: 'core-minimal',
+    label: 'Core + Superpowers',
+    hint: 'Tối giản: Chỉ giữ Karpathy/Caveman + Obsidian + Superpowers',
     stacks: [],
-    styleMode: 'none',
-    zeroConflict: true,
-    allowConflictForkIds: ['fork-plan-exec'],
-  },
-  {
-    id: 'obsidian-enterprise-custom',
-    label: 'Full + Custom Skills',
-    hint: 'Obsidian + Superpowers (Agent tự chọn Subagent/Inline) + Security + toàn bộ Custom Skills (Java, Oracle, DOCX)',
-    stacks: ['security', 'java', 'oracle', 'docx'],
     styleMode: 'none',
     zeroConflict: true,
     allowConflictForkIds: ['fork-plan-exec'],
@@ -222,13 +261,21 @@ const BRANCH_SCOPE_DESCRIPTIONS: Record<string, { name: string; scope: string }>
     name: 'Superpowers Workflow',
     scope: 'On-demand deep workflow: spec, plan, subagent, TDD, debug.',
   },
-  security: {
-    name: 'Security Audits',
-    scope: 'Cloudflare Audit, Trail of Bits SAST/Diff/CI, Threat Model.',
+  frontend: {
+    name: 'Frontend (Angular & React)',
+    scope: 'Google Angular Signals, Vercel React, RTL testing & strict TS.',
+  },
+  'backend-java': {
+    name: 'Backend Java (Spring Boot)',
+    scope: 'Spring Boot 3/4, Hibernate/JPA, Oracle/Liquibase, Security 6, TDD & verify.',
+  },
+  'arch-security': {
+    name: 'Architecture & Security',
+    scope: 'REST API design, Hexagonal Ports/Adapters, OpenAPI contracts & OWASP AppSec.',
   },
   custom: {
     name: 'Custom',
-    scope: 'Project custom skills self-orchestrated via docs/00-Index.md.',
+    scope: 'Project-specific custom skills indexed via docs/00-Index.md.',
   },
 }
 
@@ -401,7 +448,7 @@ export function buildRootManifestJson(
   return `{
   "version": 4,
   "generated_at": ${JSON.stringify(generatedAt)},
-  "routing": { "max_branches": null, "max_active_skills": null, "mode": "obsidian-superpowers-security" },
+  "routing": { "max_branches": null, "max_active_skills": null, "mode": "java-react-angular" },
   "always_on": ${JSON.stringify(alwaysOn)},
   "core_skills": ${JSON.stringify(coreSkills)},
   "branches": [
@@ -530,8 +577,29 @@ export function buildSkillsIndexMarkdown(
   return `${lines.join('\n').trimEnd()}\n`
 }
 
-function renderAgentsMd(projectName: string, totalSkills: number, branchCount: number): string {
-  return `# AGENTS.md — ${projectName}
+function renderAgentsMd(
+  projectName: string,
+  totalSkills: number,
+  branchCount: number,
+  roleScope: 'fullstack' | 'frontend' | 'backend' = 'fullstack',
+): string {
+  const scopeTitle =
+    roleScope === 'frontend' ? ' (Frontend)' : roleScope === 'backend' ? ' (Backend)' : ''
+  const feLine =
+    roleScope !== 'backend'
+      ? `- **Frontend Stack (\`branch:frontend\`, Mutual Exclusion):** Load ONLY the active framework — \`angular-developer\` (\`stack:angular\`) **OR** \`vercel-react-best-practices\` + \`vercel-composition-patterns\` + \`react-testing\` (\`stack:react\`), paired with \`typescript-patterns\` (\`stack:typescript\`); never mix Angular and React skills in the same project.\n`
+      : ''
+  const beLine =
+    roleScope !== 'frontend'
+      ? `- **Backend Java & Oracle Stack (\`branch:backend-java\`):** Load \`java-springboot\`, \`java-hibernate-jpa\`, \`springboot-patterns\`, \`springboot-security\`, \`springboot-tdd\`, \`springboot-verification\` (\`stack:java\`) and \`oracle-jpa-liquibase\` (\`stack:oracle\`) when working on Spring Boot 3/4 (Java 21), JPA/Hibernate 6/7, Liquibase, or Oracle DB SQL.\n`
+      : ''
+
+  const archLine =
+    roleScope === 'frontend'
+      ? `- **Contract & AppSec (\`branch:arch-security\`):** Load \`contract-first\` (\`stack:architecture\`) and \`security-review\` (\`stack:security\`) for OpenAPI/TypeScript contract sync and frontend XSS/CSRF/Auth security checks.`
+      : `- **Architecture & Security (\`branch:arch-security\`):** Load \`api-design\`, \`hexagonal-architecture\`, \`contract-first\` (\`stack:architecture\`) and \`security-review\` (\`stack:security\`) for REST contracts, Ports/Adapters boundaries, and OWASP Web/API security checks.`
+
+  return `# AGENTS.md — ${projectName}${scopeTitle}
 
 ## 1. Progressive Tree Routing (3 Steps — Mandatory)
 1. **Step A (Session Start):** Read ONLY \`AGENTS.md\` + \`.agents/skills/manifest.json\` (Root Index \`≤ 2.5 KB\`, ${branchCount} branches). Or run \`node .agents/skills/_scripts/route-skill.mjs --query "<task>" --json\`. Do **not** bulk-load \`SKILL.md\`.
@@ -539,13 +607,13 @@ function renderAgentsMd(projectName: string, totalSkills: number, branchCount: n
 3. **Step C (Load Execution Skills):** Decide which and how many \`.agents/skills/<slug>/SKILL.md\` files to load based on the task input — load all directly relevant non-conflicting skills without a hard cap (open \`references/upstream-full.md\` only when deep examples/flags are needed).
 4. **Scripts Execution (\`scripts/\`):** Every skill groups its own \`SKILL.md\`, \`references/\`, and \`scripts/\` together inside \`.agents/skills/<slug>/\`. Run \`scripts/\` directly without reading script source into context unless debugging.
 
-## 2. Obsidian-First Indexing, Superpowers On-Demand & Security Audits
+## 2. Obsidian-First Indexing, Superpowers On-Demand & Stack Rules (Java / React / Angular)
 - **Default Always-On Baseline:** \`karpathy-guidelines\` (think first, minimal surgical diffs, verify) + \`caveman\` (terse chat/status prose saving ~75% tokens; keep standard clear prose when writing \`docs/\`, ADRs, specs, and design questions).
 - **Obsidian Knowledge & Custom Skill Self-Orchestration (\`docs/\`):**
   - Store and index **all project conventions, stack rules, and custom skills** inside Obsidian (\`docs/00-Index.md\` → \`docs/wiki/conventions.md\` + \`docs/wiki/skills-index.md\`).
   - For small/direct tasks (\`≤ 2–3\` files), follow \`AGENTS.md\` + \`docs/wiki/conventions.md\` + matching \`custom\` skills directly without heavy workflow ceremony.
 - **Superpowers (On-Demand Deep Workflow):** Load only when needed for ambiguous specs, multi-step plans, parallel subagents, git worktrees, strict TDD, or deep debugging (\`brainstorming\`, \`writing-plans\`, \`subagent-driven-development\` OR \`executing-plans\`, \`using-git-worktrees\`, \`superpowers-tdd\`, \`systematic-debugging\`, \`verification-before-completion\`, \`requesting-code-review\`, \`receiving-code-review\`, \`finishing-a-development-branch\`).
-- **Security Audits (On-Demand \`stack:security\`):** Load for security reviews, SAST, dependency checks, GitHub Actions CI audits, or threat modeling (\`cloudflare-security-audit\`, \`differential-review\`, \`supply-chain-risk-auditor\`, \`static-analysis-semgrep\`, \`agentic-actions-auditor\`, \`openai-security-threat-model\`).
+${feLine}${beLine}${archLine}
 - **Plan Execution — Agent Auto-Decide (1 of 2, Mutual Exclusion at Runtime):** Both \`subagent-driven-development\` and \`executing-plans\` are bundled on disk; **never load both at the same time**. Assess task independence before executing a plan:
   - Choose **\`subagent-driven-development\`** when tasks/modules are **independent** (disjoint files, no shared mutable state, benefit from parallel fan-out + 2-stage review).
   - Choose **\`executing-plans\`** when tasks are **sequential / tightly coupled** (build on prior schemas/interfaces/migrations or fit cleanly in 1 inline session).
@@ -554,7 +622,9 @@ function renderAgentsMd(projectName: string, totalSkills: number, branchCount: n
 ## 3. On-Disk Context, Split Change Tracking & Done Gate (${totalSkills} Skills)
 - **Always-On:** Keep changes surgical, reuse existing helpers, preserve trust-boundary validation, and verify builds/tests before reporting done.
 - **Local CLI & CodeGraph Routing (check \`.agents/local-tools.json\` or \`.codegraph/\`, fallback gracefully if absent):**
-  - **CodeGraph:** When \`.codegraph/\` exists or \`codegraph\` MCP/CLI is available, use it **before** refactoring, changing function/API signatures, or editing large flows to inspect call-graph, callers, and blast radius instead of blind \`grep\`. Re-run \`codegraph init\` after major structural changes if the graph is stale.
+  - **CodeGraph Bootstrap (\`installed: true\`, \`indexed: false\`):** If \`.agents/local-tools.json\` shows \`codegraph.installed: true\` and \`.codegraph/\` is missing (\`indexed: false\`), run \`codegraph init\` once to build the initial index, then refresh \`.agents/local-tools.json\` via \`ensure-global-stack\` (\`-Mode validate\` / \`--validate\`).
+  - **CodeGraph Usage (explore & blast radius):** When \`.codegraph/\` exists, prefer CodeGraph MCP (\`codegraph_explore\`, \`codegraph_node\`) or CLI (\`codegraph explore "<query>"\`, \`codegraph node <symbol>\`, \`codegraph callers <symbol>\`, \`codegraph impact <symbol>\`, \`codegraph affected <files>\`) **before** refactoring, changing function/API signatures, or editing large flows to inspect call-graph, callers, and blast radius instead of blind multi-\`grep\`.
+  - **CodeGraph Auto Re-Index:** Run \`codegraph sync --quiet\` (fast incremental sync) **before** impact/call-graph queries if commits/pulls happened since the last sync, and **after** editing, adding, renaming, or deleting source files (in Done Gate). Only run \`codegraph index --force\` for a full rebuild if the index is corrupt or severely stale (do **not** re-run \`codegraph init\` on an already-initialized repo — it is a no-op).
   - **RTK:** When \`rtk\` is installed, wrap noisy shell commands (\`rtk git status\`, \`rtk git diff\`, \`rtk <test-cmd>\`) to compress verbose logs and save context tokens.
   - **MarkItDown:** When \`markitdown\` is installed, use \`markitdown <file>\` to read \`.docx\`, \`.pdf\`, \`.xlsx\`, or \`.pptx\` (e.g. specs in \`docs/srs/\`) instead of reading binary files directly.
 - **Project Rules & Index Routing (\`docs/00-Index.md\` is the live Rule Router):**
@@ -570,7 +640,7 @@ function renderAgentsMd(projectName: string, totalSkills: number, branchCount: n
   - **Skip plan (≤ 2–3 files, no contract/flow change):** Execute directly without creating a plan file.
   - **Single-session plan (\`docs/plans/YYYY-MM-DD-<slug>.md\`):** ≥ 4 files or ≥ 2 layers, or contracts/edge-cases to confirm in 1 session.
   - **Multi-session / multi-module epic:** Split into \`docs/plans/<epic>/00-master.md\` (with \`> [!IMPORTANT] Resume Here\` checkpoint + Decision Gates) and small slice files \`docs/plans/<epic>/01-<slice>.md..NN-<slice>.md\` when touching ≥ 3 modules / ≥ 10 files, DB+API+UI together, multi-session/subagent work, or open Decision Gates (load 1 slice per turn/subagent; flush \`[x]\`, test evidence, and \`status\` to disk after each slice).
-- **Done Gate:** Before claiming completion, verify fresh test/build output and confirm triggered \`docs/wiki/*\`, \`docs/changes/*.md\`, and active \`docs/plans/*\` status are synced on disk (or state \`Wiki sync: no contract/flow impact\`).
+- **Done Gate:** Before claiming completion, verify fresh test/build output, run \`codegraph sync --quiet\` if \`codegraph\` is installed, \`.codegraph/\` exists, and source files changed (to keep the index fresh), and confirm triggered \`docs/wiki/*\`, \`docs/changes/*.md\`, and active \`docs/plans/*\` status are synced on disk (or state \`Wiki sync: no contract/flow impact\`).
 - **Adding Skills:** Scaffold flat into \`.agents/skills/<slug>/\` via \`node .agents/skills/_scripts/scaffold-skill.mjs --slug <slug> --scope <scope> --with-script node\`, keep \`SKILL.md ≤ 12 KB\`, update \`branches/<scope>.json\` (\`≤ 3 KB\`), and run \`./.agents/skills/_scripts/ensure-global-stack.ps1 -ValidateOnly\` (or \`.sh --validate\`).
 `
 }
@@ -596,7 +666,7 @@ Tài liệu này hỗ trợ **2 chế độ** rõ ràng:
 Toàn bộ ${totalSkills} skills + \`scripts/\` gốc + bộ công cụ quản lý \`_scripts/\` nằm gọn trong **\`.agents/skills/\`** chuẩn \`agentskills.io\` (${branchCount} nhánh).
 - **Nền mặc định (Always-On):** \`karpathy-guidelines\` + \`caveman\` (code gọn đúng chỗ, chat nén token, giữ văn phong chuẩn cho \`docs/\` & spec).
 - **Trung tâm chỉ mục Markdown:** Toàn bộ convention, rule dự án (\`docs/wiki/rules-<topic>.md\`) và **Custom Skills** được điều phối qua \`docs/00-Index.md\`.
-- **On-Demand chuyên sâu:** **Superpowers** (Agent tự chọn \`subagent-driven-development\` vs \`executing-plans\`) và bộ **GitHub Security Audits** (Cloudflare + Trail of Bits + Threat Model).
+- **On-Demand chuyên sâu:** **Superpowers** (Agent tự chọn \`subagent-driven-development\` vs \`executing-plans\`), **Frontend** (Angular / React / TypeScript), **Backend Java** (Spring Boot / Security / TDD / Oracle), và **Architecture & AppSec**.
 
 ---
 
@@ -615,7 +685,7 @@ bash ./.agents/skills/_scripts/ensure-global-stack.sh --init
 ### Hoặc cài tay từng CLI (tùy chọn)
 - **RTK (nén log CLI \`git\`/\`docker\`/tests):** \`cargo install --git https://github.com/rtk-ai/rtk\`
 - **MarkItDown (đọc SRS \`.docx\`/\`.pdf\`/\`.xlsx\` sang Markdown):** \`uv tool install "markitdown[all]"\` (hoặc \`pip install "markitdown[all]"\`)
-- **CodeGraph (truy vết call-graph & blast radius):** \`cargo install --git https://github.com/colbymchenry/codegraph\`
+- **CodeGraph (truy vết call-graph & blast radius):** \`npm install -g @colbymchenry/codegraph\` (source: \`https://github.com/colbymchenry/codegraph\`)
 
 ### Prompt mẫu để Agent tự quy hoạch dự án cũ có sẵn vào chuẩn Index
 Sau khi chạy \`init\`, dán câu này cho Agent ở phiên đầu tiên:
@@ -655,14 +725,17 @@ Kiểm tra: (1) Root \`manifest.json ≤ 2.5 KB\`, (2) ${branchCount} file \`bra
 
 ---
 
-## Khởi tạo CodeGraph index (Tùy chọn)
-\`\`\`bash
-codegraph init
-\`\`\`
-Sau khi chạy \`codegraph init\`, chạy lại chế độ \`validate\` để tự động cập nhật \`"indexed": true\` vào \`.agents/local-tools.json\`.
+## CodeGraph Index & Tự động Re-Index
+- Khi chạy \`-Mode init\` hoặc \`-Mode update\`, script sẽ **tự động** chạy \`codegraph init\` (nếu chưa có \`.codegraph/\`) hoặc \`codegraph sync --quiet\` (nếu đã có \`.codegraph/\`), đồng thời cài Git hooks không chặn (\`post-commit\`, \`post-merge\`, \`post-checkout\`) để tự sync index sau mỗi lần commit/pull/checkout.
+- Thêm \`-SkipCodegraphIndex\` (PowerShell) hoặc \`--skip-codegraph\` (Bash) nếu muốn bỏ qua bước auto-index/hook khi chạy \`init\`/\`update\`.
+- **Chạy tay khi cần:**
+  - Lần đầu tạo index: \`codegraph init\`
+  - Cập nhật tăng dần (incremental re-index): \`codegraph sync --quiet\`
+  - Dựng lại toàn bộ index (nếu index hỏng/lệch nặng): \`codegraph index --force\`
+  - Cập nhật trạng thái \`.agents/local-tools.json\`: chạy lại chế độ \`validate\`.
 
 > [!TIP] File local theo từng máy (\`.gitignore\`)
-> Script tự ghi \`.agents/local-tools.json\` (~220 bytes) liệt kê các CLI đã cài (\`codegraph\`, \`rtk\`, \`markitdown\`, \`gh\`) và trạng thái \`.codegraph/\`. Nên thêm \`.agents/local-tools.json\` vào \`.gitignore\`.
+> Script tự ghi \`.agents/local-tools.json\` (~260 bytes) liệt kê các CLI đã cài (\`codegraph\`, \`rtk\`, \`markitdown\`, \`gh\`), trạng thái \`.codegraph/\` và \`auto_sync_hooks\`. Nên thêm cả \`.agents/local-tools.json\` và \`.codegraph/\` vào \`.gitignore\`.
 
 ## Cấu trúc sẵn sàng trong \`.agents/skills/\`
 - \`AGENTS.md\` — Luật định tuyến 3 bước (Bước A -> B -> C) + chuẩn cập nhật rule/docs
@@ -777,9 +850,39 @@ Mọi kế hoạch lưu **duy nhất** tại \`docs/plans/\` (không tạo \`doc
 `
 }
 
-export function generateStackFiles(
+const FE_ONLY_STACKS = new Set(['angular', 'react', 'typescript'])
+const BE_ONLY_STACKS = new Set(['java', 'oracle'])
+const BE_ONLY_SLUGS = new Set(['api-design', 'hexagonal-architecture'])
+
+/** Partition skills into independent Frontend and Backend vaults; core, workflow, contract-first & security-review stay shared in both. */
+export function partitionSkillsForFeBe(allSkills: SkillItem[]): {
+  frontend: SkillItem[]
+  backend: SkillItem[]
+} {
+  const frontend: SkillItem[] = []
+  const backend: SkillItem[] = []
+
+  for (const skill of allSkills) {
+    const scope = skill.scope ?? getSkillScope(skill.category)
+    const stack = (inferProfileAndStack(skill).stack ?? '').toLowerCase()
+    const slug = sanitizeSlug(skill.slug || skill.name)
+    if (scope === 'backend-java' || BE_ONLY_STACKS.has(stack) || BE_ONLY_SLUGS.has(slug)) {
+      backend.push(skill)
+    } else if (scope === 'frontend' || FE_ONLY_STACKS.has(stack)) {
+      frontend.push(skill)
+    } else {
+      frontend.push(skill)
+      backend.push(skill)
+    }
+  }
+
+  return { frontend, backend }
+}
+
+function generateSingleRepoFiles(
   options: StackExportOptions,
   allSkills: SkillItem[],
+  roleScope: 'fullstack' | 'frontend' | 'backend' = 'fullstack',
 ): GeneratedStackFile[] {
   const projectName = options.projectName.trim() || 'my-project'
   const today = new Date().toISOString().slice(0, 10)
@@ -790,7 +893,7 @@ export function generateStackFiles(
   if (options.includeSystemPrompt) {
     files.push({
       path: 'AGENTS.md',
-      content: renderAgentsMd(projectName, resolved.length, branchCount),
+      content: renderAgentsMd(projectName, resolved.length, branchCount, roleScope),
     })
   }
 
@@ -914,7 +1017,8 @@ Liên kết: [[00-Index]] · [[INIT]]
 
 - **First-time setup & validate tree:** \`./.agents/skills/_scripts/ensure-global-stack.ps1\` (see \`docs/INIT.md\`)
 - **Validate 2-tier tree only:** \`./.agents/skills/_scripts/ensure-global-stack.ps1 -ValidateOnly\` / \`bash ./.agents/skills/_scripts/ensure-global-stack.sh --validate\` (also refreshes \`.agents/local-tools.json\`)
-- **Local CLI status (gitignore):** \`.agents/local-tools.json\` — auto-generated snapshot of \`codegraph\` (installed/indexed), \`rtk\`, \`markitdown\`, and \`gh\` for AI routing
+- **Local CLI status (gitignore):** \`.agents/local-tools.json\` — auto-generated snapshot of \`codegraph\` (installed/indexed/auto_sync_hooks), \`rtk\`, \`markitdown\`, and \`gh\` for AI routing (recommended in \`.gitignore\` together with \`.codegraph/\`)
+- **CodeGraph re-index:** \`codegraph sync --quiet\` (incremental update after edits/pulls) or \`codegraph index --force\` (full rebuild)
 - **Install / Build:** \`<lệnh build>\`
 - **Run tests:** \`<lệnh test>\`
 - **Known gotchas:** \`<ghi nhanh các lỗi môi trường/build đã gặp để các phiên sau không mò lại>\`
@@ -962,11 +1066,12 @@ Liên kết: [[00-Index]] · [[architecture]]
       {
         path: '.agents/skills/_scripts/ensure-global-stack.ps1',
         content: `#Requires -Version 5.1
-# Usage: ./.agents/skills/_scripts/ensure-global-stack.ps1 [-Mode init|update|validate] [-ValidateOnly]
+# Usage: ./.agents/skills/_scripts/ensure-global-stack.ps1 [-Mode init|update|validate] [-ValidateOnly] [-SkipCodegraphIndex]
 param(
     [ValidateSet("init", "update", "validate")]
     [string]$Mode = "init",
-    [switch]$ValidateOnly
+    [switch]$ValidateOnly,
+    [switch]$SkipCodegraphIndex
 )
 $ErrorActionPreference = "Stop"
 if ($ValidateOnly) { $Mode = "validate" }
@@ -1073,6 +1178,116 @@ function Test-SkillsVault {
     Write-Host "[ok] 2-Tier Skills Tree valid: $($root.branches.Count) branches, $totalSkills skills, 0 orphans."
 }
 
+function Get-GitHooksDir {
+    param([string]$RepoDir)
+    if (-not (Test-Path (Join-Path $RepoDir ".git"))) {
+        return $null
+    }
+    $hooksDir = $null
+    if (Get-Command git -ErrorAction SilentlyContinue) {
+        $prevPref = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        try {
+            $raw = (& git -C $RepoDir rev-parse --git-path hooks 2>$null | Select-Object -First 1)
+            if ($LASTEXITCODE -eq 0 -and $raw) {
+                $trimmed = $raw.Trim()
+                if ([System.IO.Path]::IsPathRooted($trimmed)) {
+                    $hooksDir = $trimmed
+                } else {
+                    $hooksDir = Join-Path $RepoDir ($trimmed -replace '/', '\\')
+                }
+            }
+        } finally {
+            $ErrorActionPreference = $prevPref
+        }
+    }
+    if (-not $hooksDir) {
+        $hooksDir = Join-Path $RepoDir ".git\\hooks"
+    }
+    return $hooksDir
+}
+
+function Test-CodegraphGitHooks {
+    param([string]$RepoDir)
+    $hooksDir = Get-GitHooksDir -RepoDir $RepoDir
+    if (-not $hooksDir) { return $false }
+    $postCommit = Join-Path $hooksDir "post-commit"
+    if (-not (Test-Path $postCommit)) { return $false }
+    $raw = Get-Content $postCommit -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
+    return [bool]($raw -and $raw.Contains("codegraph sync"))
+}
+
+function Install-CodegraphGitHooks {
+    param([string]$RepoDir)
+    if (-not (Test-Path (Join-Path $RepoDir ".codegraph"))) { return }
+    $hooksDir = Get-GitHooksDir -RepoDir $RepoDir
+    if (-not $hooksDir) { return }
+    New-Item -ItemType Directory -Force -Path $hooksDir | Out-Null
+
+    $lf = [string][char]10
+    $crlf = ([string][char]13) + $lf
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    $snippet = @(
+        "# >>> codegraph-auto-sync >>>",
+        'if command -v codegraph >/dev/null 2>&1 && [ -d ".codegraph" ]; then',
+        '  (codegraph sync --quiet >/dev/null 2>&1 &)',
+        "fi",
+        "# <<< codegraph-auto-sync <<<"
+    ) -join $lf
+
+    $installed = @()
+    foreach ($hookName in @("post-commit", "post-merge", "post-checkout")) {
+        $hookPath = Join-Path $hooksDir $hookName
+        $existing = ""
+        if (Test-Path $hookPath) {
+            $existing = [System.IO.File]::ReadAllText($hookPath, $utf8NoBom)
+            if ($existing.Contains("codegraph sync")) {
+                continue
+            }
+            $normalized = $existing.Replace($crlf, $lf).TrimEnd([char]10)
+            $newContent = $normalized + $lf + $lf + $snippet + $lf
+        } else {
+            $newContent = "#!/bin/sh" + $lf + $lf + $snippet + $lf
+        }
+        [System.IO.File]::WriteAllText($hookPath, $newContent, $utf8NoBom)
+        $installed += $hookName
+    }
+    if ($installed.Count -gt 0) {
+        Write-Host "[ok] Installed CodeGraph auto-sync git hooks: $($installed -join ', ')"
+    }
+}
+
+function Sync-CodegraphIndex {
+    param([string]$RepoDir, [switch]$Skip)
+    if ($Skip) {
+        Write-Host "[skip] CodeGraph auto-index skipped (-SkipCodegraphIndex)"
+        return
+    }
+    if (-not (Get-Command codegraph -ErrorAction SilentlyContinue)) {
+        return
+    }
+    $cgDir = Join-Path $RepoDir ".codegraph"
+    $prevPref = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        if (-not (Test-Path $cgDir)) {
+            Write-Host "[codegraph] Building initial index (codegraph init)..."
+            & codegraph init $RepoDir
+        } else {
+            Write-Host "[codegraph] Syncing incremental index (codegraph sync --quiet)..."
+            & codegraph sync --quiet $RepoDir
+        }
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning "codegraph exited with code $LASTEXITCODE; continuing without blocking."
+        }
+    } finally {
+        $ErrorActionPreference = $prevPref
+    }
+    if (Test-Path $cgDir) {
+        Install-CodegraphGitHooks -RepoDir $RepoDir
+    }
+}
+
 function Write-LocalToolsManifest {
     param([string]$RootDir)
     $agentsDir = (Resolve-Path (Join-Path $RootDir "..")).Path
@@ -1080,20 +1295,21 @@ function Write-LocalToolsManifest {
     $outPath = Join-Path $agentsDir "local-tools.json"
     $hasCodegraph = [bool](Get-Command codegraph -ErrorAction SilentlyContinue)
     $hasCodegraphIdx = Test-Path (Join-Path $repoDir ".codegraph")
+    $hasCodegraphHooks = Test-CodegraphGitHooks -RepoDir $repoDir
     $hasRtk = [bool](Get-Command rtk -ErrorAction SilentlyContinue)
     $hasMarkitdown = [bool](Get-Command markitdown -ErrorAction SilentlyContinue)
     $hasGh = [bool](Get-Command gh -ErrorAction SilentlyContinue)
     $payload = [ordered]@{
         generated_at = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
         always_on    = @("karpathy-guidelines", "caveman")
-        mode         = "obsidian-superpowers-security"
-        codegraph    = [ordered]@{ installed = $hasCodegraph; indexed = $hasCodegraphIdx }
+        mode         = "java-react-angular"
+        codegraph    = [ordered]@{ installed = $hasCodegraph; indexed = $hasCodegraphIdx; auto_sync_hooks = $hasCodegraphHooks }
         rtk          = [ordered]@{ installed = $hasRtk }
         markitdown   = [ordered]@{ installed = $hasMarkitdown }
         gh           = [ordered]@{ installed = $hasGh }
     }
     $payload | ConvertTo-Json -Depth 4 | Set-Content -Path $outPath -Encoding UTF8
-    Write-Host "[ok] Updated .agents/local-tools.json (codegraph=$hasCodegraph/indexed=$hasCodegraphIdx, rtk=$hasRtk, markitdown=$hasMarkitdown, gh=$hasGh)"
+    Write-Host "[ok] Updated .agents/local-tools.json (codegraph=$hasCodegraph/indexed=$hasCodegraphIdx/auto_sync_hooks=$hasCodegraphHooks, rtk=$hasRtk, markitdown=$hasMarkitdown, gh=$hasGh)"
 }
 
 if ($Mode -eq "validate") {
@@ -1130,7 +1346,17 @@ function Ensure-CargoRepo {
 }
 
 Ensure-CargoRepo -BinName "rtk" -RepoUrl "https://github.com/rtk-ai/rtk"
-Ensure-CargoRepo -BinName "codegraph" -RepoUrl "https://github.com/colbymchenry/codegraph"
+if (Get-Command codegraph -ErrorAction SilentlyContinue) {
+    Write-Host "[ok] codegraph already installed"
+} elseif (Get-Command npm.cmd -ErrorAction SilentlyContinue) {
+    Write-Host "[install] Installing @colbymchenry/codegraph via npm.cmd ..."
+    npm.cmd install -g @colbymchenry/codegraph
+} elseif (Get-Command npm -ErrorAction SilentlyContinue) {
+    Write-Host "[install] Installing @colbymchenry/codegraph via npm ..."
+    npm install -g @colbymchenry/codegraph
+} else {
+    Write-Warning "codegraph not found and npm is not installed. Install with: npm install -g @colbymchenry/codegraph (https://github.com/colbymchenry/codegraph)"
+}
 
 if (Get-Command markitdown -ErrorAction SilentlyContinue) {
     Write-Host "[ok] markitdown already installed"
@@ -1162,6 +1388,7 @@ foreach ($item in $skills) {
   }
 }
 
+Sync-CodegraphIndex -RepoDir $repoRoot -Skip:$SkipCodegraphIndex
 Test-SkillsVault -RootDir $skillsDir
 Write-LocalToolsManifest -RootDir $skillsDir
 `,
@@ -1268,6 +1495,85 @@ PYEOF
   fi
 }
 
+get_git_hooks_dir() {
+  local repo_dir="$1"
+  [ -e "$repo_dir/.git" ] || return 1
+  if command -v git >/dev/null 2>&1; then
+    local raw
+    raw="$(git -C "$repo_dir" rev-parse --git-path hooks 2>/dev/null || true)"
+    if [ -n "$raw" ]; then
+      case "$raw" in
+        /*) printf '%s\\n' "$raw" ;;
+        *)  printf '%s\\n' "$repo_dir/$raw" ;;
+      esac
+      return 0
+    fi
+  fi
+  printf '%s\\n' "$repo_dir/.git/hooks"
+}
+
+has_codegraph_git_hooks() {
+  local repo_dir="$1"
+  local hooks_dir
+  hooks_dir="$(get_git_hooks_dir "$repo_dir" 2>/dev/null || true)"
+  [ -n "$hooks_dir" ] || return 1
+  [ -f "$hooks_dir/post-commit" ] && grep -q "codegraph sync" "$hooks_dir/post-commit"
+}
+
+install_codegraph_git_hooks() {
+  local repo_dir="$1"
+  [ -d "$repo_dir/.codegraph" ] || return 0
+  local hooks_dir
+  hooks_dir="$(get_git_hooks_dir "$repo_dir" 2>/dev/null || true)"
+  [ -n "$hooks_dir" ] || return 0
+  mkdir -p "$hooks_dir"
+
+  local installed=""
+  local hook_name
+  for hook_name in post-commit post-merge post-checkout; do
+    local hook_path="$hooks_dir/$hook_name"
+    if [ -f "$hook_path" ] && grep -q "codegraph sync" "$hook_path"; then
+      continue
+    fi
+    if [ ! -f "$hook_path" ]; then
+      printf '#!/bin/sh\\n\\n' > "$hook_path"
+    else
+      printf '\\n' >> "$hook_path"
+    fi
+    cat >> "$hook_path" << 'HOOKEOF'
+# >>> codegraph-auto-sync >>>
+if command -v codegraph >/dev/null 2>&1 && [ -d ".codegraph" ]; then
+  (codegraph sync --quiet >/dev/null 2>&1 &)
+fi
+# <<< codegraph-auto-sync <<<
+HOOKEOF
+    chmod +x "$hook_path" || true
+    installed="$installed $hook_name"
+  done
+  if [ -n "$installed" ]; then
+    echo "[ok] Installed CodeGraph auto-sync git hooks:$installed"
+  fi
+}
+
+sync_codegraph_index() {
+  local repo_dir="$1"
+  if [ "$SKIP_CODEGRAPH_INDEX" = "true" ]; then
+    echo "[skip] CodeGraph auto-index skipped (--skip-codegraph)"
+    return 0
+  fi
+  command -v codegraph >/dev/null 2>&1 || return 0
+  if [ ! -d "$repo_dir/.codegraph" ]; then
+    echo "[codegraph] Building initial index (codegraph init)..."
+    codegraph init "$repo_dir" || echo "[warn] codegraph init failed; continuing without blocking." >&2
+  else
+    echo "[codegraph] Syncing incremental index (codegraph sync --quiet)..."
+    codegraph sync --quiet "$repo_dir" || echo "[warn] codegraph sync failed; continuing without blocking." >&2
+  fi
+  if [ -d "$repo_dir/.codegraph" ]; then
+    install_codegraph_git_hooks "$repo_dir"
+  fi
+}
+
 write_local_tools_manifest() {
   local agents_dir
   local repo_dir
@@ -1277,11 +1583,13 @@ write_local_tools_manifest() {
 
   local has_codegraph="false"
   local has_codegraph_idx="false"
+  local has_codegraph_hooks="false"
   local has_rtk="false"
   local has_markitdown="false"
   local has_gh="false"
   command -v codegraph >/dev/null 2>&1 && has_codegraph="true"
   [ -d "$repo_dir/.codegraph" ] && has_codegraph_idx="true"
+  has_codegraph_git_hooks "$repo_dir" && has_codegraph_hooks="true"
   command -v rtk >/dev/null 2>&1 && has_rtk="true"
   command -v markitdown >/dev/null 2>&1 && has_markitdown="true"
   command -v gh >/dev/null 2>&1 && has_gh="true"
@@ -1292,26 +1600,30 @@ write_local_tools_manifest() {
 {
   "generated_at": "$ts",
   "always_on": ["karpathy-guidelines", "caveman"],
-  "mode": "obsidian-superpowers-security",
-  "codegraph": { "installed": $has_codegraph, "indexed": $has_codegraph_idx },
+  "mode": "java-react-angular",
+  "codegraph": { "installed": $has_codegraph, "indexed": $has_codegraph_idx, "auto_sync_hooks": $has_codegraph_hooks },
   "rtk": { "installed": $has_rtk },
   "markitdown": { "installed": $has_markitdown },
   "gh": { "installed": $has_gh }
 }
 JSONEOF
-  echo "[ok] Updated .agents/local-tools.json (codegraph=$has_codegraph/indexed=$has_codegraph_idx, rtk=$has_rtk, markitdown=$has_markitdown, gh=$has_gh)"
+  echo "[ok] Updated .agents/local-tools.json (codegraph=$has_codegraph/indexed=$has_codegraph_idx/auto_sync_hooks=$has_codegraph_hooks, rtk=$has_rtk, markitdown=$has_markitdown, gh=$has_gh)"
 }
 
 MODE="init"
-case "\${1:-}" in
-  --validate) MODE="validate" ;;
-  --update)   MODE="update" ;;
-  --init|"")  MODE="init" ;;
-  *)
-    echo "Usage: bash ./.agents/skills/_scripts/ensure-global-stack.sh [--init|--update|--validate]" >&2
-    exit 1
-    ;;
-esac
+SKIP_CODEGRAPH_INDEX="false"
+for arg in "$@"; do
+  case "$arg" in
+    --validate)       MODE="validate" ;;
+    --update)         MODE="update" ;;
+    --init)           MODE="init" ;;
+    --skip-codegraph) SKIP_CODEGRAPH_INDEX="true" ;;
+    *)
+      echo "Usage: bash ./.agents/skills/_scripts/ensure-global-stack.sh [--init|--update|--validate] [--skip-codegraph]" >&2
+      exit 1
+      ;;
+  esac
+done
 
 if [ "$MODE" = "validate" ]; then
   validate_skills_vault
@@ -1346,7 +1658,14 @@ ensure_cargo_repo() {
 }
 
 ensure_cargo_repo "rtk" "https://github.com/rtk-ai/rtk"
-ensure_cargo_repo "codegraph" "https://github.com/colbymchenry/codegraph"
+if command -v codegraph >/dev/null 2>&1; then
+  echo "[ok] codegraph already installed"
+elif command -v npm >/dev/null 2>&1; then
+  echo "[install] Installing @colbymchenry/codegraph via npm ..."
+  npm install -g @colbymchenry/codegraph
+else
+  echo "[skip] codegraph not found and npm is not installed. Install with: npm install -g @colbymchenry/codegraph (https://github.com/colbymchenry/codegraph)"
+fi
 
 if command -v markitdown >/dev/null 2>&1; then
   echo "[ok] markitdown already installed"
@@ -1378,6 +1697,7 @@ for entry in "\${SKILLS[@]}"; do
   fi
 done
 
+sync_codegraph_index "$REPO_ROOT"
 validate_skills_vault
 write_local_tools_manifest
 `,
@@ -1465,4 +1785,27 @@ write_local_tools_manifest
   }
 
   return files.filter((f) => sanitizeRelativePathPure(f.path) !== null)
+}
+
+export function generateStackFiles(
+  options: StackExportOptions,
+  allSkills: SkillItem[],
+): GeneratedStackFile[] {
+  if ((options.exportLayout ?? 'single') === 'split-fe-be') {
+    const baseName = options.projectName.trim() || 'my-project'
+    const { frontend, backend } = partitionSkillsForFeBe(allSkills)
+    const feFiles = generateSingleRepoFiles(
+      { ...options, projectName: `${baseName}-frontend`, exportLayout: 'single' },
+      frontend,
+      'frontend',
+    ).map((f) => ({ path: `frontend/${f.path}`, content: f.content }))
+    const beFiles = generateSingleRepoFiles(
+      { ...options, projectName: `${baseName}-backend`, exportLayout: 'single' },
+      backend,
+      'backend',
+    ).map((f) => ({ path: `backend/${f.path}`, content: f.content }))
+    return [...feFiles, ...beFiles].filter((f) => sanitizeRelativePathPure(f.path) !== null)
+  }
+
+  return generateSingleRepoFiles(options, allSkills, 'fullstack')
 }

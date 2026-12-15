@@ -15,16 +15,16 @@ When adding, editing, or reorganizing skills in this codebase, strictly follow t
 
 ### Required Directory Layout (`public/skills/` & exported `.agents/skills/`)
 ```text
-manifest.json                         # Tier 1 Root Index (<= 2.5 KB): always_on + core_skills + 3 branches
+manifest.json                         # Tier 1 Root Index (<= 2.5 KB): always_on + core_skills + 5 branches
 branches/<scope>.json                 # Tier 2 Branch Indexes (<= 3 KB each)
 _scripts/*                            # Co-located Vault CLIs (route-skill.mjs, scaffold-skill.mjs, ensure-global-stack.*)
 <slug>/SKILL.md                       # Flat agentskills.io folder (<= 12 KB; split core <= 6 KB)
 <slug>/references/upstream-full.md    # Verbatim upstream file (only when SKILL.md > 12 KB)
 <slug>/scripts/*                      # Verbatim upstream executable scripts (when present)
 ```
-- **Logical `<scope>` branches (3 + `custom`):** `core-baseline` (`karpathy-guidelines` + `caveman` + `obsidian-markdown`), `superpowers` (on-demand deep workflow), `security` (top-rated GitHub security audits: Cloudflare + Trail of Bits + Threat Model), plus `custom` for user-added/self-orchestrated project skills. Every skill has a globally unique `<slug>` placed directly under `public/skills/<slug>/` (and `.agents/skills/<slug>/`).
+- **Logical `<scope>` branches (5 + `custom`):** `core-baseline` (`karpathy-guidelines` + `caveman` + `obsidian-markdown`), `superpowers` (on-demand deep workflow), `frontend` (`angular-developer` OR Vercel React + ECC `react-testing` + `typescript-patterns`), `backend-java` (`java-springboot`, `java-hibernate-jpa`, `oracle-jpa-liquibase` + ECC Spring Boot Patterns/Security/TDD/Verify), `arch-security` (ECC `api-design`, `hexagonal-architecture`, `contract-first`, `security-review`), plus `custom` (reserved for user-added project skills; `0` pre-seeded). Every skill has a globally unique `<slug>` placed directly under `public/skills/<slug>/` (and `.agents/skills/<slug>/`).
 - **Required metadata on every skill entry in `scripts/sync-static-skills.mjs`:**
-  - `profile`: `'core' | 'stack-specific' | 'optional-style'` (if `'stack-specific'`, set `stack`: e.g. `'security'`, or custom stacks like `'java' | 'oracle' | 'docx'`).
+  - `profile`: `'core' | 'stack-specific' | 'optional-style'` (if `'stack-specific'`, set `stack`: `'angular' | 'react' | 'typescript' | 'java' | 'oracle' | 'architecture' | 'security'`).
   - `triggers`: 3–4 short lowercase keyword/context tokens.
   - `conflictsWith`: reciprocal array of mutually exclusive skill slugs (e.g. `subagent-driven-development` <-> `executing-plans`).
   - `summary`: 1 concise sentence `<= 100` chars.

@@ -1,0 +1,15 @@
+{
+  "version": 4,
+  "branch": "backend-java",
+  "name": "Backend Java (Spring Boot)",
+  "scope": "Spring Boot 3/4, Hibernate/JPA, Oracle/Liquibase, Security 6, TDD & verify.",
+  "skills": [
+    {"id":"springboot-patterns","name":"Spring Boot Patterns","path":"springboot-patterns/SKILL.md","profile":"stack-specific","stack":"java","triggers":["spring-rest","spring-cache","spring-service","spring-async"],"conflicts_with":[],"summary":"Spring Boot REST, layered services, caching & async patterns"},
+    {"id":"springboot-security","name":"Spring Security","path":"springboot-security/SKILL.md","profile":"stack-specific","stack":"java","triggers":["spring-security","preauthorize","jwt-filter","spring-cors"],"conflicts_with":[],"summary":"Spring Security 6 authn/authz, CSRF, CORS, secrets & rate limit"},
+    {"id":"springboot-tdd","name":"Spring Boot TDD","path":"springboot-tdd/SKILL.md","profile":"stack-specific","stack":"java","triggers":["junit5","mockito","mockmvc","testcontainers"],"conflicts_with":[],"summary":"Spring Boot TDD with JUnit 5, Mockito, MockMvc & Testcontainers"},
+    {"id":"springboot-verification","name":"Spring Verify","path":"springboot-verification/SKILL.md","profile":"stack-specific","stack":"java","triggers":["mvn-verify","jacoco","spotbugs","spring-ci"],"conflicts_with":[],"summary":"Maven/Gradle build, SpotBugs/PMD, JaCoCo & OWASP dep verify"},
+    {"id":"java-springboot","name":"Spring Boot 3/4","path":"java-springboot/SKILL.md","profile":"stack-specific","stack":"java","reference":"java-springboot/references/upstream-full.md","triggers":["spring-boot","virtual-threads","outbox","problemdetail"],"conflicts_with":[],"summary":"Spring Boot 3/4 DTO validation, Virtual Threads, Outbox & RestClient"},
+    {"id":"java-hibernate-jpa","name":"Hibernate & JPA","path":"java-hibernate-jpa/SKILL.md","profile":"stack-specific","stack":"java","reference":"java-hibernate-jpa/references/upstream-full.md","triggers":["hibernate","jpa","n-plus-one","entity-graph"],"conflicts_with":[],"summary":"Hibernate 6/7 JPA N+1 fixes, LAZY, batching, locking & ddl validate"},
+    {"id":"oracle-jpa-liquibase","name":"Oracle JPA & Liquibase","path":"oracle-jpa-liquibase/SKILL.md","profile":"stack-specific","stack":"oracle","reference":"oracle-jpa-liquibase/references/upstream-full.md","triggers":["oracle","liquibase","ojdbc","oracle-ddl"],"conflicts_with":[],"summary":"Official Oracle Spring Data JPA, Liquibase DDL & SQLi avoidance"}
+  ]
+}

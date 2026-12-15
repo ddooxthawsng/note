@@ -1,17 +1,17 @@
 ---
 status: active
 tags: [skills, wiki-router, tree-menu]
-updated: 2026-12-13
+updated: 2026-12-15
 ---
 
-# Static Coding Skills Vault — Obsidian + Superpowers + Security
+# Static Coding Skills Vault — Java, React, Angular, Architecture & Security (ECC)
 
 > [!IMPORTANT] Progressive Tree Routing (Root -> Branch -> Skill)
 > 1. **Bước A:** Đọc `AGENTS.md`, `docs/00-Index.md` (Obsidian rule & custom skill index) và `manifest.json` (`≤ 2.5 KB`).
-> 2. **Bước B:** Chỉ mở nhánh `.agents/skills/branches/<branch>.json` khi cần (`obsidian`, `superpowers`, `security`, hoặc `custom`).
-> 3. **Bước C:** Task nhỏ làm thẳng theo `AGENTS.md` + `docs/wiki/conventions.md`; chỉ nạp `superpowers` / `security` / `custom` khi cần chuyên sâu.
+> 2. **Bước B:** Chỉ mở nhánh `.agents/skills/branches/<branch>.json` khi cần (`core-baseline`, `superpowers`, `frontend`, `backend-java`, `arch-security`, hoặc `custom`).
+> 3. **Bước C:** Task nhỏ làm thẳng theo `AGENTS.md` + `docs/wiki/conventions.md`; chỉ nạp `superpowers` / `frontend` / `backend-java` / `arch-security` / `custom` khi cần chuyên sâu.
 
-- **Tổng skill:** 20 · **Always-On:** `karpathy-guidelines`, `caveman` · **Root Index:** [manifest.json](./manifest.json)
+- **Tổng skill:** 30 · **Always-On:** `karpathy-guidelines`, `caveman` · **Root Index:** [manifest.json](./manifest.json)
 
 ## Core Baseline ([`branches/core-baseline.json`](./branches/core-baseline.json) · 3)
 
@@ -37,13 +37,33 @@ updated: 2026-12-13
 | **Code Review** (`requesting-code-review`) | `core` | `code-review`, `diff`, `pre-merge` | — | [requesting-code-review/SKILL.md](./requesting-code-review/SKILL.md) |
 | **Handle Review** (`receiving-code-review`) | `core` | `pr-feedback`, `review-fix`, `review-reply` | — | [receiving-code-review/SKILL.md](./receiving-code-review/SKILL.md) |
 
-## Security Audits ([`branches/security.json`](./branches/security.json) · 6)
+## Frontend (Angular & React) ([`branches/frontend.json`](./branches/frontend.json) · 5)
 
 | Skill | Profile | Triggers | Conflicts | File |
 | --- | --- | --- | --- | --- |
-| **CF Security Audit** (`cloudflare-security-audit`) | `stack-specific` (`security`) | `security-audit`, `pentest`, `trust-boundary`, `vuln-review` | — | [cloudflare-security-audit/SKILL.md](./cloudflare-security-audit/SKILL.md) · [ref](./cloudflare-security-audit/references/upstream-full.md) |
-| **Diff Security** (`differential-review`) | `stack-specific` (`security`) | `security-pr`, `diff-audit`, `regression` | — | [differential-review/SKILL.md](./differential-review/SKILL.md) |
-| **Supply Chain** (`supply-chain-risk-auditor`) | `stack-specific` (`security`) | `supply-chain`, `deps`, `lockfile` | — | [supply-chain-risk-auditor/SKILL.md](./supply-chain-risk-auditor/SKILL.md) · [scripts (5)](./supply-chain-risk-auditor/scripts) |
-| **Semgrep SAST** (`static-analysis-semgrep`) | `stack-specific` (`security`) | `semgrep`, `sast-rules`, `taint` | — | [static-analysis-semgrep/SKILL.md](./static-analysis-semgrep/SKILL.md) · [ref](./static-analysis-semgrep/references/upstream-full.md) · [scripts (2)](./static-analysis-semgrep/scripts) |
-| **GH Actions Audit** (`agentic-actions-auditor`) | `stack-specific` (`security`) | `gh-actions`, `ci-security`, `prompt-injection` | — | [agentic-actions-auditor/SKILL.md](./agentic-actions-auditor/SKILL.md) · [ref](./agentic-actions-auditor/references/upstream-full.md) |
-| **Threat Model** (`openai-security-threat-model`) | `stack-specific` (`security`) | `threat-model`, `stride`, `attack-path` | — | [openai-security-threat-model/SKILL.md](./openai-security-threat-model/SKILL.md) |
+| **Angular Signals** (`angular-developer`) | `stack-specific` (`angular`) | `angular`, `signals`, `ng-standalone`, `rxjs` | `vercel-react-best-practices`, `vercel-composition-patterns`, `react-testing` | [angular-developer/SKILL.md](./angular-developer/SKILL.md) · [ref](./angular-developer/references/upstream-full.md) |
+| **React Perf** (`vercel-react-best-practices`) | `stack-specific` (`react`) | `react`, `nextjs`, `bundle` | `angular-developer` | [vercel-react-best-practices/SKILL.md](./vercel-react-best-practices/SKILL.md) |
+| **React Patterns** (`vercel-composition-patterns`) | `stack-specific` (`react`) | `compound`, `react-props`, `components` | `angular-developer` | [vercel-composition-patterns/SKILL.md](./vercel-composition-patterns/SKILL.md) |
+| **React Testing** (`react-testing`) | `stack-specific` (`react`) | `rtl`, `msw`, `react-test`, `vitest-ui` | `angular-developer` | [react-testing/SKILL.md](./react-testing/SKILL.md) · [ref](./react-testing/references/upstream-full.md) |
+| **TypeScript Patterns** (`typescript-patterns`) | `stack-specific` (`typescript`) | `typescript`, `type-safety`, `narrowing`, `generics` | — | [typescript-patterns/SKILL.md](./typescript-patterns/SKILL.md) · [ref](./typescript-patterns/references/upstream-full.md) |
+
+## Backend Java (Spring Boot) ([`branches/backend-java.json`](./branches/backend-java.json) · 7)
+
+| Skill | Profile | Triggers | Conflicts | File |
+| --- | --- | --- | --- | --- |
+| **Spring Boot Patterns** (`springboot-patterns`) | `stack-specific` (`java`) | `spring-rest`, `spring-cache`, `spring-service`, `spring-async` | — | [springboot-patterns/SKILL.md](./springboot-patterns/SKILL.md) |
+| **Spring Security** (`springboot-security`) | `stack-specific` (`java`) | `spring-security`, `preauthorize`, `jwt-filter`, `spring-cors` | — | [springboot-security/SKILL.md](./springboot-security/SKILL.md) |
+| **Spring Boot TDD** (`springboot-tdd`) | `stack-specific` (`java`) | `junit5`, `mockito`, `mockmvc`, `testcontainers` | — | [springboot-tdd/SKILL.md](./springboot-tdd/SKILL.md) |
+| **Spring Verify** (`springboot-verification`) | `stack-specific` (`java`) | `mvn-verify`, `jacoco`, `spotbugs`, `spring-ci` | — | [springboot-verification/SKILL.md](./springboot-verification/SKILL.md) |
+| **Spring Boot 3/4** (`java-springboot`) | `stack-specific` (`java`) | `spring-boot`, `virtual-threads`, `outbox`, `problemdetail` | — | [java-springboot/SKILL.md](./java-springboot/SKILL.md) · [ref](./java-springboot/references/upstream-full.md) |
+| **Hibernate & JPA** (`java-hibernate-jpa`) | `stack-specific` (`java`) | `hibernate`, `jpa`, `n-plus-one`, `entity-graph` | — | [java-hibernate-jpa/SKILL.md](./java-hibernate-jpa/SKILL.md) · [ref](./java-hibernate-jpa/references/upstream-full.md) |
+| **Oracle JPA & Liquibase** (`oracle-jpa-liquibase`) | `stack-specific` (`oracle`) | `oracle`, `liquibase`, `ojdbc`, `oracle-ddl` | — | [oracle-jpa-liquibase/SKILL.md](./oracle-jpa-liquibase/SKILL.md) · [ref](./oracle-jpa-liquibase/references/upstream-full.md) |
+
+## Architecture & Security ([`branches/arch-security.json`](./branches/arch-security.json) · 4)
+
+| Skill | Profile | Triggers | Conflicts | File |
+| --- | --- | --- | --- | --- |
+| **REST API Design** (`api-design`) | `stack-specific` (`architecture`) | `rest-api`, `pagination`, `api-versioning`, `http-status` | — | [api-design/SKILL.md](./api-design/SKILL.md) · [ref](./api-design/references/upstream-full.md) |
+| **Hexagonal Arch** (`hexagonal-architecture`) | `stack-specific` (`architecture`) | `hexagonal`, `ports-adapters`, `clean-domain`, `di-inversion` | — | [hexagonal-architecture/SKILL.md](./hexagonal-architecture/SKILL.md) |
+| **Contract-First** (`contract-first`) | `stack-specific` (`architecture`) | `openapi`, `json-schema`, `api-contract`, `asyncapi` | — | [contract-first/SKILL.md](./contract-first/SKILL.md) |
+| **AppSec Review** (`security-review`) | `stack-specific` (`security`) | `owasp`, `appsec`, `xss-csrf`, `sqli-idor` | — | [security-review/SKILL.md](./security-review/SKILL.md) · [ref](./security-review/references/upstream-full.md) |

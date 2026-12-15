@@ -7,7 +7,9 @@ import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { SEEDED_CUSTOM_SKILLS } from '../src/tools/skills/customSeedSkills.ts'
-import { STATIC_SKILLS_MANIFEST } from '../src/tools/skills/staticSkillsManifest.generated.ts'
+import {
+  STATIC_SKILLS_MANIFEST,
+} from '../src/tools/skills/staticSkillsManifest.generated.ts'
 import {
   analyzeConflictTree,
   buildBranchManifestFiles,
@@ -18,6 +20,7 @@ import {
   filterSkillsForExport,
   generateStackFiles,
   listConflictEdges,
+  partitionSkillsForFeBe,
   sanitizeRelativePathPure,
   STACK_GROUPS,
 } from '../src/tools/skills/vaultGenerator.ts'
@@ -34,9 +37,14 @@ const EXPECTED_SPLIT_SLUGS = [
   'subagent-driven-development',
   'brainstorming',
   'executing-plans',
-  'static-analysis-semgrep',
-  'cloudflare-security-audit',
-  'agentic-actions-auditor',
+  'angular-developer',
+  'typescript-patterns',
+  'react-testing',
+  'api-design',
+  'security-review',
+  'java-springboot',
+  'java-hibernate-jpa',
+  'oracle-jpa-liquibase',
 ]
 
 function collectDiskSkillMds(dir, base = dir, out = []) {
@@ -61,7 +69,11 @@ test('public/skills flat agentskills.io + 2-tier tree: Root <=2.5KB, 3 Branches 
   const root = JSON.parse(fs.readFileSync(rootPath, 'utf8'))
   assert.deepEqual(root.always_on, ['karpathy-guidelines', 'caveman'])
   assert.ok(Array.isArray(root.core_skills) && root.core_skills.length >= 4)
-  assert.equal(root.branches.length, 3, 'Expected 3 canonical branches (core-baseline, superpowers, security)')
+  assert.equal(
+    root.branches.length,
+    5,
+    'Expected 5 canonical branches (core-baseline, superpowers, frontend, backend-java, arch-security)',
+  )
 
   assert.ok(
     fs.existsSync(path.join(PUBLIC_SKILLS_DIR, '_scripts', 'route-skill.mjs')),
@@ -91,7 +103,7 @@ test('public/skills flat agentskills.io + 2-tier tree: Root <=2.5KB, 3 Branches 
     }
   }
 
-  assert.equal(allSkills.length, 20, `Expected 20 focused skills across 4 branches, got ${allSkills.length}`)
+  assert.equal(allSkills.length, 30, `Expected 30 focused skills across 5 branches, got ${allSkills.length}`)
   const allIds = new Set(allSkills.map((s) => s.id))
   assert.equal(allIds.size, allSkills.length, 'Every skill slug must be globally unique')
   const byId = new Map(allSkills.map((s) => [s.id, s]))
@@ -175,7 +187,7 @@ test('public/skills flat agentskills.io + 2-tier tree: Root <=2.5KB, 3 Branches 
   }
 })
 
-test('6 heavy skills are split to <=6KB core SKILL.md + verbatim untruncated references/upstream-full.md', () => {
+test('11 heavy skills are split to <=6KB core SKILL.md + verbatim untruncated references/upstream-full.md', () => {
   const bySlug = new Map(STATIC_SKILLS_MANIFEST.map((s) => [s.slug, s]))
 
   for (const slug of EXPECTED_SPLIT_SLUGS) {
@@ -229,7 +241,7 @@ test('public/skills/INDEX.md links branches/*.json, flat <slug>/SKILL.md, and [r
 
 test('bundled upstream scripts sit inside flat <slug>/scripts/, match sha256, and contain no null bytes', () => {
   const scripted = STATIC_SKILLS_MANIFEST.filter((s) => Array.isArray(s.scripts) && s.scripts.length > 0)
-  assert.ok(scripted.length >= 5, `Expected >= 5 skills with bundled scripts, got ${scripted.length}`)
+  assert.ok(scripted.length >= 3, `Expected >= 3 skills with bundled scripts, got ${scripted.length}`)
 
   for (const skill of scripted) {
     for (const sc of skill.scripts) {
@@ -257,7 +269,7 @@ test('vaultGenerator outputs unified .agents/skills/ flat layout + _scripts/ (no
   )
 
   const exportedBranches = buildBranchManifestFiles(allSkillItems)
-  assert.equal(exportedBranches.length, 3)
+  assert.equal(exportedBranches.length, 5)
   for (const bf of exportedBranches) {
     const bBytes = Buffer.byteLength(bf.content, 'utf8')
     assert.ok(bBytes <= 3_072, `Exported ${bf.path} must be <= 3072B, got ${bBytes}`)
@@ -341,7 +353,16 @@ test('vaultGenerator outputs unified .agents/skills/ flat layout + _scripts/ (no
     'caveman',
     'Obsidian',
     'Superpowers',
-    'cloudflare-security-audit',
+    'angular-developer',
+    'vercel-react-best-practices',
+    'springboot-patterns',
+    'springboot-security',
+    'api-design',
+    'hexagonal-architecture',
+    'security-review',
+    'java-springboot',
+    'java-hibernate-jpa',
+    'oracle-jpa-liquibase',
     'rules-<topic>',
     'Wiki & Rules Map',
     '.agents/skills/_scripts/route-skill.mjs',
@@ -350,6 +371,10 @@ test('vaultGenerator outputs unified .agents/skills/ flat layout + _scripts/ (no
   ]) {
     assert.ok(agentsMd.includes(needle), `AGENTS.md missing "${needle}"`)
   }
+  assert.ok(
+    !agentsMd.includes('cloudflare-security-audit'),
+    'AGENTS.md must not mention removed Cloudflare security audit skill',
+  )
 
   assert.ok(!agentsMd.includes('at most **2–3'), 'AGENTS.md should not impose a hard 2-3 skill cap')
 
@@ -460,8 +485,8 @@ test('filterSkillsForExport scopes exported vault to selected stacks, omits empt
     scoped,
   )
   const byPath = new Map(scopedFiles.map((f) => [f.path, f.content]))
-  assert.ok(!byPath.has('.agents/skills/branches/security.json'), 'Empty security branch should be omitted')
-  assert.ok(!byPath.has('.agents/skills/cloudflare-security-audit/SKILL.md'), 'Unselected security stack must be omitted')
+  assert.ok(!byPath.has('.agents/skills/branches/frontend.json'), 'Empty frontend branch should be omitted')
+  assert.ok(!byPath.has('.agents/skills/angular-developer/SKILL.md'), 'Unselected frontend stack must be omitted')
 
   const scopedIds = new Set(scoped.map((s) => s.slug))
   const spBranch = JSON.parse(byPath.get('.agents/skills/branches/superpowers.json') ?? '{}')
@@ -482,22 +507,30 @@ test('co-located _scripts/route-skill.mjs and _scripts/scaffold-skill.mjs auto-d
       }),
     )
 
-  const ciParsed = runRoute('--query', 'audit github actions workflow prompt injection')
-  assert.equal(ciParsed.selected_skills[0].id, 'agentic-actions-auditor')
-  assert.equal(ciParsed.selected_skills[0].path, 'agentic-actions-auditor/SKILL.md')
+  const angularRoute = runRoute('--query', 'Build Angular standalone component with Signals and RxJS')
+  assert.equal(angularRoute.selected_skills[0].id, 'angular-developer')
+  assert.equal(angularRoute.selected_skills[0].path, 'angular-developer/SKILL.md')
+  assert.ok(!angularRoute.selected_skills.some((s) => s.id.startsWith('vercel-')))
   assert.deepEqual(
-    ciParsed.always_on.map((s) => s.id),
+    angularRoute.always_on.map((s) => s.id),
     ['karpathy-guidelines', 'caveman'],
     'Default always_on must include karpathy-guidelines + caveman',
   )
 
+  const reactRoute = runRoute('--query', 'Fix React Next.js waterfall re-render and compound component props')
+  const reactIds = reactRoute.selected_skills.map((s) => s.id)
+  assert.ok(reactIds.includes('vercel-react-best-practices'))
+  assert.ok(reactIds.includes('vercel-composition-patterns'))
+  assert.ok(!reactIds.includes('angular-developer'))
+
+  const feConflict = runRoute('--query', 'Build angular signals standalone and react nextjs waterfall bundle')
+  assert.ok(
+    feConflict.skipped_conflicts.length >= 1,
+    'Expected angular-developer <-> React skills conflict enforcement',
+  )
+
   const planConflict = runRoute('--query', 'subagents parallel multi-task exec-plan inline milestones')
   assert.ok(planConflict.skipped_conflicts.length >= 1, 'Expected executing-plans <-> subagent-driven-development conflict enforcement')
-
-  const secAudit = runRoute('--query', 'Run Cloudflare security-audit trust-boundary pentest and Semgrep SAST scan')
-  const secIds = secAudit.selected_skills.map((s) => s.id)
-  assert.ok(secIds.includes('cloudflare-security-audit'))
-  assert.ok(secIds.includes('static-analysis-semgrep'))
 
   const wikiRoute = runRoute('--query', 'Cập nhật wiki map, frontmatter và callout')
   assert.ok(
@@ -508,7 +541,7 @@ test('co-located _scripts/route-skill.mjs and _scripts/scaffold-skill.mjs auto-d
   // Uncapped routing by default vs explicit --max-skills cap
   const multiDomain = runRoute(
     '--query',
-    'Obsidian wiki map callouts, Semgrep SAST, supply-chain deps audit, and threat-model stride',
+    'Obsidian wiki map callouts, React nextjs bundle waterfall, compound component react-props, and strict red-green TDD',
   )
   assert.ok(
     multiDomain.selected_skills.length > 3,
@@ -516,7 +549,7 @@ test('co-located _scripts/route-skill.mjs and _scripts/scaffold-skill.mjs auto-d
   )
   const cappedMulti = runRoute(
     '--query',
-    'Obsidian wiki map callouts, Semgrep SAST, supply-chain deps audit, and threat-model stride',
+    'Obsidian wiki map callouts, React nextjs bundle waterfall, compound component react-props, and strict red-green TDD',
     '--max-skills',
     '2',
   )
@@ -543,6 +576,9 @@ test('co-located _scripts/route-skill.mjs and _scripts/scaffold-skill.mjs auto-d
     'obsidian-markdown/SKILL.md must inline official PROPERTIES, EMBEDS, and CALLOUTS references',
   )
 
+  const removedSecurity = runRoute('--query', 'audit github actions workflow prompt injection')
+  assert.equal(removedSecurity.selected_skills.length, 0, 'Removed CI security skills should not be matched')
+
   const outOfCatalog = runRoute('--query', 'Create Kubernetes Helm chart for Go gRPC protobuf service')
   assert.equal(outOfCatalog.selected_skills.length, 0, 'Unmatched stack should return 0 noise skills')
 
@@ -559,31 +595,20 @@ test('co-located _scripts/route-skill.mjs and _scripts/scaffold-skill.mjs auto-d
   assert.ok(sequentialPlan.selected_skills.some((s) => s.id === 'executing-plans'))
   assert.ok(!sequentialPlan.selected_skills.some((s) => s.id === 'subagent-driven-development'))
 
-  // Regression guards: (1) always_on never duplicated in selected_skills; (2) "ci workflow" must not trigger writing-plans
+  // Regression guards: always_on never duplicated in selected_skills
   const surgicalRoute = runRoute('--query', 'refactor module with surgical diff and code review')
   assert.ok(surgicalRoute.always_on.some((s) => s.id === 'karpathy-guidelines'))
   assert.ok(
     !surgicalRoute.selected_skills.some((s) => s.id === 'karpathy-guidelines' || s.id === 'caveman'),
     'always_on skills must not be duplicated inside selected_skills',
   )
-  const ciAuditRoute = runRoute('--query', 'audit github actions ci workflow and semgrep sast')
-  assert.ok(ciAuditRoute.selected_skills.some((s) => s.id === 'agentic-actions-auditor'))
-  assert.ok(ciAuditRoute.selected_skills.some((s) => s.id === 'static-analysis-semgrep'))
-  assert.ok(
-    !ciAuditRoute.selected_skills.some((s) => s.id === 'writing-plans'),
-    'github actions ci workflow must not false-positive into writing-plans',
-  )
 
-  // Verify 3 delta-only Custom Skills (Java/Oracle/DOCX) + 5-group tech stack separation + Angular + Java preset
-  assert.equal(SEEDED_CUSTOM_SKILLS.length, 3)
+  // Verify 0 pre-seeded custom skills (replaced by upstream Java/Hibernate/Oracle static skills) + grouped stacks + Java/Angular/React presets
+  assert.equal(SEEDED_CUSTOM_SKILLS.length, 0)
   const staticTriggers = new Set(STATIC_SKILLS_MANIFEST.flatMap((s) => s.triggers))
   for (const cs of SEEDED_CUSTOM_SKILLS) {
     assert.equal(cs.source, 'custom')
     assert.ok(Buffer.byteLength(cs.cachedSkillMd, 'utf8') <= 4_096, `${cs.slug} should stay <= 4KB`)
-    assert.ok(
-      !/vtit|qldtxdcb|cdtnn|ksgtc/i.test(cs.cachedSkillMd),
-      `Internal project identifier leaked in ${cs.slug}`,
-    )
     for (const tr of cs.triggers ?? []) {
       assert.ok(!staticTriggers.has(tr), `Custom trigger "${tr}" collides with static catalog`)
       staticTriggers.add(tr)
@@ -607,8 +632,8 @@ test('co-located _scripts/route-skill.mjs and _scripts/scaffold-skill.mjs auto-d
     })),
     ...SEEDED_CUSTOM_SKILLS,
   ]
-  const root75 = buildRootManifestJson(fullWithSeededCustom)
-  assert.ok(Buffer.byteLength(root75, 'utf8') <= 2_560, '75-skill Root manifest must stay <= 2560B')
+  const rootManifest = buildRootManifestJson(fullWithSeededCustom)
+  assert.ok(Buffer.byteLength(rootManifest, 'utf8') <= 2_560, 'Root manifest must stay <= 2560B')
   for (const bf of buildBranchManifestFiles(fullWithSeededCustom)) {
     assert.ok(
       Buffer.byteLength(bf.content, 'utf8') <= 3_072,
@@ -616,27 +641,60 @@ test('co-located _scripts/route-skill.mjs and _scripts/scaffold-skill.mjs auto-d
     )
   }
 
-  const enterprisePreset = EXPORT_STACK_PRESETS.find((p) => p.id === 'obsidian-enterprise-custom')
-  assert.ok(enterprisePreset && Array.isArray(enterprisePreset.stacks))
-  const enterpriseExported = filterSkillsForExport(fullWithSeededCustom, {
+  const javaAngularPreset = EXPORT_STACK_PRESETS.find((p) => p.id === 'java-angular')
+  assert.ok(javaAngularPreset && Array.isArray(javaAngularPreset.stacks))
+  const javaAngularExported = filterSkillsForExport(fullWithSeededCustom, {
     includeCore: true,
     includeCustom: true,
-    selectedStacks: enterprisePreset.stacks,
+    selectedStacks: javaAngularPreset.stacks,
     styleMode: 'none',
   })
-  const enterpriseSlugs = new Set(enterpriseExported.map((s) => s.slug))
+  const javaAngularSlugs = new Set(javaAngularExported.map((s) => s.slug))
   for (const expectedSlug of [
     'karpathy-guidelines',
     'caveman',
     'obsidian-markdown',
-    'cloudflare-security-audit',
-    'java-spring-boot',
+    'angular-developer',
+    'typescript-patterns',
+    'springboot-patterns',
+    'springboot-security',
+    'api-design',
+    'security-review',
+    'java-springboot',
+    'java-hibernate-jpa',
     'oracle-jpa-liquibase',
-    'docx-template-tagging',
   ]) {
-    assert.ok(enterpriseSlugs.has(expectedSlug), `Expected ${expectedSlug} in obsidian-enterprise-custom preset`)
+    assert.ok(javaAngularSlugs.has(expectedSlug), `Expected ${expectedSlug} in java-angular preset`)
   }
-  const minimalPreset = EXPORT_STACK_PRESETS.find((p) => p.id === 'obsidian-superpowers-minimal')
+  assert.ok(!javaAngularSlugs.has('vercel-react-best-practices'))
+  assert.ok(!javaAngularSlugs.has('vercel-composition-patterns'))
+  assert.ok(!javaAngularSlugs.has('react-testing'))
+
+  const javaReactPreset = EXPORT_STACK_PRESETS.find((p) => p.id === 'java-react')
+  assert.ok(javaReactPreset && Array.isArray(javaReactPreset.stacks))
+  const javaReactExported = filterSkillsForExport(fullWithSeededCustom, {
+    includeCore: true,
+    includeCustom: true,
+    selectedStacks: javaReactPreset.stacks,
+    styleMode: 'none',
+  })
+  const javaReactSlugs = new Set(javaReactExported.map((s) => s.slug))
+  for (const expectedSlug of [
+    'vercel-react-best-practices',
+    'vercel-composition-patterns',
+    'react-testing',
+    'typescript-patterns',
+    'springboot-patterns',
+    'security-review',
+    'java-springboot',
+    'java-hibernate-jpa',
+    'oracle-jpa-liquibase',
+  ]) {
+    assert.ok(javaReactSlugs.has(expectedSlug), `Expected ${expectedSlug} in java-react preset`)
+  }
+  assert.ok(!javaReactSlugs.has('angular-developer'))
+
+  const minimalPreset = EXPORT_STACK_PRESETS.find((p) => p.id === 'core-minimal')
   assert.ok(minimalPreset && Array.isArray(minimalPreset.stacks))
   const minimalExported = filterSkillsForExport(fullWithSeededCustom, {
     includeCore: true,
@@ -646,26 +704,28 @@ test('co-located _scripts/route-skill.mjs and _scripts/scaffold-skill.mjs auto-d
   })
   const minimalSlugs = new Set(minimalExported.map((s) => s.slug))
   for (const excludedSlug of [
-    'cloudflare-security-audit',
-    'java-spring-boot',
+    'angular-developer',
+    'vercel-react-best-practices',
+    'vercel-composition-patterns',
+    'java-springboot',
+    'java-hibernate-jpa',
     'oracle-jpa-liquibase',
-    'docx-template-tagging',
   ]) {
     assert.ok(!minimalSlugs.has(excludedSlug), `Did not expect ${excludedSlug} in minimal preset`)
   }
 
-  // Write exported obsidian-enterprise-custom vault to temp dir and test route-skill.mjs on Custom Skills + Security
+  // Write exported java-angular vault to temp dir and test route-skill.mjs on upstream Java/Hibernate/Oracle skills
   const tmpExportDir = fs.mkdtempSync(path.join(os.tmpdir(), 'obsidian-custom-vault-'))
   try {
     const javaFiles = generateStackFiles(
       {
-        projectName: 'obsidian-enterprise',
+        projectName: 'java-angular-enterprise',
         includeSystemPrompt: true,
         includeDocs: false,
         includeScripts: true,
         embedSkillFiles: true,
       },
-      enterpriseExported,
+      javaAngularExported,
     )
     for (const f of javaFiles) {
       const target = path.join(tmpExportDir, ...f.path.split('/'))
@@ -673,24 +733,24 @@ test('co-located _scripts/route-skill.mjs and _scripts/scaffold-skill.mjs auto-d
       fs.writeFileSync(target, f.content, 'utf8')
     }
     const exportedRouter = path.join(tmpExportDir, '.agents', 'skills', '_scripts', 'route-skill.mjs')
-    const routeCustom = (q) =>
+    const routeExported = (q) =>
       JSON.parse(
         execFileSync(process.execPath, [exportedRouter, '--query', q, '--json'], { encoding: 'utf8' }),
       ).selected_skills.map((s) => s.id)
 
     assert.ok(
-      routeCustom(
-        'Xây API Spring Boot 3 Java 21 với Virtual Threads, Jakarta Valid và Transactional Outbox',
-      ).includes('java-spring-boot'),
+      routeExported(
+        'Xây API Spring Boot 3 Java 21 với Virtual Threads, ProblemDetail và Transactional Outbox',
+      ).includes('java-springboot'),
     )
     assert.ok(
-      routeCustom('Viết entity JPA Hibernate 6 trên Oracle 19c kèm Liquibase migration').includes(
-        'oracle-jpa-liquibase',
+      routeExported('Chẩn đoán lỗi N+1 Hibernate 6 và EntityGraph khi tải JPA entity').includes(
+        'java-hibernate-jpa',
       ),
     )
     assert.ok(
-      routeCustom('Gắn tag {{tag}} vào biểu mẫu Word .docx tờ trình để xuất văn bản').includes(
-        'docx-template-tagging',
+      routeExported('Viết Liquibase migration và Spring Data JPA trên Oracle DB với ojdbc').includes(
+        'oracle-jpa-liquibase',
       ),
     )
   } finally {
@@ -747,7 +807,7 @@ test('root AGENTS.md exists and documents flat + 2-tier Skills Vault maintenance
   }
 })
 
-test('abstract conflict tree partitions vault into 5 layers + 10 forks and MWIS solver guarantees 0 conflicts', () => {
+test('abstract conflict tree partitions vault into 5 layers + 2 forks and MWIS solver guarantees 0 conflicts', () => {
   const allVaultSkills = [
     ...STATIC_SKILLS_MANIFEST.map((s) => ({
       ...s,
@@ -758,18 +818,18 @@ test('abstract conflict tree partitions vault into 5 layers + 10 forks and MWIS 
     ...SEEDED_CUSTOM_SKILLS,
   ]
 
-  // Raw full vault check: 5 abstract layers, 1 conflict fork (subagent vs executing-plans), exact partition
+  // Raw full vault check: 5 abstract layers, 2 conflict forks (plan-exec + frontend-fw), 4 undirected conflict edges
   const rawTree = analyzeConflictTree(allVaultSkills, allVaultSkills, allVaultSkills)
   assert.equal(rawTree.layers.length, 5, 'Expected 5 abstract architectural layers')
-  assert.equal(rawTree.forks.length, 1, 'Expected 1 conflict decision fork (executing-plans vs subagent-driven-development)')
-  assert.equal(rawTree.totalVaultConflictEdges, 1, 'Expected 1 undirected conflict edge in raw vault')
-  assert.equal(rawTree.activeEdges.length, 1)
+  assert.equal(rawTree.forks.length, 2, 'Expected 2 conflict decision forks (plan-exec + frontend-fw)')
+  assert.equal(rawTree.totalVaultConflictEdges, 4, 'Expected 4 undirected conflict edges in raw vault')
+  assert.equal(rawTree.activeEdges.length, 4)
   assert.ok(!allVaultSkills.some((s) => s.slug === 'ponytail' || s.slug === 'ponytail-review'), 'Ponytail skills must be removed')
   const partitionedCount = rawTree.layers.reduce((sum, l) => sum + l.totalSkillCount, 0)
   assert.equal(partitionedCount, allVaultSkills.length, 'Every skill must appear in exactly 1 tree node')
 
-  // Default Obsidian + Superpowers + Security zero-conflict preset -> 0 active conflicts
-  const defaultPreset = EXPORT_STACK_PRESETS.find((p) => p.id === 'obsidian-superpowers-security')
+  // Default Java + Angular zero-conflict preset -> 0 active conflicts
+  const defaultPreset = EXPORT_STACK_PRESETS.find((p) => p.id === 'java-angular')
   assert.ok(defaultPreset && defaultPreset.zeroConflict === true)
   const defaultFilter = {
     includeCore: true,
@@ -790,14 +850,18 @@ test('abstract conflict tree partitions vault into 5 layers + 10 forks and MWIS 
     'caveman',
     'obsidian-markdown',
     'subagent-driven-development',
-    'cloudflare-security-audit',
-    'agentic-actions-auditor',
-    'static-analysis-semgrep',
+    'angular-developer',
+    'typescript-patterns',
+    'springboot-patterns',
+    'security-review',
+    'java-springboot',
+    'java-hibernate-jpa',
+    'oracle-jpa-liquibase',
   ]) {
     assert.ok(defaultClean.some((s) => s.slug === mustKeep), `Expected ${mustKeep} in default preset`)
   }
 
-  // Maximum Independent Set across entire vault (incl. custom skills) -> 0 conflicts
+  // Maximum Independent Set across entire vault (all stacks) -> 0 conflicts (drops executing-plans + 3 React skills)
   const allStackIds = STACK_GROUPS.flatMap((g) => g.stacks)
   const maxZeroClean = filterSkillsForExport(allVaultSkills, {
     includeCore: true,
@@ -807,21 +871,36 @@ test('abstract conflict tree partitions vault into 5 layers + 10 forks and MWIS 
     autoZeroConflict: true,
   })
   assert.equal(listConflictEdges(maxZeroClean).length, 0, 'Full 0-Conflict MWIS must have 0 edges')
-  assert.equal(maxZeroClean.length, allVaultSkills.length - 1, 'MWIS drops only 1 conflicting skill')
+  assert.equal(
+    maxZeroClean.length,
+    allVaultSkills.length - 4,
+    'MWIS drops 1 plan-exec skill + 3 React skills (Angular weight 330 > React trio 300)',
+  )
 
-  // User preferredSlugs swaps executing-plans over subagent-driven-development cleanly
+  // User preferredSlugs swaps executing-plans and React skills over subagent-driven-development + angular-developer cleanly
   const swapped = filterSkillsForExport(allVaultSkills, {
     includeCore: true,
     includeCustom: true,
     selectedStacks: allStackIds,
     styleMode: 'all',
     autoZeroConflict: true,
-    preferredSlugs: ['executing-plans'],
+    preferredSlugs: [
+      'executing-plans',
+      'vercel-react-best-practices',
+      'vercel-composition-patterns',
+      'react-testing',
+    ],
   })
   assert.equal(listConflictEdges(swapped).length, 0, 'Swapped MWIS preferences must keep 0 conflicts')
   const swappedSlugs = new Set(swapped.map((s) => s.slug))
   assert.ok(swappedSlugs.has('karpathy-guidelines') && swappedSlugs.has('caveman'))
   assert.ok(swappedSlugs.has('executing-plans') && !swappedSlugs.has('subagent-driven-development'))
+  assert.ok(
+    swappedSlugs.has('vercel-react-best-practices') &&
+      swappedSlugs.has('vercel-composition-patterns') &&
+      swappedSlugs.has('react-testing') &&
+      !swappedSlugs.has('angular-developer'),
+  )
 
   // One-way custom skill conflict is detected symmetrically and symmetrized in exported branch JSON
   const withCustomConflict = [
@@ -889,21 +968,45 @@ test('local-tools.json manifest & ensure-global-stack -ValidateOnly work cleanly
   assert.ok(
     byPath.get('AGENTS.md')?.includes('.agents/local-tools.json') &&
       byPath.get('AGENTS.md')?.includes('blast radius') &&
+      byPath.get('AGENTS.md')?.includes('codegraph init') &&
+      byPath.get('AGENTS.md')?.includes('codegraph explore') &&
+      byPath.get('AGENTS.md')?.includes('codegraph impact') &&
+      byPath.get('AGENTS.md')?.includes('codegraph sync --quiet') &&
+      byPath.get('AGENTS.md')?.includes('codegraph index --force') &&
+      !byPath.get('AGENTS.md')?.includes('Re-run `codegraph init`') &&
       byPath.get('AGENTS.md')?.includes('rtk git diff') &&
       byPath.get('AGENTS.md')?.includes('markitdown <file>'),
-    'AGENTS.md must include local-tools.json and explicit trigger rules for codegraph, rtk, and markitdown',
+    'AGENTS.md must include local-tools.json and explicit trigger + auto re-index rules for codegraph, rtk, and markitdown',
   )
   assert.ok(
     byPath.get('docs/INIT.md')?.includes('.agents/local-tools.json') &&
-      byPath.get('docs/INIT.md')?.includes('.gitignore'),
-    'docs/INIT.md must document .agents/local-tools.json as gitignored local status',
+      byPath.get('docs/INIT.md')?.includes('.gitignore') &&
+      byPath.get('docs/INIT.md')?.includes('@colbymchenry/codegraph') &&
+      byPath.get('docs/INIT.md')?.includes('codegraph sync --quiet') &&
+      byPath.get('docs/INIT.md')?.includes('post-commit') &&
+      byPath.get('docs/INIT.md')?.includes('.codegraph/'),
+    'docs/INIT.md must document .agents/local-tools.json, npm install, and CodeGraph auto-sync hooks',
   )
+  const psContent = byPath.get('.agents/skills/_scripts/ensure-global-stack.ps1') ?? ''
+  const shContent = byPath.get('.agents/skills/_scripts/ensure-global-stack.sh') ?? ''
   assert.ok(
-    byPath.get('.agents/skills/_scripts/ensure-global-stack.ps1')?.includes('Write-LocalToolsManifest') &&
-      byPath.get('.agents/skills/_scripts/ensure-global-stack.ps1')?.includes('[ValidateSet("init", "update", "validate")]') &&
-      byPath.get('.agents/skills/_scripts/ensure-global-stack.sh')?.includes('write_local_tools_manifest') &&
-      byPath.get('.agents/skills/_scripts/ensure-global-stack.sh')?.includes('--update'),
-    'Both ensure-global-stack scripts must support init/update/validate modes and write .agents/local-tools.json',
+    psContent.includes('Write-LocalToolsManifest') &&
+      psContent.includes('[ValidateSet("init", "update", "validate")]') &&
+      psContent.includes('@colbymchenry/codegraph') &&
+      !psContent.includes('Ensure-CargoRepo -BinName "codegraph"') &&
+      psContent.includes('Sync-CodegraphIndex') &&
+      psContent.includes('Install-CodegraphGitHooks') &&
+      psContent.includes('SkipCodegraphIndex') &&
+      psContent.includes('auto_sync_hooks') &&
+      shContent.includes('write_local_tools_manifest') &&
+      shContent.includes('--update') &&
+      shContent.includes('@colbymchenry/codegraph') &&
+      !shContent.includes('ensure_cargo_repo "codegraph"') &&
+      shContent.includes('sync_codegraph_index') &&
+      shContent.includes('install_codegraph_git_hooks') &&
+      shContent.includes('--skip-codegraph') &&
+      shContent.includes('auto_sync_hooks'),
+    'Both ensure-global-stack scripts must support init/update/validate, npm codegraph install, auto-sync hooks, and skip flags',
   )
 
   // Verify exportMode: 'update' preserves project docs/wiki/*, docs/00-Index.md, docs/srs/*, docs/changes/*, docs/plans/*
@@ -953,11 +1056,241 @@ test('local-tools.json manifest & ensure-global-stack -ValidateOnly work cleanly
       assert.ok(fs.existsSync(localToolsPath), 'ensure-global-stack.ps1 -ValidateOnly must write .agents/local-tools.json')
       const localTools = JSON.parse(fs.readFileSync(localToolsPath, 'utf8').replace(/^\uFEFF/, ''))
       assert.equal(localTools.codegraph?.indexed, true)
+      assert.equal(localTools.codegraph?.auto_sync_hooks, false)
+      assert.ok(!fs.existsSync(path.join(psTmp, '.git', 'hooks')), '-ValidateOnly must stay side-effect-free and not create .git/hooks')
       assert.equal(typeof localTools.codegraph?.installed, 'boolean')
       assert.equal(typeof localTools.rtk?.installed, 'boolean')
       assert.equal(typeof localTools.markitdown?.installed, 'boolean')
+
+      fs.mkdirSync(path.join(psTmp, '.git', 'hooks'), { recursive: true })
+      fs.writeFileSync(
+        path.join(psTmp, '.git', 'hooks', 'post-commit'),
+        '#!/bin/sh\ncodegraph sync --quiet\n',
+        'utf8',
+      )
+      execFileSync(
+        'powershell.exe',
+        ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', psScript, '-ValidateOnly'],
+        { encoding: 'utf8' },
+      )
+      const localToolsWithHooks = JSON.parse(fs.readFileSync(localToolsPath, 'utf8').replace(/^\uFEFF/, ''))
+      assert.equal(localToolsWithHooks.codegraph?.auto_sync_hooks, true)
     } finally {
       fs.rmSync(psTmp, { recursive: true, force: true })
     }
+  }
+})
+
+test('ECC subagents are removed and route-skill.mjs deterministically routes ECC skills only', () => {
+  const agentsDir = path.join(PUBLIC_SKILLS_DIR, 'agents')
+  assert.ok(!fs.existsSync(agentsDir), 'public/skills/agents must not exist after removing subagents')
+
+  const coLocatedRoute = path.join(PUBLIC_SKILLS_DIR, '_scripts', 'route-skill.mjs')
+  const runRoute = (...extra) =>
+    JSON.parse(
+      execFileSync(process.execPath, [coLocatedRoute, ...extra, '--json'], {
+        cwd: os.tmpdir(),
+        encoding: 'utf8',
+      }),
+    )
+
+  const springAuth = runRoute('--query', 'Review Spring Security JWT auth controller')
+  assert.equal(springAuth.recommended_subagents, undefined)
+  assert.equal(springAuth.dispatch_plan, undefined)
+  assert.ok(springAuth.selected_skills.some((s) => s.id === 'springboot-security'))
+  assert.ok(springAuth.selected_skills.some((s) => s.id === 'security-review'))
+
+  const archDesign = runRoute('--query', 'Design hexagonal ports and adapters REST API OpenAPI contract')
+  assert.equal(archDesign.recommended_subagents, undefined)
+  assert.ok(archDesign.selected_skills.some((s) => s.id === 'hexagonal-architecture'))
+  assert.ok(archDesign.selected_skills.some((s) => s.id === 'api-design'))
+  assert.ok(archDesign.selected_skills.some((s) => s.id === 'contract-first'))
+
+  const reactTs = runRoute('--query', 'Write React Testing Library Vitest tests with TypeScript patterns')
+  assert.equal(reactTs.recommended_subagents, undefined)
+  assert.ok(reactTs.selected_skills.some((s) => s.id === 'react-testing'))
+  assert.ok(reactTs.selected_skills.some((s) => s.id === 'typescript-patterns'))
+})
+
+test('FE-only presets and split-fe-be export layout generate independent frontend/ and backend/ vaults', () => {
+  const fullStaticSkills = STATIC_SKILLS_MANIFEST.map((s) => ({
+    ...s,
+    source: 'static',
+    cachedSkillMd: `# ${s.name}\n`,
+    defaultSelected: true,
+  }))
+
+  const angularPreset = EXPORT_STACK_PRESETS.find((p) => p.id === 'angular-only')
+  const reactPreset = EXPORT_STACK_PRESETS.find((p) => p.id === 'react-only')
+  assert.ok(angularPreset && reactPreset, 'angular-only and react-only presets must exist')
+
+  const angularExported = filterSkillsForExport(fullStaticSkills, {
+    includeCore: true,
+    includeCustom: true,
+    selectedStacks: angularPreset.stacks,
+    excludedSlugs: angularPreset.excludedSlugs,
+    styleMode: 'none',
+    autoZeroConflict: true,
+  })
+  assert.equal(listConflictEdges(angularExported).length, 0)
+  const angularSlugs = new Set(angularExported.map((s) => s.slug))
+  assert.ok(angularSlugs.has('angular-developer'))
+  assert.ok(angularSlugs.has('typescript-patterns'))
+  assert.ok(angularSlugs.has('contract-first'))
+  assert.ok(angularSlugs.has('security-review'))
+  assert.ok(!angularSlugs.has('api-design'))
+  assert.ok(!angularSlugs.has('hexagonal-architecture'))
+  assert.ok(!angularSlugs.has('java-springboot'))
+  assert.ok(!angularSlugs.has('oracle-jpa-liquibase'))
+  assert.ok(!angularSlugs.has('springboot-patterns'))
+
+  const reactExported = filterSkillsForExport(fullStaticSkills, {
+    includeCore: true,
+    includeCustom: true,
+    selectedStacks: reactPreset.stacks,
+    excludedSlugs: reactPreset.excludedSlugs,
+    styleMode: 'none',
+    autoZeroConflict: true,
+  })
+  assert.equal(listConflictEdges(reactExported).length, 0)
+  const reactSlugs = new Set(reactExported.map((s) => s.slug))
+  assert.ok(reactSlugs.has('vercel-react-best-practices'))
+  assert.ok(reactSlugs.has('react-testing'))
+  assert.ok(reactSlugs.has('typescript-patterns'))
+  assert.ok(reactSlugs.has('contract-first'))
+  assert.ok(reactSlugs.has('security-review'))
+  assert.ok(!reactSlugs.has('api-design'))
+  assert.ok(!reactSlugs.has('hexagonal-architecture'))
+  assert.ok(!reactSlugs.has('java-springboot'))
+  assert.ok(!reactSlugs.has('oracle-jpa-liquibase'))
+  assert.ok(!reactSlugs.has('springboot-patterns'))
+
+  const javaAngularPreset = EXPORT_STACK_PRESETS.find((p) => p.id === 'java-angular')
+  const javaAngularExported = filterSkillsForExport(fullStaticSkills, {
+    includeCore: true,
+    includeCustom: true,
+    selectedStacks: javaAngularPreset.stacks,
+    styleMode: 'none',
+    autoZeroConflict: true,
+  })
+  const partitioned = partitionSkillsForFeBe(javaAngularExported)
+  assert.ok(partitioned.frontend.some((s) => s.slug === 'angular-developer'))
+  assert.ok(partitioned.frontend.some((s) => s.slug === 'contract-first'))
+  assert.ok(partitioned.frontend.some((s) => s.slug === 'security-review'))
+  assert.ok(!partitioned.frontend.some((s) => s.slug === 'api-design'))
+  assert.ok(!partitioned.frontend.some((s) => s.slug === 'hexagonal-architecture'))
+  assert.ok(!partitioned.frontend.some((s) => s.slug === 'java-springboot'))
+  assert.ok(partitioned.backend.some((s) => s.slug === 'java-springboot'))
+  assert.ok(partitioned.backend.some((s) => s.slug === 'api-design'))
+  assert.ok(partitioned.backend.some((s) => s.slug === 'hexagonal-architecture'))
+  assert.ok(partitioned.backend.some((s) => s.slug === 'contract-first'))
+  assert.ok(!partitioned.backend.some((s) => s.slug === 'angular-developer'))
+
+  const splitFiles = generateStackFiles(
+    {
+      projectName: 'enterprise-app',
+      exportLayout: 'split-fe-be',
+      includeSystemPrompt: true,
+      includeDocs: true,
+      includeScripts: true,
+      embedSkillFiles: true,
+    },
+    javaAngularExported,
+  )
+  assert.ok(
+    splitFiles.length > 0 &&
+      splitFiles.every((f) => f.path.startsWith('frontend/') || f.path.startsWith('backend/')),
+    'All split-fe-be files must live under frontend/ or backend/',
+  )
+
+  const byPath = new Map(splitFiles.map((f) => [f.path, f.content]))
+  const feAgentsMd = byPath.get('frontend/AGENTS.md') ?? ''
+  const beAgentsMd = byPath.get('backend/AGENTS.md') ?? ''
+  assert.ok(feAgentsMd.includes('(Frontend)') && feAgentsMd.includes('angular-developer'))
+  assert.ok(feAgentsMd.includes('contract-first') && feAgentsMd.includes('security-review'))
+  assert.ok(
+    !feAgentsMd.includes('Backend Java & Oracle Stack') &&
+      !feAgentsMd.includes('api-design') &&
+      !feAgentsMd.includes('hexagonal-architecture'),
+  )
+  assert.ok(beAgentsMd.includes('(Backend)') && beAgentsMd.includes('java-springboot'))
+  assert.ok(beAgentsMd.includes('api-design') && beAgentsMd.includes('hexagonal-architecture'))
+  assert.ok(!beAgentsMd.includes('Frontend Stack'))
+
+  const feRootRaw = byPath.get('frontend/.agents/skills/manifest.json') ?? ''
+  const beRootRaw = byPath.get('backend/.agents/skills/manifest.json') ?? ''
+  assert.ok(Buffer.byteLength(feRootRaw, 'utf8') <= 2_560)
+  assert.ok(Buffer.byteLength(beRootRaw, 'utf8') <= 2_560)
+  const feRoot = JSON.parse(feRootRaw)
+  const beRoot = JSON.parse(beRootRaw)
+  assert.ok(feRoot.branches.some((b) => b.id === 'frontend'))
+  assert.ok(!feRoot.branches.some((b) => b.id === 'backend-java'))
+  assert.ok(beRoot.branches.some((b) => b.id === 'backend-java'))
+  assert.ok(!beRoot.branches.some((b) => b.id === 'frontend'))
+
+  const feArchBranch = JSON.parse(byPath.get('frontend/.agents/skills/branches/arch-security.json') ?? '{}')
+  const beArchBranch = JSON.parse(byPath.get('backend/.agents/skills/branches/arch-security.json') ?? '{}')
+  assert.deepEqual(
+    feArchBranch.skills.map((s) => s.id),
+    ['contract-first', 'security-review'],
+  )
+  assert.deepEqual(
+    beArchBranch.skills.map((s) => s.id),
+    ['api-design', 'hexagonal-architecture', 'contract-first', 'security-review'],
+  )
+
+  assert.ok(byPath.has('frontend/.agents/skills/angular-developer/SKILL.md'))
+  assert.ok(!byPath.has('frontend/.agents/skills/api-design/SKILL.md'))
+  assert.ok(!byPath.has('frontend/.agents/skills/hexagonal-architecture/SKILL.md'))
+  assert.ok(!byPath.has('frontend/.agents/skills/java-springboot/SKILL.md'))
+  assert.ok(byPath.has('backend/.agents/skills/api-design/SKILL.md'))
+  assert.ok(byPath.has('backend/.agents/skills/hexagonal-architecture/SKILL.md'))
+  assert.ok(byPath.has('backend/.agents/skills/java-springboot/SKILL.md'))
+  assert.ok(byPath.has('backend/.agents/skills/java-hibernate-jpa/SKILL.md'))
+  assert.ok(byPath.has('backend/.agents/skills/oracle-jpa-liquibase/SKILL.md'))
+  assert.ok(!byPath.has('backend/.agents/skills/angular-developer/SKILL.md'))
+
+  for (const sharedPath of [
+    '.agents/skills/karpathy-guidelines/SKILL.md',
+    '.agents/skills/caveman/SKILL.md',
+    '.agents/skills/obsidian-markdown/SKILL.md',
+    '.agents/skills/contract-first/SKILL.md',
+    '.agents/skills/security-review/SKILL.md',
+    'docs/00-Index.md',
+    '.agents/skills/_scripts/route-skill.mjs',
+  ]) {
+    assert.ok(byPath.has(`frontend/${sharedPath}`), `Missing frontend/${sharedPath}`)
+    assert.ok(byPath.has(`backend/${sharedPath}`), `Missing backend/${sharedPath}`)
+  }
+
+  const tmpSplitDir = fs.mkdtempSync(path.join(os.tmpdir(), 'split-fe-be-vault-'))
+  try {
+    for (const f of splitFiles) {
+      const target = path.join(tmpSplitDir, ...f.path.split('/'))
+      fs.mkdirSync(path.dirname(target), { recursive: true })
+      fs.writeFileSync(target, f.content, 'utf8')
+    }
+    const feRouter = path.join(tmpSplitDir, 'frontend', '.agents', 'skills', '_scripts', 'route-skill.mjs')
+    const beRouter = path.join(tmpSplitDir, 'backend', '.agents', 'skills', '_scripts', 'route-skill.mjs')
+    const feRouted = JSON.parse(
+      execFileSync(process.execPath, [feRouter, '--query', 'Angular Signals OnPush', '--json'], {
+        encoding: 'utf8',
+      }),
+    ).selected_skills.map((s) => s.id)
+    assert.ok(feRouted.includes('angular-developer'))
+    assert.ok(!feRouted.includes('java-springboot') && !feRouted.includes('oracle-jpa-liquibase'))
+
+    const beRouted = JSON.parse(
+      execFileSync(
+        process.execPath,
+        [beRouter, '--query', 'Oracle Liquibase Hibernate N+1', '--json'],
+        { encoding: 'utf8' },
+      ),
+    ).selected_skills.map((s) => s.id)
+    assert.ok(beRouted.includes('oracle-jpa-liquibase'))
+    assert.ok(beRouted.includes('java-hibernate-jpa'))
+    assert.ok(!beRouted.includes('angular-developer'))
+  } finally {
+    fs.rmSync(tmpSplitDir, { recursive: true, force: true })
   }
 })

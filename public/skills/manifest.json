@@ -1,12 +1,14 @@
 {
   "version": 4,
-  "generated_at": "2026-12-13T17:49:04.577Z",
-  "routing": { "max_branches": null, "max_active_skills": null, "mode": "obsidian-superpowers-security" },
+  "generated_at": "2026-12-15T15:52:58.026Z",
+  "routing": { "max_branches": null, "max_active_skills": null, "mode": "java-react-angular" },
   "always_on": ["karpathy-guidelines","caveman"],
   "core_skills": ["karpathy-guidelines","caveman","obsidian-markdown","verification-before-completion"],
   "branches": [
     {"id":"core-baseline","name":"Core Baseline","path":"branches/core-baseline.json","count":3,"scope":"Always-on Karpathy + Caveman + Markdown rule/wiki indexing."},
     {"id":"superpowers","name":"Superpowers Workflow","path":"branches/superpowers.json","count":11,"scope":"On-demand deep workflow: spec, plan, subagent, TDD, debug."},
-    {"id":"security","name":"Security Audits","path":"branches/security.json","count":6,"scope":"Cloudflare Audit, Trail of Bits SAST/Diff/CI, Threat Model."}
+    {"id":"frontend","name":"Frontend (Angular & React)","path":"branches/frontend.json","count":5,"scope":"Google Angular Signals, Vercel React, RTL testing & strict TS."},
+    {"id":"backend-java","name":"Backend Java (Spring Boot)","path":"branches/backend-java.json","count":7,"scope":"Spring Boot 3/4, Hibernate/JPA, Oracle/Liquibase, Security 6, TDD & verify."},
+    {"id":"arch-security","name":"Architecture & Security","path":"branches/arch-security.json","count":4,"scope":"REST API design, Hexagonal Ports/Adapters, OpenAPI contracts & OWASP AppSec."}
   ]
 }

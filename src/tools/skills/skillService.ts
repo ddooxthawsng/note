@@ -29,6 +29,9 @@ const LEGACY_SEED_IDS = new Set([
   'custom-jpa-sql-oracle',
   'custom-transactional-outbox-audit',
   'custom-code-first-api-audit',
+  'custom-docx-template-tagging',
+  'custom-java-spring-boot',
+  'custom-oracle-jpa-liquibase',
 ])
 
 function isLegacySeedSkill(skill: SkillItem): boolean {
@@ -131,14 +134,33 @@ export function normalizeCategory(category: string): SkillCategory {
     return 'Superpowers Workflow'
   }
   if (
-    lower === 'security audits' ||
-    lower === 'security' ||
-    lower === 'security-ops' ||
-    lower === 'code review & security' ||
-    lower === 'security audits & github ops' ||
-    lower === 'audit'
+    lower === 'frontend (angular & react)' ||
+    lower === 'frontend' ||
+    lower === 'frontend & ui craft' ||
+    lower === 'angular' ||
+    lower === 'react' ||
+    lower === 'typescript'
   ) {
-    return 'Security Audits'
+    return 'Frontend (Angular & React)'
+  }
+  if (
+    lower === 'backend java (spring boot)' ||
+    lower === 'backend-java' ||
+    lower === 'spring boot' ||
+    lower === 'springboot' ||
+    lower === 'java'
+  ) {
+    return 'Backend Java (Spring Boot)'
+  }
+  if (
+    lower === 'architecture & security' ||
+    lower === 'arch-security' ||
+    lower === 'architecture' ||
+    lower === 'security' ||
+    lower === 'security review' ||
+    lower === 'appsec'
+  ) {
+    return 'Architecture & Security'
   }
   return 'Custom'
 }
@@ -172,10 +194,22 @@ export function inferSkillCategory(input: {
     return 'Core Baseline'
   }
   if (
-    hasExact(['security', 'audit', 'semgrep', 'codeql', 'cve', 'threat', 'supply', 'pentest', 'appsec']) ||
-    hasPrefix(['security', 'vuln', 'audit', 'threat', 'supply', 'semgrep'])
+    hasExact(['angular', 'react', 'nextjs', 'rxjs', 'signals', 'frontend', 'tsx', 'jsx', 'typescript', 'rtl', 'msw']) ||
+    hasPrefix(['angular', 'react', 'next', 'typescript'])
   ) {
-    return 'Security Audits'
+    return 'Frontend (Angular & React)'
+  }
+  if (
+    hasExact(['java', 'spring', 'springboot', 'junit', 'mockito', 'mockmvc', 'testcontainers', 'maven', 'gradle']) ||
+    hasPrefix(['spring', 'junit'])
+  ) {
+    return 'Backend Java (Spring Boot)'
+  }
+  if (
+    hasExact(['architecture', 'hexagonal', 'openapi', 'contract', 'owasp', 'appsec', 'security', 'xss', 'csrf', 'sqli']) ||
+    hasPrefix(['hexagonal', 'security'])
+  ) {
+    return 'Architecture & Security'
   }
   if (
     hasExact(['superpowers', 'worktree', 'subagents', 'tdd']) ||

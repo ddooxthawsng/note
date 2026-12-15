@@ -1,0 +1,13 @@
+{
+  "version": 4,
+  "branch": "frontend",
+  "name": "Frontend (Angular & React)",
+  "scope": "Google Angular Signals, Vercel React, RTL testing & strict TS.",
+  "skills": [
+    {"id":"angular-developer","name":"Angular Signals","path":"angular-developer/SKILL.md","profile":"stack-specific","stack":"angular","reference":"angular-developer/references/upstream-full.md","triggers":["angular","signals","ng-standalone","rxjs"],"conflicts_with":["vercel-react-best-practices","vercel-composition-patterns","react-testing"],"summary":"Official Google Angular Signals, Standalone & OnPush"},
+    {"id":"vercel-react-best-practices","name":"React Perf","path":"vercel-react-best-practices/SKILL.md","profile":"stack-specific","stack":"react","triggers":["react","nextjs","bundle"],"conflicts_with":["angular-developer"],"summary":"Fix React waterfalls & re-renders"},
+    {"id":"vercel-composition-patterns","name":"React Patterns","path":"vercel-composition-patterns/SKILL.md","profile":"stack-specific","stack":"react","triggers":["compound","react-props","components"],"conflicts_with":["angular-developer"],"summary":"Compound React component patterns"},
+    {"id":"react-testing","name":"React Testing","path":"react-testing/SKILL.md","profile":"stack-specific","stack":"react","reference":"react-testing/references/upstream-full.md","triggers":["rtl","msw","react-test","vitest-ui"],"conflicts_with":["angular-developer"],"summary":"React Testing Library, Vitest/Jest, MSW & axe a11y"},
+    {"id":"typescript-patterns","name":"TypeScript Patterns","path":"typescript-patterns/SKILL.md","profile":"stack-specific","stack":"typescript","reference":"typescript-patterns/references/upstream-full.md","triggers":["typescript","type-safety","narrowing","generics"],"conflicts_with":[],"summary":"Strict TypeScript types, narrowing, async & module boundaries"}
+  ]
+}

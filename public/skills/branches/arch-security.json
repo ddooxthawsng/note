@@ -1,0 +1,12 @@
+{
+  "version": 4,
+  "branch": "arch-security",
+  "name": "Architecture & Security",
+  "scope": "REST API design, Hexagonal Ports/Adapters, OpenAPI contracts & OWASP AppSec.",
+  "skills": [
+    {"id":"api-design","name":"REST API Design","path":"api-design/SKILL.md","profile":"stack-specific","stack":"architecture","reference":"api-design/references/upstream-full.md","triggers":["rest-api","pagination","api-versioning","http-status"],"conflicts_with":[],"summary":"REST resource naming, status codes, pagination & error contracts"},
+    {"id":"hexagonal-architecture","name":"Hexagonal Arch","path":"hexagonal-architecture/SKILL.md","profile":"stack-specific","stack":"architecture","triggers":["hexagonal","ports-adapters","clean-domain","di-inversion"],"conflicts_with":[],"summary":"Ports & Adapters boundaries for Java & TypeScript services"},
+    {"id":"contract-first","name":"Contract-First","path":"contract-first/SKILL.md","profile":"stack-specific","stack":"architecture","triggers":["openapi","json-schema","api-contract","asyncapi"],"conflicts_with":[],"summary":"OpenAPI/JSON Schema single contract across BE & FE teams"},
+    {"id":"security-review","name":"AppSec Review","path":"security-review/SKILL.md","profile":"stack-specific","stack":"security","reference":"security-review/references/upstream-full.md","triggers":["owasp","appsec","xss-csrf","sqli-idor"],"conflicts_with":[],"summary":"Web/API AppSec checklist: auth, input, SQLi, XSS, CSRF & secrets"}
+  ]
+}

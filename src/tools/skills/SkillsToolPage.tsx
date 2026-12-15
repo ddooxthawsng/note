@@ -66,6 +66,7 @@ import {
   filterCoarseCandidateSkills,
   filterSkillsForExport,
   generateStackFiles,
+  partitionSkillsForFeBe,
   STACK_DISPLAY_LABELS,
   STACK_GROUPS,
   type ConflictForkNode,
@@ -77,6 +78,7 @@ import {
   type GeneratedStackFile,
   type SkillItem,
   type SkillPayload,
+  type StackExportLayout,
   type StackExportOptions,
 } from './types'
 
@@ -90,7 +92,21 @@ const QUICK_CONFIG_PATHS: Array<{ path: string; label: string }> = [
   { path: 'docs/wiki/skills-index.md', label: 'skills-index.md' },
   { path: '.agents/skills/manifest.json', label: 'manifest.json (Root)' },
   { path: '.agents/skills/branches/superpowers.json', label: 'branches/superpowers.json' },
+  { path: '.agents/skills/branches/frontend.json', label: 'branches/frontend.json' },
+  { path: '.agents/skills/branches/backend-java.json', label: 'branches/backend-java.json' },
+  { path: '.agents/skills/branches/arch-security.json', label: 'branches/arch-security.json' },
   { path: '.agents/skills/_scripts/route-skill.mjs', label: '_scripts/route-skill.mjs' },
+]
+
+const SPLIT_QUICK_CONFIG_PATHS: Array<{ path: string; label: string }> = [
+  { path: 'frontend/AGENTS.md', label: 'FE: AGENTS.md' },
+  { path: 'frontend/.agents/skills/manifest.json', label: 'FE: manifest.json' },
+  { path: 'frontend/.agents/skills/branches/frontend.json', label: 'FE: branches/frontend.json' },
+  { path: 'frontend/docs/00-Index.md', label: 'FE: 00-Index.md' },
+  { path: 'backend/AGENTS.md', label: 'BE: AGENTS.md' },
+  { path: 'backend/.agents/skills/manifest.json', label: 'BE: manifest.json' },
+  { path: 'backend/.agents/skills/branches/backend-java.json', label: 'BE: branches/backend-java.json' },
+  { path: 'backend/docs/00-Index.md', label: 'BE: 00-Index.md' },
 ]
 
 interface TreeFolderNode {
@@ -164,6 +180,7 @@ export default function SkillsToolPage() {
   const [options, setOptions] = useState<StackExportOptions>({
     projectName: 'my-agent-project',
     exportMode: 'init',
+    exportLayout: 'single',
     includeSystemPrompt: true,
     includeDocs: true,
     includeScripts: true,
@@ -310,6 +327,11 @@ export default function SkillsToolPage() {
     [skills],
   )
 
+  const hasOptionalStyleSkills = useMemo(
+    () => skills.some((s) => s.profile === 'optional-style'),
+    [skills],
+  )
+
   const availableStacks = useMemo(() => {
     const counts = new Map<string, number>()
     for (const s of skills) {
@@ -396,6 +418,8 @@ export default function SkillsToolPage() {
     [skills, exportFilter],
   )
 
+  const feBeSplit = useMemo(() => partitionSkillsForFeBe(exportedSkills), [exportedSkills])
+
   const conflictAnalysis = useMemo(
     () =>
       analyzeConflictTree(skills, coarseCandidateSkills, exportedSkills, {
@@ -407,7 +431,13 @@ export default function SkillsToolPage() {
   )
 
   function isPresetActive(preset: StackPresetDefinition): boolean {
-    if (includedSlugs.size > 0 || excludedSlugs.size > 0 || !includeCore) {
+    const wantExcluded = preset.excludedSlugs ?? []
+    if (
+      includedSlugs.size > 0 ||
+      excludedSlugs.size !== wantExcluded.length ||
+      !wantExcluded.every((sl) => excludedSlugs.has(sl)) ||
+      !includeCore
+    ) {
       return false
     }
     const wantAllow = preset.allowConflictForkIds ?? []
@@ -434,7 +464,7 @@ export default function SkillsToolPage() {
     setIncludeCore(true)
     setIncludeCustom(true)
     setIncludedSlugs(new Set())
-    setExcludedSlugs(new Set())
+    setExcludedSlugs(new Set(preset.excludedSlugs ?? []))
     setPreferredSlugs(new Set())
     setAllowConflictForkIds(new Set(preset.allowConflictForkIds ?? ['fork-plan-exec']))
     setAutoZeroConflict(preset.zeroConflict ?? true)
@@ -653,13 +683,12 @@ export default function SkillsToolPage() {
   const activePreviewMeta = useMemo(() => {
     if (!activePreviewFile) return null
     const match = activePreviewFile.path.match(
-      /^\.agents\/skills\/(?!branches\/|_scripts\/)([^/]+)\/(SKILL\.md|references\/upstream-full\.md|scripts\/(.+))$/,
+      /^(?:(?:frontend|backend)\/)?\.agents\/skills\/(?!branches\/|_scripts\/)([^/]+)\/(SKILL\.md|references\/upstream-full\.md|scripts\/(.+))$/,
     )
     if (!match) return null
     const skill = skills.find((s) => s.slug === match[1])
     if (!skill) return null
     return {
-      skill,
       isReference: match[2] === 'references/upstream-full.md',
       isScript: match[2].startsWith('scripts/'),
       isDistilledCore: match[2] === 'SKILL.md' && Boolean(skill.referenceStaticPath),
@@ -699,7 +728,7 @@ export default function SkillsToolPage() {
   async function ensureSkillLoadedForPreview(targetPath: string) {
     setPreviewPath(targetPath)
     const match = targetPath.match(
-      /^\.agents\/skills\/(?!branches\/|_scripts\/)([^/]+)\/(SKILL\.md|references\/upstream-full\.md|scripts\/(.+))$/,
+      /^(?:(?:frontend|backend)\/)?\.agents\/skills\/(?!branches\/|_scripts\/)([^/]+)\/(SKILL\.md|references\/upstream-full\.md|scripts\/(.+))$/,
     )
     if (!match) return
     const slug = match[1]
@@ -761,19 +790,24 @@ export default function SkillsToolPage() {
   }
 
   function handleInspectSkillInFiles(skill: SkillItem, openReference = false) {
+    const isSplit = (options.exportLayout ?? 'single') === 'split-fe-be'
+    const inFe = feBeSplit.frontend.some((s) => s.slug === skill.slug)
+    const inBe = feBeSplit.backend.some((s) => s.slug === skill.slug)
+    const prefix = isSplit ? (inBe && !inFe ? 'backend/' : 'frontend/') : ''
     const targetPath = openReference
-      ? `.agents/skills/${skill.slug}/references/upstream-full.md`
-      : `.agents/skills/${skill.slug}/SKILL.md`
+      ? `${prefix}.agents/skills/${skill.slug}/references/upstream-full.md`
+      : `${prefix}.agents/skills/${skill.slug}/SKILL.md`
     setActiveTab('files')
     setExpandedFolders((prev) => {
       const next = new Set([
         ...prev,
         '',
-        '.agents',
-        '.agents/skills',
-        `.agents/skills/${skill.slug}`,
+        ...(prefix ? [prefix.slice(0, -1)] : []),
+        `${prefix}.agents`,
+        `${prefix}.agents/skills`,
+        `${prefix}.agents/skills/${skill.slug}`,
       ])
-      if (openReference) next.add(`.agents/skills/${skill.slug}/references`)
+      if (openReference) next.add(`${prefix}.agents/skills/${skill.slug}/references`)
       return next
     })
     void ensureSkillLoadedForPreview(targetPath)
@@ -829,6 +863,29 @@ export default function SkillsToolPage() {
     }
   }
 
+  function handleSelectExportLayout(layout: StackExportLayout) {
+    setOptions((prev) => ({ ...prev, exportLayout: layout }))
+    if (layout === 'split-fe-be') {
+      setExpandedFolders((prev) =>
+        new Set([
+          ...prev,
+          '',
+          'frontend',
+          'frontend/.agents',
+          'frontend/.agents/skills',
+          'frontend/.agents/skills/branches',
+          'backend',
+          'backend/.agents',
+          'backend/.agents/skills',
+          'backend/.agents/skills/branches',
+        ]),
+      )
+      setPreviewPath('frontend/AGENTS.md')
+    } else {
+      setPreviewPath('AGENTS.md')
+    }
+  }
+
   async function handleDownloadZip() {
     setExportingAction('zip')
     try {
@@ -836,10 +893,14 @@ export default function SkillsToolPage() {
       const byId = new Map(hydratedSubset.map((s) => [s.id, s]))
       setSkills((prev) => prev.map((s) => byId.get(s.id) ?? s))
       const fullFiles = generateStackFiles(options, hydratedSubset)
-      const ok = downloadStackZip(fullFiles, options.projectName)
+      const isSplit = (options.exportLayout ?? 'single') === 'split-fe-be'
+      const zipBase = isSplit ? `${options.projectName}-fe-be` : options.projectName
+      const ok = downloadStackZip(fullFiles, zipBase)
       if (ok) {
         toast.success(
-          `Đã đóng gói ${fullFiles.length} file (${hydratedSubset.length} skills) (.zip)`,
+          isSplit
+            ? `Đã đóng gói ${fullFiles.length} file tách frontend/ (${feBeSplit.frontend.length}) + backend/ (${feBeSplit.backend.length}) (.zip)`
+            : `Đã đóng gói ${fullFiles.length} file (${hydratedSubset.length} skills) (.zip)`,
         )
       }
     } finally {
@@ -856,8 +917,11 @@ export default function SkillsToolPage() {
       const fullFiles = generateStackFiles(options, hydratedSubset)
       const count = await exportStackToDirectory(fullFiles)
       if (count > 0) {
+        const isSplit = (options.exportLayout ?? 'single') === 'split-fe-be'
         toast.success(
-          `Đã ghi ${count} file (${hydratedSubset.length} skills) vào thư mục đã chọn`,
+          isSplit
+            ? `Đã ghi ${count} file vào 2 thư mục frontend/ & backend/`
+            : `Đã ghi ${count} file (${hydratedSubset.length} skills) vào thư mục đã chọn`,
         )
       }
     } catch (err) {
@@ -1271,46 +1335,48 @@ export default function SkillsToolPage() {
               </div>
 
               {/* Optional Style Selector */}
-              <div className="flex items-center justify-between gap-2 pt-0.5">
-                <span className="text-[11px] font-medium text-ink-muted">Caveman mở rộng:</span>
-                <div className="inline-flex rounded-lg border border-hairline bg-canvas/80 p-0.5 dark:border-gray-700 dark:bg-dark">
-                  {(
-                    [
-                      { id: 'none', label: 'Mặc định (Core)' },
-                      { id: 'caveman', label: 'Full Caveman' },
-                    ] as const
-                  ).map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => {
-                        const styleSlugs = skills
-                          .filter((s) => s.profile === 'optional-style')
-                          .map((s) => s.slug)
-                        setIncludedSlugs((prev) => {
-                          const next = new Set(prev)
-                          for (const sl of styleSlugs) next.delete(sl)
-                          return next
-                        })
-                        setExcludedSlugs((prev) => {
-                          const next = new Set(prev)
-                          for (const sl of styleSlugs) next.delete(sl)
-                          return next
-                        })
-                        setStyleMode(opt.id)
-                      }}
-                      className={cn(
-                        'rounded-md px-2 py-0.5 text-[10px] font-medium transition',
-                        styleMode === opt.id
-                          ? 'bg-amber-500/20 text-amber-800 dark:text-amber-300'
-                          : 'text-ink-muted hover:text-ink dark:text-gray-400',
-                      )}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
+              {hasOptionalStyleSkills && (
+                <div className="flex items-center justify-between gap-2 pt-0.5">
+                  <span className="text-[11px] font-medium text-ink-muted">Caveman mở rộng:</span>
+                  <div className="inline-flex rounded-lg border border-hairline bg-canvas/80 p-0.5 dark:border-gray-700 dark:bg-dark">
+                    {(
+                      [
+                        { id: 'none', label: 'Mặc định (Core)' },
+                        { id: 'caveman', label: 'Full Caveman' },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          const styleSlugs = skills
+                            .filter((s) => s.profile === 'optional-style')
+                            .map((s) => s.slug)
+                          setIncludedSlugs((prev) => {
+                            const next = new Set(prev)
+                            for (const sl of styleSlugs) next.delete(sl)
+                            return next
+                          })
+                          setExcludedSlugs((prev) => {
+                            const next = new Set(prev)
+                            for (const sl of styleSlugs) next.delete(sl)
+                            return next
+                          })
+                          setStyleMode(opt.id)
+                        }}
+                        className={cn(
+                          'rounded-md px-2 py-0.5 text-[10px] font-medium transition',
+                          styleMode === opt.id
+                            ? 'bg-amber-500/20 text-amber-800 dark:text-amber-300'
+                            : 'text-ink-muted hover:text-ink dark:text-gray-400',
+                        )}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
 
             {/* Export Static Vault Controls */}
@@ -1358,6 +1424,37 @@ export default function SkillsToolPage() {
                   {(options.exportMode ?? 'init') === 'update'
                     ? 'Chỉ xuất AGENTS.md, INIT.md, skills-index.md & .agents/skills/* — không ghi đè docs/00-Index.md, docs/wiki/*, docs/srs/*, docs/changes/*.'
                     : 'Xuất đủ AGENTS.md + khung docs/ chuẩn chỉ mục + .agents/skills/* cho dự án mới hoặc quy hoạch dự án cũ.'}
+                </p>
+              </div>
+
+              {/* Single Repo vs Split FE/BE Layout */}
+              <div className="space-y-1">
+                <div className="grid grid-cols-2 gap-1 rounded-xl border border-hairline bg-canvas/80 p-0.5 dark:border-gray-700 dark:bg-dark">
+                  {(
+                    [
+                      { id: 'single', label: 'Gộp 1 repo' },
+                      { id: 'split-fe-be', label: 'Tách FE / BE riêng' },
+                    ] as const
+                  ).map((l) => (
+                    <button
+                      key={l.id}
+                      type="button"
+                      onClick={() => handleSelectExportLayout(l.id)}
+                      className={cn(
+                        'rounded-lg px-2 py-1 text-[11px] font-medium transition',
+                        (options.exportLayout ?? 'single') === l.id
+                          ? 'bg-accent-teal/15 text-accent-teal'
+                          : 'text-ink-muted hover:text-ink dark:text-gray-400',
+                      )}
+                    >
+                      {l.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[10px] leading-snug text-ink-muted">
+                  {(options.exportLayout ?? 'single') === 'split-fe-be'
+                    ? `Tạo 2 thư mục độc lập: frontend/ (${feBeSplit.frontend.length} skills) & backend/ (${feBeSplit.backend.length} skills) — mỗi bên có AGENTS.md, docs/ và .agents/skills/ riêng.`
+                    : 'Xuất 1 bộ cấu trúc dùng chung (AGENTS.md + docs/ + .agents/skills/) tại thư mục gốc.'}
                 </p>
               </div>
 
@@ -1558,7 +1655,12 @@ export default function SkillsToolPage() {
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted mr-1">
                     Config nhanh:
                   </span>
-                  {QUICK_CONFIG_PATHS.filter((q) => generatedPathsSet.has(q.path)).map((q) => {
+                  {((options.exportLayout ?? 'single') === 'split-fe-be'
+                    ? SPLIT_QUICK_CONFIG_PATHS
+                    : QUICK_CONFIG_PATHS
+                  )
+                    .filter((q) => generatedPathsSet.has(q.path))
+                    .map((q) => {
                     const isActive = activePreviewFile?.path === q.path
                     return (
                       <button

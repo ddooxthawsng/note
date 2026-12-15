@@ -241,7 +241,7 @@ export default function SkillModal({ open, editingSkill, onClose, onSave }: Skil
                 type="text"
                 value={stack}
                 onChange={(e) => setStack(e.target.value)}
-                placeholder="angular, java, oracle, docx..."
+                placeholder="angular, react, typescript, java, oracle, architecture, security..."
                 className="w-full rounded-xl border border-hairline bg-canvas-card/50 px-3 py-2 font-mono text-xs text-ink outline-none transition focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
               />
             </div>

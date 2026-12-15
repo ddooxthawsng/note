@@ -33,28 +33,28 @@ export const ABSTRACT_ARCH_LAYERS: ArchLayerMeta[] = [
     order: 2,
     badge: 'Tầng 2',
     title: 'Triết lý Code & Chế độ Review',
-    subtitle: 'Mặc định Karpathy + Caveman, TDD & Debug (Matt ↔ Superpowers), phản biện PR',
+    subtitle: 'Mặc định Karpathy + Caveman + Obsidian Markdown (0 xung đột)',
   },
   {
     id: 'layer-frontend-ui',
     order: 3,
     badge: 'Tầng 3',
-    title: 'Frontend, Thẩm mỹ UI & Browser E2E',
-    subtitle: 'Framework giao diện (Angular / React), Design System, A11y & kiểm thử trình duyệt',
+    title: 'Frontend (Angular, React & TS)',
+    subtitle: 'Framework giao diện (Angular Signals ↔ React Perf/Patterns/RTL) + TypeScript Strict',
   },
   {
     id: 'layer-backend-cloud',
     order: 4,
     badge: 'Tầng 4',
-    title: 'Backend, Database & Cloud Edge',
-    subtitle: 'Java / Spring, Oracle, Node.js, REST API, Auth, Postgres & Edge (Cloudflare / Vercel)',
+    title: 'Backend Java & Database',
+    subtitle: 'Spring Boot 3/4, Hibernate/JPA, Oracle/Liquibase, Security 6, TDD & Verify',
   },
   {
     id: 'layer-sec-ops-docs',
     order: 5,
     badge: 'Tầng 5',
-    title: 'GitHub Ops, Bảo mật & Tài liệu',
-    subtitle: 'SAST / Threat Model, GitHub CI, DOCX / PDF, Obsidian Vault, MCP & Claude SDK',
+    title: 'Kiến trúc, Bảo mật & Custom',
+    subtitle: 'REST API Design, Hexagonal, OpenAPI Contract, OWASP AppSec & Custom Skills',
   },
 ]
 
@@ -143,13 +143,6 @@ interface KnownForkSpec {
 
 const KNOWN_FORK_SPECS: KnownForkSpec[] = [
   {
-    id: 'fork-discovery',
-    matchSlug: 'grill-me',
-    layerId: 'layer-workflow',
-    title: 'Khám phá Yêu cầu (Spec Discovery)',
-    question: 'Chọn cách Agent đào sâu yêu cầu trước khi lập kế hoạch',
-  },
-  {
     id: 'fork-plan-exec',
     matchSlug: 'subagent-driven-development',
     layerId: 'layer-workflow',
@@ -157,112 +150,35 @@ const KNOWN_FORK_SPECS: KnownForkSpec[] = [
     question: 'Mặc định giữ cả 2 để Agent tự đánh giá độ độc lập task: độc lập/song song -> Subagent Dev, tuần tự/phụ thuộc -> Execute Plans',
   },
   {
-    id: 'fork-tdd',
-    matchSlug: 'mattpocock-tdd',
-    layerId: 'layer-style-review',
-    title: 'Phương pháp TDD (Matt ↔ Superpowers)',
-    question: 'Vertical-slice TDD gọn (Matt, mặc định) hay Strict TDD kỷ luật cao (Superpowers)',
-  },
-  {
-    id: 'fork-debug',
-    matchSlug: 'mattpocock-diagnosing-bugs',
-    layerId: 'layer-style-review',
-    title: 'Chiến lược Debug (Matt ↔ Superpowers)',
-    question: 'Chẩn đoán nhanh + mutation check (Matt, mặc định) hay điều tra 4 pha chuyên sâu (Superpowers)',
-  },
-  {
-    id: 'fork-review-style',
-    matchSlug: 'mattpocock-code-review',
-    layerId: 'layer-style-review',
-    title: 'Chế độ Review PR / Diff',
-    question: 'Sliced Review thực chiến (Matt), Checklist toàn diện (Superpowers), hay 1-dòng (Caveman)',
-  },
-  {
-    id: 'fork-pr-feedback',
-    matchSlug: 'receiving-code-review',
-    layerId: 'layer-style-review',
-    title: 'Xử lý Phản biện & Comment trên PR',
-    question: 'Xác minh kỹ thuật độc lập trước khi sửa hay kéo comment xử lý nhanh qua gh CLI',
-  },
-  {
     id: 'fork-frontend-fw',
     matchSlug: 'angular-developer',
     layerId: 'layer-frontend-ui',
     title: 'Kiến trúc Frontend Framework',
-    question: 'Chọn 1 hệ sinh thái Frontend chính để tránh nhiễu quy tắc component/state',
-  },
-  {
-    id: 'fork-ui-aesthetic',
-    matchSlug: 'anthropic-frontend-design',
-    layerId: 'layer-frontend-ui',
-    title: 'Định hướng Thẩm mỹ Giao diện (stack:ui)',
-    question: 'Chọn 1 bộ tiêu chuẩn thẩm mỹ UI chủ đạo',
-  },
-  {
-    id: 'fork-browser-e2e',
-    matchSlug: 'anthropic-webapp-testing',
-    layerId: 'layer-frontend-ui',
-    title: 'Công cụ Kiểm thử Trình duyệt / E2E (stack:browser)',
-    question: 'Chọn Playwright đầy đủ hay CLI agent-browser gọn nhẹ',
-  },
-  {
-    id: 'fork-edge-perf',
-    matchSlug: 'cloudflare-web-perf',
-    layerId: 'layer-backend-cloud',
-    title: 'Nền tảng Tối ưu Edge & Web Perf',
-    question: 'Tối ưu CWV theo Cloudflare, Vercel, hoặc tắt khi chạy On-Prem / Spring Boot',
-  },
-  {
-    id: 'fork-sec-methodology',
-    matchSlug: 'openai-security-threat-model',
-    layerId: 'layer-sec-ops-docs',
-    title: 'Phương pháp Phân tích Bảo mật (stack:security)',
-    question: 'Threat Modeling kiến trúc từ góc nhìn kẻ tấn công hay đọc sâu từng dòng code',
+    question: 'Chọn 1 hệ sinh thái Frontend chính (Angular hoặc React) để tránh nhiễu quy tắc component/state',
   },
 ]
 
 const SKILL_ROLE_HINTS: Record<string, string> = {
-  'grill-me': 'Matt (Mặc định): Phỏng vấn chốt quyết định thiết kế chặt, không lan man',
-  brainstorming: 'Superpowers (Chuyên sâu): Khám phá ý tưởng mở đa phương án + visual companion',
   'subagent-driven-development': 'Superpowers: Chia task độc lập cho Subagent song song + review 2 chặng (Khuyên dùng)',
   'executing-plans': 'Superpowers: Thực thi tuần tự từng bước trong 1 phiên đơn lẻ kèm checkpoint',
   'karpathy-guidelines': 'Mặc định: Suy nghĩ trước · Sửa phẫu thuật đúng chỗ · Không đoán mò',
   caveman: 'Mặc định: Nén lời giải thích ~75% token, đi kèm Karpathy Core (0 xung đột)',
-  'mattpocock-tdd': 'Matt (Mặc định): Vertical-slice Red-Green-Refactor gọn thực chiến',
-  'superpowers-tdd': 'Superpowers (Chuyên sâu): TDD kỷ luật cao bắt buộc failing test trước mọi dòng code',
-  'mattpocock-diagnosing-bugs': 'Matt (Mặc định): Cô lập nhanh root cause kèm mutation check',
-  'systematic-debugging': 'Superpowers (Chuyên sâu): Điều tra nguyên nhân gốc 4 pha bài bản',
-  'mattpocock-code-review': 'Matt (Mặc định): Review PR theo từng lát cắt gọn, bắt code smell sát chuẩn repo',
-  'requesting-code-review': 'Superpowers (Chuyên sâu): Checklist review toàn diện đối chiếu spec & trust boundary',
-  'caveman-review': 'Opt-in: Review siêu gọn 1 dòng/lỗi (vị trí · vấn đề · cách sửa)',
-  'receiving-code-review': 'Phản biện kỹ thuật độc lập từng góp ý trước khi áp dụng (Khuyên dùng)',
-  'gh-address-comments': 'Tự động tải & xử lý review threads trên PR bằng gh CLI',
   'angular-developer': 'Angular v20+ chính chủ: Standalone, Signals, OnPush, @if/@for, Typed Forms',
   'vercel-react-best-practices': 'Tối ưu render, waterfall & bundle cho React / Next.js',
   'vercel-composition-patterns': 'Mẫu thiết kế Compound Components & React 19 APIs',
-  'anthropic-frontend-design': 'Thiết kế giao diện sắc nét, có cá tính, chống rập khuôn AI (Khuyên dùng)',
-  'taste-skill': 'Design Engineering nâng cao kèm 8 script kiểm định motion/copy/perf',
-  'anthropic-webapp-testing': 'Tự động hóa E2E toàn diện bằng Playwright + quản lý vòng đời dev server (Khuyên dùng)',
-  'vercel-agent-browser': 'Điều khiển & chụp kiểm tra UI nhanh qua agent-browser CLI',
-  'cloudflare-web-perf': 'Đo & tối ưu Core Web Vitals, caching trên hạ tầng Cloudflare',
-  'vercel-optimize': 'Bộ 15 script đo ngân sách & tối ưu hiệu năng hệ sinh thái Vercel',
-  'openai-security-threat-model': 'Mô hình hóa bề mặt tấn công & luồng tin cậy toàn hệ thống (Khuyên dùng)',
-  'audit-context-building': 'Đào sâu từng hàm/dòng code xây dựng mental model cho kiểm toán sâu',
+  'react-testing': 'ECC: Test React component & hook với RTL, Vitest/Jest, MSW & axe a11y',
+  'typescript-patterns': 'ECC: Strict TypeScript, narrowing, discriminated unions & async boundaries',
+  'springboot-security': 'ECC: Spring Security 6 JWT/OAuth2, @PreAuthorize, CORS/CSRF & rate limiting',
+  'security-review': 'ECC: Checklist bảo mật Web/API (Auth, IDOR, Validation, SQLi, XSS, CSRF, Secrets)',
+  'hexagonal-architecture': 'ECC: Ports & Adapters tách domain khỏi framework & I/O (Java & TS)',
+  'api-design': 'ECC: Thiết kế REST API chuẩn resource, status codes, pagination & error contracts',
+  'contract-first': 'ECC: Đồng bộ OpenAPI / JSON Schema giữa Backend Java & Frontend Angular/React',
 }
 
 /** Default architectural preference bonus so deterministic tie-breaking favors clean daily workflows. */
 const DEFAULT_PRIORITY_WEIGHTS: Record<string, number> = {
-  'grill-me': 25,
   'subagent-driven-development': 25,
-  'mattpocock-tdd': 25,
-  'mattpocock-diagnosing-bugs': 25,
-  'mattpocock-code-review': 25,
-  'receiving-code-review': 20,
-  'angular-developer': 130,
-  'anthropic-frontend-design': 20,
-  'anthropic-webapp-testing': 20,
-  'cloudflare-web-perf': 15,
-  'openai-security-threat-model': 20,
+  'angular-developer': 230,
 }
 
 /** Build symmetric undirected conflict adjacency map across a list of skills. */
@@ -476,9 +392,13 @@ export function classifySkillArchLayer(skill: SkillItem): ArchLayerId {
 
   if (scope === 'superpowers') return 'layer-workflow'
   if (scope === 'core-baseline') return 'layer-style-review'
-  if (scope === 'security' || stack === 'security') return 'layer-sec-ops-docs'
-  if (['java', 'oracle'].includes(stack)) return 'layer-backend-cloud'
-  if (['angular', 'react', 'ui', 'browser'].includes(stack)) return 'layer-frontend-ui'
+  if (scope === 'backend-java' || ['java', 'oracle'].includes(stack)) return 'layer-backend-cloud'
+  if (scope === 'frontend' || ['angular', 'react', 'typescript', 'ui', 'browser'].includes(stack)) {
+    return 'layer-frontend-ui'
+  }
+  if (scope === 'arch-security' || ['architecture', 'security'].includes(stack)) {
+    return 'layer-sec-ops-docs'
+  }
   return 'layer-sec-ops-docs'
 }
 

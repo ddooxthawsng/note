@@ -1,7 +1,9 @@
 export const SKILL_CATEGORIES = [
   'Core Baseline',
   'Superpowers Workflow',
-  'Security Audits',
+  'Frontend (Angular & React)',
+  'Backend Java (Spring Boot)',
+  'Architecture & Security',
   'Custom',
 ] as const
 
@@ -14,7 +16,9 @@ export type SkillProfile = (typeof SKILL_PROFILES)[number]
 export const CATEGORY_TO_SCOPE: Record<SkillCategory, string> = {
   'Core Baseline': 'core-baseline',
   'Superpowers Workflow': 'superpowers',
-  'Security Audits': 'security',
+  'Frontend (Angular & React)': 'frontend',
+  'Backend Java (Spring Boot)': 'backend-java',
+  'Architecture & Security': 'arch-security',
   Custom: 'custom',
 }
 
@@ -83,9 +87,12 @@ export interface ExportProfileFilter {
 
 export type StackExportMode = 'init' | 'update'
 
+export type StackExportLayout = 'single' | 'split-fe-be'
+
 export interface StackExportOptions {
   projectName: string
   exportMode?: StackExportMode
+  exportLayout?: StackExportLayout
   includeSystemPrompt: boolean
   includeDocs: boolean
   includeScripts: boolean
