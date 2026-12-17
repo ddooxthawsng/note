@@ -641,6 +641,25 @@ pub fn has_note_version_conflict(
     }
 }
 
+pub fn is_untouched_owned_note(existing: &NoteDto, actor_uid: &str) -> bool {
+    !actor_uid.is_empty()
+        && existing.user_id == actor_uid
+        && existing.last_edited_by.is_none()
+        && existing.created_at.is_some()
+        && existing.created_at == existing.updated_at
+}
+
+pub fn is_noop_content_patch(
+    existing: &NoteDto,
+    next_title: &str,
+    next_content: &str,
+    next_type: &str,
+) -> bool {
+    existing.title == next_title
+        && existing.content == next_content
+        && existing.note_type == next_type
+}
+
 pub fn validate_note_update_acl(
     existing: &NoteDto,
     patch: &serde_json::Map<String, Value>,
@@ -1476,5 +1495,74 @@ mod tests {
         assert!(has_note_version_conflict(Some(2000), Some(1000), false, true));
         assert!(!has_note_version_conflict(Some(2000), Some(1000), true, true));
         assert!(!has_note_version_conflict(Some(2000), Some(1000), false, false));
+    }
+
+    #[test]
+    fn untouched_owned_note_and_noop_patch_avoid_false_conflict() {
+        let base_note = NoteDto {
+            id: "n-1".to_string(),
+            user_id: "owner-1".to_string(),
+            title: "Hello".to_string(),
+            content: "<p>Body</p>".to_string(),
+            folder_id: None,
+            tags: vec![],
+            is_pinned: false,
+            is_favorite: false,
+            note_type: "note".to_string(),
+            word_count: 1,
+            color: None,
+            is_deleted: false,
+            is_shared: false,
+            shared_with: vec![],
+            shared_permissions: BTreeMap::new(),
+            last_edited_by: None,
+            created_at: Some(1000),
+            updated_at: Some(1000),
+            deleted_at: None,
+            order: Some(1.0),
+            history: vec![],
+            attachments: vec![],
+        };
+
+        assert!(is_untouched_owned_note(&base_note, "owner-1"));
+        assert!(!is_untouched_owned_note(&base_note, ""));
+        assert!(!is_untouched_owned_note(&base_note, "other-user"));
+
+        let mut edited_by_other = base_note.clone();
+        edited_by_other.last_edited_by = Some("collab@example.com".to_string());
+        assert!(!is_untouched_owned_note(&edited_by_other, "owner-1"));
+
+        let mut updated_later = base_note.clone();
+        updated_later.updated_at = Some(2000);
+        assert!(!is_untouched_owned_note(&updated_later, "owner-1"));
+
+        let mut missing_created = base_note.clone();
+        missing_created.created_at = None;
+        assert!(!is_untouched_owned_note(&missing_created, "owner-1"));
+
+        assert!(is_noop_content_patch(
+            &base_note,
+            "Hello",
+            "<p>Body</p>",
+            "note"
+        ));
+        assert!(!is_noop_content_patch(
+            &base_note,
+            "Changed",
+            "<p>Body</p>",
+            "note"
+        ));
+        assert!(!is_noop_content_patch(
+            &base_note,
+            "Hello",
+            "<p>Changed</p>",
+            "note"
+        ));
+        assert!(!is_noop_content_patch(
+            &base_note,
+            "Hello",
+            "<p>Body</p>",
+            "task"
+        ));
     }
 }

@@ -14,6 +14,68 @@ use crate::http::{
     d1_i64, d1_opt_str, d1_str, decode_uri_component, json_response, now_ms, read_json_body,
 };
 
+pub const CHAT_DM_RETENTION_DAYS: i64 = 7;
+pub const CHAT_DM_RETENTION_MS: i64 = CHAT_DM_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+const DM_PURGE_INTERVAL_MS: i64 = 15 * 60 * 1000;
+
+thread_local! {
+    static LAST_DM_PURGE_MS: std::cell::Cell<i64> = const { std::cell::Cell::new(0) };
+}
+
+pub fn dm_retention_cutoff_ms(now_ms: i64) -> i64 {
+    now_ms.saturating_sub(CHAT_DM_RETENTION_MS)
+}
+
+pub fn is_valid_chat_room_id(room_id: &str) -> bool {
+    !room_id.is_empty() && !room_id.starts_with("user-events:")
+}
+
+pub fn can_create_chat_room(user: &AuthUser, room_type: &str) -> Result<(), AppError> {
+    if room_type == "dm" {
+        Ok(())
+    } else {
+        require_chat_admin(user)
+    }
+}
+
+pub fn can_access_chat_room(user: &AuthUser, room_type: &str, is_member: bool) -> bool {
+    is_member || (user.role == "admin" && room_type == "group")
+}
+
+pub fn can_mutate_chat_message(
+    user: &AuthUser,
+    sender_id: &str,
+    room_type: &str,
+) -> Result<(), AppError> {
+    if user.role == "admin"
+        || ((room_type == "dm" || room_type == "quick_drop") && sender_id == user.uid)
+    {
+        Ok(())
+    } else {
+        Err(AppError::Forbidden(
+            "Bạn không có quyền sửa hoặc xóa tin nhắn này".to_string(),
+        ))
+    }
+}
+
+pub fn require_group_room_for_admin_manage(room_type: &str) -> Result<(), AppError> {
+    if room_type != "group" {
+        return Err(AppError::BadRequest(
+            "Only group chat rooms can be modified or deleted".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+pub fn deterministic_dm_room_id(uid_a: &str, uid_b: &str) -> String {
+    let (a, b) = if uid_a <= uid_b {
+        (uid_a, uid_b)
+    } else {
+        (uid_b, uid_a)
+    };
+    format!("dm-{a}-{b}")
+}
+
 #[derive(Deserialize)]
 struct IdOnlyRow {
     id: String,
@@ -22,6 +84,21 @@ struct IdOnlyRow {
 #[derive(Deserialize)]
 struct RoomIdOnlyRow {
     room_id: String,
+}
+
+#[derive(Deserialize)]
+struct UserIdOnlyRow {
+    user_id: String,
+}
+
+#[derive(Deserialize)]
+struct R2KeyOnlyRow {
+    r2_key: String,
+}
+
+#[derive(Deserialize)]
+struct FileKeyOnlyRow {
+    file_key: String,
 }
 
 #[derive(Deserialize)]
@@ -79,6 +156,7 @@ struct ChatRoomDto {
     owner_id: String,
     created_at: i64,
     updated_at: i64,
+    retention_days: Option<i64>,
     members: Vec<ChatMemberDto>,
     last_message: Option<ChatLastMessageDto>,
 }
@@ -147,6 +225,20 @@ async fn broadcast_room_event(env: &Env, room_id: &str, event: Value) {
     }
 }
 
+fn resolve_sender_name(user: &AuthUser) -> String {
+    user.display_name
+        .clone()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| {
+            user.email
+                .split('@')
+                .next()
+                .filter(|s| !s.is_empty())
+                .unwrap_or("User")
+                .to_string()
+        })
+}
+
 async fn is_room_member(db: &D1Database, room_id: &str, user_id: &str) -> Result<bool, AppError> {
     let row = db
         .prepare("SELECT room_id FROM chat_members WHERE room_id = ? AND user_id = ?")
@@ -154,6 +246,189 @@ async fn is_room_member(db: &D1Database, room_id: &str, user_id: &str) -> Result
         .first::<RoomIdOnlyRow>(None)
         .await?;
     Ok(row.is_some())
+}
+
+async fn load_room_for_access(
+    db: &D1Database,
+    room_id: &str,
+    user: &AuthUser,
+) -> Result<ChatRoomRow, AppError> {
+    if !is_valid_chat_room_id(room_id) {
+        return Err(AppError::BadRequest("Invalid chat room ID".to_string()));
+    }
+    let room = db
+        .prepare("SELECT * FROM chat_rooms WHERE id = ? LIMIT 1")
+        .bind(&[d1_str(room_id)])?
+        .first::<ChatRoomRow>(None)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Chat room not found".to_string()))?;
+
+    let member = is_room_member(db, room_id, &user.uid).await?;
+    if !can_access_chat_room(user, &room.room_type, member) {
+        return Err(AppError::Forbidden(
+            "Forbidden: not a member of this chat room".to_string(),
+        ));
+    }
+    Ok(room)
+}
+
+async fn maybe_purge_expired_dm_messages(env: &Env, db: &D1Database, now: i64) {
+    let should_run = LAST_DM_PURGE_MS.with(|cell| {
+        let last = cell.get();
+        if last != 0 && now.saturating_sub(last) < DM_PURGE_INTERVAL_MS {
+            false
+        } else {
+            cell.set(now);
+            true
+        }
+    });
+    if !should_run {
+        return;
+    }
+
+    let cutoff = dm_retention_cutoff_ms(now);
+
+    let candidate_keys: Vec<String> = match db
+        .prepare(
+            "SELECT DISTINCT ca.r2_key
+             FROM chat_attachments ca
+             JOIN chat_rooms r ON r.id = ca.room_id
+             WHERE r.type = 'dm' AND ca.created_at < ? AND ca.r2_key IS NOT NULL AND ca.r2_key != ''",
+        )
+        .bind(&[d1_i64(cutoff)])
+    {
+        Ok(stmt) => match stmt.all().await {
+            Ok(res) => match res.results::<R2KeyOnlyRow>() {
+                Ok(rows) => rows
+                    .into_iter()
+                    .map(|r| r.r2_key)
+                    .filter(|k| !k.is_empty())
+                    .collect(),
+                Err(_) => return,
+            },
+            Err(_) => return,
+        },
+        Err(_) => return,
+    };
+
+    let del_att = db
+        .prepare(
+            "DELETE FROM chat_attachments
+             WHERE created_at < ? AND room_id IN (SELECT id FROM chat_rooms WHERE type = 'dm')",
+        )
+        .bind(&[d1_i64(cutoff)]);
+    let del_msg = db
+        .prepare(
+            "DELETE FROM chat_messages
+             WHERE created_at < ? AND room_id IN (SELECT id FROM chat_rooms WHERE type = 'dm')",
+        )
+        .bind(&[d1_i64(cutoff)]);
+
+    if let (Ok(s1), Ok(s2)) = (del_att, del_msg) {
+        if db.batch(vec![s1, s2]).await.is_err() {
+            return;
+        }
+    } else {
+        return;
+    }
+
+    if candidate_keys.is_empty() {
+        return;
+    }
+
+    let mut still_referenced = BTreeSet::new();
+    for chunk in candidate_keys.chunks(80) {
+        let placeholders = vec!["?"; chunk.len()].join(",");
+        let binds: Vec<_> = chunk.iter().map(|k| d1_str(k)).collect();
+        let sql = format!(
+            "SELECT DISTINCT r2_key FROM chat_attachments WHERE r2_key IN ({placeholders})"
+        );
+        let chunk_rows = match db.prepare(sql).bind(&binds) {
+            Ok(stmt) => match stmt.all().await {
+                Ok(res) => res.results::<R2KeyOnlyRow>().ok(),
+                Err(_) => None,
+            },
+            Err(_) => None,
+        };
+        match chunk_rows {
+            Some(rows) => {
+                for row in rows {
+                    still_referenced.insert(row.r2_key);
+                }
+            }
+            None => {
+                // Fail-safe: on D1 error, treat every key in this chunk as still referenced.
+                for key in chunk {
+                    still_referenced.insert(key.clone());
+                }
+            }
+        }
+    }
+
+    let orphan_keys: Vec<String> = candidate_keys
+        .into_iter()
+        .filter(|k| !still_referenced.contains(k))
+        .collect();
+    if orphan_keys.is_empty() {
+        return;
+    }
+
+    // Verify keys belong strictly to chat-only uploads (never delete user Drive or note attachments)
+    let mut chat_only_keys: Vec<String> = Vec::new();
+    for chunk in orphan_keys.chunks(80) {
+        let placeholders = vec!["?"; chunk.len()].join(",");
+        let binds: Vec<_> = chunk.iter().map(|k| d1_str(k)).collect();
+        let sql = format!(
+            "SELECT file_key FROM storage_files
+             WHERE file_key IN ({placeholders}) AND source_type = 'chat' AND note_id IS NULL"
+        );
+        let verified_rows = match db.prepare(sql).bind(&binds) {
+            Ok(stmt) => match stmt.all().await {
+                Ok(res) => res.results::<FileKeyOnlyRow>().ok(),
+                Err(_) => None,
+            },
+            Err(_) => None,
+        };
+        if let Some(rows) = verified_rows {
+            for row in rows {
+                if !row.file_key.is_empty() {
+                    chat_only_keys.push(row.file_key);
+                }
+            }
+        }
+    }
+    if chat_only_keys.is_empty() {
+        return;
+    }
+
+    if let Ok(bucket) = env.bucket("FILES_BUCKET") {
+        for key in &chat_only_keys {
+            let _ = bucket.delete(key).await;
+        }
+    }
+    for chunk in chat_only_keys.chunks(40) {
+        let placeholders = vec!["?"; chunk.len()].join(",");
+        let binds: Vec<_> = chunk.iter().map(|k| d1_str(k)).collect();
+        let s1 = db
+            .prepare(format!(
+                "DELETE FROM file_blob_chunks WHERE file_key IN ({placeholders})"
+            ))
+            .bind(&binds);
+        let s2 = db
+            .prepare(format!(
+                "DELETE FROM file_blobs WHERE key IN ({placeholders})"
+            ))
+            .bind(&binds);
+        let s3 = db
+            .prepare(format!(
+                "DELETE FROM storage_files WHERE file_key IN ({placeholders}) AND source_type = 'chat' AND note_id IS NULL"
+            ))
+            .bind(&binds);
+        if let (Ok(q1), Ok(q2), Ok(q3)) = (s1, s2, s3) {
+            let _ = db.batch(vec![q1, q2, q3]).await;
+        }
+    }
+    crate::storage::invalidate_quota_cache_db(db, None).await;
 }
 
 async fn build_room_payload(
@@ -165,6 +440,9 @@ async fn build_room_payload(
     }
     let placeholders = vec!["?"; room_ids.len()].join(",");
     let binds: Vec<_> = room_ids.iter().map(|s| d1_str(s)).collect();
+    let cutoff_ms = dm_retention_cutoff_ms(now_ms());
+    let mut last_msg_binds: Vec<_> = room_ids.iter().map(|s| d1_str(s)).collect();
+    last_msg_binds.push(d1_i64(cutoff_ms));
 
     let res = db
         .batch(vec![
@@ -182,13 +460,15 @@ async fn build_room_payload(
             db.prepare(format!(
                 "SELECT cm.* FROM chat_messages cm
                  INNER JOIN (
-                   SELECT room_id, MAX(created_at) AS max_ts
-                   FROM chat_messages
-                   WHERE room_id IN ({placeholders})
-                   GROUP BY room_id
+                   SELECT cm2.room_id, MAX(cm2.created_at) AS max_ts
+                   FROM chat_messages cm2
+                   JOIN chat_rooms cr2 ON cr2.id = cm2.room_id
+                   WHERE cm2.room_id IN ({placeholders})
+                     AND (cr2.type != 'dm' OR cm2.created_at >= ?)
+                   GROUP BY cm2.room_id
                  ) latest ON cm.room_id = latest.room_id AND cm.created_at = latest.max_ts"
             ))
-            .bind(&binds)?,
+            .bind(&last_msg_binds)?,
         ])
         .await?;
 
@@ -223,6 +503,11 @@ async fn build_room_payload(
                 created_at: lm.created_at.unwrap_or(0),
             });
             let members = members_by_room.remove(&r.id).unwrap_or_default();
+            let retention_days = if r.room_type == "dm" {
+                Some(CHAT_DM_RETENTION_DAYS)
+            } else {
+                None
+            };
             ChatRoomDto {
                 id: r.id,
                 room_type: r.room_type,
@@ -230,6 +515,7 @@ async fn build_room_payload(
                 owner_id: r.owner_id,
                 created_at: r.created_at.unwrap_or(0),
                 updated_at: r.updated_at.unwrap_or(0),
+                retention_days,
                 members,
                 last_message,
             }
@@ -249,10 +535,15 @@ pub async fn handle_chat_routes(
         let user = authenticate(req, env, false, true, false).await?;
         require_feature_permission(&user, FeaturePermission::Chat)?;
         ensure_quick_drop_room(&db, &user.uid).await?;
+        maybe_purge_expired_dm_messages(env, &db, now_ms()).await;
 
         let room_ids: Vec<String> = if user.role == "admin" {
             let res = db
-                .prepare("SELECT id FROM chat_rooms WHERE type != 'quick_drop' OR owner_id = ?")
+                .prepare(
+                    "SELECT id FROM chat_rooms
+                     WHERE type = 'group'
+                        OR id IN (SELECT room_id FROM chat_members WHERE user_id = ?)",
+                )
                 .bind(&[d1_str(&user.uid)])?
                 .all()
                 .await?;
@@ -281,7 +572,6 @@ pub async fn handle_chat_routes(
     if pathname == "/api/chat/rooms" && method == Method::Post {
         let user = authenticate(req, env, false, true, false).await?;
         require_feature_permission(&user, FeaturePermission::Chat)?;
-        require_chat_admin(&user)?;
         let body: Map<String, Value> = read_json_body(req).await?;
 
         let room_type = if body.get("type").and_then(|v| v.as_str()) == Some("dm") {
@@ -289,6 +579,7 @@ pub async fn handle_chat_routes(
         } else {
             "group"
         };
+        can_create_chat_room(&user, room_type)?;
 
         if room_type == "dm" {
             let member_fallback = body
@@ -350,7 +641,7 @@ pub async fn handle_chat_routes(
                 )?));
             }
 
-            let room_id = generate_id();
+            let room_id = deterministic_dm_room_id(&user.uid, &other_uid);
             let now = now_ms();
             let dm_name = body
                 .get("name")
@@ -363,7 +654,7 @@ pub async fn handle_chat_routes(
 
             db.batch(vec![
                 db.prepare(
-                    "INSERT INTO chat_rooms (id, type, name, owner_id, created_at, updated_at) VALUES (?, 'dm', ?, ?, ?, ?)",
+                    "INSERT OR IGNORE INTO chat_rooms (id, type, name, owner_id, created_at, updated_at) VALUES (?, 'dm', ?, ?, ?, ?)",
                 )
                 .bind(&[
                     d1_str(&room_id),
@@ -373,15 +664,29 @@ pub async fn handle_chat_routes(
                     d1_i64(now),
                 ])?,
                 db.prepare(
-                    "INSERT INTO chat_members (room_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ?)",
+                    "INSERT OR IGNORE INTO chat_members (room_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ?)",
                 )
                 .bind(&[d1_str(&room_id), d1_str(&user.uid), d1_i64(now)])?,
                 db.prepare(
-                    "INSERT INTO chat_members (room_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)",
+                    "INSERT OR IGNORE INTO chat_members (room_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)",
                 )
                 .bind(&[d1_str(&room_id), d1_str(&other_uid), d1_i64(now)])?,
             ])
             .await?;
+
+            let sender_name = resolve_sender_name(&user);
+            crate::events::notify_users_by_uids(
+                env,
+                std::slice::from_ref(&other_uid),
+                &serde_json::json!({
+                    "type": "chat_rooms_changed",
+                    "reason": "room_created",
+                    "roomId": &room_id,
+                    "senderId": &user.uid,
+                    "senderName": &sender_name,
+                }),
+            )
+            .await;
 
             let mut rooms = build_room_payload(&db, &[room_id]).await?;
             let room = rooms.pop();
@@ -453,7 +758,7 @@ pub async fn handle_chat_routes(
                 let msg_id = decode_uri_component(raw_msg_id);
                 let user = authenticate(req, env, false, true, false).await?;
                 require_feature_permission(&user, FeaturePermission::Chat)?;
-                require_chat_admin(&user)?;
+                let room = load_room_for_access(&db, &room_id, &user).await?;
 
                 let existing_msg = db
                     .prepare("SELECT * FROM chat_messages WHERE id = ? AND room_id = ? LIMIT 1")
@@ -461,6 +766,8 @@ pub async fn handle_chat_routes(
                     .first::<ChatMessageRow>(None)
                     .await?
                     .ok_or_else(|| AppError::NotFound("Message not found".to_string()))?;
+
+                can_mutate_chat_message(&user, &existing_msg.sender_id, &room.room_type)?;
 
                 if method == Method::Patch {
                     let body: Map<String, Value> = read_json_body(req).await?;
@@ -552,6 +859,9 @@ pub async fn handle_chat_routes(
                 && method == Method::Delete
             {
                 let room_id = decode_uri_component(raw_room_id);
+                if !is_valid_chat_room_id(&room_id) {
+                    return Err(AppError::BadRequest("Invalid chat room ID".to_string()));
+                }
                 let target_uid = decode_uri_component(raw_member_id);
                 let user = authenticate(req, env, false, true, false).await?;
                 require_feature_permission(&user, FeaturePermission::Chat)?;
@@ -564,11 +874,7 @@ pub async fn handle_chat_routes(
                     .await?
                     .ok_or_else(|| AppError::NotFound("Chat room not found".to_string()))?;
 
-                if existing_room.room_type == "quick_drop" {
-                    return Err(AppError::BadRequest(
-                        "Cannot modify members of Quick Drop room".to_string(),
-                    ));
-                }
+                require_group_room_for_admin_manage(&existing_room.room_type)?;
 
                 let now = now_ms();
                 db.batch(vec![
@@ -591,6 +897,9 @@ pub async fn handle_chat_routes(
         if let Some(raw_room_id) = rest.strip_suffix("/members") {
             if !raw_room_id.is_empty() && !raw_room_id.contains('/') && method == Method::Post {
                 let room_id = decode_uri_component(raw_room_id);
+                if !is_valid_chat_room_id(&room_id) {
+                    return Err(AppError::BadRequest("Invalid chat room ID".to_string()));
+                }
                 let user = authenticate(req, env, false, true, false).await?;
                 require_feature_permission(&user, FeaturePermission::Chat)?;
                 require_chat_admin(&user)?;
@@ -602,11 +911,7 @@ pub async fn handle_chat_routes(
                     .await?
                     .ok_or_else(|| AppError::NotFound("Chat room not found".to_string()))?;
 
-                if existing_room.room_type == "quick_drop" {
-                    return Err(AppError::BadRequest(
-                        "Cannot add members to Quick Drop room".to_string(),
-                    ));
-                }
+                require_group_room_for_admin_manage(&existing_room.room_type)?;
 
                 let body: Map<String, Value> = read_json_body(req).await?;
                 let mut uids = BTreeSet::new();
@@ -670,13 +975,10 @@ pub async fn handle_chat_routes(
                 let room_id = decode_uri_component(raw_room_id);
                 let user = authenticate(req, env, false, true, false).await?;
                 require_feature_permission(&user, FeaturePermission::Chat)?;
-                if user.role != "admin" && !is_room_member(&db, &room_id, &user.uid).await? {
-                    return Err(AppError::Forbidden(
-                        "Forbidden: not a member of this chat room".to_string(),
-                    ));
-                }
+                let room = load_room_for_access(&db, &room_id, &user).await?;
 
                 if method == Method::Get {
+                    maybe_purge_expired_dm_messages(env, &db, now_ms()).await;
                     let url = req.url()?;
                     let limit = url
                         .query_pairs()
@@ -691,7 +993,33 @@ pub async fn handle_chat_routes(
                         .filter(|n| n.is_finite() && *n != 0.0)
                         .map(|n| n as i64);
 
-                    let msg_res = if let Some(ts) = before_ts {
+                    let msg_res = if room.room_type == "dm" {
+                        let cutoff = dm_retention_cutoff_ms(now_ms());
+                        if let Some(ts) = before_ts {
+                            db.prepare(
+                                "SELECT * FROM chat_messages
+                                 WHERE room_id = ? AND created_at < ? AND created_at >= ?
+                                 ORDER BY created_at DESC LIMIT ?",
+                            )
+                            .bind(&[
+                                d1_str(&room_id),
+                                d1_i64(ts),
+                                d1_i64(cutoff),
+                                d1_i64(limit),
+                            ])?
+                            .all()
+                            .await?
+                        } else {
+                            db.prepare(
+                                "SELECT * FROM chat_messages
+                                 WHERE room_id = ? AND created_at >= ?
+                                 ORDER BY created_at DESC LIMIT ?",
+                            )
+                            .bind(&[d1_str(&room_id), d1_i64(cutoff), d1_i64(limit)])?
+                            .all()
+                            .await?
+                        }
+                    } else if let Some(ts) = before_ts {
                         db.prepare(
                             "SELECT * FROM chat_messages WHERE room_id = ? AND created_at < ? ORDER BY created_at DESC LIMIT ?",
                         )
@@ -774,18 +1102,7 @@ pub async fn handle_chat_routes(
 
                     let message_id = generate_id();
                     let now = now_ms();
-                    let sender_name = user
-                        .display_name
-                        .clone()
-                        .filter(|s| !s.is_empty())
-                        .unwrap_or_else(|| {
-                            user.email
-                                .split('@')
-                                .next()
-                                .filter(|s| !s.is_empty())
-                                .unwrap_or("User")
-                                .to_string()
-                        });
+                    let sender_name = resolve_sender_name(&user);
                     let reply_to_id = body
                         .get("replyToId")
                         .and_then(|v| v.as_str())
@@ -914,6 +1231,42 @@ pub async fn handle_chat_routes(
                     )
                     .await;
 
+                    let preview_text = if !message.text.trim().is_empty() {
+                        message.text.trim().chars().take(120).collect::<String>()
+                    } else if let Some(first_att) = message.attachments.first() {
+                        format!("[File] {}", first_att.file_name)
+                    } else {
+                        String::new()
+                    };
+                    if let Ok(stmt) = db
+                        .prepare(
+                            "SELECT user_id FROM chat_members WHERE room_id = ? AND user_id != ?",
+                        )
+                        .bind(&[d1_str(&room_id), d1_str(&message.sender_id)])
+                    {
+                        if let Ok(res) = stmt.all().await {
+                            if let Ok(rows) = res.results::<UserIdOnlyRow>() {
+                                let recipient_uids: Vec<String> =
+                                    rows.into_iter().map(|r| r.user_id).collect();
+                                if !recipient_uids.is_empty() {
+                                    crate::events::notify_users_by_uids(
+                                        env,
+                                        &recipient_uids,
+                                        &serde_json::json!({
+                                            "type": "chat_rooms_changed",
+                                            "reason": "message",
+                                            "roomId": &room_id,
+                                            "senderId": &message.sender_id,
+                                            "senderName": &message.sender_name,
+                                            "preview": preview_text,
+                                        }),
+                                    )
+                                    .await;
+                                }
+                            }
+                        }
+                    }
+
                     return Ok(Some(json_response(
                         &serde_json::json!({ "message": message }),
                         201,
@@ -927,11 +1280,7 @@ pub async fn handle_chat_routes(
                 let room_id = decode_uri_component(raw_room_id);
                 let user = authenticate(req, env, true, true, false).await?;
                 require_feature_permission(&user, FeaturePermission::Chat)?;
-                if user.role != "admin" && !is_room_member(&db, &room_id, &user.uid).await? {
-                    return Err(AppError::Forbidden(
-                        "Forbidden: not a member of this chat room".to_string(),
-                    ));
-                }
+                let _room = load_room_for_access(&db, &room_id, &user).await?;
 
                 let is_ws = req
                     .headers()
@@ -948,18 +1297,7 @@ pub async fn handle_chat_routes(
                 let stub = ns.get_by_name(&room_id)?;
                 let headers: Headers = req.headers().clone();
                 headers.set("X-User-Id", &user.uid)?;
-                let user_name = user
-                    .display_name
-                    .clone()
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or_else(|| {
-                        user.email
-                            .split('@')
-                            .next()
-                            .filter(|s| !s.is_empty())
-                            .unwrap_or("User")
-                            .to_string()
-                    });
+                let user_name = resolve_sender_name(&user);
                 headers.set("X-User-Name", &user_name)?;
 
                 let mut init = RequestInit::new();
@@ -973,6 +1311,9 @@ pub async fn handle_chat_routes(
 
         if !rest.is_empty() && !rest.contains('/') {
             let room_id = decode_uri_component(rest);
+            if !is_valid_chat_room_id(&room_id) {
+                return Err(AppError::BadRequest("Invalid chat room ID".to_string()));
+            }
             let user = authenticate(req, env, false, true, false).await?;
             require_feature_permission(&user, FeaturePermission::Chat)?;
             require_chat_admin(&user)?;
@@ -984,11 +1325,7 @@ pub async fn handle_chat_routes(
                 .await?
                 .ok_or_else(|| AppError::NotFound("Chat room not found".to_string()))?;
 
-            if existing_room.room_type == "quick_drop" {
-                return Err(AppError::BadRequest(
-                    "Cannot rename or delete Quick Drop room".to_string(),
-                ));
-            }
+            require_group_room_for_admin_manage(&existing_room.room_type)?;
 
             if method == Method::Patch {
                 let body: Map<String, Value> = read_json_body(req).await?;
@@ -1074,5 +1411,113 @@ mod tests {
         assert!(require_chat_admin(&mk_user("admin")).is_ok());
         let err = require_chat_admin(&mk_user("user")).unwrap_err();
         assert_eq!(err.status(), 403);
+    }
+
+    #[test]
+    fn dm_retention_cutoff_ms_subtracts_exact_seven_days() {
+        assert_eq!(CHAT_DM_RETENTION_DAYS, 7);
+        assert_eq!(CHAT_DM_RETENTION_MS, 7 * 24 * 60 * 60 * 1000);
+        let now = 1_700_000_000_000_i64;
+        assert_eq!(dm_retention_cutoff_ms(now), now - 604_800_000);
+        // saturating_sub does not underflow on tiny timestamps
+        assert_eq!(dm_retention_cutoff_ms(1000), 1000_i64.saturating_sub(CHAT_DM_RETENTION_MS));
+    }
+
+    #[test]
+    fn can_create_chat_room_allows_dm_for_users_and_restricts_group_to_admin() {
+        let user = mk_user("user");
+        let admin = mk_user("admin");
+
+        assert!(can_create_chat_room(&user, "dm").is_ok());
+        assert!(can_create_chat_room(&admin, "dm").is_ok());
+        assert!(can_create_chat_room(&admin, "group").is_ok());
+        let err = can_create_chat_room(&user, "group").unwrap_err();
+        assert_eq!(err.status(), 403);
+    }
+
+    #[test]
+    fn can_access_chat_room_keeps_private_dms_private() {
+        let user = mk_user("user");
+        let admin = mk_user("admin");
+
+        // Members always have access
+        assert!(can_access_chat_room(&user, "dm", true));
+        assert!(can_access_chat_room(&user, "quick_drop", true));
+        assert!(can_access_chat_room(&user, "group", true));
+
+        // Non-member user denied everywhere
+        assert!(!can_access_chat_room(&user, "dm", false));
+        assert!(!can_access_chat_room(&user, "quick_drop", false));
+        assert!(!can_access_chat_room(&user, "group", false));
+
+        // Admin can access groups even without membership, but NOT private DMs or Quick Drop
+        assert!(can_access_chat_room(&admin, "group", false));
+        assert!(!can_access_chat_room(&admin, "dm", false));
+        assert!(!can_access_chat_room(&admin, "quick_drop", false));
+        assert!(can_access_chat_room(&admin, "dm", true));
+        assert!(can_access_chat_room(&admin, "quick_drop", true));
+    }
+
+    #[test]
+    fn can_mutate_chat_message_allows_own_dm_messages_and_admin() {
+        let user = mk_user("user");
+        let admin = mk_user("admin");
+
+        // Admin can mutate any message in any room
+        assert!(can_mutate_chat_message(&admin, "other", "dm").is_ok());
+        assert!(can_mutate_chat_message(&admin, "other", "group").is_ok());
+        assert!(can_mutate_chat_message(&admin, "other", "quick_drop").is_ok());
+
+        // Regular user can mutate own messages in dm & quick_drop
+        assert!(can_mutate_chat_message(&user, "u1", "dm").is_ok());
+        assert!(can_mutate_chat_message(&user, "u1", "quick_drop").is_ok());
+
+        // Regular user cannot mutate peer's messages in dm/quick_drop or any message in group
+        assert_eq!(
+            can_mutate_chat_message(&user, "u2", "dm").unwrap_err().status(),
+            403
+        );
+        assert_eq!(
+            can_mutate_chat_message(&user, "u2", "quick_drop").unwrap_err().status(),
+            403
+        );
+        assert_eq!(
+            can_mutate_chat_message(&user, "u1", "group").unwrap_err().status(),
+            403
+        );
+    }
+
+    #[test]
+    fn is_valid_chat_room_id_blocks_user_events_namespace() {
+        assert!(!is_valid_chat_room_id(""));
+        assert!(!is_valid_chat_room_id("user-events:u1"));
+        assert!(!is_valid_chat_room_id("user-events:"));
+        assert!(is_valid_chat_room_id("qd-u1"));
+        assert!(is_valid_chat_room_id("room-abc-123"));
+    }
+
+    #[test]
+    fn require_group_room_for_admin_manage_only_allows_group_rooms() {
+        assert!(require_group_room_for_admin_manage("group").is_ok());
+        assert_eq!(
+            require_group_room_for_admin_manage("dm").unwrap_err().status(),
+            400
+        );
+        assert_eq!(
+            require_group_room_for_admin_manage("quick_drop").unwrap_err().status(),
+            400
+        );
+    }
+
+    #[test]
+    fn deterministic_dm_room_id_is_symmetric() {
+        assert_eq!(
+            deterministic_dm_room_id("u-bob", "u-alice"),
+            "dm-u-alice-u-bob"
+        );
+        assert_eq!(
+            deterministic_dm_room_id("u-alice", "u-bob"),
+            "dm-u-alice-u-bob"
+        );
     }
 }

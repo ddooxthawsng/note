@@ -9,6 +9,7 @@ pub mod config;
 pub mod crypto;
 pub mod domain;
 pub mod error;
+pub mod events;
 pub mod folders;
 pub mod http;
 pub mod markdown;
@@ -85,6 +86,9 @@ async fn dispatch(
         return Ok(Some(res));
     }
     if let Some(res) = chat::handle_chat_routes(req, env, pathname).await? {
+        return Ok(Some(res));
+    }
+    if let Some(res) = events::handle_events_routes(req, env, pathname).await? {
         return Ok(Some(res));
     }
     if let Some(res) = ai::handle_ai_routes(req, env, pathname).await? {

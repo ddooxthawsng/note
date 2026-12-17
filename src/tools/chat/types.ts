@@ -22,6 +22,7 @@ export interface ChatRoom {
   members: ChatMember[]
   lastMessage?: ChatLastMessage | null
   updatedAt: number
+  retentionDays?: number | null
 }
 
 export interface ChatAttachment {

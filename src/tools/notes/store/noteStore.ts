@@ -15,6 +15,8 @@ interface NoteState {
   unsub: (() => void) | null
   setSearch: (search: string) => void
   setSortBy: (sortBy: SortKey) => void
+  upsertNote: (note: Note) => void
+  removeNote: (noteId: string) => void
   subscribe: (userId: string, userEmail?: string | null) => void
   unsubscribe: () => void
 }
@@ -37,6 +39,27 @@ export const useNoteStore = create<NoteState>((set, get) => ({
       sortBy,
       visibleNotes: filterAndSortNotes(state.notes, state.search, sortBy),
     })),
+  upsertNote: (note) =>
+    set((state) => {
+      const exists = state.notes.some((n) => n.id === note.id)
+      const notes = exists
+        ? state.notes.map((n) => (n.id === note.id ? note : n))
+        : [note, ...state.notes]
+      return {
+        notes,
+        visibleNotes: filterAndSortNotes(notes, state.search, state.sortBy),
+        loading: false,
+      }
+    }),
+  removeNote: (noteId) =>
+    set((state) => {
+      const notes = state.notes.filter((n) => n.id !== noteId)
+      return {
+        notes,
+        visibleNotes: filterAndSortNotes(notes, state.search, state.sortBy),
+        loading: false,
+      }
+    }),
   subscribe: (userId, userEmail) => {
     get().unsub?.()
     set({ loading: true, error: null })

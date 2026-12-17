@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
-import { Check, Loader2, MessageSquarePlus, Search, Users, X } from 'lucide-react'
+import { Check, Clock, Loader2, MessageSquarePlus, Search, Users, X } from 'lucide-react'
 import { subscribeToApprovedUsers, type ApprovedUser } from '@/shared/services/authService'
 import { cn } from '@/shared/utils/cn'
 import type { ChatRoomType } from './types'
@@ -8,13 +8,21 @@ import type { ChatRoomType } from './types'
 interface NewChatModalProps {
   open: boolean
   currentUid: string
+  allowGroup?: boolean
   onClose: () => void
   onCreate: (input: { type: ChatRoomType; name?: string; memberUids: string[] }) => Promise<void>
 }
 
-export default function NewChatModal({ open, currentUid, onClose, onCreate }: NewChatModalProps) {
+export default function NewChatModal({
+  open,
+  currentUid,
+  allowGroup = false,
+  onClose,
+  onCreate,
+}: NewChatModalProps) {
   const [users, setUsers] = useState<ApprovedUser[]>([])
   const [mode, setMode] = useState<'dm' | 'group'>('dm')
+  const effectiveMode: 'dm' | 'group' = allowGroup ? mode : 'dm'
   const [groupName, setGroupName] = useState('')
   const [search, setSearch] = useState('')
   const [selectedUids, setSelectedUids] = useState<Set<string>>(new Set())
@@ -44,7 +52,7 @@ export default function NewChatModal({ open, currentUid, onClose, onCreate }: Ne
   if (!open) return null
 
   function toggleUser(uid: string) {
-    if (mode === 'dm') {
+    if (effectiveMode === 'dm') {
       setSelectedUids(new Set([uid]))
       return
     }
@@ -63,7 +71,7 @@ export default function NewChatModal({ open, currentUid, onClose, onCreate }: Ne
       toast.error('Chọn ít nhất 1 người dùng')
       return
     }
-    if (mode === 'group' && !groupName.trim()) {
+    if (effectiveMode === 'group' && !groupName.trim()) {
       toast.error('Nhập tên nhóm chat')
       return
     }
@@ -71,8 +79,8 @@ export default function NewChatModal({ open, currentUid, onClose, onCreate }: Ne
     setCreating(true)
     try {
       await onCreate({
-        type: mode,
-        name: mode === 'group' ? groupName.trim() : undefined,
+        type: effectiveMode,
+        name: effectiveMode === 'group' ? groupName.trim() : undefined,
         memberUids,
       })
       onClose()
@@ -95,7 +103,7 @@ export default function NewChatModal({ open, currentUid, onClose, onCreate }: Ne
           <div className="flex items-center gap-2">
             <MessageSquarePlus size={18} className="text-primary" />
             <h2 className="font-serif text-xl font-normal text-ink dark:text-gray-100">
-              New Chat
+              {allowGroup ? 'New Chat' : 'Nhắn tin 1-1'}
             </h2>
           </div>
           <button
@@ -109,41 +117,50 @@ export default function NewChatModal({ open, currentUid, onClose, onCreate }: Ne
         </div>
 
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col gap-3 p-4">
-          <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-hairline bg-canvas-card/60 p-1 dark:border-gray-800 dark:bg-dark">
-            <button
-              type="button"
-              onClick={() => {
-                setMode('dm')
-                setSelectedUids((prev) => {
-                  const first = Array.from(prev)[0]
-                  return first ? new Set([first]) : new Set()
-                })
-              }}
-              className={cn(
-                'rounded-lg py-1.5 text-xs font-medium transition',
-                mode === 'dm'
-                  ? 'bg-primary text-white shadow-sm'
-                  : 'text-ink-muted hover:text-ink dark:text-gray-400',
-              )}
-            >
-              Direct Message (1-1)
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode('group')}
-              className={cn(
-                'inline-flex items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-medium transition',
-                mode === 'group'
-                  ? 'bg-primary text-white shadow-sm'
-                  : 'text-ink-muted hover:text-ink dark:text-gray-400',
-              )}
-            >
-              <Users size={13} />
-              <span>Group Chat</span>
-            </button>
-          </div>
+          {allowGroup && (
+            <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-hairline bg-canvas-card/60 p-1 dark:border-gray-800 dark:bg-dark">
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('dm')
+                  setSelectedUids((prev) => {
+                    const first = Array.from(prev)[0]
+                    return first ? new Set([first]) : new Set()
+                  })
+                }}
+                className={cn(
+                  'rounded-lg py-1.5 text-xs font-medium transition',
+                  effectiveMode === 'dm'
+                    ? 'bg-primary text-white shadow-sm'
+                    : 'text-ink-muted hover:text-ink dark:text-gray-400',
+                )}
+              >
+                Direct Message (1-1)
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode('group')}
+                className={cn(
+                  'inline-flex items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-medium transition',
+                  effectiveMode === 'group'
+                    ? 'bg-primary text-white shadow-sm'
+                    : 'text-ink-muted hover:text-ink dark:text-gray-400',
+                )}
+              >
+                <Users size={13} />
+                <span>Group Chat</span>
+              </button>
+            </div>
+          )}
 
-          {mode === 'group' && (
+          {effectiveMode === 'dm' && (
+            <div className="flex items-center gap-2 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-800 dark:border-amber-400/25 dark:bg-amber-400/10 dark:text-amber-200">
+              <Clock size={13} className="shrink-0" />
+              <span>Tin nhắn trò chuyện giữa 2 người được lưu trữ trong 7 ngày.</span>
+            </div>
+          )}
+
+          {effectiveMode === 'group' && (
             <input
               type="text"
               value={groupName}

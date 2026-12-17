@@ -400,7 +400,8 @@ fn sanitize_topic_qualifier(raw: &str) -> String {
 fn sanitize_free_query(raw: &str) -> String {
     raw.trim()
         .chars()
-        .filter(|c| !c.is_control() && *c != '"' && *c != '\\')
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .filter(|c| *c != '"' && *c != '\\')
         .take(80)
         .collect::<String>()
         .split_whitespace()

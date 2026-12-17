@@ -108,11 +108,6 @@ struct TelegramSummaryRow {
     bytes: Option<i64>,
 }
 
-#[derive(Debug, Deserialize)]
-struct CountOnlyRow {
-    c: Option<i64>,
-}
-
 pub fn format_utc_iso_from_ms(ms: i64) -> String {
     let secs = (ms.max(0) / 1000) as i64;
     let days = secs.div_euclid(86_400);

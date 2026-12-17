@@ -1,7 +1,7 @@
 ---
 status: active
 tags: [runbook, ops, cloudflare, rust]
-updated: 2026-12-15
+updated: 2026-12-17
 ---
 
 # Runbook, Reusable Scripts & Gotchas
@@ -22,6 +22,7 @@ updated: 2026-12-15
 - **Build WASM Worker:** `cd cloudflare && worker-build --release`
 - **Apply D1 migrations (remote):** `cd cloudflare && .\node_modules\.bin\wrangler.cmd d1 execute tool-note-db --remote --file=migrations/0007_telegram_ai_sync_rbac_quota.sql`
 - **Apply NotebookLM migration (`0008`):** `cd cloudflare && .\node_modules\.bin\wrangler.cmd d1 execute tool-note-db --remote --file=migrations/0008_notebooklm_kb.sql`
+- **Apply DM 7-day retention & perf indexes (`0011`):** `Push-Location cloudflare; .\node_modules\.bin\wrangler.cmd d1 execute tool-note-db --remote --file=migrations/0011_chat_dm_retention_and_perf_indexes.sql; Pop-Location`
 - **Telegram Fallback >X MB Secrets (Worker hoặc Admin UI):**
   - Nhập trực tiếp tại **Settings → Kho, Nén ảnh & Telegram** (Admin) hoặc set secret CLI ưu tiên cao hơn:
   - `cd cloudflare && .\node_modules\.bin\wrangler.cmd secret put TELEGRAM_BOT_TOKEN`

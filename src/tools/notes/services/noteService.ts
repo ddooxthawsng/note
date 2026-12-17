@@ -1,5 +1,7 @@
+import toast from 'react-hot-toast'
 import { ApiError, apiRequest, getAuthToken, invalidateApiCachePrefix } from '@/shared/lib/apiClient'
 import {
+  deleteSnapshot,
   enqueueOp,
   getFreshSnapshot,
   getSnapshot,
@@ -9,15 +11,39 @@ import {
   setSnapshot,
 } from '@/shared/lib/localCache'
 import { rustCountWords } from '@/shared/wasm/rustCore'
+import { useNoteStore } from '@/tools/notes/store/noteStore'
 import { normalizeSharePayload } from '@/tools/notes/utils/noteCore'
 import type { Note, NoteDoc, NewNoteInput, NoteHistoryEntry, NoteUpdateOptions } from '@/tools/notes/types/note'
 
 const MAX_HISTORY = 30
 const HISTORY_FIELDS = ['title', 'content', 'type'] as const
-const POLL_INTERVAL_MS = 600_000
-const VISIBILITY_COOLDOWN_MS = 120_000
+const POLL_INTERVAL_MS = 45_000
+const VISIBILITY_COOLDOWN_MS = 10_000
+const RECENT_CREATE_TTL_MS = 10_000
 
 let activeUserId: string | null = null
+const pendingNoteCreates = new Map<string, Promise<Note | null>>()
+const recentlyCreatedNoteIds = new Map<string, number>()
+const deletedBeforeCreateIds = new Set<string>()
+
+export function isRecentlyCreatedNote(noteId: string): boolean {
+  if (pendingNoteCreates.has(noteId)) return true
+  const createdAt = recentlyCreatedNoteIds.get(noteId)
+  if (createdAt == null) return false
+  if (Date.now() - createdAt <= RECENT_CREATE_TTL_MS) return true
+  recentlyCreatedNoteIds.delete(noteId)
+  return false
+}
+
+export async function waitForPendingNoteCreate(noteId: string): Promise<Note | null> {
+  const pending = pendingNoteCreates.get(noteId)
+  if (pending) {
+    return await pending
+  }
+  const fromStore = useNoteStore.getState().notes.find((n) => n.id === noteId) ?? null
+  if (fromStore) return fromStore
+  return await getSnapshot<Note>(noteCacheKey(noteId))
+}
 
 function notesCacheKey(userId: string): string {
   return `notes:${userId}`
@@ -118,6 +144,10 @@ export function subscribeToNotes(
       void refresh(true)
     })
   })
+  const unsubRemote = onDataChanged('notes:remote', () => {
+    invalidateApiCachePrefix('/api/notes')
+    void refresh(true)
+  })
   const handleVisibility = () => {
     if (
       typeof document !== 'undefined' &&
@@ -139,6 +169,7 @@ export function subscribeToNotes(
   return () => {
     stopped = true
     unsubEvent()
+    unsubRemote()
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', handleVisibility)
     }
@@ -210,6 +241,8 @@ export function subscribeToNote(
   void refresh()
   const unsubSingle = onDataChanged(singleKey, () => void refresh())
   const unsubList = onDataChanged('notes', () => void refresh())
+  const unsubRemoteSingle = onDataChanged(`note-remote:${noteId}`, () => void refresh())
+  const unsubRemoteList = onDataChanged('notes:remote', () => void refresh())
   const handleVisibility = () => {
     if (
       typeof document !== 'undefined' &&
@@ -232,6 +265,8 @@ export function subscribeToNote(
     stopped = true
     unsubSingle()
     unsubList()
+    unsubRemoteSingle()
+    unsubRemoteList()
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', handleVisibility)
     }
@@ -270,50 +305,87 @@ export async function createNote(userId: string, input: NewNoteInput = {}): Prom
     userId,
     lastEditedBy: null,
     createdAt: now,
-    updatedAt: now,
+    updatedAt: null,
     deletedAt: null,
   }
 
+  recentlyCreatedNoteIds.set(id, now)
+  useNoteStore.getState().upsertNote(optimistic)
+
   const listKey = notesCacheKey(userId)
-  const cached = (await getSnapshot<Note[]>(listKey)) ?? []
-  await setSnapshot(listKey, [optimistic, ...cached])
-  await setSnapshot(noteCacheKey(id), optimistic)
-  notifyDataChanged('notes')
+  const syncInitialSnapshots = (async () => {
+    const cached = (await getSnapshot<Note[]>(listKey)) ?? []
+    if (deletedBeforeCreateIds.has(id)) return
+    const next = cached.some((n) => n.id === id) ? cached : [optimistic, ...cached]
+    await setSnapshot(listKey, next)
+    await setSnapshot(noteCacheKey(id), optimistic)
+    notifyDataChanged('notes')
+  })()
 
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    await syncInitialSnapshots
     await enqueueOp({ channel: 'notes', method: 'POST', path: '/api/notes', body, tempId: id })
     return id
   }
 
-  try {
-    const res = await apiRequest<{ note?: Note | null }>('/api/notes', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    })
-    if (res.note) {
+  const createPromise = (async (): Promise<Note | null> => {
+    try {
+      const res = await apiRequest<{ note?: Note | null }>('/api/notes', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      })
+      await syncInitialSnapshots
+      if (res.note) {
+        if (deletedBeforeCreateIds.has(id)) {
+          return res.note
+        }
+        recentlyCreatedNoteIds.set(res.note.id, Date.now())
+        useNoteStore.getState().upsertNote(res.note)
+        const current = (await getSnapshot<Note[]>(listKey)) ?? []
+        const replaced = current.some((n) => n.id === id)
+          ? current.map((n) => (n.id === id ? res.note! : n))
+          : [res.note, ...current]
+        await setSnapshot(listKey, replaced)
+        await setSnapshot(noteCacheKey(res.note.id), res.note)
+        notifyDataChanged('notes')
+        return res.note
+      }
+      return null
+    } catch (err) {
+      await syncInitialSnapshots
+      if (isOfflineLikeError(err)) {
+        await enqueueOp({ channel: 'notes', method: 'POST', path: '/api/notes', body, tempId: id })
+        return null
+      }
+      recentlyCreatedNoteIds.delete(id)
+      useNoteStore.getState().removeNote(id)
       const current = (await getSnapshot<Note[]>(listKey)) ?? []
       await setSnapshot(
         listKey,
-        current.map((n) => (n.id === id ? res.note! : n)),
+        current.filter((n) => n.id !== id),
       )
-      await setSnapshot(noteCacheKey(res.note.id), res.note)
+      await deleteSnapshot(noteCacheKey(id))
       notifyDataChanged('notes')
-      return res.note.id
+      toast.error((err as Error).message || 'Failed to create note')
+      return null
+    } finally {
+      pendingNoteCreates.delete(id)
     }
-    return id
-  } catch (err) {
-    if (isOfflineLikeError(err)) {
-      await enqueueOp({ channel: 'notes', method: 'POST', path: '/api/notes', body, tempId: id })
-      return id
-    }
-    throw err
-  }
+  })()
+
+  pendingNoteCreates.set(id, createPromise)
+  return id
 }
 
 export async function getNote(
   noteId: string,
   options?: { bypassCache?: boolean },
 ): Promise<Note | null> {
+  if (pendingNoteCreates.has(noteId)) {
+    const created = await waitForPendingNoteCreate(noteId)
+    if (created) return created
+  }
+
   const singleKey = noteCacheKey(noteId)
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     const cached = await getSnapshot<Note>(singleKey)
@@ -370,6 +442,7 @@ async function applyOptimisticNotePatch(
       history: nextHistory,
       updatedAt: now,
     }
+    useNoteStore.getState().upsertNote(updated)
     await setSnapshot(singleKey, updated)
     if (listKey) {
       await setSnapshot(
@@ -390,6 +463,10 @@ export async function updateNote(
   patch: Partial<NoteDoc>,
   options?: NoteUpdateOptions,
 ): Promise<Note | null> {
+  if (pendingNoteCreates.has(noteId)) {
+    await waitForPendingNoteCreate(noteId)
+  }
+
   const payload: Partial<NoteDoc> = { ...patch }
   if (typeof patch.content === 'string') {
     payload.wordCount = countWords(patch.content)
@@ -417,6 +494,7 @@ export async function updateNote(
       body: JSON.stringify(requestBody),
     })
     if (res.note) {
+      useNoteStore.getState().upsertNote(res.note)
       await setSnapshot(noteCacheKey(noteId), res.note)
       if (activeUserId) {
         const listKey = notesCacheKey(activeUserId)
@@ -485,43 +563,55 @@ export async function saveNotesOrder(
 /** Soft delete: move to trash (recoverable). */
 export async function softDeleteNote(noteId: string): Promise<void> {
   const now = Date.now()
-  if (activeUserId) {
-    const listKey = notesCacheKey(activeUserId)
-    const tKey = trashCacheKey(activeUserId)
-    const list = (await getSnapshot<Note[]>(listKey)) ?? []
-    const target = list.find((n) => n.id === noteId)
-    await setSnapshot(
-      listKey,
-      list.filter((n) => n.id !== noteId),
-    )
-    if (target) {
-      const trashed = (await getSnapshot<Note[]>(tKey)) ?? []
-      await setSnapshot(tKey, [{ ...target, isDeleted: true, deletedAt: now, updatedAt: now }, ...trashed])
-    }
-    notifyDataChanged('notes')
-    notifyDataChanged('trash')
-  }
-
-  const path = `/api/notes/${encodeURIComponent(noteId)}`
-  const body = { isDeleted: true, deletedAt: now }
-  if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    await enqueueOp({ channel: 'notes', method: 'PATCH', path, body })
-    return
-  }
-
+  deletedBeforeCreateIds.add(noteId)
+  recentlyCreatedNoteIds.delete(noteId)
+  const storeTarget = useNoteStore.getState().notes.find((n) => n.id === noteId)
+  useNoteStore.getState().removeNote(noteId)
   try {
-    await apiRequest(path, {
-      method: 'PATCH',
-      body: JSON.stringify(body),
-    })
-    notifyDataChanged('notes')
-    notifyDataChanged('trash')
-  } catch (err) {
-    if (isOfflineLikeError(err)) {
+    if (activeUserId) {
+      const listKey = notesCacheKey(activeUserId)
+      const tKey = trashCacheKey(activeUserId)
+      const list = (await getSnapshot<Note[]>(listKey)) ?? []
+      const target = list.find((n) => n.id === noteId) ?? storeTarget
+      await setSnapshot(
+        listKey,
+        list.filter((n) => n.id !== noteId),
+      )
+      if (target) {
+        const trashed = (await getSnapshot<Note[]>(tKey)) ?? []
+        await setSnapshot(tKey, [{ ...target, isDeleted: true, deletedAt: now, updatedAt: now }, ...trashed])
+      }
+      notifyDataChanged('notes')
+      notifyDataChanged('trash')
+    }
+
+    if (pendingNoteCreates.has(noteId)) {
+      await waitForPendingNoteCreate(noteId)
+    }
+
+    const path = `/api/notes/${encodeURIComponent(noteId)}`
+    const body = { isDeleted: true, deletedAt: now }
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
       await enqueueOp({ channel: 'notes', method: 'PATCH', path, body })
       return
     }
-    throw err
+
+    try {
+      await apiRequest(path, {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      })
+      notifyDataChanged('notes')
+      notifyDataChanged('trash')
+    } catch (err) {
+      if (isOfflineLikeError(err)) {
+        await enqueueOp({ channel: 'notes', method: 'PATCH', path, body })
+        return
+      }
+      throw err
+    }
+  } finally {
+    deletedBeforeCreateIds.delete(noteId)
   }
 }
 
@@ -609,8 +699,10 @@ export async function restoreNote(noteId: string): Promise<void> {
       trashed.filter((n) => n.id !== noteId),
     )
     if (target) {
+      const restored: Note = { ...target, isDeleted: false, deletedAt: null, updatedAt: now }
+      useNoteStore.getState().upsertNote(restored)
       const list = (await getSnapshot<Note[]>(listKey)) ?? []
-      await setSnapshot(listKey, [{ ...target, isDeleted: false, deletedAt: null, updatedAt: now }, ...list])
+      await setSnapshot(listKey, [restored, ...list])
     }
     notifyDataChanged('notes')
     notifyDataChanged('trash')
@@ -641,36 +733,47 @@ export async function restoreNote(noteId: string): Promise<void> {
 
 /** Permanently remove a note document. Irreversible. */
 export async function permanentDeleteNote(noteId: string): Promise<void> {
-  if (activeUserId) {
-    const listKey = notesCacheKey(activeUserId)
-    const tKey = trashCacheKey(activeUserId)
-    const [list, trashed] = await Promise.all([
-      getSnapshot<Note[]>(listKey),
-      getSnapshot<Note[]>(tKey),
-    ])
-    if (list) await setSnapshot(listKey, list.filter((n) => n.id !== noteId))
-    if (trashed) await setSnapshot(tKey, trashed.filter((n) => n.id !== noteId))
-    notifyDataChanged('notes')
-    notifyDataChanged('trash')
-    notifyDataChanged('storage')
-  }
-
-  const path = `/api/notes/${encodeURIComponent(noteId)}`
-  if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    await enqueueOp({ channel: 'notes', method: 'DELETE', path })
-    return
-  }
-
+  deletedBeforeCreateIds.add(noteId)
+  recentlyCreatedNoteIds.delete(noteId)
+  useNoteStore.getState().removeNote(noteId)
   try {
-    await apiRequest(path, { method: 'DELETE' })
-    notifyDataChanged('notes')
-    notifyDataChanged('trash')
-    notifyDataChanged('storage')
-  } catch (err) {
-    if (isOfflineLikeError(err)) {
+    if (activeUserId) {
+      const listKey = notesCacheKey(activeUserId)
+      const tKey = trashCacheKey(activeUserId)
+      const [list, trashed] = await Promise.all([
+        getSnapshot<Note[]>(listKey),
+        getSnapshot<Note[]>(tKey),
+      ])
+      if (list) await setSnapshot(listKey, list.filter((n) => n.id !== noteId))
+      if (trashed) await setSnapshot(tKey, trashed.filter((n) => n.id !== noteId))
+      notifyDataChanged('notes')
+      notifyDataChanged('trash')
+      notifyDataChanged('storage')
+    }
+
+    if (pendingNoteCreates.has(noteId)) {
+      await waitForPendingNoteCreate(noteId)
+    }
+
+    const path = `/api/notes/${encodeURIComponent(noteId)}`
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
       await enqueueOp({ channel: 'notes', method: 'DELETE', path })
       return
     }
-    throw err
+
+    try {
+      await apiRequest(path, { method: 'DELETE' })
+      notifyDataChanged('notes')
+      notifyDataChanged('trash')
+      notifyDataChanged('storage')
+    } catch (err) {
+      if (isOfflineLikeError(err)) {
+        await enqueueOp({ channel: 'notes', method: 'DELETE', path })
+        return
+      }
+      throw err
+    }
+  } finally {
+    deletedBeforeCreateIds.delete(noteId)
   }
 }

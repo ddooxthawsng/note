@@ -51,6 +51,14 @@ export function normalizeRoom(raw: Record<string, unknown>): ChatRoom {
     members: membersRaw.map(normalizeMember).filter((m) => Boolean(m.uid)),
     lastMessage,
     updatedAt: Number(raw.updatedAt ?? raw.updated_at ?? raw.createdAt ?? raw.created_at ?? Date.now()),
+    retentionDays:
+      typeof raw.retentionDays === 'number'
+        ? raw.retentionDays
+        : typeof raw.retention_days === 'number'
+          ? raw.retention_days
+          : raw.type === 'dm'
+            ? 7
+            : null,
   }
 }
 
@@ -224,12 +232,16 @@ export interface RoomWsCallbacks {
   onMessageUpdated?: (message: ChatMessage) => void
   onMessageDeleted?: (messageId: string) => void
   onRoomDeleted?: (roomId: string) => void
-  onPresence?: (onlineCount: number) => void
+  onPresence?: (onlineCount: number, onlineUserIds: string[]) => void
+  onTyping?: (info: { userId: string; displayName: string }) => void
   onStatusChange?: (status: WsConnectionStatus) => void
   onError?: (message: string) => void
 }
 
-export function connectRoomWebSocket(roomId: string, callbacks: RoomWsCallbacks): { close: () => void } {
+export function connectRoomWebSocket(
+  roomId: string,
+  callbacks: RoomWsCallbacks,
+): { close: () => void; sendTyping: () => void } {
   let closed = false
   let ws: WebSocket | null = null
   let pingTimer: number | null = null
@@ -288,7 +300,16 @@ export function connectRoomWebSocket(roomId: string, callbacks: RoomWsCallbacks)
           callbacks.onRoomDeleted?.(frame.roomId)
         } else if (type === 'presence') {
           const count = Number(frame.onlineCount ?? frame.count ?? 1)
-          callbacks.onPresence?.(Number.isFinite(count) ? count : 1)
+          const onlineUserIds = Array.isArray(frame.onlineUserIds)
+            ? frame.onlineUserIds.filter((id): id is string => typeof id === 'string' && id.length > 0)
+            : []
+          callbacks.onPresence?.(Number.isFinite(count) ? count : 1, onlineUserIds)
+        } else if (type === 'typing') {
+          const userId = typeof frame.userId === 'string' ? frame.userId : ''
+          const displayName = typeof frame.displayName === 'string' ? frame.displayName : 'Ai đó'
+          if (userId) {
+            callbacks.onTyping?.({ userId, displayName })
+          }
         } else if (type === 'pong') {
           // Heartbeat acknowledged
         } else if (type === 'error' && typeof frame.message === 'string') {
@@ -326,6 +347,15 @@ export function connectRoomWebSocket(roomId: string, callbacks: RoomWsCallbacks)
         ws.close()
       }
       callbacks.onStatusChange?.('closed')
+    },
+    sendTyping: () => {
+      if (!closed && ws && ws.readyState === WebSocket.OPEN) {
+        try {
+          ws.send(JSON.stringify({ type: 'typing' }))
+        } catch {
+          // Ignore transient send errors
+        }
+      }
     },
   }
 }

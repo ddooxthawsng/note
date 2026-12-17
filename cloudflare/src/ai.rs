@@ -1589,6 +1589,7 @@ struct AiSessionRow {
     #[serde(default)]
     telegram_archive_message_id: Option<i64>,
     #[serde(default)]
+    #[allow(dead_code)]
     telegram_archive_file_id: Option<String>,
     #[serde(default)]
     created_at: Option<i64>,

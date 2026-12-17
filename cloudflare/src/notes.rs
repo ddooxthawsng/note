@@ -6,12 +6,13 @@ use worker::{D1PreparedStatement, Env, Method, Request, Response};
 
 use crate::auth::{authenticate, try_authenticate};
 use crate::domain::{
-    count_words, generate_id, has_note_version_conflict, js_truthy, map_note_row,
-    normalize_email, normalize_share_payload, require_feature_permission, resolve_access_role,
-    safe_json_parse, validate_note_update_acl, AccessRole, FeaturePermission, NoteDto,
-    NoteHistoryEntry, NoteRow,
+    count_words, generate_id, has_note_version_conflict, is_noop_content_patch,
+    is_untouched_owned_note, js_truthy, map_note_row, normalize_email, normalize_share_payload,
+    require_feature_permission, resolve_access_role, safe_json_parse, validate_note_update_acl,
+    AccessRole, FeaturePermission, NoteDto, NoteHistoryEntry, NoteRow,
 };
 use crate::error::AppError;
+use crate::events::{diff_collaborator_emails, notify_users_by_emails};
 use crate::http::{
     d1_bool, d1_i64, d1_opt_f64, d1_opt_i64, d1_opt_str, d1_str, decode_uri_component,
     etag_json_response, json_response, now_ms, read_json_body,
@@ -61,6 +62,37 @@ struct FileKeyOnlyRow {
     file_key: Option<String>,
 }
 
+#[derive(Deserialize)]
+struct ReturningIdRow {
+    #[allow(dead_code)]
+    id: String,
+}
+
+pub fn build_notes_etag_seed(notes: &[NoteDto]) -> String {
+    let mut out = String::with_capacity(notes.len() * 48);
+    for n in notes {
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        use std::fmt::Write;
+        let _ = write!(
+            out,
+            "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+            n.id,
+            n.updated_at.unwrap_or(0),
+            n.is_pinned as u8,
+            n.is_favorite as u8,
+            n.folder_id.as_deref().unwrap_or(""),
+            n.is_shared as u8,
+            n.shared_with.len(),
+            n.order.map(|o| o.to_string()).unwrap_or_default(),
+            n.word_count,
+            n.title.len(),
+        );
+    }
+    out
+}
+
 pub async fn handle_notes_routes(
     req: &mut Request,
     env: &Env,
@@ -87,7 +119,7 @@ pub async fn handle_notes_routes(
                 .into_iter()
                 .map(map_note_row)
                 .collect();
-            let seed = serde_json::to_string(&notes)?;
+            let seed = build_notes_etag_seed(&notes);
             return Ok(Some(etag_json_response(
                 req,
                 &serde_json::json!({ "notes": notes }),
@@ -118,7 +150,7 @@ pub async fn handle_notes_routes(
                 ) != AccessRole::None
             })
             .collect();
-        let seed = serde_json::to_string(&notes)?;
+        let seed = build_notes_etag_seed(&notes);
         return Ok(Some(etag_json_response(
             req,
             &serde_json::json!({ "notes": notes }),
@@ -241,6 +273,24 @@ pub async fn handle_notes_routes(
         ])?
         .run()
         .await?;
+
+        if !shared_with.is_empty() {
+            notify_users_by_emails(
+                env,
+                &db,
+                &shared_with,
+                &[],
+                Some(&user.uid),
+                &serde_json::json!({
+                    "type": "notes_changed",
+                    "reason": "shared",
+                    "noteId": &id,
+                    "noteTitle": &title,
+                    "actorEmail": &user.email,
+                }),
+            )
+            .await;
+        }
 
         let created_note = NoteDto {
             id,
@@ -380,14 +430,25 @@ pub async fn handle_notes_routes(
                 .ok_or_else(|| AppError::NotFound("Note not found".to_string()))?;
             let note = map_note_row(row);
 
-            let auth_user = try_authenticate(req, env, false).await;
+            let note_etag_seed = format!(
+                "{}|{}|{}|{}|{}|{}",
+                note.id,
+                note.updated_at.unwrap_or(0),
+                note.is_pinned as u8,
+                note.order.map(|o| o.to_string()).unwrap_or_default(),
+                note.history.len(),
+                note.attachments.len()
+            );
             if note.is_shared && !note.is_deleted {
-                return Ok(Some(json_response(
+                return Ok(Some(etag_json_response(
+                    req,
                     &serde_json::json!({ "note": note }),
+                    &note_etag_seed,
                     200,
                 )?));
             }
-            let user = auth_user
+            let user = try_authenticate(req, env, false)
+                .await
                 .ok_or_else(|| AppError::Unauthorized("Authentication required".to_string()))?;
             if user.status != "approved" && user.role != "admin" {
                 return Err(AppError::Forbidden("Account is not approved".to_string()));
@@ -403,8 +464,10 @@ pub async fn handle_notes_routes(
             if role == AccessRole::None && user.role != "admin" {
                 return Err(AppError::Forbidden("Forbidden".to_string()));
             }
-            return Ok(Some(json_response(
+            return Ok(Some(etag_json_response(
+                req,
                 &serde_json::json!({ "note": note }),
+                &note_etag_seed,
                 200,
             )?));
         }
@@ -434,22 +497,6 @@ pub async fn handle_notes_routes(
                 || body.contains_key("content")
                 || body.contains_key("type");
 
-            if has_note_version_conflict(
-                existing.updated_at,
-                expected_updated_at,
-                force_overwrite,
-                edits_content,
-            ) {
-                return Ok(Some(json_response(
-                    &serde_json::json!({
-                        "error": "Ghi chú vừa được cập nhật ở phiên khác.",
-                        "code": "NOTE_CONFLICT",
-                        "serverNote": existing,
-                    }),
-                    409,
-                )?));
-            }
-
             let next_title = body
                 .get("title")
                 .and_then(|v| v.as_str())
@@ -464,6 +511,27 @@ pub async fn handle_notes_routes(
                 .and_then(|v| v.as_str())
                 .map(|s| s.to_string())
                 .unwrap_or_else(|| existing.note_type.clone());
+
+            let skip_conflict_guard = is_untouched_owned_note(&existing, &user.uid)
+                || is_noop_content_patch(&existing, &next_title, &next_content, &next_type);
+
+            if !skip_conflict_guard
+                && has_note_version_conflict(
+                    existing.updated_at,
+                    expected_updated_at,
+                    force_overwrite,
+                    edits_content,
+                )
+            {
+                return Ok(Some(json_response(
+                    &serde_json::json!({
+                        "error": "Ghi chú vừa được cập nhật ở phiên khác.",
+                        "code": "NOTE_CONFLICT",
+                        "serverNote": existing,
+                    }),
+                    409,
+                )?));
+            }
             let next_folder_id = if let Some(v) = body.get("folderId") {
                 v.as_str().map(|s| s.to_string())
             } else {
@@ -581,42 +649,63 @@ pub async fn handle_notes_routes(
             let hist_json = serde_json::to_string(&next_history)?;
             let att_json = serde_json::to_string(&next_attachments)?;
 
-            let guarded_update = !force_overwrite && edits_content && expected_updated_at.is_some();
+            let guarded_update = !force_overwrite
+                && edits_content
+                && expected_updated_at.is_some()
+                && !skip_conflict_guard;
             if let Some(exp_ts) = expected_updated_at.filter(|_| guarded_update) {
-                db.prepare(
-                    "UPDATE notes SET
-                        title = ?, content = ?, folder_id = ?, tags_json = ?, is_pinned = ?, is_favorite = ?,
-                        type = ?, word_count = ?, color = ?, is_deleted = ?, is_shared = ?,
-                        shared_with_json = ?, shared_permissions_json = ?, last_edited_by = ?,
-                        sort_order = ?, history_json = ?, attachments_json = ?,
-                        updated_at = ?, deleted_at = ?
-                     WHERE id = ? AND updated_at = ?",
-                )
-                .bind(&[
-                    d1_str(&next_title),
-                    d1_str(&next_content),
-                    d1_opt_str(next_folder_id.as_deref()),
-                    d1_str(&tags_json),
-                    d1_bool(next_pinned),
-                    d1_bool(next_favorite),
-                    d1_str(&next_type),
-                    d1_i64(next_word_count),
-                    d1_opt_str(next_color.as_deref()),
-                    d1_bool(next_is_deleted),
-                    d1_bool(next_is_shared),
-                    d1_str(&sw_json),
-                    d1_str(&sp_json),
-                    d1_str(&next_last_edited_by),
-                    d1_opt_f64(next_order),
-                    d1_str(&hist_json),
-                    d1_str(&att_json),
-                    d1_i64(now),
-                    d1_opt_i64(next_deleted_at),
-                    d1_str(&note_id),
-                    d1_i64(exp_ts),
-                ])?
-                .run()
-                .await?;
+                let updated_row = db
+                    .prepare(
+                        "UPDATE notes SET
+                            title = ?, content = ?, folder_id = ?, tags_json = ?, is_pinned = ?, is_favorite = ?,
+                            type = ?, word_count = ?, color = ?, is_deleted = ?, is_shared = ?,
+                            shared_with_json = ?, shared_permissions_json = ?, last_edited_by = ?,
+                            sort_order = ?, history_json = ?, attachments_json = ?,
+                            updated_at = ?, deleted_at = ?
+                         WHERE id = ? AND updated_at = ?
+                         RETURNING id",
+                    )
+                    .bind(&[
+                        d1_str(&next_title),
+                        d1_str(&next_content),
+                        d1_opt_str(next_folder_id.as_deref()),
+                        d1_str(&tags_json),
+                        d1_bool(next_pinned),
+                        d1_bool(next_favorite),
+                        d1_str(&next_type),
+                        d1_i64(next_word_count),
+                        d1_opt_str(next_color.as_deref()),
+                        d1_bool(next_is_deleted),
+                        d1_bool(next_is_shared),
+                        d1_str(&sw_json),
+                        d1_str(&sp_json),
+                        d1_str(&next_last_edited_by),
+                        d1_opt_f64(next_order),
+                        d1_str(&hist_json),
+                        d1_str(&att_json),
+                        d1_i64(now),
+                        d1_opt_i64(next_deleted_at),
+                        d1_str(&note_id),
+                        d1_i64(exp_ts),
+                    ])?
+                    .first::<ReturningIdRow>(None)
+                    .await?;
+                if updated_row.is_none() {
+                    let server_note = db
+                        .prepare("SELECT * FROM notes WHERE id = ?")
+                        .bind(&[d1_str(&note_id)])?
+                        .first::<NoteRow>(None)
+                        .await?
+                        .map(map_note_row);
+                    return Ok(Some(json_response(
+                        &serde_json::json!({
+                            "error": "Ghi chú vừa được cập nhật ở phiên khác.",
+                            "code": "NOTE_CONFLICT",
+                            "serverNote": server_note,
+                        }),
+                        409,
+                    )?));
+                }
             } else {
                 db.prepare(
                     "UPDATE notes SET
@@ -653,23 +742,92 @@ pub async fn handle_notes_routes(
                 .await?;
             }
 
-            let updated = db
-                .prepare("SELECT * FROM notes WHERE id = ?")
-                .bind(&[d1_str(&note_id)])?
-                .first::<NoteRow>(None)
-                .await?
-                .map(map_note_row);
-
-            if guarded_update && updated.as_ref().and_then(|n| n.updated_at) != Some(now) {
-                return Ok(Some(json_response(
+            let diff = diff_collaborator_emails(
+                &existing.shared_with,
+                &next_shared_with,
+                Some(&user.email),
+            );
+            if !diff.added.is_empty() {
+                notify_users_by_emails(
+                    env,
+                    &db,
+                    &diff.added,
+                    &[],
+                    Some(&user.uid),
                     &serde_json::json!({
-                        "error": "Ghi chú vừa được cập nhật ở phiên khác.",
-                        "code": "NOTE_CONFLICT",
-                        "serverNote": updated,
+                        "type": "notes_changed",
+                        "reason": "shared",
+                        "noteId": &existing.id,
+                        "noteTitle": &next_title,
+                        "actorEmail": &user.email,
                     }),
-                    409,
-                )?));
+                )
+                .await;
             }
+            if !diff.removed.is_empty() {
+                notify_users_by_emails(
+                    env,
+                    &db,
+                    &diff.removed,
+                    &[],
+                    Some(&user.uid),
+                    &serde_json::json!({
+                        "type": "notes_changed",
+                        "reason": "unshared",
+                        "noteId": &existing.id,
+                        "noteTitle": &next_title,
+                        "actorEmail": &user.email,
+                    }),
+                )
+                .await;
+            }
+            if !diff.kept.is_empty() || existing.user_id != user.uid {
+                let reason = if !existing.is_deleted && next_is_deleted {
+                    "deleted"
+                } else {
+                    "updated"
+                };
+                notify_users_by_emails(
+                    env,
+                    &db,
+                    &diff.kept,
+                    std::slice::from_ref(&existing.user_id),
+                    Some(&user.uid),
+                    &serde_json::json!({
+                        "type": "notes_changed",
+                        "reason": reason,
+                        "noteId": &existing.id,
+                        "noteTitle": &next_title,
+                        "actorEmail": &user.email,
+                    }),
+                )
+                .await;
+            }
+
+            let updated = NoteDto {
+                id: existing.id,
+                user_id: existing.user_id,
+                title: next_title,
+                content: next_content,
+                folder_id: next_folder_id,
+                tags: next_tags,
+                is_pinned: next_pinned,
+                is_favorite: next_favorite,
+                note_type: next_type,
+                word_count: next_word_count,
+                color: next_color,
+                is_deleted: next_is_deleted,
+                is_shared: next_is_shared,
+                shared_with: next_shared_with,
+                shared_permissions: next_shared_permissions,
+                last_edited_by: Some(next_last_edited_by),
+                created_at: existing.created_at,
+                updated_at: Some(now),
+                deleted_at: next_deleted_at,
+                order: next_order,
+                history: next_history,
+                attachments: next_attachments,
+            };
 
             return Ok(Some(json_response(
                 &serde_json::json!({ "note": updated }),
@@ -773,7 +931,30 @@ pub async fn handle_notes_routes(
                 }
             }
 
+            let shared_with: Vec<String> =
+                safe_json_parse(row.shared_with_json.as_deref(), Vec::new());
+            let note_title = row.title.as_deref().unwrap_or("");
+
             db.batch(stmts).await?;
+
+            if !shared_with.is_empty() {
+                notify_users_by_emails(
+                    env,
+                    &db,
+                    &shared_with,
+                    &[],
+                    Some(&user.uid),
+                    &serde_json::json!({
+                        "type": "notes_changed",
+                        "reason": "deleted",
+                        "noteId": &note_id,
+                        "noteTitle": note_title,
+                        "actorEmail": &user.email,
+                    }),
+                )
+                .await;
+            }
+
             return Ok(Some(json_response(
                 &serde_json::json!({ "ok": true, "id": note_id }),
                 200,
@@ -782,4 +963,71 @@ pub async fn handle_notes_routes(
     }
 
     Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    fn sample_note(id: &str) -> NoteDto {
+        NoteDto {
+            id: id.to_string(),
+            user_id: "u-1".to_string(),
+            title: "Alpha".to_string(),
+            content: "<p>Long body content</p>".to_string(),
+            folder_id: Some("f-1".to_string()),
+            tags: vec![],
+            is_pinned: false,
+            is_favorite: false,
+            note_type: "note".to_string(),
+            word_count: 3,
+            color: None,
+            is_deleted: false,
+            is_shared: false,
+            shared_with: vec![],
+            shared_permissions: BTreeMap::new(),
+            last_edited_by: None,
+            created_at: Some(100),
+            updated_at: Some(200),
+            deleted_at: None,
+            order: Some(1.0),
+            history: vec![],
+            attachments: vec![],
+        }
+    }
+
+    #[test]
+    fn notes_etag_seed_changes_on_metadata_and_version_updates() {
+        let base = vec![sample_note("n-1")];
+        let seed_base = build_notes_etag_seed(&base);
+
+        let mut updated_ts = base.clone();
+        updated_ts[0].updated_at = Some(201);
+        assert_ne!(seed_base, build_notes_etag_seed(&updated_ts));
+
+        let mut pinned = base.clone();
+        pinned[0].is_pinned = true;
+        assert_ne!(seed_base, build_notes_etag_seed(&pinned));
+
+        let mut fav = base.clone();
+        fav[0].is_favorite = true;
+        assert_ne!(seed_base, build_notes_etag_seed(&fav));
+
+        let mut moved = base.clone();
+        moved[0].folder_id = Some("f-2".to_string());
+        assert_ne!(seed_base, build_notes_etag_seed(&moved));
+
+        let mut shared = base.clone();
+        shared[0].is_shared = true;
+        assert_ne!(seed_base, build_notes_etag_seed(&shared));
+
+        let mut reordered = base.clone();
+        reordered[0].order = Some(2.0);
+        assert_ne!(seed_base, build_notes_etag_seed(&reordered));
+
+        let mut renamed = base.clone();
+        renamed[0].title = "Alpha Beta".to_string();
+        assert_ne!(seed_base, build_notes_etag_seed(&renamed));
+    }
 }

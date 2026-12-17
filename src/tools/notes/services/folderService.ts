@@ -1,4 +1,4 @@
-import { apiRequest, getAuthToken } from '@/shared/lib/apiClient'
+import { apiRequest, getAuthToken, invalidateApiCachePrefix } from '@/shared/lib/apiClient'
 import {
   enqueueOp,
   getFreshSnapshot,
@@ -13,8 +13,8 @@ import { collectDescendantFolderIds } from '@/tools/storage/selectionUtils'
 import type { Folder } from '@/tools/notes/types/folder'
 import type { Note, SharePermission } from '@/tools/notes/types/note'
 
-const POLL_INTERVAL_MS = 600_000
-const VISIBILITY_COOLDOWN_MS = 120_000
+const POLL_INTERVAL_MS = 45_000
+const VISIBILITY_COOLDOWN_MS = 10_000
 let activeUserId: string | null = null
 
 function foldersCacheKey(userId: string): string {
@@ -38,7 +38,10 @@ export function subscribeToFolders(
     if (typeof navigator !== 'undefined' && !navigator.onLine) return
     if (!force && lastFetchedAt > 0 && Date.now() - lastFetchedAt < 5_000) return
     try {
-      const res = await apiRequest<{ folders: Folder[] }>('/api/folders')
+      const res = await apiRequest<{ folders: Folder[] }>(
+        '/api/folders',
+        force ? { cache: 'no-store' } : undefined,
+      )
       if (stopped) return
       lastFetchedAt = Date.now()
       const sorted = sortFoldersList(res.folders ?? [])
@@ -73,6 +76,10 @@ export function subscribeToFolders(
       void refresh(true)
     })
   })
+  const unsubRemote = onDataChanged('folders:remote', () => {
+    invalidateApiCachePrefix('/api/folders')
+    void refresh(true)
+  })
   const handleVisibility = () => {
     if (
       typeof document !== 'undefined' &&
@@ -94,6 +101,7 @@ export function subscribeToFolders(
   return () => {
     stopped = true
     unsubEvent()
+    unsubRemote()
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', handleVisibility)
     }

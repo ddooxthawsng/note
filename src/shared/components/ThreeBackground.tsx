@@ -45,7 +45,7 @@ export default function ThreeBackground() {
     const camera = new THREE.PerspectiveCamera(55, container.clientWidth / Math.max(1, container.clientHeight), 0.1, 100)
     camera.position.set(0, 0, 14)
 
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5))
     renderer.setSize(container.clientWidth, container.clientHeight)
     renderer.setClearColor(0x000000, 0)
     container.appendChild(renderer.domElement)
@@ -219,7 +219,7 @@ export default function ThreeBackground() {
     disposables.push(orbitalRingGeo, orbitalRingMat)
 
     // Layer 1: Background ambient dust particle field
-    const ambientCount = isMobile ? 65 : 130
+    const ambientCount = isMobile ? 45 : 90
     const ambientPositions = new Float32Array(ambientCount * 3)
     for (let i = 0; i < ambientCount; i += 1) {
       ambientPositions[i * 3] = (Math.random() - 0.5) * 30
@@ -238,8 +238,8 @@ export default function ThreeBackground() {
     scene.add(ambientParticles)
     disposables.push(ambientGeo, ambientMat)
 
-    // Layer 2: Dynamic glowing constellation nodes + connecting LineSegments (40 mobile / 70 desktop)
-    const nodeCount = isMobile ? 40 : 70
+    // Layer 2: Dynamic glowing constellation nodes + connecting LineSegments (28 mobile / 48 desktop)
+    const nodeCount = isMobile ? 28 : 48
     const nodeBounds = { x: 11.5, y: 7.2, zMin: -5.5, zMax: 2.5 }
     const nodePositions = new Float32Array(nodeCount * 3)
     const nodeVelocities = new Float32Array(nodeCount * 3)
@@ -346,6 +346,8 @@ export default function ThreeBackground() {
 
     let rafId = 0
     let disposed = false
+    const MIN_FRAME_MS = 30
+    let lastFrameTime = 0
     const clock = new THREE.Clock()
 
     const shouldPause = () =>
@@ -440,9 +442,16 @@ export default function ThreeBackground() {
     // Initialize static constellation connections once (also ensures reduced-motion users see the scene)
     updateConstellations(0, 0, 0)
 
-    function renderFrame() {
+    function renderFrame(now = performance.now()) {
       if (disposed) return
       rafId = 0
+      if (!reducedMotion && lastFrameTime > 0 && now - lastFrameTime < MIN_FRAME_MS) {
+        if (!shouldPause()) {
+          rafId = window.requestAnimationFrame(renderFrame)
+        }
+        return
+      }
+      lastFrameTime = now
       const dt = Math.min(clock.getDelta(), 0.05)
       const t = clock.elapsedTime
 
@@ -514,6 +523,7 @@ export default function ThreeBackground() {
           rafId = 0
         }
       } else if (!rafId) {
+        lastFrameTime = 0
         clock.getDelta()
         rafId = window.requestAnimationFrame(renderFrame)
       }

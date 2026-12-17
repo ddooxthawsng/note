@@ -1,27 +1,25 @@
 import {
   rustBuildInheritedFolderShareJson,
   rustComputeFolderInsertOrder,
-  rustExtractHtmlPreview,
-  rustFilterAndSortNoteIdsJson,
   rustNormalizeEmail,
   rustNormalizeSharePayloadJson,
-  rustResolveAccessRole,
-  rustSortFolderIdsJson,
 } from '@/shared/wasm/rustCore'
 import type { AccessRole, Note, SharePermission } from '@/tools/notes/types/note'
 import type { Folder } from '@/tools/notes/types/folder'
+import {
+  extractHtmlPreviewFast,
+  filterAndSortNotesFast,
+  resolveAccessRoleFast,
+  sortFoldersListFast,
+} from '@/tools/notes/utils/noteCoreFast'
 import {
   buildInheritedFolderShareJson,
   canDeleteRole as pureCanDeleteRole,
   canEditRole as pureCanEditRole,
   canManageShareRole as pureCanManageShareRole,
   computeFolderInsertOrder as pureComputeFolderInsertOrder,
-  extractHtmlPreview as pureExtractHtmlPreview,
-  filterAndSortNoteIdsJson,
   normalizeEmail as pureNormalizeEmail,
   normalizeSharePayloadJson,
-  resolveAccessRoleJson,
-  sortFolderIdsJson,
 } from '@/tools/notes/utils/noteCorePure'
 
 export interface NormalizedSharePayload {
@@ -41,17 +39,7 @@ export function resolveAccessRole(
   userId: string | null | undefined,
   userEmail: string | null | undefined,
 ): AccessRole {
-  if (userId && ownerId && userId === ownerId) return 'owner'
-  if (!sharedWith || sharedWith.length === 0) return 'none'
-  const swJson = JSON.stringify(sharedWith)
-  const spJson = JSON.stringify(sharedPermissions ?? {})
-  const uid = userId ?? ''
-  const email = userEmail ?? ''
-  const raw =
-    rustResolveAccessRole(ownerId, swJson, spJson, uid, email) ??
-    resolveAccessRoleJson(ownerId, swJson, spJson, uid, email)
-  if (raw === 'owner' || raw === 'edit' || raw === 'view') return raw
-  return 'none'
+  return resolveAccessRoleFast(ownerId, sharedWith, sharedPermissions, userId, userEmail)
 }
 
 export function canEditRole(role: AccessRole): boolean {
@@ -97,7 +85,7 @@ export function buildInheritedFolderShare(
 }
 
 export function extractHtmlPreview(html: string): string {
-  return rustExtractHtmlPreview(html) ?? pureExtractHtmlPreview(html)
+  return extractHtmlPreviewFast(html)
 }
 
 export function filterAndSortNotes(
@@ -106,42 +94,11 @@ export function filterAndSortNotes(
   sortBy: 'updatedAt' | 'createdAt' | 'title' | 'custom',
   nowMs: number = Date.now(),
 ): Note[] {
-  if (notes.length === 0) return []
-  const hasSearch = Boolean(search.trim())
-  const payload = JSON.stringify(
-    notes.map((n) => ({
-      id: n.id,
-      title: n.title,
-      content: hasSearch ? n.content : '',
-      tags: hasSearch ? n.tags : [],
-      isPinned: n.isPinned,
-      order: n.order ?? null,
-      updatedAt: n.updatedAt ?? null,
-      createdAt: n.createdAt ?? null,
-    })),
-  )
-  const idsJson =
-    rustFilterAndSortNoteIdsJson(payload, search, sortBy, nowMs) ??
-    filterAndSortNoteIdsJson(payload, search, sortBy, nowMs)
-  const ids = JSON.parse(idsJson) as string[]
-  const byId = new Map(notes.map((n) => [n.id, n]))
-  return ids.map((id) => byId.get(id)).filter((n): n is Note => Boolean(n))
+  return filterAndSortNotesFast(notes, search, sortBy, nowMs)
 }
 
 export function sortFoldersList(folders: Folder[]): Folder[] {
-  if (folders.length === 0) return []
-  const payload = JSON.stringify(
-    folders.map((f) => ({
-      id: f.id,
-      name: f.name,
-      order: f.order ?? null,
-      createdAt: f.createdAt ?? null,
-    })),
-  )
-  const idsJson = rustSortFolderIdsJson(payload) ?? sortFolderIdsJson(payload)
-  const ids = JSON.parse(idsJson) as string[]
-  const byId = new Map(folders.map((f) => [f.id, f]))
-  return ids.map((id) => byId.get(id)).filter((f): f is Folder => Boolean(f))
+  return sortFoldersListFast(folders)
 }
 
 export function computeFolderInsertOrder(

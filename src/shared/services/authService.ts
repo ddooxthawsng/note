@@ -139,7 +139,10 @@ export async function saveSharedGeminiConfig(geminiApiKey: string, updatedBy?: s
   notifyDataChanged('config:gemini')
 }
 
-export function subscribeToSharedGeminiConfig(cb?: (apiKey: string) => void): () => void {
+export function subscribeToSharedGeminiConfig(
+  cb?: (apiKey: string) => void,
+  options?: { skipInitial?: boolean },
+): () => void {
   let stopped = false
 
   const load = async () => {
@@ -157,7 +160,9 @@ export function subscribeToSharedGeminiConfig(cb?: (apiKey: string) => void): ()
     }
   }
 
-  void load()
+  if (!options?.skipInitial) {
+    void load()
+  }
   const unsubEvent = onDataChanged('config:gemini', () => void load())
   const timer = setInterval(() => {
     if (typeof document === 'undefined' || document.visibilityState === 'visible') {

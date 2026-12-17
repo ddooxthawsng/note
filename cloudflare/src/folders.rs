@@ -1,3 +1,5 @@
+use std::collections::{BTreeSet, HashSet};
+
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use worker::{D1PreparedStatement, Env, Method, Request, Response};
@@ -5,20 +7,56 @@ use worker::{D1PreparedStatement, Env, Method, Request, Response};
 use crate::auth::authenticate;
 use crate::domain::{
     generate_id, map_folder_row, normalize_email, normalize_share_payload,
-    require_feature_permission, resolve_access_role, AccessRole, FeaturePermission, FolderDto,
-    FolderRow,
+    require_feature_permission, resolve_access_role, safe_json_parse, AccessRole,
+    FeaturePermission, FolderDto, FolderRow,
 };
 use crate::error::AppError;
+use crate::events::{diff_collaborator_emails, notify_users_by_emails};
 use crate::http::{
-    d1_i64, d1_opt_f64, d1_opt_str, d1_str, decode_uri_component, json_response, now_ms,
-    read_json_body,
+    d1_i64, d1_opt_f64, d1_opt_str, d1_str, decode_uri_component, etag_json_response,
+    json_response, now_ms, read_json_body,
 };
+
+pub fn build_folders_etag_seed(folders: &[FolderDto]) -> String {
+    let mut out = String::with_capacity(folders.len() * 64);
+    for f in folders {
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        use std::fmt::Write;
+        let _ = write!(
+            out,
+            "{}|{}|{}|{}|{}|",
+            f.id,
+            f.owner_email.as_deref().unwrap_or(""),
+            f.name,
+            f.parent_id.as_deref().unwrap_or(""),
+            f.order.map(|o| o.to_string()).unwrap_or_default(),
+        );
+        for (i, email) in f.shared_with.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            out.push_str(email);
+        }
+        out.push('|');
+        for (i, (k, v)) in f.shared_permissions.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            let _ = write!(out, "{k}={v}");
+        }
+    }
+    out
+}
 
 #[derive(Deserialize)]
 struct FolderParentRow {
     id: String,
     #[serde(default)]
     parent_id: Option<String>,
+    #[serde(default)]
+    shared_with_json: Option<String>,
 }
 
 pub const FOLDERS_ACCESSIBLE_SQL: &str = "SELECT * FROM (
@@ -60,8 +98,11 @@ pub async fn handle_folders_routes(
             })
             .collect();
 
-        return Ok(Some(json_response(
+        let seed = build_folders_etag_seed(&folders);
+        return Ok(Some(etag_json_response(
+            req,
             &serde_json::json!({ "folders": folders }),
+            &seed,
             200,
         )?));
     }
@@ -130,12 +171,36 @@ pub async fn handle_folders_routes(
         .run()
         .await?;
 
-        let created = db
-            .prepare("SELECT * FROM folders WHERE id = ?")
-            .bind(&[d1_str(&id)])?
-            .first::<FolderRow>(None)
-            .await?
-            .map(map_folder_row);
+        if !shared_with.is_empty() {
+            notify_users_by_emails(
+                env,
+                &db,
+                &shared_with,
+                &[],
+                Some(&user.uid),
+                &serde_json::json!({
+                    "type": "folders_changed",
+                    "reason": "shared",
+                    "folderId": &id,
+                    "folderName": name,
+                    "actorEmail": &user.email,
+                    "includesNotes": true,
+                }),
+            )
+            .await;
+        }
+
+        let created = FolderDto {
+            id,
+            user_id: user.uid,
+            owner_email: Some(owner_email),
+            name: name.to_string(),
+            parent_id,
+            order: Some(order),
+            shared_with,
+            shared_permissions,
+            created_at: Some(now),
+        };
         return Ok(Some(json_response(
             &serde_json::json!({ "folder": created }),
             201,
@@ -312,12 +377,78 @@ pub async fn handle_folders_routes(
             }
 
             db.batch(stmts).await?;
-            let updated = db
-                .prepare("SELECT * FROM folders WHERE id = ?")
-                .bind(&[d1_str(&folder_id)])?
-                .first::<FolderRow>(None)
-                .await?
-                .map(map_folder_row);
+
+            let diff = diff_collaborator_emails(
+                &existing.shared_with,
+                &next_shared_with,
+                Some(&user.email),
+            );
+            if !diff.added.is_empty() {
+                notify_users_by_emails(
+                    env,
+                    &db,
+                    &diff.added,
+                    &[],
+                    Some(&user.uid),
+                    &serde_json::json!({
+                        "type": "folders_changed",
+                        "reason": "shared",
+                        "folderId": &existing.id,
+                        "folderName": &next_name,
+                        "actorEmail": &user.email,
+                        "includesNotes": share_updated,
+                    }),
+                )
+                .await;
+            }
+            if !diff.removed.is_empty() {
+                notify_users_by_emails(
+                    env,
+                    &db,
+                    &diff.removed,
+                    &[],
+                    Some(&user.uid),
+                    &serde_json::json!({
+                        "type": "folders_changed",
+                        "reason": "unshared",
+                        "folderId": &existing.id,
+                        "folderName": &next_name,
+                        "actorEmail": &user.email,
+                        "includesNotes": share_updated,
+                    }),
+                )
+                .await;
+            }
+            if !diff.kept.is_empty() || existing.user_id != user.uid {
+                notify_users_by_emails(
+                    env,
+                    &db,
+                    &diff.kept,
+                    std::slice::from_ref(&existing.user_id),
+                    Some(&user.uid),
+                    &serde_json::json!({
+                        "type": "folders_changed",
+                        "reason": "updated",
+                        "folderId": &existing.id,
+                        "folderName": &next_name,
+                        "actorEmail": &user.email,
+                        "includesNotes": share_updated,
+                    }),
+                )
+                .await;
+            }
+
+            let updated = FolderDto {
+                id: existing.id,
+                user_id: existing.user_id,
+                owner_email: next_owner_email,
+                name: next_name,
+                parent_id: next_parent_id,
+                order: next_order,
+                shared_with: next_shared_with,
+                shared_permissions: next_shared_permissions,
+                created_at: existing.created_at,
+            };
             return Ok(Some(json_response(
                 &serde_json::json!({ "folder": updated }),
                 200,
@@ -340,19 +471,41 @@ pub async fn handle_folders_routes(
             }
 
             let all_rows = db
-                .prepare("SELECT id, parent_id FROM folders WHERE user_id = ?")
+                .prepare("SELECT id, parent_id, shared_with_json FROM folders WHERE user_id = ?")
                 .bind(&[d1_str(&user.uid)])?
                 .all()
                 .await?
                 .results::<FolderParentRow>()?;
             let pairs: Vec<(String, Option<String>)> = all_rows
-                .into_iter()
-                .map(|r| (r.id, r.parent_id))
+                .iter()
+                .map(|r| (r.id.clone(), r.parent_id.clone()))
                 .collect();
             let target_folder_ids = crate::domain::collect_descendant_folder_ids(
                 std::slice::from_ref(&folder_id),
                 &pairs,
             );
+            let target_set: HashSet<&str> =
+                target_folder_ids.iter().map(|s| s.as_str()).collect();
+            let mut affected_emails: BTreeSet<String> =
+                safe_json_parse::<Vec<String>>(row.shared_with_json.as_deref(), Vec::new())
+                    .into_iter()
+                    .map(|e| normalize_email(Some(&e)))
+                    .filter(|e| !e.is_empty())
+                    .collect();
+            for folder_row in &all_rows {
+                if target_set.contains(folder_row.id.as_str()) {
+                    for email in safe_json_parse::<Vec<String>>(
+                        folder_row.shared_with_json.as_deref(),
+                        Vec::new(),
+                    ) {
+                        let norm = normalize_email(Some(&email));
+                        if !norm.is_empty() {
+                            affected_emails.insert(norm);
+                        }
+                    }
+                }
+            }
+            let affected_emails: Vec<String> = affected_emails.into_iter().collect();
 
             let now = now_ms();
             for chunk in target_folder_ids.chunks(80) {
@@ -395,6 +548,27 @@ pub async fn handle_folders_routes(
                 .await?;
             }
 
+            let folder_name = row.name.as_deref().unwrap_or("");
+
+            if !affected_emails.is_empty() {
+                notify_users_by_emails(
+                    env,
+                    &db,
+                    &affected_emails,
+                    &[],
+                    Some(&user.uid),
+                    &serde_json::json!({
+                        "type": "folders_changed",
+                        "reason": "deleted",
+                        "folderId": &folder_id,
+                        "folderName": folder_name,
+                        "actorEmail": &user.email,
+                        "includesNotes": true,
+                    }),
+                )
+                .await;
+            }
+
             return Ok(Some(json_response(
                 &serde_json::json!({
                     "ok": true,
@@ -407,4 +581,64 @@ pub async fn handle_folders_routes(
     }
 
     Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn folders_etag_seed_changes_on_metadata_updates() {
+        let base = vec![FolderDto {
+            id: "f-1".to_string(),
+            user_id: "u-1".to_string(),
+            owner_email: Some("a@example.com".to_string()),
+            name: "Work".to_string(),
+            parent_id: None,
+            order: Some(1.0),
+            shared_with: vec![],
+            shared_permissions: BTreeMap::new(),
+            created_at: Some(100),
+        }];
+        let seed_base = build_folders_etag_seed(&base);
+
+        let mut renamed = base.clone();
+        renamed[0].name = "Personal".to_string();
+        assert_ne!(seed_base, build_folders_etag_seed(&renamed));
+
+        let mut nested = base.clone();
+        nested[0].parent_id = Some("f-0".to_string());
+        assert_ne!(seed_base, build_folders_etag_seed(&nested));
+
+        let mut reordered = base.clone();
+        reordered[0].order = Some(2.0);
+        assert_ne!(seed_base, build_folders_etag_seed(&reordered));
+
+        let mut shared = base.clone();
+        shared[0].shared_with = vec!["b@example.com".to_string()];
+        shared[0]
+            .shared_permissions
+            .insert("b@example.com".to_string(), "view".to_string());
+        let seed_shared_view = build_folders_etag_seed(&shared);
+        assert_ne!(seed_base, seed_shared_view);
+
+        let mut shared_edit = shared.clone();
+        shared_edit[0]
+            .shared_permissions
+            .insert("b@example.com".to_string(), "edit".to_string());
+        assert_ne!(seed_shared_view, build_folders_etag_seed(&shared_edit));
+
+        let mut swapped_email = shared.clone();
+        swapped_email[0].shared_with = vec!["c@example.com".to_string()];
+        swapped_email[0].shared_permissions.clear();
+        swapped_email[0]
+            .shared_permissions
+            .insert("c@example.com".to_string(), "view".to_string());
+        assert_ne!(seed_shared_view, build_folders_etag_seed(&swapped_email));
+
+        let mut owner_changed = base.clone();
+        owner_changed[0].owner_email = Some("z@example.com".to_string());
+        assert_ne!(seed_base, build_folders_etag_seed(&owner_changed));
+    }
 }

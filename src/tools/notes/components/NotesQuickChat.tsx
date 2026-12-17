@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import {
   Check,
+  Clock,
   Cloud,
   Copy,
   Download,
@@ -12,6 +13,7 @@ import {
   Loader2,
   MessageSquareText,
   Paperclip,
+  Plus,
   Send,
   UploadCloud,
   X,
@@ -19,14 +21,18 @@ import {
 import CustomSelect from '@/shared/components/CustomSelect'
 import { useAuth } from '@/shared/hooks/useAuth'
 import { onDataChanged } from '@/shared/lib/localCache'
+import { onChatRemoteEvent } from '@/shared/lib/realtimeEvents'
 import { cn } from '@/shared/utils/cn'
+import { resolveRoomDisplayName } from '@/tools/chat/chatHelpers'
 import {
   connectRoomWebSocket,
+  createRoom,
   listMessages,
   listRooms,
   sendMessage,
   type WsConnectionStatus,
 } from '@/tools/chat/chatService'
+import NewChatModal from '@/tools/chat/NewChatModal'
 import {
   downloadChatAttachment,
   fetchAttachmentBlob,
@@ -42,6 +48,7 @@ import type {
   ChatAttachment,
   ChatMessage,
   ChatRoom,
+  ChatRoomType,
   UploadProgressItem,
 } from '@/tools/chat/types'
 import { createNote } from '@/tools/notes/services/noteService'
@@ -214,17 +221,19 @@ function QuickChatAttachmentCard({
 
 export default function NotesQuickChat() {
   const { user } = useAuth()
+  const uid = user?.uid ?? null
   const canUploadFiles = user?.role === 'admin' || Boolean(user?.canUpload)
   const [quota, setQuota] = useState<StorageQuota | null>(null)
   const navigate = useNavigate()
 
   const [isOpen, setIsOpen] = useState(false)
+  const [newChatOpen, setNewChatOpen] = useState(false)
   const [rooms, setRooms] = useState<ChatRoom[]>([])
   const [roomsLoading, setRoomsLoading] = useState(false)
   const [activeRoomId, setActiveRoomId] = useState('')
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [messagesLoading, setMessagesLoading] = useState(false)
-  const [wsStatus, setWsStatus] = useState<WsConnectionStatus>('connecting')
+  const [wsStatus, setWsStatus] = useState<WsConnectionStatus>('closed')
   const [unreadCount, setUnreadCount] = useState(0)
 
   const [draftText, setDraftText] = useState('')
@@ -237,21 +246,20 @@ export default function NotesQuickChat() {
 
   const isOpenRef = useRef(isOpen)
   isOpenRef.current = isOpen
+  const activeRoomIdRef = useRef(activeRoomId)
+  activeRoomIdRef.current = activeRoomId
+  const roomsRef = useRef(rooms)
+  roomsRef.current = rooms
   const seenMessageIdsRef = useRef<Set<string>>(new Set())
+  const hasLoadedRoomsRef = useRef(false)
+  const hasLoadedQuotaRef = useRef(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const messageEndRef = useRef<HTMLDivElement>(null)
   const dragDepthRef = useRef(0)
 
-  const getRoomDisplayName = useCallback(
-    (room: ChatRoom): string => {
-      if (room.type === 'quick_drop') return 'Quick Drop'
-      if (room.type === 'dm' && !room.name) {
-        const peer = room.members.find((m) => m.uid !== user?.uid)
-        return peer?.displayName || peer?.email || 'Direct Message'
-      }
-      return room.name || 'Chat Room'
-    },
-    [user?.uid],
+  const activeRoom = useMemo(
+    () => rooms.find((r) => r.id === activeRoomId) ?? null,
+    [rooms, activeRoomId],
   )
 
   const roomOptions = useMemo(() => {
@@ -261,48 +269,98 @@ export default function NotesQuickChat() {
       .sort((a, b) => b.updatedAt - a.updatedAt)
     return [...quick, ...others].map((room) => ({
       value: room.id,
-      label: getRoomDisplayName(room),
+      label: resolveRoomDisplayName(room, user?.uid, { shortQuickDrop: true }),
     }))
-  }, [rooms, getRoomDisplayName])
+  }, [rooms, user?.uid])
 
-  // Load chat rooms on auth
+  const refreshRooms = useCallback(async (silent = false) => {
+    if (!silent) setRoomsLoading(true)
+    try {
+      const list = await listRooms()
+      hasLoadedRoomsRef.current = true
+      setRooms(list)
+      setActiveRoomId((prev) => {
+        if (prev && list.some((r) => r.id === prev)) return prev
+        const quick = list.find((r) => r.type === 'quick_drop')
+        return quick?.id ?? list[0]?.id ?? ''
+      })
+    } catch {
+      hasLoadedRoomsRef.current = false
+      // Silently ignore background fetch failures when chat API is unavailable
+    } finally {
+      if (!silent) setRoomsLoading(false)
+    }
+  }, [])
+
+  // Reset state on auth change; defer actual rooms fetch until popover opens
   useEffect(() => {
-    if (!user) {
+    hasLoadedRoomsRef.current = false
+    hasLoadedQuotaRef.current = false
+    if (!uid) {
       setRooms([])
       setActiveRoomId('')
       setMessages([])
       setUnreadCount(0)
+      setQuota(null)
+      setWsStatus('closed')
+    }
+  }, [uid])
+
+  // Load chat rooms lazily only when the QuickChat popover is opened
+  useEffect(() => {
+    if (!uid || !isOpen) return
+    if (hasLoadedRoomsRef.current) return
+    hasLoadedRoomsRef.current = true
+    void refreshRooms(false)
+  }, [uid, isOpen, refreshRooms])
+
+  // Keep lightweight remote chat listener active even when closed so unread badge stays live
+  useEffect(() => {
+    if (!uid) return
+    return onChatRemoteEvent((event) => {
+      const roomId = event.roomId
+      if (!isOpenRef.current) {
+        if (!roomId || event.reason === 'room_created' || !roomsRef.current.some((r) => r.id === roomId)) {
+          hasLoadedRoomsRef.current = false
+        }
+        if (event.reason === 'message') {
+          setUnreadCount((count) => count + 1)
+        }
+        return
+      }
+
+      const exists = Boolean(roomId && roomsRef.current.some((r) => r.id === roomId))
+      if (!roomId || event.reason === 'room_created' || !exists) {
+        void refreshRooms(true)
+      } else if (event.reason === 'message' && roomId !== activeRoomIdRef.current) {
+        const now = Date.now()
+        setRooms((prev) =>
+          prev.map((r) =>
+            r.id === roomId
+              ? {
+                  ...r,
+                  updatedAt: now,
+                  lastMessage: {
+                    text: event.preview || r.lastMessage?.text || 'Tin nhắn mới',
+                    senderName: event.senderName,
+                    createdAt: now,
+                  },
+                }
+              : r,
+          ),
+        )
+      }
+    })
+  }, [uid, refreshRooms])
+
+  // Load messages & connect room WebSocket ONLY while popover is open
+  useEffect(() => {
+    if (!uid || !activeRoomId) {
+      setMessages([])
+      setWsStatus('closed')
       return
     }
-
-    let cancelled = false
-    setRoomsLoading(true)
-    void listRooms()
-      .then((list) => {
-        if (cancelled) return
-        setRooms(list)
-        setActiveRoomId((prev) => {
-          if (prev && list.some((r) => r.id === prev)) return prev
-          const quick = list.find((r) => r.type === 'quick_drop')
-          return quick?.id ?? list[0]?.id ?? ''
-        })
-      })
-      .catch(() => {
-        // Silently ignore background fetch failures when chat API is unavailable
-      })
-      .finally(() => {
-        if (!cancelled) setRoomsLoading(false)
-      })
-
-    return () => {
-      cancelled = true
-    }
-  }, [user])
-
-  // Load initial messages & maintain live WS connection for active room
-  useEffect(() => {
-    if (!user || !activeRoomId) {
-      setMessages([])
+    if (!isOpen) {
       setWsStatus('closed')
       return
     }
@@ -339,7 +397,6 @@ export default function NotesQuickChat() {
       },
       onMessage: (incoming) => {
         if (cancelled) return
-        const isNew = !seenMessageIdsRef.current.has(incoming.id)
         seenMessageIdsRef.current.add(incoming.id)
 
         setMessages((prev) => {
@@ -347,9 +404,7 @@ export default function NotesQuickChat() {
           return [...prev, incoming]
         })
 
-        if (isNew && !isOpenRef.current) {
-          setUnreadCount((count) => count + 1)
-        } else if (isOpenRef.current) {
+        if (isOpenRef.current) {
           window.setTimeout(() => {
             messageEndRef.current?.scrollIntoView({ behavior: 'smooth' })
           }, 40)
@@ -361,7 +416,7 @@ export default function NotesQuickChat() {
       cancelled = true
       socket.close()
     }
-  }, [user, activeRoomId])
+  }, [uid, isOpen, activeRoomId])
 
   // Reset unread counter and scroll to bottom when opening popover
   useEffect(() => {
@@ -372,8 +427,9 @@ export default function NotesQuickChat() {
     }, 40)
   }, [isOpen])
 
+  // Defer storage quota fetch until popover is opened
   useEffect(() => {
-    if (!user) return
+    if (!uid || !isOpen) return
     let active = true
     void getCachedStorageQuota().then((cached) => {
       if (active && cached) setQuota(cached)
@@ -381,17 +437,25 @@ export default function NotesQuickChat() {
     const refreshQuota = () => {
       void fetchStorageQuota()
         .then((q) => {
-          if (active) setQuota(q)
+          if (active) {
+            hasLoadedQuotaRef.current = true
+            setQuota(q)
+          }
         })
-        .catch(() => undefined)
+        .catch(() => {
+          hasLoadedQuotaRef.current = false
+        })
     }
-    refreshQuota()
+    if (!hasLoadedQuotaRef.current) {
+      hasLoadedQuotaRef.current = true
+      refreshQuota()
+    }
     const unsub = onDataChanged('storage', refreshQuota)
     return () => {
       active = false
       unsub()
     }
-  }, [user])
+  }, [uid, isOpen])
 
   const stageFiles = useCallback(
     (files: FileList | File[]) => {
@@ -550,6 +614,17 @@ export default function NotesQuickChat() {
     if (dragDepthRef.current === 0) setDraggingOver(false)
   }
 
+  async function handleCreateQuickChatRoom(input: {
+    type: ChatRoomType
+    name?: string
+    memberUids: string[]
+  }) {
+    const room = await createRoom(input)
+    setRooms((prev) => [room, ...prev.filter((r) => r.id !== room.id)])
+    setActiveRoomId(room.id)
+    toast.success(`Đã mở ${resolveRoomDisplayName(room, user?.uid, { shortQuickDrop: true })}`)
+  }
+
   function handleDrop(e: DragEvent<HTMLDivElement>) {
     e.preventDefault()
     dragDepthRef.current = 0
@@ -566,7 +641,8 @@ export default function NotesQuickChat() {
   if (!user) return null
 
   return (
-    <div className="fixed bottom-20 right-4 md:bottom-6 md:right-6 z-40">
+    <>
+      <div className="fixed bottom-20 right-4 md:bottom-6 md:right-6 z-40">
       {/* Floating Trigger Button */}
       {!isOpen && (
         <button
@@ -581,7 +657,13 @@ export default function NotesQuickChat() {
 
           {/* Live WS connection indicator dot */}
           <span
-            title={wsStatus === 'connected' ? 'Đã kết nối realtime' : 'Đang kết nối...'}
+            title={
+              wsStatus === 'connected'
+                ? 'Đã kết nối realtime'
+                : wsStatus === 'closed'
+                  ? 'Mở chat để kết nối realtime'
+                  : 'Đang kết nối...'
+            }
             className={cn(
               'absolute bottom-0.5 right-0.5 z-20 h-3 w-3 rounded-full border-2 border-canvas dark:border-dark',
               wsStatus === 'connected'
@@ -658,7 +740,16 @@ export default function NotesQuickChat() {
             </div>
 
             <div className="flex shrink-0 items-center gap-1">
-              {quota && (
+              {activeRoom?.type === 'dm' && (
+                <span
+                  title="Tin nhắn 1-1 tự động lưu trữ trong 7 ngày"
+                  className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-200"
+                >
+                  <Clock size={10} />
+                  <span>Lưu {activeRoom.retentionDays ?? 7} ngày</span>
+                </span>
+              )}
+              {quota && activeRoom?.type !== 'dm' && (
                 <span
                   title={`Đã dùng ${formatChatBytes(quota.usedBytes)} / ${formatChatBytes(quota.limitBytes)}`}
                   className="hidden sm:inline-flex items-center gap-1 rounded-full border border-hairline bg-canvas px-2 py-0.5 text-[10px] font-medium text-ink-muted dark:border-gray-700 dark:bg-dark-elevated"
@@ -667,6 +758,15 @@ export default function NotesQuickChat() {
                   <span>Còn {formatChatBytes(quota.remainingBytes)}</span>
                 </span>
               )}
+              <button
+                type="button"
+                onClick={() => setNewChatOpen(true)}
+                title={user.role === 'admin' ? 'Tạo cuộc trò chuyện mới' : 'Nhắn tin 1-1 mới'}
+                aria-label="Tạo cuộc trò chuyện mới"
+                className="rounded-lg p-1.5 text-ink-muted transition hover:bg-canvas-card hover:text-primary dark:hover:bg-dark"
+              >
+                <Plus size={16} />
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -914,6 +1014,15 @@ export default function NotesQuickChat() {
           </div>
         </div>
       )}
-    </div>
+      </div>
+
+      <NewChatModal
+        open={newChatOpen}
+        currentUid={user.uid}
+        allowGroup={user.role === 'admin'}
+        onClose={() => setNewChatOpen(false)}
+        onCreate={handleCreateQuickChatRoom}
+      />
+    </>
   )
 }

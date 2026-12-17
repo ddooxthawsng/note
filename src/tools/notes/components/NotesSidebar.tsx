@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { NavLink } from 'react-router-dom'
 import { ArrowDownUp, ChevronDown, ChevronRight, FileText, Folder, ListTodo, PanelLeftClose, PanelLeftOpen, Plus, Share2, Star, Trash2, Users, X } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -22,6 +22,8 @@ const links = [
   { to: '/tools/notes/tasks', label: 'Tasks', icon: ListTodo, end: false },
   { to: '/tools/notes/trash', label: 'Trash', icon: Trash2, end: false },
 ]
+
+const EMPTY_FOLDERS: FolderType[] = []
 
 export default function NotesSidebar({
   collapsed,
@@ -177,15 +179,39 @@ export default function NotesSidebar({
     }
   }
 
-  function getFolderNoteCount(folderId: string) {
-    return notes.filter((n) => n.folderId === folderId && !n.isDeleted).length
-  }
+  const folderNoteCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (let i = 0; i < notes.length; i += 1) {
+      const note = notes[i]
+      if (!note.isDeleted && note.folderId) {
+        counts.set(note.folderId, (counts.get(note.folderId) ?? 0) + 1)
+      }
+    }
+    return counts
+  }, [notes])
 
-  const existingFolderIds = new Set(folders.map((folder) => folder.id))
-  const rootFolders = folders.filter((folder) => !folder.parentId || !existingFolderIds.has(folder.parentId))
+  const { rootFolders, childrenByParent } = useMemo(() => {
+    const existingIds = new Set<string>()
+    for (let i = 0; i < folders.length; i += 1) {
+      existingIds.add(folders[i].id)
+    }
+    const roots: FolderType[] = []
+    const byParent = new Map<string, FolderType[]>()
+    for (let i = 0; i < folders.length; i += 1) {
+      const folder = folders[i]
+      if (!folder.parentId || !existingIds.has(folder.parentId)) {
+        roots.push(folder)
+      } else {
+        const list = byParent.get(folder.parentId)
+        if (list) list.push(folder)
+        else byParent.set(folder.parentId, [folder])
+      }
+    }
+    return { rootFolders: roots, childrenByParent: byParent }
+  }, [folders])
 
   function renderFolder(folder: (typeof folders)[number], depth = 0): React.ReactNode {
-    const children = folders.filter((item) => item.parentId === folder.id)
+    const children = childrenByParent.get(folder.id) ?? EMPTY_FOLDERS
     const collapsed = collapsedFolderIds.has(folder.id)
     const role = resolveAccessRole(folder.userId, folder.sharedWith, folder.sharedPermissions, user?.uid, user?.email)
     const isFolderOwner = role === 'owner'
@@ -272,7 +298,7 @@ export default function NotesSidebar({
             )}
           </NavLink>
           <span className="rounded-full bg-canvas-soft px-1.5 py-0.5 text-xs font-medium text-ink-muted dark:bg-dark-elevated">
-            {getFolderNoteCount(folder.id)}
+            {folderNoteCounts.get(folder.id) ?? 0}
           </span>
           <button
             type="button"

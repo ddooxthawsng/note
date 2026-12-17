@@ -3,7 +3,7 @@ import NoteCard, { type NoteViewMode } from './NoteCard'
 import { ChevronDown, FileText, Pin } from 'lucide-react'
 import { saveNotesOrder } from '@/tools/notes/services/noteService'
 import toast from 'react-hot-toast'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useParams } from 'react-router-dom'
 import { useNoteStore } from '@/tools/notes/store/noteStore'
 import { useAuth } from '@/shared/hooks/useAuth'
@@ -48,8 +48,16 @@ export default function NotesList({
     setVisibleCount(BATCH_SIZE)
   }, [folderId, search, isFavorites, isTrash])
 
-  const pinnedNotes = notes.filter((n) => n.isPinned)
-  const otherNotes = notes.filter((n) => !n.isPinned)
+  const { pinnedNotes, otherNotes } = useMemo(() => {
+    const pinned: Note[] = []
+    const others: Note[] = []
+    for (let i = 0; i < notes.length; i += 1) {
+      const note = notes[i]
+      if (note.isPinned) pinned.push(note)
+      else others.push(note)
+    }
+    return { pinnedNotes: pinned, otherNotes: others }
+  }, [notes])
   const allOrderedCount = pinnedNotes.length + otherNotes.length
   const renderedCount = Math.min(visibleCount, allOrderedCount)
   const visiblePinnedNotes = pinnedNotes.slice(0, renderedCount)

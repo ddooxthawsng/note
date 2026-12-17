@@ -59,16 +59,24 @@ function idbReq<T>(request: IDBRequest<T>): Promise<T> {
 }
 
 export async function getSnapshot<T>(key: string): Promise<T | null> {
+  getBroadcastChannel()
+  if (memorySnapshots.has(key)) {
+    return memorySnapshots.get(key)!.data as T
+  }
   const db = await openCacheDb()
   if (!db) {
-    return (memorySnapshots.get(key)?.data as T | undefined) ?? null
+    return null
   }
   try {
     const tx = db.transaction(SNAPSHOTS_STORE, 'readonly')
     const rec = (await idbReq(tx.objectStore(SNAPSHOTS_STORE).get(key))) as SnapshotRecord | undefined
-    return rec ? (rec.data as T) : null
+    if (rec) {
+      memorySnapshots.set(key, rec)
+      return rec.data as T
+    }
+    return null
   } catch {
-    return (memorySnapshots.get(key)?.data as T | undefined) ?? null
+    return null
   }
 }
 
@@ -76,25 +84,29 @@ export async function setSnapshot<T>(key: string, data: T): Promise<void> {
   const rec: SnapshotRecord = { key, data, updatedAt: Date.now() }
   memorySnapshots.set(key, rec)
   const db = await openCacheDb()
-  if (!db) return
-  try {
-    const tx = db.transaction(SNAPSHOTS_STORE, 'readwrite')
-    await idbReq(tx.objectStore(SNAPSHOTS_STORE).put(rec))
-  } catch {
-    // Ignore IDB write failures; memory cache still holds latest
+  if (db) {
+    try {
+      const tx = db.transaction(SNAPSHOTS_STORE, 'readwrite')
+      await idbReq(tx.objectStore(SNAPSHOTS_STORE).put(rec))
+    } catch {
+      // Ignore IDB write failures; memory cache still holds latest
+    }
   }
+  broadcastSnapshotInvalidate(key)
 }
 
 export async function deleteSnapshot(key: string): Promise<void> {
   memorySnapshots.delete(key)
   const db = await openCacheDb()
-  if (!db) return
-  try {
-    const tx = db.transaction(SNAPSHOTS_STORE, 'readwrite')
-    await idbReq(tx.objectStore(SNAPSHOTS_STORE).delete(key))
-  } catch {
-    // Ignore
+  if (db) {
+    try {
+      const tx = db.transaction(SNAPSHOTS_STORE, 'readwrite')
+      await idbReq(tx.objectStore(SNAPSHOTS_STORE).delete(key))
+    } catch {
+      // Ignore
+    }
   }
+  broadcastSnapshotInvalidate(key)
 }
 
 type PendingListener = (count: number) => void
@@ -289,13 +301,33 @@ function getBroadcastChannel(): BroadcastChannel | null {
   try {
     broadcast = new BroadcastChannel('tool-note-sync')
     broadcast.onmessage = (event) => {
-      const channel = typeof event.data === 'string' ? event.data : null
-      if (channel) dispatchLocalChannel(channel)
+      const payload = event.data
+      if (
+        payload &&
+        typeof payload === 'object' &&
+        (payload as { type?: unknown }).type === 'snapshot-invalidate' &&
+        typeof (payload as { key?: unknown }).key === 'string'
+      ) {
+        memorySnapshots.delete((payload as { key: string }).key)
+        return
+      }
+      if (typeof payload === 'string') {
+        memorySnapshots.clear()
+        dispatchLocalChannel(payload)
+      }
     }
   } catch {
     broadcast = null
   }
   return broadcast
+}
+
+function broadcastSnapshotInvalidate(key: string): void {
+  try {
+    getBroadcastChannel()?.postMessage({ type: 'snapshot-invalidate', key })
+  } catch {
+    // Ignore
+  }
 }
 
 function dispatchLocalChannel(channel: string): void {
@@ -334,6 +366,7 @@ export function onDataChanged(channel: string, cb: () => void): () => void {
 }
 
 export async function getFreshSnapshot<T>(key: string, maxAgeMs: number): Promise<T | null> {
+  getBroadcastChannel()
   const mem = memorySnapshots.get(key)
   if (mem && Date.now() - mem.updatedAt <= maxAgeMs) {
     return mem.data as T

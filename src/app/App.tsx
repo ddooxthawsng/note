@@ -1,6 +1,6 @@
-import { useEffect } from 'react'
+import { Suspense, lazy, useEffect } from 'react'
 import { Routes, Route, Navigate, Link, useParams } from 'react-router-dom'
-import { ArrowLeft, ShieldAlert } from 'lucide-react'
+import { ArrowLeft, Loader2, ShieldAlert } from 'lucide-react'
 import { useAuthInit, useAuth } from '@/shared/hooks/useAuth'
 import { useNetworkStore } from '@/shared/store/networkStore'
 import {
@@ -11,10 +11,6 @@ import {
 import ProtectedRoute from '@/shared/components/ProtectedRoute'
 import AppLayout from '@/app/layout/AppLayout'
 import ToolsDashboardPage from '@/app/pages/ToolsDashboardPage'
-import CloudflareMonitorPage from '@/app/pages/CloudflareMonitorPage'
-import SettingsPage from '@/app/pages/SettingsPage'
-import UserManagementPage from '@/app/pages/UserManagementPage'
-import DownloadAppPage from '@/app/pages/DownloadAppPage'
 import LoginPage from '@/features/auth/pages/LoginPage'
 import SignupPage from '@/features/auth/pages/SignupPage'
 import ForgotPasswordPage from '@/features/auth/pages/ForgotPasswordPage'
@@ -22,15 +18,29 @@ import NotesToolLayout from '@/tools/notes/NotesToolLayout'
 import NotesPage from '@/tools/notes/pages/NotesPage'
 import FavoritesPage from '@/tools/notes/pages/FavoritesPage'
 import TrashPage from '@/tools/notes/pages/TrashPage'
-import ShareNotePage from '@/tools/notes/pages/ShareNotePage'
 import TasksPage from '@/tools/notes/tasks/pages/TasksPage'
-import StorageToolPage from '@/tools/storage/StorageToolPage'
-import SkillsToolPage from '@/tools/skills/SkillsToolPage'
-import ChatToolPage from '@/tools/chat/ChatToolPage'
-import TrendingToolPage from '@/tools/trending/TrendingToolPage'
-import AiChatToolPage from '@/tools/ai/AiChatToolPage'
-import DocumentToMarkdownPage from '@/tools/markdown/DocumentToMarkdownPage'
-import JiraToolsPage from '@/tools/jira/JiraToolsPage'
+
+const CloudflareMonitorPage = lazy(() => import('@/app/pages/CloudflareMonitorPage'))
+const SettingsPage = lazy(() => import('@/app/pages/SettingsPage'))
+const UserManagementPage = lazy(() => import('@/app/pages/UserManagementPage'))
+const DownloadAppPage = lazy(() => import('@/app/pages/DownloadAppPage'))
+const ShareNotePage = lazy(() => import('@/tools/notes/pages/ShareNotePage'))
+const StorageToolPage = lazy(() => import('@/tools/storage/StorageToolPage'))
+const SkillsToolPage = lazy(() => import('@/tools/skills/SkillsToolPage'))
+const ChatToolPage = lazy(() => import('@/tools/chat/ChatToolPage'))
+const TrendingToolPage = lazy(() => import('@/tools/trending/TrendingToolPage'))
+const AiChatToolPage = lazy(() => import('@/tools/ai/AiChatToolPage'))
+const DocumentToMarkdownPage = lazy(() => import('@/tools/markdown/DocumentToMarkdownPage'))
+const JiraToolsPage = lazy(() => import('@/tools/jira/JiraToolsPage'))
+
+function RouteFallback() {
+  return (
+    <div className="flex flex-1 items-center justify-center p-8 text-sm text-ink-muted">
+      <Loader2 size={20} className="mr-2 animate-spin text-primary" />
+      <span>Đang tải...</span>
+    </div>
+  )
+}
 
 /** Redirect already-authenticated users away from auth pages. */
 function PublicOnly({ children }: { children: React.ReactNode }) {
@@ -87,105 +97,107 @@ export default function App() {
   useEffect(() => useNetworkStore.getState().init(), [])
 
   return (
-    <Routes>
-      <Route path="/login" element={<PublicOnly><LoginPage /></PublicOnly>} />
-      <Route path="/signup" element={<PublicOnly><SignupPage /></PublicOnly>} />
-      <Route
-        path="/forgot-password"
-        element={<PublicOnly><ForgotPasswordPage /></PublicOnly>}
-      />
-      <Route path="/share/:noteId" element={<ShareNotePage />} />
-
-      <Route
-        element={
-          <ProtectedRoute>
-            <AppLayout />
-          </ProtectedRoute>
-        }
-      >
-        <Route path="/" element={<ToolsDashboardPage />} />
+    <Suspense fallback={<RouteFallback />}>
+      <Routes>
+        <Route path="/login" element={<PublicOnly><LoginPage /></PublicOnly>} />
+        <Route path="/signup" element={<PublicOnly><SignupPage /></PublicOnly>} />
         <Route
-          path="/tools/notes"
+          path="/forgot-password"
+          element={<PublicOnly><ForgotPasswordPage /></PublicOnly>}
+        />
+        <Route path="/share/:noteId" element={<ShareNotePage />} />
+
+        <Route
           element={
-            <FeatureGuard feature="notes">
-              <NotesToolLayout />
-            </FeatureGuard>
+            <ProtectedRoute>
+              <AppLayout />
+            </ProtectedRoute>
           }
         >
-          <Route index element={<NotesPage />} />
-          <Route path="folder/:folderId" element={<NotesPage />} />
-          <Route path="favorites" element={<FavoritesPage />} />
-          <Route path="tasks" element={<TasksPage />} />
-          <Route path="trash" element={<TrashPage />} />
+          <Route path="/" element={<ToolsDashboardPage />} />
+          <Route
+            path="/tools/notes"
+            element={
+              <FeatureGuard feature="notes">
+                <NotesToolLayout />
+              </FeatureGuard>
+            }
+          >
+            <Route index element={<NotesPage />} />
+            <Route path="folder/:folderId" element={<NotesPage />} />
+            <Route path="favorites" element={<FavoritesPage />} />
+            <Route path="tasks" element={<TasksPage />} />
+            <Route path="trash" element={<TrashPage />} />
+          </Route>
+          <Route
+            path="/tools/storage"
+            element={
+              <FeatureGuard feature="storage">
+                <StorageToolPage />
+              </FeatureGuard>
+            }
+          />
+          <Route path="/tools/telegram" element={<Navigate to="/tools/storage" replace />} />
+          <Route
+            path="/tools/skills"
+            element={
+              <FeatureGuard feature="skills">
+                <SkillsToolPage />
+              </FeatureGuard>
+            }
+          />
+          <Route
+            path="/tools/chat"
+            element={
+              <FeatureGuard feature="chat">
+                <ChatToolPage />
+              </FeatureGuard>
+            }
+          />
+          <Route
+            path="/tools/ai"
+            element={
+              <FeatureGuard feature="ai">
+                <AiChatToolPage />
+              </FeatureGuard>
+            }
+          />
+          <Route
+            path="/tools/markdown"
+            element={
+              <FeatureGuard feature="docToMarkdown">
+                <DocumentToMarkdownPage />
+              </FeatureGuard>
+            }
+          />
+          <Route
+            path="/tools/trending"
+            element={
+              <FeatureGuard feature="githubTrending">
+                <TrendingToolPage />
+              </FeatureGuard>
+            }
+          />
+          <Route path="/tools/tasks" element={<Navigate to="/tools/notes/tasks" replace />} />
+          <Route path="/folder/:folderId" element={<LegacyFolderRedirect />} />
+          <Route path="/favorites" element={<Navigate to="/tools/notes/favorites" replace />} />
+          <Route path="/tasks" element={<Navigate to="/tools/notes/tasks" replace />} />
+          <Route path="/trash" element={<Navigate to="/tools/notes/trash" replace />} />
+          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/tools/jira" element={<JiraToolsPage />} />
+          <Route path="/download" element={<DownloadAppPage />} />
+          <Route
+            path="/users"
+            element={user?.role === 'admin' ? <UserManagementPage /> : <Navigate to="/" replace />}
+          />
+          <Route
+            path="/admin/cloudflare"
+            element={user?.role === 'admin' ? <CloudflareMonitorPage /> : <Navigate to="/" replace />}
+          />
         </Route>
-        <Route
-          path="/tools/storage"
-          element={
-            <FeatureGuard feature="storage">
-              <StorageToolPage />
-            </FeatureGuard>
-          }
-        />
-        <Route path="/tools/telegram" element={<Navigate to="/tools/storage" replace />} />
-        <Route
-          path="/tools/skills"
-          element={
-            <FeatureGuard feature="skills">
-              <SkillsToolPage />
-            </FeatureGuard>
-          }
-        />
-        <Route
-          path="/tools/chat"
-          element={
-            <FeatureGuard feature="chat">
-              <ChatToolPage />
-            </FeatureGuard>
-          }
-        />
-        <Route
-          path="/tools/ai"
-          element={
-            <FeatureGuard feature="ai">
-              <AiChatToolPage />
-            </FeatureGuard>
-          }
-        />
-        <Route
-          path="/tools/markdown"
-          element={
-            <FeatureGuard feature="docToMarkdown">
-              <DocumentToMarkdownPage />
-            </FeatureGuard>
-          }
-        />
-        <Route
-          path="/tools/trending"
-          element={
-            <FeatureGuard feature="githubTrending">
-              <TrendingToolPage />
-            </FeatureGuard>
-          }
-        />
-        <Route path="/tools/tasks" element={<Navigate to="/tools/notes/tasks" replace />} />
-        <Route path="/folder/:folderId" element={<LegacyFolderRedirect />} />
-        <Route path="/favorites" element={<Navigate to="/tools/notes/favorites" replace />} />
-        <Route path="/tasks" element={<Navigate to="/tools/notes/tasks" replace />} />
-        <Route path="/trash" element={<Navigate to="/tools/notes/trash" replace />} />
-        <Route path="/settings" element={<SettingsPage />} />
-        <Route path="/tools/jira" element={<JiraToolsPage />} />
-        <Route path="/download" element={<DownloadAppPage />} />
-        <Route
-          path="/users"
-          element={user?.role === 'admin' ? <UserManagementPage /> : <Navigate to="/" replace />}
-        />
-        <Route
-          path="/admin/cloudflare"
-          element={user?.role === 'admin' ? <CloudflareMonitorPage /> : <Navigate to="/" replace />}
-        />
-      </Route>
 
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </Suspense>
   )
 }

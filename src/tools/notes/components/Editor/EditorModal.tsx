@@ -5,19 +5,20 @@ import TiptapEditor, { toChecklistHtml } from '@/tools/notes/components/Editor/T
 import NoteAttachments, { primeNoteAttachmentPreview } from '@/tools/notes/components/Editor/NoteAttachments'
 import CollaboratorPicker, { type ShareSelectionChange } from '@/tools/notes/components/CollaboratorPicker'
 import ShareModal from '@/tools/notes/components/ShareModal'
-import { getNote, updateNote, softDeleteNote, countWords } from '@/tools/notes/services/noteService'
+import { getNote, updateNote, softDeleteNote, countWords, isRecentlyCreatedNote, waitForPendingNoteCreate } from '@/tools/notes/services/noteService'
 import { createTask } from '@/tools/notes/tasks/services/taskService'
 import { useNoteStore } from '@/tools/notes/store/noteStore'
 import { useFolderStore } from '@/tools/notes/store/folderStore'
 import { useUiStore } from '@/shared/store/uiStore'
 import { useAuth } from '@/shared/hooks/useAuth'
 import { canDeleteRole, canEditRole, resolveAccessRole } from '@/tools/notes/utils/noteCore'
+import { NoteSaveCoordinator, type SaveCallResult } from '@/tools/notes/utils/noteSaveCoordinator'
 import type { Note, NoteAttachment, NoteDoc, NoteHistoryEntry, SharePermission } from '@/tools/notes/types/note'
 import { cn } from '@/shared/utils/cn'
 import { confirmDialog } from '@/shared/utils/dialog'
 import CustomSelect from '@/shared/components/CustomSelect'
 import { ApiError, apiRequest, apiUpload } from '@/shared/lib/apiClient'
-import { notifyDataChanged } from '@/shared/lib/localCache'
+import { notifyDataChanged, onDataChanged } from '@/shared/lib/localCache'
 
 type SaveState = 'idle' | 'saving' | 'saved'
 const AUTOSAVE_MS = 1500
@@ -77,19 +78,16 @@ function EditorModalSession({ noteId }: { noteId: string }) {
 
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const wordTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const dirtyRef = useRef(false)
-  const editSeqRef = useRef(0)
-  const saveInFlightRef = useRef(false)
-  const saveQueuedRef = useRef(false)
-  const forceQueuedRef = useRef(false)
-  const baseUpdatedAtRef = useRef<number | null>(initialNote?.updatedAt ?? null)
-  const conflictRef = useRef<Note | null>(null)
-  conflictRef.current = conflictNote
+  const coordinatorRef = useRef<NoteSaveCoordinator<Note> | null>(null)
+  if (!coordinatorRef.current) {
+    coordinatorRef.current = new NoteSaveCoordinator<Note>(initialNote?.updatedAt ?? null)
+  }
   const getHtmlRef = useRef<(() => string) | null>(null)
   const latestContentRef = useRef(initialNote?.content ?? '')
   const mountedRef = useRef(true)
   const closingRef = useRef(false)
   const deletedRef = useRef(false)
+  const rolledBackRef = useRef(false)
 
   const editorSignature = user?.email ?? user?.displayName ?? null
   const metaRef = useRef({
@@ -161,7 +159,7 @@ function EditorModalSession({ noteId }: { noteId: string }) {
 
   const applyServerNote = useCallback(
     (target: Note) => {
-      baseUpdatedAtRef.current = target.updatedAt ?? null
+      coordinatorRef.current?.syncServerMeta(target.updatedAt ?? null)
       setNote(target)
       setSharedWith(target.sharedWith ?? [])
       setSharedPermissions(target.sharedPermissions ?? {})
@@ -187,74 +185,96 @@ function EditorModalSession({ noteId }: { noteId: string }) {
     [readCurrentContent],
   )
 
+  async function runCoordinatorSave(req: {
+    expectedUpdatedAt: number | null
+    forceOverwrite: boolean
+  }): Promise<SaveCallResult<Note>> {
+    const patch = buildPatch()
+    try {
+      const saved = await updateNote(noteId, patch, {
+        expectedUpdatedAt: req.expectedUpdatedAt,
+        forceOverwrite: req.forceOverwrite,
+        skipSingleNotify: true,
+      })
+      if (mountedRef.current) {
+        if (saved) {
+          setNote(saved)
+        } else {
+          syncSavedNote(patch as Partial<Note>)
+        }
+      }
+      return {
+        kind: 'saved',
+        note: saved,
+        fallbackUpdatedAt: Date.now(),
+      }
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) {
+        const data = (e.data ?? {}) as { serverNote?: Note | null }
+        return {
+          kind: 'conflict',
+          serverNote: data.serverNote ?? null,
+        }
+      }
+      return {
+        kind: 'error',
+        error: e,
+      }
+    }
+  }
+
   async function performSave(
     expectedSeq: number | null,
     showToast: boolean,
     forceOverwrite = false,
   ) {
-    if (!metaRef.current.canEdit || !dirtyRef.current || deletedRef.current) return
-    if (!forceOverwrite && conflictRef.current) return
-    if (expectedSeq !== null && editSeqRef.current !== expectedSeq) return
+    const coordinator = coordinatorRef.current!
+    if (!metaRef.current.canEdit || deletedRef.current) return
+    if (!coordinator.dirty && !forceOverwrite) return
+    if (!forceOverwrite && coordinator.conflictNote) return
+    if (expectedSeq !== null && coordinator.editSeq !== expectedSeq) return
     if (timerRef.current) {
       clearTimeout(timerRef.current)
       timerRef.current = null
     }
-    if (saveInFlightRef.current) {
-      saveQueuedRef.current = true
-      if (forceOverwrite) forceQueuedRef.current = true
+
+    setSaveState('saving')
+    const outcome = await coordinator.save(runCoordinatorSave, {
+      expectedSeq,
+      forceOverwrite,
+      showToast,
+    })
+    if (!mountedRef.current) return
+
+    if (outcome.status === 'skipped') {
+      setIsDirty(coordinator.dirty)
+      setSaveState(coordinator.saving ? 'saving' : coordinator.dirty ? 'idle' : 'saved')
       return
     }
 
-    saveInFlightRef.current = true
-    setSaveState('saving')
-    const seqAtSave = editSeqRef.current
-    const patch = buildPatch()
-    try {
-      const saved = await updateNote(noteId, patch, {
-        expectedUpdatedAt: baseUpdatedAtRef.current,
-        forceOverwrite,
-        skipSingleNotify: true,
-      })
-      if (!mountedRef.current) return
-      if (saved) {
-        baseUpdatedAtRef.current = saved.updatedAt ?? baseUpdatedAtRef.current
-        setNote(saved)
-      } else {
-        syncSavedNote(patch as Partial<Note>)
-      }
-      setConflictNote(null)
+    if (outcome.status === 'saved') {
+      setConflictNote(coordinator.conflictNote)
       setShowConflictPreview(false)
-      if (editSeqRef.current === seqAtSave && !saveQueuedRef.current) {
-        dirtyRef.current = false
-        setIsDirty(false)
-        setSaveState('saved')
-      }
-      if (showToast) toast.success('Saved!')
-    } catch (e) {
-      if (!mountedRef.current) return
-      if (e instanceof ApiError && e.status === 409) {
-        const data = (e.data ?? {}) as { serverNote?: Note | null }
-        if (data.serverNote) {
-          setConflictNote(data.serverNote)
-          setNote(data.serverNote)
-        }
-        saveQueuedRef.current = false
-        forceQueuedRef.current = false
-        setSaveState('idle')
-        toast.error('Ghi chú vừa được sửa ở nơi khác. Chọn "Giữ bản của tôi" hoặc "Tải bản mới nhất".')
-        return
-      }
-      setSaveState('idle')
-      toast.error((e as Error).message)
-    } finally {
-      saveInFlightRef.current = false
-      if (saveQueuedRef.current && mountedRef.current && !deletedRef.current) {
-        const nextForce = forceQueuedRef.current
-        saveQueuedRef.current = false
-        forceQueuedRef.current = false
-        void performSaveRef.current(null, false, nextForce)
-      }
+      setIsDirty(coordinator.dirty)
+      setSaveState(coordinator.saving ? 'saving' : coordinator.dirty ? 'idle' : 'saved')
+      if (outcome.showToast) toast.success('Saved!')
+      return
     }
+
+    if (outcome.status === 'conflict') {
+      if (outcome.serverNote) {
+        setNote(outcome.serverNote)
+      }
+      setConflictNote(coordinator.conflictNote)
+      setIsDirty(coordinator.dirty)
+      setSaveState('idle')
+      toast.error('Ghi chú vừa được sửa ở nơi khác. Chọn "Giữ bản của tôi" hoặc "Tải bản mới nhất".')
+      return
+    }
+
+    setIsDirty(coordinator.dirty)
+    setSaveState('idle')
+    toast.error((outcome.error as Error)?.message ?? 'Failed to save note')
   }
 
   const performSaveRef = useRef(performSave)
@@ -262,12 +282,11 @@ function EditorModalSession({ noteId }: { noteId: string }) {
 
   const markDirty = useCallback(() => {
     if (!metaRef.current.canEdit || deletedRef.current) return
-    dirtyRef.current = true
-    editSeqRef.current += 1
-    const seqAtSchedule = editSeqRef.current
+    const coordinator = coordinatorRef.current!
+    const seqAtSchedule = coordinator.markDirty()
     setIsDirty((prev) => (prev ? prev : true))
     setSaveState((prev) => (prev === 'idle' ? prev : 'idle'))
-    if (conflictRef.current) return
+    if (coordinator.conflictNote) return
     if (timerRef.current) clearTimeout(timerRef.current)
     timerRef.current = setTimeout(() => {
       void performSaveRef.current(seqAtSchedule, false)
@@ -290,19 +309,63 @@ function EditorModalSession({ noteId }: { noteId: string }) {
     let lastCheckedAt = Date.now()
 
     async function loadFreshNote(isInitial: boolean) {
+      const coordinator = coordinatorRef.current!
       try {
         if (isInitial && !initialNote) setLoadingNote(true)
+        if (isInitial && isRecentlyCreatedNote(noteId)) {
+          const created = await waitForPendingNoteCreate(noteId)
+          lastCheckedAt = Date.now()
+          if (!active) return
+          if (!created) {
+            if (!useNoteStore.getState().notes.some((n) => n.id === noteId)) {
+              rolledBackRef.current = true
+              setEditingNoteId(null)
+            }
+            return
+          }
+          coordinator.syncServerMeta(created.updatedAt ?? null, { isBrandNewUntouched: true })
+          if (!coordinator.dirty && !coordinator.conflictNote) {
+            applyServerNote(created)
+          } else {
+            setNote(created)
+            setAttachments(created.attachments ?? [])
+            setSharedWith(created.sharedWith ?? [])
+            setSharedPermissions(created.sharedPermissions ?? {})
+          }
+          return
+        }
+
+        const seqBefore = coordinator.editSeq
+        const baseBefore = coordinator.baseUpdatedAt
         const target = await getNote(noteId, { bypassCache: true })
         lastCheckedAt = Date.now()
         if (!active) return
         if (!target) {
           if (isInitial) {
+            rolledBackRef.current = true
             toast.error('Note not found')
+            setEditingNoteId(null)
+          } else if (!coordinator.dirty) {
+            rolledBackRef.current = true
+            toast('Ghi chú đã bị xóa')
             setEditingNoteId(null)
           }
           return
         }
-        if (!dirtyRef.current && !conflictRef.current) {
+        const isStaleGet =
+          coordinator.editSeq !== seqBefore ||
+          coordinator.saving ||
+          (baseBefore !== null && target.updatedAt != null && target.updatedAt < baseBefore)
+        if (isStaleGet) {
+          return
+        }
+        const accepted = coordinator.syncServerMeta(target.updatedAt ?? null, {
+          isBrandNewUntouched:
+            target.lastEditedBy == null &&
+            target.createdAt != null &&
+            target.createdAt === target.updatedAt,
+        })
+        if (accepted && !coordinator.dirty && !coordinator.conflictNote) {
           applyServerNote(target)
         } else {
           setNote(target)
@@ -311,8 +374,12 @@ function EditorModalSession({ noteId }: { noteId: string }) {
           setSharedPermissions(target.sharedPermissions ?? {})
         }
       } catch (err) {
-        if (active && isInitial && !initialNote) {
+        if (!active) return
+        if (isInitial && !initialNote) {
           toast.error((err as Error).message)
+          setEditingNoteId(null)
+        } else if (!isInitial && !coordinator.dirty && err instanceof ApiError && err.status === 403) {
+          rolledBackRef.current = true
           setEditingNoteId(null)
         }
       } finally {
@@ -322,12 +389,13 @@ function EditorModalSession({ noteId }: { noteId: string }) {
     void loadFreshNote(true)
 
     const handleVisibility = () => {
+      const coordinator = coordinatorRef.current!
       if (
         typeof document !== 'undefined' &&
         document.visibilityState === 'visible' &&
-        !dirtyRef.current &&
-        !conflictRef.current &&
-        !saveInFlightRef.current &&
+        !coordinator.dirty &&
+        !coordinator.conflictNote &&
+        !coordinator.saving &&
         Date.now() - lastCheckedAt >= VISIBILITY_REFRESH_COOLDOWN_MS
       ) {
         void loadFreshNote(false)
@@ -336,10 +404,18 @@ function EditorModalSession({ noteId }: { noteId: string }) {
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', handleVisibility)
     }
+    const unsubRemote = onDataChanged(`note-remote:${noteId}`, () => {
+      const coordinator = coordinatorRef.current!
+      if (!coordinator.dirty && !coordinator.saving && !coordinator.conflictNote) {
+        void loadFreshNote(false)
+      }
+    })
 
     return () => {
       active = false
       mountedRef.current = false
+      latestContentRef.current = readCurrentContent()
+      unsubRemote()
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleVisibility)
       }
@@ -351,17 +427,16 @@ function EditorModalSession({ noteId }: { noteId: string }) {
         clearTimeout(wordTimerRef.current)
         wordTimerRef.current = null
       }
+      const coordinator = coordinatorRef.current!
       if (
-        dirtyRef.current &&
-        !conflictRef.current &&
+        coordinator.dirty &&
+        !coordinator.conflictNote &&
         metaRef.current.canEdit &&
         !deletedRef.current &&
-        !closingRef.current
+        !closingRef.current &&
+        !rolledBackRef.current
       ) {
-        void updateNote(noteId, buildPatch(), {
-          expectedUpdatedAt: baseUpdatedAtRef.current,
-          skipSingleNotify: true,
-        }).catch(() => undefined)
+        void coordinator.flushBeforeClose(runCoordinatorSave).catch(() => undefined)
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -413,9 +488,14 @@ function EditorModalSession({ noteId }: { noteId: string }) {
         patch.folderId = folderId
         patch.isShared = isShared
       }
-      const saved = await updateNote(noteId, patch, {
-        forceOverwrite: true,
-        skipSingleNotify: true,
+      const saved = await coordinatorRef.current!.runSerializedMutation(async () => {
+        const res = await updateNote(noteId, patch, {
+          forceOverwrite: true,
+          skipSingleNotify: true,
+        })
+        const nextUpdatedAt = res?.updatedAt ?? Date.now()
+        coordinatorRef.current!.resolveLoadServer(nextUpdatedAt)
+        return { result: res, updatedAt: nextUpdatedAt }
       })
       if (!mountedRef.current) return
       latestContentRef.current = nextContent
@@ -423,12 +503,12 @@ function EditorModalSession({ noteId }: { noteId: string }) {
       setContentVersion((v) => v + 1)
       setWordCount(countWords(nextContent))
       if (saved) {
-        baseUpdatedAtRef.current = saved.updatedAt ?? baseUpdatedAtRef.current
         setNote(saved)
       } else {
         syncSavedNote(patch as Partial<Note>)
       }
-      dirtyRef.current = false
+      setConflictNote(null)
+      setShowConflictPreview(false)
       setIsDirty(false)
       setSaveState('saved')
       toast.success(`Created ${lines.length} tasks and converted note to checklist`)
@@ -445,11 +525,12 @@ function EditorModalSession({ noteId }: { noteId: string }) {
 
   async function handleClose() {
     if (closingRef.current) return
+    const coordinator = coordinatorRef.current!
     if (attachmentBusy) {
       toast('Wait for the Telegram upload to finish.')
       return
     }
-    if (conflictRef.current) {
+    if (coordinator.conflictNote) {
       toast.error('Hãy chọn giữ bản của bạn hoặc tải bản mới nhất trước khi đóng.')
       return
     }
@@ -462,55 +543,83 @@ function EditorModalSession({ noteId }: { noteId: string }) {
       clearTimeout(wordTimerRef.current)
       wordTimerRef.current = null
     }
-    if (dirtyRef.current && metaRef.current.canEdit && !deletedRef.current) {
-      const patch = buildPatch()
-      setSaveState('saving')
-      try {
-        const saved = await updateNote(noteId, patch, {
-          expectedUpdatedAt: baseUpdatedAtRef.current,
-          skipSingleNotify: true,
-        })
-        if (saved) {
-          baseUpdatedAtRef.current = saved.updatedAt ?? baseUpdatedAtRef.current
-          setNote(saved)
-        } else {
-          syncSavedNote(patch as Partial<Note>)
-        }
-        dirtyRef.current = false
-        setIsDirty(false)
-        toast.success('Autosaved before closing!')
-      } catch (e) {
+    const hadWork = coordinator.dirty || coordinator.saving
+    if ((coordinator.dirty || coordinator.saving) && metaRef.current.canEdit && !deletedRef.current) {
+      if (coordinator.dirty) setSaveState('saving')
+      const flush = await coordinator.flushBeforeClose(runCoordinatorSave)
+      if (!mountedRef.current) return
+      if (!flush.canClose) {
         closingRef.current = false
-        dirtyRef.current = true
-        setIsDirty(true)
+        setIsDirty(coordinator.dirty)
         setSaveState('idle')
-        if (e instanceof ApiError && e.status === 409) {
-          const data = (e.data ?? {}) as { serverNote?: Note | null }
-          if (data.serverNote) {
-            setConflictNote(data.serverNote)
-            setNote(data.serverNote)
-          }
+        if (flush.conflictNote) {
+          setConflictNote(flush.conflictNote)
+          setNote(flush.conflictNote)
           toast.error('Ghi chú vừa có thay đổi mới ở nơi khác — hãy chọn giữ bản nào trước khi đóng.')
         } else {
-          toast.error('Failed to autosave: ' + (e as Error).message)
+          toast.error('Failed to autosave: ' + ((flush.error as Error)?.message ?? 'Unknown error'))
         }
         return
       }
+      setIsDirty(false)
+      if (hadWork) toast.success('Autosaved before closing!')
     }
     setEditingNoteId(null)
+  }
+
+  async function handleResolveKeepMine() {
+    const coordinator = coordinatorRef.current!
+    if (timerRef.current) {
+      clearTimeout(timerRef.current)
+      timerRef.current = null
+    }
+    setSaveState('saving')
+    const outcome = await coordinator.resolveKeepMine(runCoordinatorSave)
+    if (!mountedRef.current) return
+    if (outcome.status === 'saved') {
+      setConflictNote(coordinator.conflictNote)
+      setShowConflictPreview(false)
+      setIsDirty(coordinator.dirty)
+      setSaveState(coordinator.dirty ? 'idle' : 'saved')
+      if (outcome.showToast) toast.success('Saved!')
+      return
+    }
+    if (outcome.status === 'conflict') {
+      if (outcome.serverNote) setNote(outcome.serverNote)
+      setConflictNote(coordinator.conflictNote)
+      setIsDirty(coordinator.dirty)
+      setSaveState('idle')
+      toast.error('Ghi chú vừa được sửa ở nơi khác. Chọn "Giữ bản của tôi" hoặc "Tải bản mới nhất".')
+      return
+    }
+    if (outcome.status === 'error') {
+      setIsDirty(coordinator.dirty)
+      setSaveState('idle')
+      toast.error((outcome.error as Error)?.message ?? 'Failed to save note')
+      return
+    }
+    setIsDirty(coordinator.dirty)
+    setSaveState(coordinator.dirty ? 'idle' : 'saved')
   }
 
   async function handleUpdateCollaborators(next: ShareSelectionChange) {
     if (!isOwner) return
     try {
-      await updateNote(noteId, {
-        sharedWith: next.sharedWith,
-        sharedPermissions: next.sharedPermissions,
+      const saved = await coordinatorRef.current!.runSerializedMutation(async () => {
+        const res = await updateNote(noteId, {
+          sharedWith: next.sharedWith,
+          sharedPermissions: next.sharedPermissions,
+        })
+        return { result: res, updatedAt: res?.updatedAt ?? null }
       })
       if (!mountedRef.current) return
       setSharedWith(next.sharedWith)
       setSharedPermissions(next.sharedPermissions)
-      syncSavedNote({ sharedWith: next.sharedWith, sharedPermissions: next.sharedPermissions })
+      if (saved) {
+        setNote(saved)
+      } else {
+        syncSavedNote({ sharedWith: next.sharedWith, sharedPermissions: next.sharedPermissions })
+      }
       toast.success('Đã cập nhật danh sách chia sẻ')
     } catch (err) {
       toast.error((err as Error).message)
@@ -521,11 +630,18 @@ function EditorModalSession({ noteId }: { noteId: string }) {
     if (!isOwner) return
     const nextShared = !isShared
     try {
-      await updateNote(noteId, { isShared: nextShared })
+      const saved = await coordinatorRef.current!.runSerializedMutation(async () => {
+        const res = await updateNote(noteId, { isShared: nextShared })
+        return { result: res, updatedAt: res?.updatedAt ?? null }
+      })
       if (!mountedRef.current) return
       metaRef.current.isShared = nextShared
       setIsShared(nextShared)
-      syncSavedNote({ isShared: nextShared })
+      if (saved) {
+        setNote(saved)
+      } else {
+        syncSavedNote({ isShared: nextShared })
+      }
       if (nextShared) {
         const shareUrl = `${window.location.origin}/share/${noteId}`
         await navigator.clipboard.writeText(shareUrl)
@@ -604,10 +720,17 @@ function EditorModalSession({ noteId }: { noteId: string }) {
         primeNoteAttachmentPreview(attachment, file)
         uploaded.push(attachment)
         next = [...next, attachment]
-        await updateNote(noteId, { attachments: next })
+        const saved = await coordinatorRef.current!.runSerializedMutation(async () => {
+          const res = await updateNote(noteId, { attachments: next })
+          return { result: res, updatedAt: res?.updatedAt ?? null }
+        })
         if (!mountedRef.current) return uploaded
         setAttachments(next)
-        syncSavedNote({ attachments: next })
+        if (saved) {
+          setNote(saved)
+        } else {
+          syncSavedNote({ attachments: next })
+        }
         notifyDataChanged('storage')
       }
       toast.success(`${files.length} attachment(s) uploaded to Cloudflare`)
@@ -638,10 +761,17 @@ function EditorModalSession({ noteId }: { noteId: string }) {
     setAttachmentBusy(true)
     try {
       const next = attachments.filter((item) => item.id !== attachment.id)
-      await updateNote(noteId, { attachments: next })
+      const saved = await coordinatorRef.current!.runSerializedMutation(async () => {
+        const res = await updateNote(noteId, { attachments: next })
+        return { result: res, updatedAt: res?.updatedAt ?? null }
+      })
       if (!mountedRef.current) return
       setAttachments(next)
-      syncSavedNote({ attachments: next })
+      if (saved) {
+        setNote(saved)
+      } else {
+        syncSavedNote({ attachments: next })
+      }
       if (attachment.fileKey) {
         await apiRequest(`/api/files/${encodeURIComponent(attachment.fileKey)}`, {
           method: 'DELETE',
@@ -681,9 +811,14 @@ function EditorModalSession({ noteId }: { noteId: string }) {
         patch.folderId = entry.folderId
         patch.isShared = entry.isShared ?? false
       }
-      const saved = await updateNote(noteId, patch, {
-        forceOverwrite: true,
-        skipSingleNotify: true,
+      const saved = await coordinatorRef.current!.runSerializedMutation(async () => {
+        const res = await updateNote(noteId, patch, {
+          forceOverwrite: true,
+          skipSingleNotify: true,
+        })
+        const nextUpdatedAt = res?.updatedAt ?? Date.now()
+        coordinatorRef.current!.resolveLoadServer(nextUpdatedAt)
+        return { result: res, updatedAt: nextUpdatedAt }
       })
       if (!mountedRef.current) return
       metaRef.current.title = restoredTitle
@@ -703,14 +838,12 @@ function EditorModalSession({ noteId }: { noteId: string }) {
       }
       setColor(entry.color)
       if (saved) {
-        baseUpdatedAtRef.current = saved.updatedAt ?? baseUpdatedAtRef.current
         setNote(saved)
       } else {
         syncSavedNote(patch as Partial<Note>)
       }
       setConflictNote(null)
       setShowConflictPreview(false)
-      dirtyRef.current = false
       setIsDirty(false)
       setSaveState('saved')
       setHistoryOpen(false)
@@ -1045,8 +1178,8 @@ function EditorModalSession({ noteId }: { noteId: string }) {
                       <button
                         type="button"
                         onClick={() => {
+                          coordinatorRef.current!.resolveLoadServer(conflictNote.updatedAt ?? null)
                           applyServerNote(conflictNote)
-                          dirtyRef.current = false
                           setIsDirty(false)
                           setSaveState('saved')
                           setConflictNote(null)
@@ -1059,7 +1192,7 @@ function EditorModalSession({ noteId }: { noteId: string }) {
                       </button>
                       <button
                         type="button"
-                        onClick={() => void performSave(null, true, true)}
+                        onClick={() => void handleResolveKeepMine()}
                         className="rounded-lg bg-amber-600 px-3 py-1 text-xs font-semibold text-white hover:bg-amber-700"
                       >
                         Giữ bản của tôi
