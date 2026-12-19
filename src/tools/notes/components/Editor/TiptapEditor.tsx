@@ -36,7 +36,7 @@ import { cn } from '@/shared/utils/cn'
 import toast from 'react-hot-toast'
 import { useUiStore } from '@/shared/store/uiStore'
 import { askAiCustomNote, askGeminiToFormat, askGeminiToSummarize } from '@/shared/utils/ai'
-import { CopyBlockNode, TelegramMediaNode } from '@/tools/notes/components/Editor/EditorNodes'
+import { CopyBlockNode, CopyNumberMark, TelegramMediaNode } from '@/tools/notes/components/Editor/EditorNodes'
 import type { NoteAttachment } from '@/tools/notes/types/note'
 
 const highlightColors = ['red', 'amber', 'teal', 'blue', 'purple'] as const
@@ -114,6 +114,7 @@ const EDITOR_EXTENSIONS = [
   ChecklistItem,
   TelegramMediaNode,
   CopyBlockNode,
+  CopyNumberMark,
   Placeholder.configure({ placeholder: 'Start writing…' }),
 ]
 
@@ -643,7 +644,7 @@ export default function TiptapEditor({
   function handleCopyBlock() {
     if (!editor || !editable) return
     const { from, to } = editor.state.selection
-    const selectedText = editor.state.doc.textBetween(from, to, '\n').trim()
+    const selectedText = editor.state.doc.textBetween(from, to, '\n').replace(/^\n+|\n+$/g, '')
     const contentNode = selectedText
       ? { type: 'copyBlock', content: [{ type: 'text', text: selectedText }] }
       : { type: 'copyBlock' }

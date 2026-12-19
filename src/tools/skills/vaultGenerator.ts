@@ -577,6 +577,74 @@ export function buildSkillsIndexMarkdown(
   return `${lines.join('\n').trimEnd()}\n`
 }
 
+function renderTestRunnerAgentMd(
+  roleScope: 'fullstack' | 'frontend' | 'backend' = 'fullstack',
+): string {
+  const scopeMappingExample =
+    roleScope === 'backend'
+      ? '`git diff --name-only` → ánh xạ sang `<Class>Test` tồn tại thực tế.'
+      : roleScope === 'frontend'
+        ? '`git diff --name-only` → ánh xạ sang `<file>.spec.*` tồn tại thực tế.'
+        : '`git diff --name-only` → ánh xạ sang `<Class>Test` hoặc `<file>.spec.*` tồn tại thực tế.'
+
+  const mavenCommandLine =
+    roleScope !== 'frontend'
+      ? `  - **Maven:** \`mvn -B test -Dtest=ClassATest,ClassBTest -DfailIfNoTests=false\` (nếu biết rõ module chứa test, thêm \`-pl <module>\` để không quét thừa các module khác; tránh dùng \`-q\` để giữ thông tin dòng lỗi khi fail compile).\n`
+      : ''
+
+  const feCommandBlock =
+    roleScope !== 'backend'
+      ? `  - **FE:** Kiểm tra \`scripts\` / \`devDependencies\` trong \`package.json\` trước khi chạy:\n    - Vitest: \`npx vitest run --reporter=dot <path/to/file.spec.ts>\`\n    - Jest: \`npx jest --watchAll=false --silent <path/to/file.spec.ts>\`\n    - Angular/Karma: \`npx ng test --watch=false --include=<path/to/file.spec.ts>\`\n`
+      : ''
+
+  const failureReadStrategy =
+    roleScope === 'frontend'
+      ? `  1. Kiểm tra output cuối của lệnh chạy xem fail ở pha **Compile / Setup** (typecheck/build/config) hay pha **Test Execution**.
+  2. Nếu fail ở **Compile / Setup**: trích tối đa 25 dòng lỗi compiler/config từ output lệnh vừa chạy.
+  3. Nếu fail ở **Test Execution**: chỉ đọc các block \`FAIL\` tương ứng đúng các file \`.spec.*\` vừa chạy (bỏ qua suite/file đã PASS).`
+      : `  1. Kiểm tra output cuối của lệnh chạy xem fail ở pha **Compile / Setup** hay pha **Test Execution**.
+  2. Nếu fail ở **Compile / Setup** (Surefire chưa chạy cho lượt này): trích tối đa 25 dòng lỗi compiler từ output lệnh vừa chạy, **TUYỆT ĐỐI KHÔNG** mở \`target/surefire-reports/\` để tránh đọc nhầm kết quả fail cũ từ lượt trước.
+  3. Nếu fail ở **Test Execution**: chỉ mở đích danh file \`target/surefire-reports/<FQCN_ExecutedClass>.txt\` tương ứng với các class vừa truyền vào \`-Dtest\` và có báo \`FAILURE\` / \`ERROR\` (không quét mù \`*.txt\` toàn thư mục; bỏ qua class đã PASS)${roleScope === 'fullstack' ? ' (với FE, chỉ đọc các block `FAIL` của đúng file `.spec.*` vừa chạy)' : ''}.`
+
+  return `---
+name: test-runner
+description: Chạy test đúng vùng ảnh hưởng, giữ nguyên exit code, ưu tiên rtk/CodeGraph và chỉ trả về tóm tắt Pass/Fail + root Caused by gọn nhẹ. KHÔNG sửa code.
+model: haiku
+tools: Bash, Read, Grep, Glob
+---
+
+# Test Runner
+
+## Ràng buộc cứng
+- **Read-only tuyệt đối:** KHÔNG sửa source code, KHÔNG sửa assertion, KHÔNG thêm \`@Disabled\`/\`@Ignore\`/\`.skip\`.
+- **Chạy đồng bộ:** KHÔNG dùng \`sleep\`, timer hoặc polling job nền.
+- **Fallback đa IDE:** Nếu môi trường hỗ trợ subagent thì tách context chạy model nhẹ; nếu chạy inline trên main agent, tuyệt đối không in raw stack trace dài ra hội thoại.
+
+## 1. Xác định scope (theo thứ tự ưu tiên)
+1. **Danh sách truyền vào trực tiếp** (ưu tiên cao nhất).
+2. **\`codegraph affected <files>\`** (nếu repo có \`.codegraph/\`).
+3. **${scopeMappingExample}**
+- **Chốt chặn scope:** Trong vòng dev, nếu danh sách vượt quá \`5\` class hoặc chứa wildcard → **DỪNG NGAY**, trả về danh sách dự kiến chạy ở mục \`Action needed\` và chờ user xác nhận.
+
+## 2. Thực thi an toàn (Cross-platform & Giữ Exit Code)
+- **Cấm pipe làm mất exit code:** KHÔNG nối \`| grep\`, \`| tail\`, \`| Select-Object\` vào lệnh chạy test (tránh lỗi cú pháp trên PowerShell 5.1 và tránh ghi đè exit code gốc).
+- **Ưu tiên \`rtk\`:** Bọc lệnh qua \`rtk\` nếu CLI có sẵn trong PATH.
+- **Lệnh chuẩn theo stack:**
+${mavenCommandLine}${feCommandBlock}- **Chiến lược đọc lỗi (chỉ đọc khi \`exit code != 0\`, chống đọc nhầm report cũ):**
+${failureReadStrategy}
+
+## 3. Format trả về bắt buộc
+- **Exit Code:** \`<code>\` | **Status:** \`PASS: <x> | FAIL: <y> | ERROR: <z>\`
+- **Executed:** \`<danh sách test class / spec file thực tế đã chạy>\`
+- **Compile / Setup Error (nếu fail trước khi chạy test):** \`<tối đa 5 dòng chỉ rõ file:line và lỗi biên dịch/config>\`
+- **Top Failures (tối đa 3 lỗi, mỗi lỗi 3–5 dòng):**
+  1. \`<Class#method>\` (line \`<n>\`):
+     - Root \`Caused by:\` cuối cùng (hoặc exception gốc nếu không có \`Caused by\`)
+     - \`Expected\` vs \`Actual\` (nếu là lỗi assertion)
+- **Action needed:** \`<ghi rõ nếu > 5 class cần xác nhận, hoặc chạm lỗi hạ tầng DB/Docker/ArchUnit ngoài scope>\`
+`
+}
+
 function renderAgentsMd(
   projectName: string,
   totalSkills: number,
@@ -642,6 +710,12 @@ ${feLine}${beLine}${archLine}
   - **Multi-session / multi-module epic:** Split into \`docs/plans/<epic>/00-master.md\` (with \`> [!IMPORTANT] Resume Here\` checkpoint + Decision Gates) and small slice files \`docs/plans/<epic>/01-<slice>.md..NN-<slice>.md\` when touching ≥ 3 modules / ≥ 10 files, DB+API+UI together, multi-session/subagent work, or open Decision Gates (load 1 slice per turn/subagent; flush \`[x]\`, test evidence, and \`status\` to disk after each slice).
 - **Done Gate:** Before claiming completion, verify fresh test/build output, run \`codegraph sync --quiet\` if \`codegraph\` is installed, \`.codegraph/\` exists, and source files changed (to keep the index fresh), and confirm triggered \`docs/wiki/*\`, \`docs/changes/*.md\`, and active \`docs/plans/*\` status are synced on disk (or state \`Wiki sync: no contract/flow impact\`).
 - **Adding Skills:** Scaffold flat into \`.agents/skills/<slug>/\` via \`node .agents/skills/_scripts/scaffold-skill.mjs --slug <slug> --scope <scope> --with-script node\`, keep \`SKILL.md ≤ 12 KB\`, update \`branches/<scope>.json\` (\`≤ 3 KB\`), and run \`./.agents/skills/_scripts/ensure-global-stack.ps1 -ValidateOnly\` (or \`.sh --validate\`).
+
+## 4. Test Execution Policy
+- **1 test class / spec file:** chạy thẳng trên main agent (ưu tiên bọc \`rtk\` nếu có; KHÔNG nối pipe \`| grep\`/\`| tail\`/\`| Select-Object\` làm mất exit code).
+${roleScope !== 'frontend' ? '  - **Maven:** \`mvn -B test -Dtest=<Class> -DfailIfNoTests=false\` (thêm \`-pl <module>\` nếu là multi-module; bỏ \`-q\` để không bị nuốt dòng lỗi compile).\n' : ''}${roleScope !== 'backend' ? '  - **FE:** đọc \`package.json\` để gọi đúng runner ở chế độ non-watch (Vitest: \`vitest run --reporter=dot\`, Jest: \`jest --watchAll=false --silent\`, Karma/Angular: \`ng test --watch=false\`).\n' : ''}- **>= 2 test class / chốt slice:** ủy quyền cho subagent \`test-runner\` (\`.agents/agents/test-runner.md\`, ưu tiên model nhẹ; nếu IDE không hỗ trợ subagent thì tự chạy inline nhưng bắt buộc tuân thủ quy trình lọc output của \`test-runner\`).
+- **Scope:** cấm wildcard (\`*Test\`, \`*.spec.*\`) hoặc chạy full suite. Vòng dev giới hạn tối đa \`5\` test class; vượt \`5\` class hoặc chạy chốt PR phải dừng hỏi xác nhận 1 lần.
+- **Hard stop:** dừng ngay và báo root cause nếu fail **2 lần sửa liên tiếp** cho cùng một nhóm lỗi (không tính lần chạy đầu của pha TDD Red).
 `
 }
 
@@ -738,7 +812,8 @@ Kiểm tra: (1) Root \`manifest.json ≤ 2.5 KB\`, (2) ${branchCount} file \`bra
 > Script tự ghi \`.agents/local-tools.json\` (~260 bytes) liệt kê các CLI đã cài (\`codegraph\`, \`rtk\`, \`markitdown\`, \`gh\`), trạng thái \`.codegraph/\` và \`auto_sync_hooks\`. Nên thêm cả \`.agents/local-tools.json\` và \`.codegraph/\` vào \`.gitignore\`.
 
 ## Cấu trúc sẵn sàng trong \`.agents/skills/\`
-- \`AGENTS.md\` — Luật định tuyến 3 bước (Bước A -> B -> C) + chuẩn cập nhật rule/docs
+- \`AGENTS.md\` — Luật định tuyến 3 bước (Bước A -> B -> C) + chuẩn cập nhật rule/docs + Test Execution Policy
+- \`.agents/agents/test-runner.md\` — Subagent read-only chuyên chạy test (khi \`>= 2\` class hoặc chốt slice), giữ exit code & lọc gọn lỗi
 - \`.agents/skills/manifest.json\` — **Tầng 1 (Root, ≤ 2.5 KB):** \`always_on\` + danh sách ${branchCount} nhánh
 - \`.agents/skills/branches/<branch>.json\` — **Tầng 2 (${branchCount} nhánh, ≤ 3 KB/file):** routing entry (\`profile\`, \`triggers\`, \`conflicts_with\`, \`scripts_dir\`, \`summary\`)
 - \`.agents/skills/<slug>/\` — Folder phẳng chuẩn \`agentskills.io\` gom chung \`SKILL.md\` (\`≤ 12 KB\`), \`references/upstream-full.md\` và \`scripts/*\`
@@ -891,10 +966,16 @@ function generateSingleRepoFiles(
   const files: GeneratedStackFile[] = []
 
   if (options.includeSystemPrompt) {
-    files.push({
-      path: 'AGENTS.md',
-      content: renderAgentsMd(projectName, resolved.length, branchCount, roleScope),
-    })
+    files.push(
+      {
+        path: 'AGENTS.md',
+        content: renderAgentsMd(projectName, resolved.length, branchCount, roleScope),
+      },
+      {
+        path: '.agents/agents/test-runner.md',
+        content: renderTestRunnerAgentMd(roleScope),
+      },
+    )
   }
 
   const exportMode = options.exportMode ?? 'init'
@@ -933,6 +1014,7 @@ updated: ${today}
 ## 2. Repository Structure
 - \`<src-root>/\` — Source code
 - \`<test-root>/\` — Unit & integration tests
+- \`.agents/agents/test-runner.md\` — Read-only test runner subagent (\`>= 2\` test classes / slice verification, exit-code safe)
 - \`.agents/skills/\` — Unified flat \`agentskills.io\` Skills Vault (\`manifest.json\` -> \`branches/*.json\` -> \`<slug>/{SKILL.md, references/, scripts/}\` + \`_scripts/\` Vault CLIs)
 - \`docs/wiki/\` — Live current-state Markdown snapshots (fast startup context)
 - \`docs/srs/\` — SRS source docs (\`.docx\`/\`.pdf\`/\`.xlsx\`), cached \`.md\` via \`markitdown\`, and prototype audit template

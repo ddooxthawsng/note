@@ -74,8 +74,9 @@ export default function ShareNotePage() {
   function handleSharedContentClick(e: React.MouseEvent<HTMLDivElement>) {
     const copyBlock = (e.target as HTMLElement).closest('[data-type="copy-block"]') as HTMLElement | null
     if (copyBlock) {
-      const text = copyBlock.textContent?.trim() ?? ''
-      if (text) {
+      const target = (copyBlock.querySelector('.copy-block-content') as HTMLElement | null) ?? copyBlock
+      const text = target.innerText.replace(/^\n+|\n+$/g, '')
+      if (text.trim()) {
         void navigator.clipboard.writeText(text).then(() => toast.success('Đã copy nhanh!'))
       }
       return

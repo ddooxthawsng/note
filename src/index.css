@@ -67,6 +67,12 @@ h1, h2, h3, h4, h5, h6 {
 .copy-block {
   @apply relative my-2 rounded-xl border border-primary/30 bg-primary/5 px-4 py-3 font-mono text-sm;
 }
+.copy-block-content {
+  white-space: pre-wrap;
+}
+.copy-number {
+  @apply rounded bg-primary/15 px-0.5 font-semibold text-primary underline decoration-dotted underline-offset-2;
+}
 
 /* Custom CSS Keyframe Animations */
 @keyframes fadeInUp {

@@ -319,6 +319,7 @@ test('vaultGenerator outputs unified .agents/skills/ flat layout + _scripts/ (no
   const byPath = new Map(files.map((f) => [f.path, f.content]))
   for (const expected of [
     'AGENTS.md',
+    '.agents/agents/test-runner.md',
     'docs/INIT.md',
     'docs/00-Index.md',
     'docs/srs/README.md',
@@ -433,6 +434,32 @@ test('vaultGenerator outputs unified .agents/skills/ flat layout + _scripts/ (no
     agentsMd.includes('Same-Commit Change Shard') && agentsMd.includes('Done Gate'),
     'AGENTS.md must enforce Same-Commit Change Shard and Done Gate',
   )
+  for (const needle of [
+    '## 4. Test Execution Policy',
+    '.agents/agents/test-runner.md',
+    'mvn -B test',
+    'vitest run --reporter=dot',
+    '2 lần sửa liên tiếp',
+    'TDD Red',
+  ]) {
+    assert.ok(agentsMd.includes(needle), `AGENTS.md missing test policy "${needle}"`)
+  }
+
+  const testRunnerMd = byPath.get('.agents/agents/test-runner.md') ?? ''
+  for (const needle of [
+    'name: test-runner',
+    'model: haiku',
+    'tools: Bash, Read, Grep, Glob',
+    'codegraph affected',
+    'git diff --name-only',
+    'KHÔNG nối',
+    'target/surefire-reports/<FQCN_ExecutedClass>.txt',
+    'Compile / Setup Error',
+    'Caused by:',
+    'Action needed',
+  ]) {
+    assert.ok(testRunnerMd.includes(needle), `test-runner.md missing "${needle}"`)
+  }
 
   // Custom 11th branch must NOT overflow 2560B Root manifest cap
   const withCustom = [
@@ -1022,7 +1049,12 @@ test('local-tools.json manifest & ensure-global-stack -ValidateOnly work cleanly
     STATIC_SKILLS_MANIFEST.slice(0, 3).map((s) => ({ ...s, cachedSkillMd: '', defaultSelected: true })),
   )
   const updatePaths = new Set(updateFiles.map((f) => f.path))
-  assert.ok(updatePaths.has('AGENTS.md') && updatePaths.has('docs/INIT.md') && updatePaths.has('docs/wiki/skills-index.md'))
+  assert.ok(
+    updatePaths.has('AGENTS.md') &&
+      updatePaths.has('.agents/agents/test-runner.md') &&
+      updatePaths.has('docs/INIT.md') &&
+      updatePaths.has('docs/wiki/skills-index.md'),
+  )
   assert.ok(updatePaths.has('.agents/skills/manifest.json'))
   for (const preserved of [
     'docs/00-Index.md',
@@ -1216,6 +1248,27 @@ test('FE-only presets and split-fe-be export layout generate independent fronten
   assert.ok(beAgentsMd.includes('(Backend)') && beAgentsMd.includes('java-springboot'))
   assert.ok(beAgentsMd.includes('api-design') && beAgentsMd.includes('hexagonal-architecture'))
   assert.ok(!beAgentsMd.includes('Frontend Stack'))
+
+  const feRunnerMd = byPath.get('frontend/.agents/agents/test-runner.md') ?? ''
+  const beRunnerMd = byPath.get('backend/.agents/agents/test-runner.md') ?? ''
+  assert.ok(feAgentsMd.includes('vitest run --reporter=dot') && !feAgentsMd.includes('mvn -B test'))
+  assert.ok(
+    feRunnerMd.includes('vitest run --reporter=dot') &&
+      feRunnerMd.includes('jest --watchAll=false') &&
+      feRunnerMd.includes('ng test --watch=false') &&
+      !feRunnerMd.includes('mvn -B test') &&
+      !feRunnerMd.includes('target/surefire-reports/'),
+    'frontend test-runner.md must include FE runners and omit Maven/Surefire rules',
+  )
+  assert.ok(beAgentsMd.includes('mvn -B test') && !beAgentsMd.includes('vitest run --reporter=dot'))
+  assert.ok(
+    beRunnerMd.includes('mvn -B test') &&
+      beRunnerMd.includes('target/surefire-reports/<FQCN_ExecutedClass>.txt') &&
+      !beRunnerMd.includes('vitest') &&
+      !beRunnerMd.includes('jest') &&
+      !beRunnerMd.includes('ng test'),
+    'backend test-runner.md must include Maven/Surefire rules and omit FE runners',
+  )
 
   const feRootRaw = byPath.get('frontend/.agents/skills/manifest.json') ?? ''
   const beRootRaw = byPath.get('backend/.agents/skills/manifest.json') ?? ''

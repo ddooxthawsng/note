@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Node, mergeAttributes } from '@tiptap/react'
+import { Mark, Node, mergeAttributes } from '@tiptap/react'
 import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from '@tiptap/react'
-import { Check, ClipboardCopy, Download, FileArchive, Image as ImageIcon, Loader2, Trash2 } from 'lucide-react'
+import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
+import { Check, ClipboardCopy, CopyPlus, Download, FileArchive, Hash, Image as ImageIcon, Loader2, Plus, Trash2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { getAuthToken, getFileDownloadUrl } from '@/shared/lib/apiClient'
 import { rustFormatBytes } from '@/shared/wasm/rustCore'
@@ -203,39 +204,175 @@ export const TelegramMediaNode = Node.create({
   },
 })
 
-function CopyBlockView({ node }: NodeViewProps) {
+export function incrementNumberText(text: string): string | null {
+  const match = text.trim().match(/^(-?)(\d+)$/)
+  if (!match) return null
+  const [, sign, digits] = match
+  const next = BigInt(`${sign}${digits}`) + 1n
+  const result = String(next)
+  if (!sign && digits.startsWith('0')) {
+    return result.padStart(digits.length, '0')
+  }
+  return result
+}
+
+function getCopyText(node: ProseMirrorNode): string {
+  let out = ''
+  node.content.forEach((child) => {
+    if (child.isText) {
+      out += child.text ?? ''
+    } else if (child.type.name === 'hardBreak') {
+      out += '\n'
+    } else {
+      out += child.textContent
+    }
+  })
+  return out
+}
+
+export const CopyNumberMark = Mark.create({
+  name: 'copyNumber',
+  inclusive: false,
+  excludes: '_',
+
+  parseHTML() {
+    return [{ tag: 'span[data-copy-number]' }]
+  },
+
+  renderHTML({ HTMLAttributes }) {
+    return ['span', mergeAttributes(HTMLAttributes, { 'data-copy-number': 'true', class: 'copy-number' }), 0]
+  },
+})
+
+function CopyBlockView({ node, editor, getPos }: NodeViewProps) {
   const [copied, setCopied] = useState(false)
 
-  async function handleCopy() {
-    const text = node.textContent
-    if (!text) {
+  function incrementNumbers() {
+    if (!editor.isEditable || typeof getPos !== 'function') return
+    const pos = getPos()
+    if (typeof pos !== 'number') return
+    const currentNode = editor.state.doc.nodeAt(pos) ?? node
+    const start = pos + 1
+    const targets: Array<{ from: number; to: number; text: string; marks: typeof currentNode.marks }> = []
+    currentNode.forEach((child, offset) => {
+      if (child.isText && child.marks.some((mark) => mark.type.name === 'copyNumber')) {
+        const from = start + offset
+        targets.push({ from, to: from + child.nodeSize, text: child.text ?? '', marks: child.marks })
+      }
+    })
+    if (targets.length === 0) {
+      toast.error('Chưa đánh dấu ô số nào (bôi đen số rồi bấm #)')
+      return
+    }
+    const tr = editor.state.tr
+    for (let i = targets.length - 1; i >= 0; i--) {
+      const target = targets[i]
+      const next = incrementNumberText(target.text)
+      if (next === null) continue
+      tr.replaceWith(target.from, target.to, editor.schema.text(next, target.marks))
+    }
+    if (tr.docChanged) {
+      editor.view.dispatch(tr)
+    }
+  }
+
+  function toggleNumberMark() {
+    if (!editor.isEditable || typeof getPos !== 'function') return
+    const { from, to, empty } = editor.state.selection
+    if (empty) {
+      toast.error('Bôi đen số cần đánh dấu')
+      return
+    }
+    const pos = getPos()
+    if (typeof pos !== 'number' || from <= pos || to >= pos + node.nodeSize) {
+      toast.error('Bôi đen số bên trong khối copy này')
+      return
+    }
+    if (editor.isActive('copyNumber')) {
+      editor.chain().focus().unsetMark('copyNumber').run()
+      return
+    }
+    const selectedText = editor.state.doc.textBetween(from, to)
+    if (!/^\s*-?\d+\s*$/.test(selectedText)) {
+      toast.error('Chỉ đánh dấu được số')
+      return
+    }
+    editor.chain().focus().setMark('copyNumber').run()
+  }
+
+  async function handleCopy(andIncrement = false) {
+    const text = getCopyText(node)
+    if (!text.trim()) {
       toast.error('Khối copy đang trống')
       return
     }
     try {
       await navigator.clipboard.writeText(text)
       setCopied(true)
-      toast.success('Đã copy nhanh!')
+      toast.success(andIncrement ? 'Đã copy & tăng số!' : 'Đã copy nhanh!')
       window.setTimeout(() => setCopied(false), 1800)
+      if (andIncrement) {
+        incrementNumbers()
+      }
     } catch {
       toast.error('Không thể copy vào clipboard')
     }
   }
 
+  const btnClass =
+    'inline-flex items-center gap-1 rounded-lg border border-primary/30 bg-canvas/90 px-2 py-1 text-xs font-semibold text-primary shadow-sm transition hover:bg-primary hover:text-white active:scale-95 dark:bg-dark-elevated/90'
+
   return (
     <NodeViewWrapper className="my-2.5">
-      <div className="group relative rounded-xl border border-primary/30 bg-primary/5 px-4 py-3 pr-24 transition hover:border-primary/60 dark:bg-primary/10">
-        <button
-          type="button"
-          contentEditable={false}
-          onClick={() => void handleCopy()}
-          className="absolute right-2.5 top-2.5 inline-flex items-center gap-1 rounded-lg border border-primary/30 bg-canvas/90 px-2.5 py-1 text-xs font-semibold text-primary shadow-sm transition hover:bg-primary hover:text-white active:scale-95 dark:bg-dark-elevated/90"
-          title="Copy nội dung khối này"
-        >
-          {copied ? <Check size={13} className="text-success" /> : <ClipboardCopy size={13} />}
-          <span>{copied ? 'Copied' : 'Copy'}</span>
-        </button>
-        <NodeViewContent className="min-h-[1.5rem] whitespace-pre-wrap font-mono text-sm text-ink dark:text-gray-100 outline-none" />
+      <div className="group relative rounded-xl border border-primary/30 bg-primary/5 px-4 py-3 transition hover:border-primary/60 dark:bg-primary/10">
+        <div contentEditable={false} className="mb-2 flex flex-wrap items-center justify-end gap-1">
+          {editor.isEditable && (
+            <>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={toggleNumberMark}
+                className={btnClass}
+                title="Đánh dấu/bỏ đánh dấu ô số (bôi đen số trước)"
+              >
+                <Hash size={13} />
+              </button>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={incrementNumbers}
+                className={btnClass}
+                title="Tăng tất cả ô số +1"
+              >
+                <Plus size={13} />
+                <span>1</span>
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => void handleCopy(false)}
+            className={btnClass}
+            title="Copy nội dung khối này"
+          >
+            {copied ? <Check size={13} className="text-success" /> : <ClipboardCopy size={13} />}
+            <span>{copied ? 'Copied' : 'Copy'}</span>
+          </button>
+          {editor.isEditable && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => void handleCopy(true)}
+              className={btnClass}
+              title="Copy nội dung rồi tăng tất cả ô số +1"
+            >
+              {copied ? <Check size={13} className="text-success" /> : <CopyPlus size={13} />}
+              <span>Copy +1</span>
+            </button>
+          )}
+        </div>
+        <NodeViewContent className="copy-block-content min-h-[1.5rem] whitespace-pre-wrap font-mono text-sm text-ink dark:text-gray-100 outline-none" />
       </div>
     </NodeViewWrapper>
   )
@@ -245,10 +382,13 @@ export const CopyBlockNode = Node.create({
   name: 'copyBlock',
   group: 'block',
   content: 'inline*',
+  marks: 'copyNumber',
+  code: true,
   defining: true,
+  whitespace: 'pre',
 
   parseHTML() {
-    return [{ tag: '[data-type="copy-block"]' }]
+    return [{ tag: '[data-type="copy-block"]', preserveWhitespace: 'full' }]
   },
 
   renderHTML({ HTMLAttributes }) {

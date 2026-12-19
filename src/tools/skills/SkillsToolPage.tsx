@@ -86,6 +86,7 @@ type RightTab = 'conflict-tree' | 'files' | 'wiki'
 
 const QUICK_CONFIG_PATHS: Array<{ path: string; label: string }> = [
   { path: 'AGENTS.md', label: 'AGENTS.md' },
+  { path: '.agents/agents/test-runner.md', label: 'agents/test-runner.md' },
   { path: 'docs/00-Index.md', label: '00-Index.md' },
   { path: 'docs/changes/README.md', label: 'changes/README.md' },
   { path: 'docs/plans/README.md', label: 'plans/README.md' },
@@ -100,10 +101,12 @@ const QUICK_CONFIG_PATHS: Array<{ path: string; label: string }> = [
 
 const SPLIT_QUICK_CONFIG_PATHS: Array<{ path: string; label: string }> = [
   { path: 'frontend/AGENTS.md', label: 'FE: AGENTS.md' },
+  { path: 'frontend/.agents/agents/test-runner.md', label: 'FE: test-runner.md' },
   { path: 'frontend/.agents/skills/manifest.json', label: 'FE: manifest.json' },
   { path: 'frontend/.agents/skills/branches/frontend.json', label: 'FE: branches/frontend.json' },
   { path: 'frontend/docs/00-Index.md', label: 'FE: 00-Index.md' },
   { path: 'backend/AGENTS.md', label: 'BE: AGENTS.md' },
+  { path: 'backend/.agents/agents/test-runner.md', label: 'BE: test-runner.md' },
   { path: 'backend/.agents/skills/manifest.json', label: 'BE: manifest.json' },
   { path: 'backend/.agents/skills/branches/backend-java.json', label: 'BE: branches/backend-java.json' },
   { path: 'backend/docs/00-Index.md', label: 'BE: 00-Index.md' },
@@ -209,6 +212,7 @@ export default function SkillsToolPage() {
         'docs/plans',
         'docs/wiki',
         '.agents',
+        '.agents/agents',
         '.agents/skills',
         '.agents/skills/_scripts',
         '.agents/skills/branches',
@@ -1464,8 +1468,8 @@ export default function SkillsToolPage() {
                   onChange={(checked) =>
                     setOptions((prev) => ({ ...prev, includeSystemPrompt: checked }))
                   }
-                  label="AGENTS.md"
-                  hint="Root config duy nhất (gộp System Prompt + Router)"
+                  label="AGENTS.md + test-runner"
+                  hint="Root config (System Prompt + Router + Test Policy) & .agents/agents/test-runner.md"
                 />
                 <CheckboxOption
                   checked={options.includeDocs}
