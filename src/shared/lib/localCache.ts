@@ -5,6 +5,11 @@ const DB_VERSION = 1
 const SNAPSHOTS_STORE = 'snapshots'
 const PENDING_OPS_STORE = 'pendingOps'
 
+export const CLIENT_TAB_ID: string =
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `tab-${Date.now()}-${Math.random().toString(36).slice(2)}`
+
 export interface PendingOp {
   id?: number
   channel: string
@@ -293,6 +298,7 @@ export async function flushPendingOps(): Promise<{ flushed: number; remaining: n
 
 // Lightweight event-bus + cross-tab BroadcastChannel for immediate live UI refresh
 const channelListeners = new Map<string, Set<() => void>>()
+const otherTabListeners = new Map<string, Set<(payload: unknown) => void>>()
 let broadcast: BroadcastChannel | null = null
 
 function getBroadcastChannel(): BroadcastChannel | null {
@@ -302,6 +308,26 @@ function getBroadcastChannel(): BroadcastChannel | null {
     broadcast = new BroadcastChannel('tool-note-sync')
     broadcast.onmessage = (event) => {
       const payload = event.data
+      if (
+        payload &&
+        typeof payload === 'object' &&
+        (payload as { type?: unknown }).type === 'tab-message' &&
+        typeof (payload as { channel?: unknown }).channel === 'string' &&
+        typeof (payload as { senderTabId?: unknown }).senderTabId === 'string'
+      ) {
+        const msg = payload as { channel: string; senderTabId: string; payload?: unknown }
+        if (msg.senderTabId === CLIENT_TAB_ID) return
+        const listeners = otherTabListeners.get(msg.channel)
+        if (!listeners) return
+        for (const cb of listeners) {
+          try {
+            cb(msg.payload)
+          } catch {
+            // Ignore subscriber errors
+          }
+        }
+        return
+      }
       if (
         payload &&
         typeof payload === 'object' &&
@@ -320,6 +346,37 @@ function getBroadcastChannel(): BroadcastChannel | null {
     broadcast = null
   }
   return broadcast
+}
+
+export function broadcastToOtherTabs(channel: string, payload?: unknown): void {
+  try {
+    getBroadcastChannel()?.postMessage({
+      type: 'tab-message',
+      channel,
+      senderTabId: CLIENT_TAB_ID,
+      payload,
+    })
+  } catch {
+    // Ignore
+  }
+}
+
+export function onOtherTabMessage<T = unknown>(
+  channel: string,
+  cb: (payload: T) => void,
+): () => void {
+  getBroadcastChannel()
+  const wrapped = cb as (payload: unknown) => void
+  let set = otherTabListeners.get(channel)
+  if (!set) {
+    set = new Set()
+    otherTabListeners.set(channel, set)
+  }
+  set.add(wrapped)
+  return () => {
+    set?.delete(wrapped)
+    if (set && set.size === 0) otherTabListeners.delete(channel)
+  }
 }
 
 function broadcastSnapshotInvalidate(key: string): void {

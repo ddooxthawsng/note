@@ -4,6 +4,8 @@ export type NotesChangedEvent = {
   noteId?: string
   noteTitle?: string
   actorEmail?: string
+  actorClientId?: string
+  updatedAt?: number
 }
 
 export type FoldersChangedEvent = {
@@ -64,14 +66,19 @@ export function parseRealtimeEvent(raw: string): RealtimeEvent | null {
   }
 
   switch (type) {
-    case 'notes_changed':
-      return {
+    case 'notes_changed': {
+      const evt: NotesChangedEvent = {
         type: 'notes_changed',
         reason: optionalString(obj.reason) ?? 'updated',
         noteId: optionalString(obj.noteId),
         noteTitle: optionalString(obj.noteTitle),
         actorEmail: optionalString(obj.actorEmail),
       }
+      const actorClientId = optionalString(obj.actorClientId)
+      if (actorClientId) evt.actorClientId = actorClientId
+      if (typeof obj.updatedAt === 'number') evt.updatedAt = obj.updatedAt
+      return evt
+    }
     case 'folders_changed':
       return {
         type: 'folders_changed',

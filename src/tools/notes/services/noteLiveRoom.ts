@@ -1,4 +1,5 @@
 import { getAuthToken, getWsUrl } from '@/shared/lib/apiClient'
+import { CLIENT_TAB_ID } from '@/shared/lib/localCache'
 
 const HEARTBEAT_MS = 50_000
 const INITIAL_RECONNECT_MS = 1_000
@@ -23,6 +24,7 @@ export interface NoteLiveEditingPeer {
 export interface NoteLiveSavedEvent {
   noteId: string
   actorUid?: string
+  actorClientId?: string
   actorEmail?: string
   updatedAt: number
   title?: string
@@ -180,12 +182,20 @@ export function connectNoteLiveRoom(
 
     if (type === 'note_saved') {
       const actorUid = typeof data.actorUid === 'string' ? data.actorUid : undefined
-      if (actorUid && actorUid === selfUserId) return
-      if (actorUid) clearRemoteEditing(actorUid)
+      const actorClientId =
+        typeof data.actorClientId === 'string' && data.actorClientId
+          ? data.actorClientId
+          : undefined
+      const isSelf = actorClientId
+        ? actorClientId === CLIENT_TAB_ID
+        : Boolean(actorUid && actorUid === selfUserId)
+      if (isSelf) return
+      if (actorUid && actorUid !== selfUserId) clearRemoteEditing(actorUid)
       const updatedAt = typeof data.updatedAt === 'number' ? data.updatedAt : 0
       const evt: NoteLiveSavedEvent = {
         noteId: typeof data.noteId === 'string' ? data.noteId : noteId,
         actorUid,
+        actorClientId,
         actorEmail: typeof data.actorEmail === 'string' ? data.actorEmail : undefined,
         updatedAt,
         title: typeof data.title === 'string' ? data.title : undefined,

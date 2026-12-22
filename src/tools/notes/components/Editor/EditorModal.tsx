@@ -26,7 +26,7 @@ import { cn } from '@/shared/utils/cn'
 import { confirmDialog } from '@/shared/utils/dialog'
 import CustomSelect from '@/shared/components/CustomSelect'
 import { ApiError, apiRequest, apiUpload } from '@/shared/lib/apiClient'
-import { getSnapshot, notifyDataChanged, onDataChanged } from '@/shared/lib/localCache'
+import { getSnapshot, notifyDataChanged, onDataChanged, onOtherTabMessage } from '@/shared/lib/localCache'
 
 type SaveState = 'idle' | 'saving' | 'saved'
 const AUTOSAVE_MS = 1500
@@ -600,12 +600,27 @@ function EditorModalSession({ noteId }: { noteId: string }) {
         void loadFreshNote(false)
       }
     })
+    const unsubTabLive = onOtherTabMessage<
+      { kind: 'saved'; note: Note } | { kind: 'deleted' }
+    >(`note-live:${noteId}`, (msg) => {
+      if (!active || !msg) return
+      if (msg.kind === 'deleted') {
+        rolledBackRef.current = true
+        toast('Ghi chú đã bị xóa')
+        setEditingNoteId(null)
+        return
+      }
+      if (msg.kind === 'saved' && msg.note) {
+        handleRemoteNoteUpdateRef.current(msg.note)
+      }
+    })
 
     return () => {
       active = false
       mountedRef.current = false
       latestContentRef.current = readCurrentContent()
       unsubRemote()
+      unsubTabLive()
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleVisibility)
       }

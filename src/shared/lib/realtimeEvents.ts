@@ -5,7 +5,7 @@ import {
   getWsUrl,
   invalidateApiCachePrefix,
 } from '@/shared/lib/apiClient'
-import { notifyDataChanged } from '@/shared/lib/localCache'
+import { CLIENT_TAB_ID, notifyDataChanged } from '@/shared/lib/localCache'
 import {
   parseRealtimeEvent,
   shouldNotifyShareToast,
@@ -70,6 +70,9 @@ function handleIncomingMessage(raw: string): void {
   if (!event) return
 
   if (event.type === 'notes_changed') {
+    if (event.actorClientId && event.actorClientId === CLIENT_TAB_ID) {
+      return
+    }
     invalidateApiCachePrefix('/api/notes')
     invalidateApiCachePrefix('/api/bootstrap')
     notifyDataChanged('notes:remote')

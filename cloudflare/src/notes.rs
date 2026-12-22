@@ -12,7 +12,7 @@ use crate::domain::{
     AccessRole, FeaturePermission, NoteDto, NoteHistoryEntry, NoteRow,
 };
 use crate::error::AppError;
-use crate::events::{diff_collaborator_emails, notify_users_by_emails};
+use crate::events::{diff_collaborator_emails, notify_users_by_emails, notify_users_by_uids};
 use crate::http::{
     d1_bool, d1_i64, d1_opt_f64, d1_opt_i64, d1_opt_str, d1_str, decode_uri_component,
     etag_json_response, json_response, now_ms, read_json_body,
@@ -768,6 +768,11 @@ pub async fn handle_notes_routes(
                 .and_then(|v| v.as_str())
                 .unwrap_or(&user.email)
                 .to_string();
+            let actor_client_id = body
+                .get("clientId")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
 
             let tags_json = serde_json::to_string(&next_tags)?;
             let sw_json = serde_json::to_string(&next_shared_with)?;
@@ -930,6 +935,26 @@ pub async fn handle_notes_routes(
                 .await;
             }
 
+            let update_reason = if !existing.is_deleted && next_is_deleted {
+                "deleted"
+            } else {
+                "updated"
+            };
+            let mut own_event = serde_json::json!({
+                "type": "notes_changed",
+                "reason": update_reason,
+                "noteId": &existing.id,
+                "noteTitle": &next_title,
+                "actorEmail": &user.email,
+                "updatedAt": now,
+            });
+            if let Some(cid) = actor_client_id {
+                if let Some(obj) = own_event.as_object_mut() {
+                    obj.insert("actorClientId".to_string(), Value::String(cid.to_string()));
+                }
+            }
+            notify_users_by_uids(env, std::slice::from_ref(&user.uid), &own_event).await;
+
             let is_collaborative = !next_shared_with.is_empty()
                 || !existing.shared_with.is_empty()
                 || next_is_shared
@@ -949,6 +974,9 @@ pub async fn handle_notes_routes(
                     "isDeleted": next_is_deleted,
                 });
                 if let Some(obj) = saved_evt.as_object_mut() {
+                    if let Some(cid) = actor_client_id {
+                        obj.insert("actorClientId".to_string(), Value::String(cid.to_string()));
+                    }
                     if next_content.len() <= NOTE_LIVE_BROADCAST_MAX_CONTENT_BYTES {
                         obj.insert("content".to_string(), Value::String(next_content.clone()));
                         obj.insert("refetch".to_string(), Value::Bool(false));
@@ -1105,6 +1133,19 @@ pub async fn handle_notes_routes(
             let note_title = row.title.as_deref().unwrap_or("");
 
             db.batch(stmts).await?;
+
+            notify_users_by_uids(
+                env,
+                std::slice::from_ref(&user.uid),
+                &serde_json::json!({
+                    "type": "notes_changed",
+                    "reason": "deleted",
+                    "noteId": &note_id,
+                    "noteTitle": note_title,
+                    "actorEmail": &user.email,
+                }),
+            )
+            .await;
 
             if !shared_with.is_empty() {
                 broadcast_note_room(

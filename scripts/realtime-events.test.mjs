@@ -198,3 +198,26 @@ test('shouldNotifyShareToast returns user-facing toast only for shared and unsha
     null,
   )
 })
+
+test('parseRealtimeEvent preserves optional actorClientId and updatedAt on notes_changed', () => {
+  const evt = parseRealtimeEvent(
+    JSON.stringify({
+      type: 'notes_changed',
+      reason: 'updated',
+      noteId: 'n-9',
+      noteTitle: 'Daily',
+      actorEmail: 'me@example.com',
+      actorClientId: 'tab-abc-123',
+      updatedAt: 1700000000123,
+    }),
+  )
+  assert.deepEqual(evt, {
+    type: 'notes_changed',
+    reason: 'updated',
+    noteId: 'n-9',
+    noteTitle: 'Daily',
+    actorEmail: 'me@example.com',
+    actorClientId: 'tab-abc-123',
+    updatedAt: 1700000000123,
+  })
+})

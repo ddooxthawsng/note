@@ -7,6 +7,10 @@ import toast from 'react-hot-toast'
 import { getAuthToken, getFileDownloadUrl } from '@/shared/lib/apiClient'
 import { rustFormatBytes } from '@/shared/wasm/rustCore'
 import { getAttachmentPreviewUrl } from '@/tools/notes/components/Editor/NoteAttachments'
+import {
+  COPY_NUMBER_MANUAL_TOGGLE_META,
+  createCopyNumberAutoMarkPlugin,
+} from '@/tools/notes/utils/copyNumberAutoMark'
 import type { NoteAttachment } from '@/tools/notes/types/note'
 
 function formatBytes(bytes: number): string {
@@ -242,6 +246,10 @@ export const CopyNumberMark = Mark.create({
   renderHTML({ HTMLAttributes }) {
     return ['span', mergeAttributes(HTMLAttributes, { 'data-copy-number': 'true', class: 'copy-number' }), 0]
   },
+
+  addProseMirrorPlugins() {
+    return [createCopyNumberAutoMarkPlugin(this.name, 'copyBlock')]
+  },
 })
 
 function CopyBlockView({ node, editor, getPos }: NodeViewProps) {
@@ -289,7 +297,7 @@ function CopyBlockView({ node, editor, getPos }: NodeViewProps) {
       return
     }
     if (editor.isActive('copyNumber')) {
-      editor.chain().focus().unsetMark('copyNumber').run()
+      editor.chain().focus().setMeta(COPY_NUMBER_MANUAL_TOGGLE_META, true).unsetMark('copyNumber').run()
       return
     }
     const selectedText = editor.state.doc.textBetween(from, to)
@@ -297,7 +305,7 @@ function CopyBlockView({ node, editor, getPos }: NodeViewProps) {
       toast.error('Chỉ đánh dấu được số')
       return
     }
-    editor.chain().focus().setMark('copyNumber').run()
+    editor.chain().focus().setMeta(COPY_NUMBER_MANUAL_TOGGLE_META, true).setMark('copyNumber').run()
   }
 
   async function handleCopy(andIncrement = false) {

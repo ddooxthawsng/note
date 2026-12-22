@@ -1,6 +1,8 @@
 import toast from 'react-hot-toast'
 import { ApiError, apiRequest, getAuthToken, invalidateApiCachePrefix } from '@/shared/lib/apiClient'
 import {
+  CLIENT_TAB_ID,
+  broadcastToOtherTabs,
   deleteSnapshot,
   enqueueOp,
   getFreshSnapshot,
@@ -511,7 +513,7 @@ export async function updateNote(
     payload.wordCount = countWords(patch.content)
   }
 
-  const requestBody: Record<string, unknown> = { ...payload }
+  const requestBody: Record<string, unknown> = { ...payload, clientId: CLIENT_TAB_ID }
   if (typeof options?.expectedUpdatedAt === 'number') {
     requestBody.expectedUpdatedAt = options.expectedUpdatedAt
   }
@@ -543,6 +545,7 @@ export async function updateNote(
           list.map((n) => (n.id === noteId ? res.note! : n)),
         )
       }
+      broadcastToOtherTabs(`note-live:${noteId}`, { kind: 'saved', note: res.note })
     } else {
       await applyOptimisticNotePatch(noteId, payload, false)
     }
@@ -640,6 +643,7 @@ export async function softDeleteNote(noteId: string): Promise<void> {
         method: 'PATCH',
         body: JSON.stringify(body),
       })
+      broadcastToOtherTabs(`note-live:${noteId}`, { kind: 'deleted' })
       notifyDataChanged('notes')
       notifyDataChanged('trash')
     } catch (err) {
@@ -802,6 +806,7 @@ export async function permanentDeleteNote(noteId: string): Promise<void> {
 
     try {
       await apiRequest(path, { method: 'DELETE' })
+      broadcastToOtherTabs(`note-live:${noteId}`, { kind: 'deleted' })
       notifyDataChanged('notes')
       notifyDataChanged('trash')
       notifyDataChanged('storage')
