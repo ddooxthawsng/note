@@ -16,6 +16,7 @@ import { rustCountWords } from '@/shared/wasm/rustCore'
 import { waitForActiveBootstrap } from '@/shared/services/authService'
 import { useNoteStore } from '@/tools/notes/store/noteStore'
 import { normalizeSharePayload } from '@/tools/notes/utils/noteCore'
+import { appendCoalescedNoteHistory } from '@/tools/notes/utils/noteHistory'
 import type { Note, NoteDoc, NewNoteInput, NoteHistoryEntry, NoteUpdateOptions } from '@/tools/notes/types/note'
 
 const MAX_HISTORY = 30
@@ -89,6 +90,7 @@ function historyEntry(d: Note): NoteHistoryEntry {
     wordCount: d.wordCount ?? countWords(d.content ?? ''),
     color: d.color ?? null,
     isShared: d.isShared ?? false,
+    editedBy: d.lastEditedBy ?? null,
     updatedAt: d.updatedAt ?? null,
     savedAt: Date.now(),
   }
@@ -443,6 +445,7 @@ async function applyOptimisticNotePatch(
   noteId: string,
   patch: Partial<NoteDoc>,
   notifyNow: boolean,
+  forceHistorySnapshot = false,
 ): Promise<void> {
   const now = Date.now()
   const singleKey = noteCacheKey(noteId)
@@ -462,7 +465,13 @@ async function applyOptimisticNotePatch(
 
   if (current) {
     const nextHistory = shouldSaveHistory(current, patch)
-      ? [historyEntry(current), ...(current.history ?? [])].slice(0, MAX_HISTORY)
+      ? appendCoalescedNoteHistory(current.history, historyEntry(current), {
+          previousEditor: current.lastEditedBy,
+          currentEditor: patch.lastEditedBy ?? current.lastEditedBy,
+          nowMs: now,
+          maxEntries: MAX_HISTORY,
+          forceSnapshot: forceHistorySnapshot,
+        })
       : current.history
     const updated: Note = {
       ...current,
@@ -520,11 +529,14 @@ export async function updateNote(
   if (options?.forceOverwrite) {
     requestBody.forceOverwrite = true
   }
+  if (options?.forceHistorySnapshot) {
+    requestBody.forceHistorySnapshot = true
+  }
 
   const isOffline = typeof navigator !== 'undefined' && !navigator.onLine
   const path = `/api/notes/${encodeURIComponent(noteId)}`
   if (isOffline) {
-    await applyOptimisticNotePatch(noteId, payload, true)
+    await applyOptimisticNotePatch(noteId, payload, true, Boolean(options?.forceHistorySnapshot))
     await enqueueOp({ channel: 'notes', method: 'PATCH', path, body: requestBody })
     return null
   }
@@ -547,7 +559,7 @@ export async function updateNote(
       }
       broadcastToOtherTabs(`note-live:${noteId}`, { kind: 'saved', note: res.note })
     } else {
-      await applyOptimisticNotePatch(noteId, payload, false)
+      await applyOptimisticNotePatch(noteId, payload, false, Boolean(options?.forceHistorySnapshot))
     }
     if (!options?.skipSingleNotify) {
       notifyDataChanged(noteCacheKey(noteId))
@@ -556,7 +568,7 @@ export async function updateNote(
     return res.note ?? null
   } catch (err) {
     if (isOfflineLikeError(err)) {
-      await applyOptimisticNotePatch(noteId, payload, true)
+      await applyOptimisticNotePatch(noteId, payload, true, Boolean(options?.forceHistorySnapshot))
       await enqueueOp({ channel: 'notes', method: 'PATCH', path, body: requestBody })
       return null
     }

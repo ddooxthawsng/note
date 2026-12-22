@@ -21,6 +21,7 @@ export interface NoteHistoryEntry {
   wordCount: number
   color: string | null
   isShared?: boolean
+  editedBy?: string | null
   updatedAt: number | null
   savedAt: number
 }
@@ -54,6 +55,7 @@ export interface NoteDoc {
 export interface NoteUpdateOptions {
   expectedUpdatedAt?: number | null
   forceOverwrite?: boolean
+  forceHistorySnapshot?: boolean
   skipSingleNotify?: boolean
 }
 

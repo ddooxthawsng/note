@@ -16,6 +16,7 @@ pub const QUOTA_WARN_PERCENT: f64 = 80.0;
 pub const QUOTA_BLOCK_PERCENT: f64 = 95.0;
 pub const AI_DAILY_NEURONS_LIMIT: i64 = 10_000;
 pub const D1_CHUNK_BYTES: usize = 393_216; // 384 KB raw (~512 KB base64)
+pub const NOTE_HISTORY_MERGE_WINDOW_MS: i64 = 5 * 60 * 1000; // 5 minutes
 
 pub fn compute_quota_status(used_percent: f64) -> &'static str {
     if used_percent >= QUOTA_BLOCK_PERCENT {
@@ -573,8 +574,31 @@ pub struct NoteHistoryEntry {
     pub color: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub is_shared: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edited_by: Option<String>,
     pub updated_at: Option<i64>,
     pub saved_at: i64,
+}
+
+pub fn should_push_note_history(
+    existing_history: &[NoteHistoryEntry],
+    previous_editor: Option<&str>,
+    current_editor: Option<&str>,
+    now_ms: i64,
+    force_snapshot: bool,
+) -> bool {
+    if force_snapshot || existing_history.is_empty() {
+        return true;
+    }
+    if now_ms.saturating_sub(existing_history[0].saved_at) >= NOTE_HISTORY_MERGE_WINDOW_MS {
+        return true;
+    }
+    let prev = normalize_email(previous_editor);
+    let curr = normalize_email(current_editor);
+    if !prev.is_empty() && !curr.is_empty() && prev != curr {
+        return true;
+    }
+    false
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1574,6 +1598,58 @@ mod tests {
             "Hello",
             "<p>Body</p>",
             "task"
+        ));
+    }
+
+    #[test]
+    fn should_push_note_history_coalesces_within_five_minutes_per_editor() {
+        let entry = NoteHistoryEntry {
+            title: "v1".to_string(),
+            content: "<p>v1</p>".to_string(),
+            folder_id: None,
+            tags: vec![],
+            note_type: "note".to_string(),
+            word_count: 1,
+            color: None,
+            is_shared: None,
+            edited_by: Some("alice@example.com".to_string()),
+            updated_at: Some(1_000_000),
+            saved_at: 1_000_000,
+        };
+        assert!(should_push_note_history(
+            &[],
+            Some("alice@example.com"),
+            Some("alice@example.com"),
+            1_000_000,
+            false
+        ));
+        assert!(!should_push_note_history(
+            std::slice::from_ref(&entry),
+            Some("Alice@Example.com"),
+            Some("alice@example.com"),
+            1_000_000 + NOTE_HISTORY_MERGE_WINDOW_MS - 1,
+            false
+        ));
+        assert!(should_push_note_history(
+            std::slice::from_ref(&entry),
+            Some("alice@example.com"),
+            Some("alice@example.com"),
+            1_000_000 + NOTE_HISTORY_MERGE_WINDOW_MS,
+            false
+        ));
+        assert!(should_push_note_history(
+            std::slice::from_ref(&entry),
+            Some("alice@example.com"),
+            Some("bob@example.com"),
+            1_000_000 + 30_000,
+            false
+        ));
+        assert!(should_push_note_history(
+            std::slice::from_ref(&entry),
+            Some("alice@example.com"),
+            Some("alice@example.com"),
+            1_000_000 + 10_000,
+            true
         ));
     }
 }

@@ -20,6 +20,7 @@ import { useUiStore } from '@/shared/store/uiStore'
 import { useAuth } from '@/shared/hooks/useAuth'
 import { canDeleteRole, canEditRole, resolveAccessRole } from '@/tools/notes/utils/noteCore'
 import { mergeHtmlThreeWay, mergeTitleThreeWay } from '@/tools/notes/utils/noteBlockMerge'
+import { appendCoalescedNoteHistory } from '@/tools/notes/utils/noteHistory'
 import { NoteSaveCoordinator, type SaveCallResult } from '@/tools/notes/utils/noteSaveCoordinator'
 import type { Note, NoteAttachment, NoteDoc, NoteHistoryEntry, SharePermission } from '@/tools/notes/types/note'
 import { cn } from '@/shared/utils/cn'
@@ -176,6 +177,7 @@ function EditorModalSession({ noteId }: { noteId: string }) {
       wordCount: n.wordCount,
       color: n.color,
       isShared: n.isShared,
+      editedBy: n.lastEditedBy ?? null,
       updatedAt: n.updatedAt,
       savedAt: Date.now(),
     }
@@ -188,12 +190,20 @@ function EditorModalSession({ noteId }: { noteId: string }) {
         ('title' in patch && patch.title !== prev.title) ||
         ('content' in patch && patch.content !== prev.content) ||
         ('type' in patch && patch.type !== prev.type)
+      const now = Date.now()
       return {
         ...prev,
         ...patch,
         wordCount: typeof patch.content === 'string' ? countWords(patch.content) : prev.wordCount,
-        updatedAt: Date.now(),
-        history: changed ? [noteHistoryEntry(prev), ...(prev.history ?? [])].slice(0, 30) : prev.history,
+        updatedAt: now,
+        history: changed
+          ? appendCoalescedNoteHistory(prev.history, noteHistoryEntry(prev), {
+              previousEditor: prev.lastEditedBy,
+              currentEditor: patch.lastEditedBy ?? prev.lastEditedBy,
+              nowMs: now,
+              maxEntries: 30,
+            })
+          : prev.history,
       }
     })
   }
@@ -798,6 +808,7 @@ function EditorModalSession({ noteId }: { noteId: string }) {
       const saved = await coordinatorRef.current!.runSerializedMutation(async () => {
         const res = await updateNote(noteId, patch, {
           forceOverwrite: true,
+          forceHistorySnapshot: true,
           skipSingleNotify: true,
         })
         const nextUpdatedAt = res?.updatedAt ?? Date.now()
@@ -1154,6 +1165,7 @@ function EditorModalSession({ noteId }: { noteId: string }) {
       const saved = await coordinatorRef.current!.runSerializedMutation(async () => {
         const res = await updateNote(noteId, patch, {
           forceOverwrite: true,
+          forceHistorySnapshot: true,
           skipSingleNotify: true,
         })
         const nextUpdatedAt = res?.updatedAt ?? Date.now()

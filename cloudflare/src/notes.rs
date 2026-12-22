@@ -8,8 +8,8 @@ use crate::auth::{authenticate, try_authenticate};
 use crate::domain::{
     count_words, generate_id, has_note_version_conflict, is_noop_content_patch,
     is_untouched_owned_note, js_truthy, map_note_row, normalize_email, normalize_share_payload,
-    require_feature_permission, resolve_access_role, safe_json_parse, validate_note_update_acl,
-    AccessRole, FeaturePermission, NoteDto, NoteHistoryEntry, NoteRow,
+    require_feature_permission, resolve_access_role, safe_json_parse, should_push_note_history,
+    validate_note_update_acl, AccessRole, FeaturePermission, NoteDto, NoteHistoryEntry, NoteRow,
 };
 use crate::error::AppError;
 use crate::events::{diff_collaborator_emails, notify_users_by_emails, notify_users_by_uids};
@@ -744,8 +744,27 @@ pub async fn handle_notes_routes(
                 || (body.contains_key("content") && next_content != existing.content)
                 || (body.contains_key("type") && next_type != existing.note_type);
 
+            let force_history_snapshot = body
+                .get("forceHistorySnapshot")
+                .map(js_truthy)
+                .unwrap_or(false);
+            let now = now_ms().max(existing.updated_at.unwrap_or(0) + 1);
+            let next_last_edited_by = body
+                .get("lastEditedBy")
+                .and_then(|v| v.as_str())
+                .unwrap_or(&user.email)
+                .to_string();
+
             let mut next_history = existing.history.clone();
-            if history_changed {
+            if history_changed
+                && should_push_note_history(
+                    &existing.history,
+                    existing.last_edited_by.as_deref(),
+                    Some(&next_last_edited_by),
+                    now,
+                    force_history_snapshot,
+                )
+            {
                 let entry = NoteHistoryEntry {
                     title: existing.title.clone(),
                     content: existing.content.clone(),
@@ -755,19 +774,14 @@ pub async fn handle_notes_routes(
                     word_count: existing.word_count,
                     color: existing.color.clone(),
                     is_shared: Some(existing.is_shared),
+                    edited_by: existing.last_edited_by.clone(),
                     updated_at: existing.updated_at,
-                    saved_at: now_ms(),
+                    saved_at: now,
                 };
                 next_history.insert(0, entry);
                 next_history.truncate(MAX_HISTORY);
             }
 
-            let now = now_ms().max(existing.updated_at.unwrap_or(0) + 1);
-            let next_last_edited_by = body
-                .get("lastEditedBy")
-                .and_then(|v| v.as_str())
-                .unwrap_or(&user.email)
-                .to_string();
             let actor_client_id = body
                 .get("clientId")
                 .and_then(|v| v.as_str())
