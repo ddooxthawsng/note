@@ -188,8 +188,8 @@ export function inferSkillCategory(input: {
     tokens.some((t) => prefixes.some((p) => t.startsWith(p)))
 
   if (
-    hasExact(['karpathy', 'caveman', 'obsidian', 'wikilinks', 'wiki']) ||
-    hasPrefix(['karpathy', 'caveman', 'obsidian'])
+    hasExact(['karpathy', 'caveman', 'deslop', 'obsidian', 'wikilinks', 'wiki']) ||
+    hasPrefix(['karpathy', 'caveman', 'deslop', 'obsidian'])
   ) {
     return 'Core Baseline'
   }

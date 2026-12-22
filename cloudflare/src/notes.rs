@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use serde::Deserialize;
 use serde_json::{Map, Value};
-use worker::{D1PreparedStatement, Env, Method, Request, Response};
+use worker::{D1PreparedStatement, Env, Headers, Method, Request, RequestInit, Response};
 
 use crate::auth::{authenticate, try_authenticate};
 use crate::domain::{
@@ -19,9 +19,21 @@ use crate::http::{
 };
 
 const MAX_HISTORY: usize = 30;
+const NOTE_LIVE_BROADCAST_MAX_CONTENT_BYTES: usize = 200_000;
+pub const NOTE_LIST_CONTENT_PREVIEW_CHARS: usize = 800;
 
 pub const NOTE_LIST_COLUMNS: &str = "
-  id, user_id, title, content, folder_id, tags_json, is_pinned, is_favorite,
+  id, user_id, title,
+  CASE WHEN LENGTH(content) > 800 THEN SUBSTR(content, 1, 800) ELSE content END AS content,
+  CASE WHEN LENGTH(content) > 800 THEN 1 ELSE 0 END AS content_truncated,
+  folder_id, tags_json, is_pinned, is_favorite,
+  type, word_count, color, is_deleted, is_shared, shared_with_json,
+  shared_permissions_json, last_edited_by, sort_order, '[]' AS history_json,
+  attachments_json, created_at, updated_at, deleted_at
+";
+
+pub const NOTE_SHARED_PUBLIC_COLUMNS: &str = "
+  id, user_id, title, content, 0 AS content_truncated, folder_id, tags_json, is_pinned, is_favorite,
   type, word_count, color, is_deleted, is_shared, shared_with_json,
   shared_permissions_json, last_edited_by, sort_order, '[]' AS history_json,
   attachments_json, created_at, updated_at, deleted_at
@@ -66,6 +78,34 @@ struct FileKeyOnlyRow {
 struct ReturningIdRow {
     #[allow(dead_code)]
     id: String,
+}
+
+#[derive(Deserialize)]
+struct NoteWsAclRow {
+    user_id: String,
+    #[serde(default)]
+    shared_with_json: Option<String>,
+    #[serde(default)]
+    shared_permissions_json: Option<String>,
+    #[serde(default)]
+    is_deleted: Option<i64>,
+}
+
+async fn broadcast_note_room(env: &Env, note_id: &str, event: &Value) {
+    let Ok(ns) = env.durable_object("CHAT_ROOM") else {
+        return;
+    };
+    let room_key = format!("note-live:{note_id}");
+    let Ok(stub) = ns.get_by_name(&room_key) else {
+        return;
+    };
+    let payload = event.to_string();
+    let mut init = RequestInit::new();
+    init.with_method(Method::Post);
+    init.with_body(Some(wasm_bindgen::JsValue::from_str(&payload)));
+    if let Ok(do_req) = Request::new_with_init("https://do/broadcast", &init) {
+        let _ = stub.fetch_with_request(do_req).await;
+    }
 }
 
 pub fn build_notes_etag_seed(notes: &[NoteDto]) -> String {
@@ -297,6 +337,7 @@ pub async fn handle_notes_routes(
             user_id: user.uid,
             title,
             content,
+            content_truncated: false,
             folder_id,
             tags,
             is_pinned,
@@ -399,7 +440,7 @@ pub async fn handle_notes_routes(
             let note_id = decode_uri_component(raw_id);
             let db = env.d1("DB")?;
             let sql = format!(
-                "SELECT {NOTE_LIST_COLUMNS} FROM notes WHERE id = ? AND is_shared = 1 AND is_deleted = 0"
+                "SELECT {NOTE_SHARED_PUBLIC_COLUMNS} FROM notes WHERE id = ? AND is_shared = 1 AND is_deleted = 0"
             );
             let row = db
                 .prepare(sql)
@@ -415,6 +456,91 @@ pub async fn handle_notes_routes(
     }
 
     if let Some(raw_id) = pathname.strip_prefix("/api/notes/") {
+        if let Some(raw_note_id) = raw_id.strip_suffix("/ws") {
+            if !raw_note_id.is_empty() && !raw_note_id.contains('/') && method == Method::Get {
+                let user = authenticate(req, env, true, true, false).await?;
+                require_feature_permission(&user, FeaturePermission::Notes)?;
+
+                let is_ws = req
+                    .headers()
+                    .get("Upgrade")?
+                    .map(|v| v.eq_ignore_ascii_case("websocket"))
+                    .unwrap_or(false);
+                if !is_ws {
+                    return Err(AppError::UpgradeRequired(
+                        "Expected WebSocket Upgrade header".to_string(),
+                    ));
+                }
+
+                let note_id = decode_uri_component(raw_note_id);
+                let db = env.d1("DB")?;
+                let row = db
+                    .prepare(
+                        "SELECT user_id, shared_with_json, shared_permissions_json, is_deleted FROM notes WHERE id = ?",
+                    )
+                    .bind(&[d1_str(&note_id)])?
+                    .first::<NoteWsAclRow>(None)
+                    .await?
+                    .ok_or_else(|| AppError::NotFound("Note not found".to_string()))?;
+
+                if row.is_deleted.unwrap_or(0) != 0 {
+                    return Err(AppError::NotFound("Note not found".to_string()));
+                }
+
+                let shared_with: Vec<String> =
+                    safe_json_parse(row.shared_with_json.as_deref(), Vec::new());
+                let shared_permissions: std::collections::BTreeMap<String, String> =
+                    safe_json_parse(
+                        row.shared_permissions_json.as_deref(),
+                        std::collections::BTreeMap::new(),
+                    );
+                let access = resolve_access_role(
+                    &row.user_id,
+                    &shared_with,
+                    &shared_permissions,
+                    Some(&user.uid),
+                    Some(&user.email),
+                );
+                if access == AccessRole::None && user.role != "admin" {
+                    return Err(AppError::Forbidden("Forbidden".to_string()));
+                }
+
+                let role_str = match access {
+                    AccessRole::Owner => "owner",
+                    AccessRole::Edit => "edit",
+                    AccessRole::View => "view",
+                    AccessRole::None => "edit",
+                };
+
+                let ns = env.durable_object("CHAT_ROOM")?;
+                let room_key = format!("note-live:{note_id}");
+                let stub = ns.get_by_name(&room_key)?;
+                let headers: Headers = req.headers().clone();
+                headers.set("X-User-Id", &user.uid)?;
+                let user_name = user
+                    .display_name
+                    .clone()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| {
+                        user.email
+                            .split('@')
+                            .next()
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or("User")
+                            .to_string()
+                    });
+                headers.set("X-User-Name", &user_name)?;
+                headers.set("X-User-Email", &user.email)?;
+                headers.set("X-User-Role", role_str)?;
+
+                let mut init = RequestInit::new();
+                init.with_method(Method::Get);
+                init.with_headers(headers);
+                let do_req = Request::new_with_init("https://do/ws", &init)?;
+                let resp = stub.fetch_with_request(do_req).await?;
+                return Ok(Some(resp));
+            }
+        }
         if raw_id.is_empty() || raw_id.contains('/') {
             return Ok(None);
         }
@@ -804,11 +930,54 @@ pub async fn handle_notes_routes(
                 .await;
             }
 
+            let is_collaborative = !next_shared_with.is_empty()
+                || !existing.shared_with.is_empty()
+                || next_is_shared
+                || existing.user_id != user.uid;
+            if is_collaborative {
+                let mut saved_evt = serde_json::json!({
+                    "type": "note_saved",
+                    "noteId": &existing.id,
+                    "actorUid": &user.uid,
+                    "actorEmail": &user.email,
+                    "updatedAt": now,
+                    "title": &next_title,
+                    "color": &next_color,
+                    "wordCount": next_word_count,
+                    "folderId": &next_folder_id,
+                    "isShared": next_is_shared,
+                    "isDeleted": next_is_deleted,
+                });
+                if let Some(obj) = saved_evt.as_object_mut() {
+                    if next_content.len() <= NOTE_LIVE_BROADCAST_MAX_CONTENT_BYTES {
+                        obj.insert("content".to_string(), Value::String(next_content.clone()));
+                        obj.insert("refetch".to_string(), Value::Bool(false));
+                    } else {
+                        obj.insert("refetch".to_string(), Value::Bool(true));
+                    }
+                }
+                broadcast_note_room(env, &existing.id, &saved_evt).await;
+
+                if !diff.removed.is_empty() {
+                    broadcast_note_room(
+                        env,
+                        &existing.id,
+                        &serde_json::json!({
+                            "type": "acl_changed",
+                            "noteId": &existing.id,
+                            "removedEmails": &diff.removed,
+                        }),
+                    )
+                    .await;
+                }
+            }
+
             let updated = NoteDto {
                 id: existing.id,
                 user_id: existing.user_id,
                 title: next_title,
                 content: next_content,
+                content_truncated: false,
                 folder_id: next_folder_id,
                 tags: next_tags,
                 is_pinned: next_pinned,
@@ -938,6 +1107,15 @@ pub async fn handle_notes_routes(
             db.batch(stmts).await?;
 
             if !shared_with.is_empty() {
+                broadcast_note_room(
+                    env,
+                    &note_id,
+                    &serde_json::json!({
+                        "type": "note_deleted",
+                        "noteId": &note_id,
+                    }),
+                )
+                .await;
                 notify_users_by_emails(
                     env,
                     &db,
@@ -976,6 +1154,7 @@ mod tests {
             user_id: "u-1".to_string(),
             title: "Alpha".to_string(),
             content: "<p>Long body content</p>".to_string(),
+            content_truncated: false,
             folder_id: Some("f-1".to_string()),
             tags: vec![],
             is_pinned: false,
@@ -1029,5 +1208,16 @@ mod tests {
         let mut renamed = base.clone();
         renamed[0].title = "Alpha Beta".to_string();
         assert_ne!(seed_base, build_notes_etag_seed(&renamed));
+    }
+
+    #[test]
+    fn note_list_columns_truncate_content_while_shared_public_preserves_full() {
+        assert!(NOTE_LIST_COLUMNS.contains("SUBSTR(content, 1, 800)"));
+        assert!(NOTE_LIST_COLUMNS.contains("content_truncated"));
+        assert!(NOTE_LIST_COLUMNS.contains("'[]' AS history_json"));
+
+        assert!(!NOTE_SHARED_PUBLIC_COLUMNS.contains("SUBSTR("));
+        assert!(NOTE_SHARED_PUBLIC_COLUMNS.contains("0 AS content_truncated"));
+        assert!(NOTE_SHARED_PUBLIC_COLUMNS.contains("'[]' AS history_json"));
     }
 }

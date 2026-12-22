@@ -508,6 +508,10 @@ pub fn map_user_row(row: UserRow) -> AuthUser {
     }
 }
 
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct NoteRow {
     pub id: String,
@@ -516,6 +520,8 @@ pub struct NoteRow {
     pub title: Option<String>,
     #[serde(default)]
     pub content: Option<String>,
+    #[serde(default)]
+    pub content_truncated: Option<i64>,
     #[serde(default)]
     pub folder_id: Option<String>,
     #[serde(default)]
@@ -578,6 +584,8 @@ pub struct NoteDto {
     pub user_id: String,
     pub title: String,
     pub content: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub content_truncated: bool,
     pub folder_id: Option<String>,
     pub tags: Vec<String>,
     pub is_pinned: bool,
@@ -605,6 +613,7 @@ pub fn map_note_row(row: NoteRow) -> NoteDto {
         user_id: row.user_id,
         title: row.title.unwrap_or_default(),
         content: row.content.unwrap_or_default(),
+        content_truncated: row.content_truncated.unwrap_or(0) != 0,
         folder_id: row.folder_id,
         tags: safe_json_parse(row.tags_json.as_deref(), Vec::new()),
         is_pinned: row.is_pinned.unwrap_or(0) != 0,
@@ -1248,6 +1257,7 @@ mod tests {
             user_id: "owner-1".to_string(),
             title: "Title".to_string(),
             content: "<p>Body</p>".to_string(),
+            content_truncated: false,
             folder_id: Some("folder-1".to_string()),
             tags: vec![],
             is_pinned: false,
@@ -1504,6 +1514,7 @@ mod tests {
             user_id: "owner-1".to_string(),
             title: "Hello".to_string(),
             content: "<p>Body</p>".to_string(),
+            content_truncated: false,
             folder_id: None,
             tags: vec![],
             is_pinned: false,

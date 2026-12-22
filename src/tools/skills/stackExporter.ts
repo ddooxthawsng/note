@@ -1,5 +1,10 @@
 import toast from 'react-hot-toast'
-import { rustBuildZipBytes, rustSanitizeRelativePath } from '@/shared/wasm/rustCore'
+import {
+  initRustCore,
+  isRustCoreReady,
+  rustBuildZipBytes,
+  rustSanitizeRelativePath,
+} from '@/shared/wasm/rustCore'
 import type { GeneratedStackFile, SkillItem, StackExportOptions } from './types'
 import {
   ABSTRACT_ARCH_LAYERS,
@@ -87,7 +92,10 @@ export function generateStackFiles(
   )
 }
 
-export function downloadStackZip(files: GeneratedStackFile[], zipName: string): boolean {
+export async function downloadStackZip(
+  files: GeneratedStackFile[],
+  zipName: string,
+): Promise<boolean> {
   if (files.length === 0) {
     toast.error('Không có file nào để đóng gói')
     return false
@@ -99,6 +107,10 @@ export function downloadStackZip(files: GeneratedStackFile[], zipName: string): 
       return cleanPath ? { path: cleanPath, content: f.content } : null
     })
     .filter((f): f is GeneratedStackFile => f !== null)
+
+  if (!isRustCoreReady()) {
+    await initRustCore()
+  }
 
   let zipBytes: Uint8Array | null = null
   try {

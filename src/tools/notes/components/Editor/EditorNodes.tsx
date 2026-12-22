@@ -320,59 +320,59 @@ function CopyBlockView({ node, editor, getPos }: NodeViewProps) {
   }
 
   const btnClass =
-    'inline-flex items-center gap-1 rounded-lg border border-primary/30 bg-canvas/90 px-2 py-1 text-xs font-semibold text-primary shadow-sm transition hover:bg-primary hover:text-white active:scale-95 dark:bg-dark-elevated/90'
+    'inline-flex items-center justify-center gap-1 rounded-md border border-primary/30 bg-canvas/90 px-2 py-1 text-[11px] font-semibold leading-none text-primary shadow-sm transition hover:bg-primary hover:text-white active:scale-95 dark:bg-dark-elevated/90'
 
   return (
     <NodeViewWrapper className="my-2.5">
-      <div className="group relative rounded-xl border border-primary/30 bg-primary/5 px-4 py-3 transition hover:border-primary/60 dark:bg-primary/10">
-        <div contentEditable={false} className="mb-2 flex flex-wrap items-center justify-end gap-1">
+      <div className="group relative flex items-start gap-2.5 rounded-xl border border-primary/30 bg-primary/5 px-3.5 py-2.5 transition hover:border-primary/60 dark:bg-primary/10">
+        <NodeViewContent className="copy-block-content min-h-[1.5rem] min-w-0 flex-1 whitespace-pre-wrap break-words font-mono text-sm text-ink dark:text-gray-100 outline-none" />
+        <div contentEditable={false} className="flex shrink-0 flex-col gap-1 border-l border-primary/15 pl-2">
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => void handleCopy(false)}
+            className={`${btnClass} w-full`}
+            title="Copy nội dung khối này"
+          >
+            {copied ? <Check size={12} className="text-success" /> : <ClipboardCopy size={12} />}
+            <span>{copied ? 'Copied' : 'Copy'}</span>
+          </button>
           {editor.isEditable && (
             <>
               <button
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
-                onClick={toggleNumberMark}
-                className={btnClass}
-                title="Đánh dấu/bỏ đánh dấu ô số (bôi đen số trước)"
+                onClick={() => void handleCopy(true)}
+                className={`${btnClass} w-full`}
+                title="Copy nội dung rồi tăng tất cả ô số +1"
               >
-                <Hash size={13} />
+                {copied ? <Check size={12} className="text-success" /> : <CopyPlus size={12} />}
+                <span>Copy +1</span>
               </button>
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={incrementNumbers}
-                className={btnClass}
-                title="Tăng tất cả ô số +1"
-              >
-                <Plus size={13} />
-                <span>1</span>
-              </button>
+              <div className="grid grid-cols-2 gap-1">
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={toggleNumberMark}
+                  className={btnClass}
+                  title="Đánh dấu/bỏ đánh dấu ô số (bôi đen số trước)"
+                >
+                  <Hash size={12} />
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={incrementNumbers}
+                  className={btnClass}
+                  title="Tăng tất cả ô số +1"
+                >
+                  <Plus size={12} />
+                  <span>1</span>
+                </button>
+              </div>
             </>
           )}
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => void handleCopy(false)}
-            className={btnClass}
-            title="Copy nội dung khối này"
-          >
-            {copied ? <Check size={13} className="text-success" /> : <ClipboardCopy size={13} />}
-            <span>{copied ? 'Copied' : 'Copy'}</span>
-          </button>
-          {editor.isEditable && (
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => void handleCopy(true)}
-              className={btnClass}
-              title="Copy nội dung rồi tăng tất cả ô số +1"
-            >
-              {copied ? <Check size={13} className="text-success" /> : <CopyPlus size={13} />}
-              <span>Copy +1</span>
-            </button>
-          )}
         </div>
-        <NodeViewContent className="copy-block-content min-h-[1.5rem] whitespace-pre-wrap font-mono text-sm text-ink dark:text-gray-100 outline-none" />
       </div>
     </NodeViewWrapper>
   )

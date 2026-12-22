@@ -14,12 +14,12 @@ import ToolsDashboardPage from '@/app/pages/ToolsDashboardPage'
 import LoginPage from '@/features/auth/pages/LoginPage'
 import SignupPage from '@/features/auth/pages/SignupPage'
 import ForgotPasswordPage from '@/features/auth/pages/ForgotPasswordPage'
-import NotesToolLayout from '@/tools/notes/NotesToolLayout'
-import NotesPage from '@/tools/notes/pages/NotesPage'
-import FavoritesPage from '@/tools/notes/pages/FavoritesPage'
-import TrashPage from '@/tools/notes/pages/TrashPage'
-import TasksPage from '@/tools/notes/tasks/pages/TasksPage'
 
+const NotesToolLayout = lazy(() => import('@/tools/notes/NotesToolLayout'))
+const NotesPage = lazy(() => import('@/tools/notes/pages/NotesPage'))
+const FavoritesPage = lazy(() => import('@/tools/notes/pages/FavoritesPage'))
+const TrashPage = lazy(() => import('@/tools/notes/pages/TrashPage'))
+const TasksPage = lazy(() => import('@/tools/notes/tasks/pages/TasksPage'))
 const CloudflareMonitorPage = lazy(() => import('@/app/pages/CloudflareMonitorPage'))
 const SettingsPage = lazy(() => import('@/app/pages/SettingsPage'))
 const UserManagementPage = lazy(() => import('@/app/pages/UserManagementPage'))

@@ -39,6 +39,16 @@ export interface ApprovedUser {
 type AuthListener = (user: AppUser | null) => void
 const authListeners = new Set<AuthListener>()
 let currentAuthUser: AppUser | null = readCachedAuthUser()
+let inflightBootstrap: Promise<BootstrapResponse | null> | null = null
+let lastBootstrapAt = 0
+
+export function waitForActiveBootstrap(): Promise<BootstrapResponse | null> {
+  return inflightBootstrap ?? Promise.resolve(null)
+}
+
+export function hasRecentBootstrap(withinMs = 20_000): boolean {
+  return lastBootstrapAt > 0 && Date.now() - lastBootstrapAt <= withinMs
+}
 
 function readCachedAuthUser(): AppUser | null {
   if (!getAuthToken()) return null
@@ -180,56 +190,67 @@ export function subscribeToSharedGeminiConfig(
 export async function bootstrapWorkspace(): Promise<BootstrapResponse | null> {
   if (!getAuthToken()) return null
   if (typeof navigator !== 'undefined' && !navigator.onLine) return null
-  try {
-    const res = await apiRequest<BootstrapResponse>('/api/bootstrap')
-    const uid = res.user?.uid ?? currentAuthUser?.uid
-    if (res.user && JSON.stringify(currentAuthUser) !== JSON.stringify(res.user)) {
-      notifyAuthListeners(res.user)
-    }
+  if (inflightBootstrap) return inflightBootstrap
 
-    const writes: Promise<void>[] = []
-    if (uid) {
-      if (Array.isArray(res.notes)) {
-        writes.push(setSnapshot(`notes:${uid}`, res.notes))
-      }
-      if (Array.isArray(res.folders)) {
-        writes.push(setSnapshot(`folders:${uid}`, res.folders))
-      }
-      if (Array.isArray(res.tasks)) {
-        writes.push(setSnapshot(`tasks:${uid}`, res.tasks))
-      }
-    }
-
-    const quota = res.storageQuota ?? res.quota
-    if (quota) {
-      writes.push(setSnapshot('storageQuota', quota))
-    }
-
-    const geminiKey =
-      typeof res.geminiApiKey === 'string'
-        ? res.geminiApiKey
-        : typeof res.geminiConfig?.apiKey === 'string'
-          ? res.geminiConfig.apiKey
-          : null
+  inflightBootstrap = (async () => {
     try {
-      if (geminiKey) {
-        localStorage.setItem('gemini_api_key', geminiKey)
-      } else if (res.geminiApiKey === null || res.geminiConfig?.apiKey === null) {
-        localStorage.removeItem('gemini_api_key')
+      const res = await apiRequest<BootstrapResponse>('/api/bootstrap')
+      const uid = res.user?.uid ?? currentAuthUser?.uid
+      if (res.user && JSON.stringify(currentAuthUser) !== JSON.stringify(res.user)) {
+        notifyAuthListeners(res.user)
       }
-    } catch {
-      // Ignore storage errors
-    }
 
-    await Promise.all(writes)
-    notifyDataChanged('notes')
-    notifyDataChanged('folders')
-    notifyDataChanged('tasks')
-    notifyDataChanged('storage')
-    return res
-  } catch {
-    return null
-  }
+      const writes: Promise<void>[] = []
+      if (uid) {
+        if (Array.isArray(res.notes)) {
+          writes.push(setSnapshot(`notes:${uid}`, res.notes))
+        }
+        if (Array.isArray(res.folders)) {
+          writes.push(setSnapshot(`folders:${uid}`, res.folders))
+        }
+        if (Array.isArray(res.tasks)) {
+          writes.push(setSnapshot(`tasks:${uid}`, res.tasks))
+        }
+      }
+
+      const quota = res.storageQuota ?? res.quota
+      if (quota) {
+        writes.push(setSnapshot('storageQuota', quota))
+      }
+
+      const geminiKey =
+        typeof res.geminiApiKey === 'string'
+          ? res.geminiApiKey
+          : typeof res.geminiConfig?.apiKey === 'string'
+            ? res.geminiConfig.apiKey
+            : null
+      try {
+        if (geminiKey) {
+          localStorage.setItem('gemini_api_key', geminiKey)
+        } else if (res.geminiApiKey === null || res.geminiConfig?.apiKey === null) {
+          localStorage.removeItem('gemini_api_key')
+        }
+      } catch {
+        // Ignore storage errors
+      }
+
+      await Promise.all(writes)
+      lastBootstrapAt = Date.now()
+      notifyDataChanged('notes')
+      notifyDataChanged('folders')
+      notifyDataChanged('tasks')
+      if (quota) {
+        notifyDataChanged('storage')
+      }
+      return res
+    } catch {
+      return null
+    } finally {
+      inflightBootstrap = null
+    }
+  })()
+
+  return inflightBootstrap
 }
 
 export async function refreshCurrentUser(): Promise<AppUser | null> {
@@ -246,6 +267,7 @@ export async function refreshCurrentUser(): Promise<AppUser | null> {
 export function subscribeToAuth(cb: (user: AppUser | null) => void): () => void {
   authListeners.add(cb)
   const token = getAuthToken()
+  let refreshTimer: ReturnType<typeof setTimeout> | null = null
 
   if (!token) {
     cb(null)
@@ -255,16 +277,30 @@ export function subscribeToAuth(cb: (user: AppUser | null) => void): () => void 
       cb(cached)
     }
     if (typeof navigator === 'undefined' || navigator.onLine) {
-      void refreshCurrentUser().catch(() => {
-        if (!getAuthToken()) cb(null)
-        else if (!cached) cb(null)
-      })
+      if (cached) {
+        refreshTimer = setTimeout(() => {
+          refreshTimer = null
+          if (!getAuthToken() || inflightBootstrap || hasRecentBootstrap(15_000)) return
+          void refreshCurrentUser().catch(() => {
+            if (!getAuthToken()) cb(null)
+          })
+        }, 350)
+      } else {
+        void refreshCurrentUser().catch(() => {
+          if (!getAuthToken()) cb(null)
+          else cb(null)
+        })
+      }
     } else if (!cached) {
       cb(null)
     }
   }
 
   return () => {
+    if (refreshTimer !== null) {
+      clearTimeout(refreshTimer)
+      refreshTimer = null
+    }
     authListeners.delete(cb)
   }
 }

@@ -8,6 +8,7 @@ import {
   onDataChanged,
   setSnapshot,
 } from '@/shared/lib/localCache'
+import { waitForActiveBootstrap } from '@/shared/services/authService'
 import type { Task, TaskDoc, NewTaskInput } from '@/tools/notes/tasks/types/task'
 
 const POLL_INTERVAL_MS = 600_000
@@ -55,6 +56,13 @@ export function subscribeToTasks(
     }
     const cached = await getSnapshot<Task[]>(cacheKey)
     if (!stopped && cached) cb(cached)
+    const boot = await waitForActiveBootstrap()
+    if (stopped) return
+    if (boot && Array.isArray(boot.tasks)) {
+      lastFetchedAt = Date.now()
+      cb(boot.tasks)
+      return
+    }
     void refresh(true)
   })
 

@@ -300,7 +300,19 @@ export default function TiptapEditor({
   useEffect(() => {
     if (!editor || contentVersion === 0) return
     if (content !== editor.getHTML()) {
+      const wasFocused = editor.isFocused
+      const prevSel = wasFocused ? { from: editor.state.selection.from, to: editor.state.selection.to } : null
       editor.commands.setContent(content, false)
+      if (prevSel) {
+        try {
+          const maxPos = editor.state.doc.content.size
+          const from = Math.max(0, Math.min(prevSel.from, maxPos))
+          const to = Math.max(from, Math.min(prevSel.to, maxPos))
+          editor.commands.setTextSelection({ from, to })
+        } catch {
+          // Ignore selection restore errors if document shape changed drastically
+        }
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [content, contentVersion, editor])

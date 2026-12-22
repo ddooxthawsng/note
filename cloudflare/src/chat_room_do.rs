@@ -14,6 +14,10 @@ use crate::http::now_ms;
 struct SocketAttachment {
     user_id: String,
     display_name: String,
+    #[serde(default)]
+    email: Option<String>,
+    #[serde(default)]
+    role: Option<String>,
 }
 
 #[durable_object(websocket)]
@@ -52,12 +56,24 @@ impl DurableObject for ChatRoomDO {
                 .get("X-User-Name")?
                 .filter(|s| !s.is_empty())
                 .unwrap_or_else(|| "User".to_string());
+            let email = req
+                .headers()
+                .get("X-User-Email")?
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            let role = req
+                .headers()
+                .get("X-User-Role")?
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
 
             let pair = WebSocketPair::new()?;
             self.state.accept_web_socket(&pair.server);
             let _ = pair.server.serialize_attachment(&SocketAttachment {
                 user_id,
                 display_name,
+                email,
+                role,
             });
 
             self.broadcast_presence();
@@ -94,6 +110,25 @@ impl DurableObject for ChatRoomDO {
                 .to_string();
                 self.broadcast_raw(&payload, Some(&ws));
             }
+            Some("editing") => {
+                let meta = ws.deserialize_attachment::<SocketAttachment>().ok().flatten();
+                let active = data.get("active").and_then(|v| v.as_bool()).unwrap_or(false);
+                let field = data
+                    .get("field")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| *s == "title" || *s == "content");
+                let payload = serde_json::json!({
+                    "type": "editing",
+                    "userId": meta.as_ref().map(|m| m.user_id.as_str()),
+                    "displayName": meta.as_ref().map(|m| m.display_name.as_str()),
+                    "email": meta.as_ref().and_then(|m| m.email.as_deref()),
+                    "active": active,
+                    "field": field,
+                    "ts": now_ms(),
+                })
+                .to_string();
+                self.broadcast_raw(&payload, Some(&ws));
+            }
             _ => {}
         }
         Ok(())
@@ -121,18 +156,34 @@ impl DurableObject for ChatRoomDO {
 impl ChatRoomDO {
     fn broadcast_presence(&self) {
         let sockets = self.state.get_websockets();
-        let mut online_users: BTreeMap<String, String> = BTreeMap::new();
+        let mut online_users: BTreeMap<String, (String, Option<String>, Option<String>)> =
+            BTreeMap::new();
         for s in sockets {
             if let Ok(Some(meta)) = s.deserialize_attachment::<SocketAttachment>() {
                 if !meta.user_id.is_empty() {
-                    online_users.insert(meta.user_id, meta.display_name);
+                    online_users.insert(
+                        meta.user_id,
+                        (meta.display_name, meta.email, meta.role),
+                    );
                 }
             }
         }
         let online_ids: Vec<&str> = online_users.keys().map(|k| k.as_str()).collect();
+        let peers: Vec<Value> = online_users
+            .iter()
+            .map(|(uid, (display_name, email, role))| {
+                serde_json::json!({
+                    "userId": uid,
+                    "displayName": display_name,
+                    "email": email,
+                    "role": role,
+                })
+            })
+            .collect();
         let payload = serde_json::json!({
             "type": "presence",
             "onlineUserIds": online_ids,
+            "peers": peers,
             "count": online_users.len(),
         })
         .to_string();

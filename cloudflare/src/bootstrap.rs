@@ -11,7 +11,6 @@ use crate::error::AppError;
 use crate::folders::FOLDERS_ACCESSIBLE_SQL;
 use crate::http::{d1_str, json_response};
 use crate::notes::notes_accessible_sql;
-use crate::storage::compute_storage_quota;
 
 #[derive(Deserialize)]
 struct ConfigDataJsonRow {
@@ -115,9 +114,6 @@ pub async fn handle_bootstrap_routes(
         })
         .map(|s| s.to_string());
 
-    let has_r2 = env.bucket("FILES_BUCKET").is_ok();
-    let storage_quota = compute_storage_quota(env, &db, has_r2, &user).await?;
-
     Ok(Some(json_response(
         &serde_json::json!({
             "user": user,
@@ -125,7 +121,7 @@ pub async fn handle_bootstrap_routes(
             "folders": folders,
             "tasks": tasks,
             "geminiApiKey": gemini_api_key,
-            "storageQuota": storage_quota,
+            "storageQuota": Value::Null,
         }),
         200,
     )?))

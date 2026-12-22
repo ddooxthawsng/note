@@ -20,8 +20,8 @@ const VENDOR_PREFIX_TOKENS = new Set([
 ])
 
 const VI_PHRASES = [
-  ['ke hoach', ['plan', 'roadmap', 'tasks']],
-  ['lo trinh', ['roadmap', 'plan']],
+  ['ke hoach', ['plan', 'roadmap', 'tasks', 'deslop']],
+  ['lo trinh', ['roadmap', 'plan', 'deslop']],
   ['chia nho', ['slices', 'tasks', 'plan']],
   [' tung buoc', ['plan', 'tasks', 'exec-plan', 'inline']],
   ['tuan tu', ['exec-plan', 'inline', 'milestones']],
@@ -60,6 +60,9 @@ const VI_PHRASES = [
   ['bang cong viec', ['bases', 'kanban', 'base-yaml']],
   ['bat dong bo', ['outbox', 'spring-boot', 'spring-async']],
   ['lich su thao tac', ['outbox', 'spring-boot']],
+  ['vong lap module', ['deslop', 'module-cycle']],
+  ['phat hien slop', ['deslop', 'shallow-module', 'field-leak']],
+  ['module sau', ['deslop', 'shallow-module']],
 ]
 
 const EN_PHRASES = [
@@ -93,6 +96,18 @@ const EN_PHRASES = [
   ['standalone component', ['angular', 'ng-standalone']],
   ['wiki map', ['wiki', 'obsidian-md', 'wikilinks']],
   ['knowledge base', ['wiki', 'obsidian-md', 'wikilinks']],
+  ['deep module', ['deslop', 'shallow-module']],
+  ['narrow interface', ['deslop', 'shallow-module', 'field-leak']],
+  ['module cycle', ['deslop', 'module-cycle']],
+  ['circular dependency', ['deslop', 'module-cycle']],
+  ['field leak', ['deslop', 'field-leak']],
+  ['shallow module', ['deslop', 'shallow-module']],
+  ['time in test', ['deslop']],
+  ['wide directory', ['deslop']],
+  ['long file', ['deslop']],
+  ['implementation plan', ['plan', 'tasks', 'deslop', 'shallow-module']],
+  ['write a plan', ['plan', 'tasks', 'deslop', 'shallow-module']],
+  ['writing plans', ['plan', 'tasks', 'deslop', 'shallow-module']],
 ]
 
 const QUERY_SYNONYMS = {
@@ -163,6 +178,13 @@ const QUERY_SYNONYMS = {
   rerender: ['react', 'bundle', 'rerender'],
   compound: ['compound', 'react-props', 'components'],
   review: ['review', 'code-review', 'pr'],
+  deslop: ['deslop', 'module-cycle', 'field-leak', 'shallow-module'],
+  slop: ['deslop', 'shallow-module', 'field-leak'],
+  tangle: ['deslop', 'module-cycle'],
+  ousterhout: ['deslop', 'shallow-module'],
+  plan: ['plan', 'deslop', 'shallow-module'],
+  planning: ['plan', 'tasks', 'deslop', 'shallow-module'],
+  roadmap: ['roadmap', 'plan', 'deslop', 'shallow-module'],
 }
 
 const MIN_MATCH_SCORE = 3.5

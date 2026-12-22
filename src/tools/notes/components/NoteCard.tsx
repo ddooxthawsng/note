@@ -3,7 +3,7 @@ import { formatDistanceToNow } from 'date-fns'
 import toast from 'react-hot-toast'
 import type { Note } from '@/tools/notes/types/note'
 import { cn } from '@/shared/utils/cn'
-import { softDeleteNote, togglePin, toggleFavorite } from '@/tools/notes/services/noteService'
+import { prefetchNote, softDeleteNote, togglePin, toggleFavorite } from '@/tools/notes/services/noteService'
 import { useUiStore } from '@/shared/store/uiStore'
 import { useAuth } from '@/shared/hooks/useAuth'
 import { canDeleteRole, canEditRole, extractHtmlPreview, resolveAccessRole } from '@/tools/notes/utils/noteCore'
@@ -61,6 +61,12 @@ export default memo(function NoteCard({
   return (
     <div
       onClick={() => setEditingNoteId(note.id)}
+      onMouseEnter={() => {
+        if (note.contentTruncated) prefetchNote(note.id)
+      }}
+      onFocus={() => {
+        if (note.contentTruncated) prefetchNote(note.id)
+      }}
       onContextMenu={(e) => {
         e.preventDefault()
         e.stopPropagation()

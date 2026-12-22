@@ -1,5 +1,5 @@
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { ChevronDown, Edit3, Eye, Loader2, Menu, NotebookPen, Plus, Search, SlidersHorizontal, Sparkles, X } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { useAuth } from '@/shared/hooks/useAuth'
@@ -11,12 +11,24 @@ import { useTaskStore } from '@/tools/notes/tasks/store/taskStore'
 import { createNote } from '@/tools/notes/services/noteService'
 import { buildInheritedFolderShare, resolveAccessRole } from '@/tools/notes/utils/noteCore'
 import ContextMenu from '@/tools/notes/components/ContextMenu'
-import EditorModal from '@/tools/notes/components/Editor/EditorModal'
 import NotesSidebar from '@/tools/notes/components/NotesSidebar'
-import NotesQuickChat from '@/tools/notes/components/NotesQuickChat'
 import { useUiStore } from '@/shared/store/uiStore'
 import { cn } from '@/shared/utils/cn'
 import type { NoteViewMode } from '@/tools/notes/components/NoteCard'
+
+const EditorModal = lazy(() => import('@/tools/notes/components/Editor/EditorModal'))
+const NotesQuickChat = lazy(() => import('@/tools/notes/components/NotesQuickChat'))
+
+function EditorModalFallback() {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-[3px]">
+      <div className="flex items-center gap-2 rounded-xl border border-hairline bg-canvas px-4 py-3 text-sm text-ink-muted shadow-xl dark:border-gray-800 dark:bg-dark-elevated">
+        <Loader2 size={18} className="animate-spin text-primary" />
+        <span>Đang mở trình soạn thảo...</span>
+      </div>
+    </div>
+  )
+}
 
 const NOTE_VIEW_MODE_KEY = 'notes_view_mode'
 const NOTE_COLUMNS_KEY = 'notes_columns'
@@ -34,6 +46,7 @@ export default function NotesToolLayout() {
   const setSearch = useNoteStore((s) => s.setSearch)
   const sortBy = useNoteStore((s) => s.sortBy)
   const setSortBy = useNoteStore((s) => s.setSortBy)
+  const editingNoteId = useUiStore((s) => s.editingNoteId)
   const setEditingNoteId = useUiStore((s) => s.setEditingNoteId)
   const allVisibleNotes = useNoteStore(selectVisibleNotes)
   const allNotes = useNoteStore((s) => s.notes)
@@ -438,9 +451,15 @@ export default function NotesToolLayout() {
         )}
         <Outlet context={{ viewMode, columns }} />
       </section>
-      <EditorModal />
+      {editingNoteId && (
+        <Suspense fallback={<EditorModalFallback />}>
+          <EditorModal />
+        </Suspense>
+      )}
       <ContextMenu />
-      <NotesQuickChat />
+      <Suspense fallback={null}>
+        <NotesQuickChat />
+      </Suspense>
     </div>
   )
 }

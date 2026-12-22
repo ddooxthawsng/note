@@ -11,6 +11,7 @@ import {
   setSnapshot,
 } from '@/shared/lib/localCache'
 import { rustCountWords } from '@/shared/wasm/rustCore'
+import { waitForActiveBootstrap } from '@/shared/services/authService'
 import { useNoteStore } from '@/tools/notes/store/noteStore'
 import { normalizeSharePayload } from '@/tools/notes/utils/noteCore'
 import type { Note, NoteDoc, NewNoteInput, NoteHistoryEntry, NoteUpdateOptions } from '@/tools/notes/types/note'
@@ -20,11 +21,22 @@ const HISTORY_FIELDS = ['title', 'content', 'type'] as const
 const POLL_INTERVAL_MS = 45_000
 const VISIBILITY_COOLDOWN_MS = 10_000
 const RECENT_CREATE_TTL_MS = 10_000
+const PREFETCH_COOLDOWN_MS = 15_000
 
 let activeUserId: string | null = null
 const pendingNoteCreates = new Map<string, Promise<Note | null>>()
 const recentlyCreatedNoteIds = new Map<string, number>()
 const deletedBeforeCreateIds = new Set<string>()
+const prefetchedAt = new Map<string, number>()
+
+export function prefetchNote(noteId: string): void {
+  if (!noteId || !getAuthToken()) return
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return
+  const last = prefetchedAt.get(noteId) ?? 0
+  if (Date.now() - last < PREFETCH_COOLDOWN_MS) return
+  prefetchedAt.set(noteId, Date.now())
+  void getNote(noteId).catch(() => undefined)
+}
 
 export function isRecentlyCreatedNote(noteId: string): boolean {
   if (pendingNoteCreates.has(noteId)) return true
@@ -129,6 +141,13 @@ export function subscribeToNotes(
     }
     const cached = await getSnapshot<Note[]>(cacheKey)
     if (!stopped && cached) cb(cached)
+    const boot = await waitForActiveBootstrap()
+    if (stopped) return
+    if (boot && Array.isArray(boot.notes)) {
+      lastFetchedAt = Date.now()
+      cb(boot.notes)
+      return
+    }
     void refresh(true)
   })
 
@@ -402,7 +421,12 @@ export async function getNote(
       `/api/notes/${encodeURIComponent(noteId)}`,
       options?.bypassCache ? { cache: 'no-store' } : undefined,
     )
-    if (res.note) await setSnapshot(singleKey, res.note)
+    if (res.note) {
+      await setSnapshot(singleKey, res.note)
+      if (useNoteStore.getState().notes.some((n) => n.id === res.note!.id)) {
+        useNoteStore.getState().upsertNote(res.note)
+      }
+    }
     return res.note ?? null
   } catch (err) {
     if (err instanceof ApiError && err.status === 404) return null
@@ -424,7 +448,10 @@ async function applyOptimisticNotePatch(
   const listKey = activeUserId ? notesCacheKey(activeUserId) : null
   const list = listKey ? ((await getSnapshot<Note[]>(listKey)) ?? []) : []
   const existingInList = list.find((n) => n.id === noteId)
-  const current = existingSingle ?? existingInList
+  const current =
+    existingSingle && !existingSingle.contentTruncated
+      ? existingSingle
+      : existingSingle ?? existingInList
 
   const wordCount =
     typeof patch.content === 'string'
@@ -438,6 +465,18 @@ async function applyOptimisticNotePatch(
     const updated: Note = {
       ...current,
       ...patch,
+      content:
+        patch.content !== undefined
+          ? patch.content
+          : existingSingle && !existingSingle.contentTruncated
+            ? existingSingle.content
+            : current.content,
+      contentTruncated:
+        patch.content !== undefined
+          ? false
+          : existingSingle && !existingSingle.contentTruncated
+            ? false
+            : current.contentTruncated,
       wordCount,
       history: nextHistory,
       updatedAt: now,

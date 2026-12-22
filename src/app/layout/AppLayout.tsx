@@ -20,10 +20,10 @@ export default function AppLayout() {
       cancelIdleCallback?: (id: number) => void
     }
     if (typeof win.requestIdleCallback === 'function') {
-      const id = win.requestIdleCallback(() => setShowBg(true), { timeout: 600 })
+      const id = win.requestIdleCallback(() => setShowBg(true), { timeout: 2500 })
       return () => win.cancelIdleCallback?.(id)
     }
-    const timer = window.setTimeout(() => setShowBg(true), 250)
+    const timer = window.setTimeout(() => setShowBg(true), 1500)
     return () => window.clearTimeout(timer)
   }, [])
 

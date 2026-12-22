@@ -1,11 +1,11 @@
 {
   "version": 4,
-  "generated_at": "2026-12-15T15:52:58.026Z",
+  "generated_at": "2026-12-20T13:41:04.239Z",
   "routing": { "max_branches": null, "max_active_skills": null, "mode": "java-react-angular" },
   "always_on": ["karpathy-guidelines","caveman"],
-  "core_skills": ["karpathy-guidelines","caveman","obsidian-markdown","verification-before-completion"],
+  "core_skills": ["karpathy-guidelines","caveman","deslop-please","obsidian-markdown","verification-before-completion"],
   "branches": [
-    {"id":"core-baseline","name":"Core Baseline","path":"branches/core-baseline.json","count":3,"scope":"Always-on Karpathy + Caveman + Markdown rule/wiki indexing."},
+    {"id":"core-baseline","name":"Core Baseline","path":"branches/core-baseline.json","count":4,"scope":"Always-on Karpathy + Caveman + Deslop structure + Markdown/wiki indexing."},
     {"id":"superpowers","name":"Superpowers Workflow","path":"branches/superpowers.json","count":11,"scope":"On-demand deep workflow: spec, plan, subagent, TDD, debug."},
     {"id":"frontend","name":"Frontend (Angular & React)","path":"branches/frontend.json","count":5,"scope":"Google Angular Signals, Vercel React, RTL testing & strict TS."},
     {"id":"backend-java","name":"Backend Java (Spring Boot)","path":"branches/backend-java.json","count":7,"scope":"Spring Boot 3/4, Hibernate/JPA, Oracle/Liquibase, Security 6, TDD & verify."},

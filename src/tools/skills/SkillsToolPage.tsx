@@ -899,7 +899,7 @@ export default function SkillsToolPage() {
       const fullFiles = generateStackFiles(options, hydratedSubset)
       const isSplit = (options.exportLayout ?? 'single') === 'split-fe-be'
       const zipBase = isSplit ? `${options.projectName}-fe-be` : options.projectName
-      const ok = downloadStackZip(fullFiles, zipBase)
+      const ok = await downloadStackZip(fullFiles, zipBase)
       if (ok) {
         toast.success(
           isSplit

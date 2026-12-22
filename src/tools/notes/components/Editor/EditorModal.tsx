@@ -6,24 +6,41 @@ import NoteAttachments, { primeNoteAttachmentPreview } from '@/tools/notes/compo
 import CollaboratorPicker, { type ShareSelectionChange } from '@/tools/notes/components/CollaboratorPicker'
 import ShareModal from '@/tools/notes/components/ShareModal'
 import { getNote, updateNote, softDeleteNote, countWords, isRecentlyCreatedNote, waitForPendingNoteCreate } from '@/tools/notes/services/noteService'
+import {
+  connectNoteLiveRoom,
+  type NoteLiveEditingPeer,
+  type NoteLivePeer,
+  type NoteLiveRoomHandle,
+  type NoteLiveSavedEvent,
+} from '@/tools/notes/services/noteLiveRoom'
 import { createTask } from '@/tools/notes/tasks/services/taskService'
 import { useNoteStore } from '@/tools/notes/store/noteStore'
 import { useFolderStore } from '@/tools/notes/store/folderStore'
 import { useUiStore } from '@/shared/store/uiStore'
 import { useAuth } from '@/shared/hooks/useAuth'
 import { canDeleteRole, canEditRole, resolveAccessRole } from '@/tools/notes/utils/noteCore'
+import { mergeHtmlThreeWay, mergeTitleThreeWay } from '@/tools/notes/utils/noteBlockMerge'
 import { NoteSaveCoordinator, type SaveCallResult } from '@/tools/notes/utils/noteSaveCoordinator'
 import type { Note, NoteAttachment, NoteDoc, NoteHistoryEntry, SharePermission } from '@/tools/notes/types/note'
 import { cn } from '@/shared/utils/cn'
 import { confirmDialog } from '@/shared/utils/dialog'
 import CustomSelect from '@/shared/components/CustomSelect'
 import { ApiError, apiRequest, apiUpload } from '@/shared/lib/apiClient'
-import { notifyDataChanged, onDataChanged } from '@/shared/lib/localCache'
+import { getSnapshot, notifyDataChanged, onDataChanged } from '@/shared/lib/localCache'
 
 type SaveState = 'idle' | 'saving' | 'saved'
 const AUTOSAVE_MS = 1500
+const COLLAB_AUTOSAVE_MS = 900
+const MERGE_SAVE_DELAY_MS = 450
 const WORD_COUNT_DEBOUNCE_MS = 300
 const VISIBILITY_REFRESH_COOLDOWN_MS = 5000
+
+function peerInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean)
+  if (parts.length === 0) return 'U'
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
+}
 
 export default function EditorModal() {
   const editingNoteId = useUiStore((s) => s.editingNoteId)
@@ -52,7 +69,8 @@ function EditorModalSession({ noteId }: { noteId: string }) {
     initialNote?.sharedPermissions ?? {},
   )
   const [shareOpen, setShareOpen] = useState(false)
-  const [loadingNote, setLoadingNote] = useState(!initialNote)
+  const [isTruncated, setIsTruncated] = useState(Boolean(initialNote?.contentTruncated))
+  const [loadingNote, setLoadingNote] = useState(!initialNote || Boolean(initialNote.contentTruncated))
   const [isDirty, setIsDirty] = useState(false)
   const [saveState, setSaveState] = useState<SaveState>('idle')
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -61,7 +79,12 @@ function EditorModalSession({ noteId }: { noteId: string }) {
   const [attachmentBusy, setAttachmentBusy] = useState(false)
   const [attachmentProgress, setAttachmentProgress] = useState('')
   const [conflictNote, setConflictNote] = useState<Note | null>(null)
+  const [conflictKeepBothHtml, setConflictKeepBothHtml] = useState<string | null>(null)
+  const [conflictMergedTitle, setConflictMergedTitle] = useState<string | null>(null)
   const [showConflictPreview, setShowConflictPreview] = useState(false)
+  const [livePeers, setLivePeers] = useState<NoteLivePeer[]>([])
+  const [editingPeers, setEditingPeers] = useState<NoteLiveEditingPeer[]>([])
+  const [remoteSyncLabel, setRemoteSyncLabel] = useState<string | null>(null)
 
   const role = useMemo(
     () =>
@@ -72,18 +95,26 @@ function EditorModalSession({ noteId }: { noteId: string }) {
   )
   const isOwner = role === 'owner'
   const canEdit = canEditRole(role)
+  const canEditNow = canEdit && !isTruncated && !loadingNote
   const canDelete = canDeleteRole(role)
   const canUploadFiles = user?.role === 'admin' || Boolean(user?.canUpload)
+  const isCollaborativeNote = Boolean(
+    note && (note.isShared || (note.sharedWith?.length ?? 0) > 0 || !isOwner),
+  )
   const attachmentInputRef = useRef<HTMLInputElement>(null)
 
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const wordTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const syncLabelTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const liveRoomRef = useRef<NoteLiveRoomHandle | null>(null)
   const coordinatorRef = useRef<NoteSaveCoordinator<Note> | null>(null)
   if (!coordinatorRef.current) {
     coordinatorRef.current = new NoteSaveCoordinator<Note>(initialNote?.updatedAt ?? null)
   }
   const getHtmlRef = useRef<(() => string) | null>(null)
   const latestContentRef = useRef(initialNote?.content ?? '')
+  const baseTitleRef = useRef(initialNote?.title ?? '')
+  const baseContentRef = useRef(initialNote?.content ?? '')
   const mountedRef = useRef(true)
   const closingRef = useRef(false)
   const deletedRef = useRef(false)
@@ -95,11 +126,21 @@ function EditorModalSession({ noteId }: { noteId: string }) {
     folderId,
     color,
     isShared,
-    canEdit,
+    canEdit: canEditNow,
     isOwner,
+    isCollaborative: isCollaborativeNote,
     editorSignature,
   })
-  metaRef.current = { title, folderId, color, isShared, canEdit, isOwner, editorSignature }
+  metaRef.current = {
+    title,
+    folderId,
+    color,
+    isShared,
+    canEdit: canEditNow,
+    isOwner,
+    isCollaborative: isCollaborativeNote,
+    editorSignature,
+  }
 
   const readCurrentContent = useCallback(() => {
     const liveHtml = getHtmlRef.current?.()
@@ -157,9 +198,24 @@ function EditorModalSession({ noteId }: { noteId: string }) {
     })
   }
 
+  const showRemoteSyncNotice = useCallback((actor?: string | null) => {
+    const label = actor ? `Đã cập nhật từ ${actor}` : 'Đã đồng bộ bản mới'
+    setRemoteSyncLabel(label)
+    if (syncLabelTimerRef.current) clearTimeout(syncLabelTimerRef.current)
+    syncLabelTimerRef.current = setTimeout(() => {
+      syncLabelTimerRef.current = null
+      if (mountedRef.current) setRemoteSyncLabel(null)
+    }, 3500)
+  }, [])
+
   const applyServerNote = useCallback(
     (target: Note) => {
       coordinatorRef.current?.syncServerMeta(target.updatedAt ?? null)
+      baseTitleRef.current = target.title
+      baseContentRef.current = target.content
+      if (!target.contentTruncated) {
+        setIsTruncated(false)
+      }
       setNote(target)
       setSharedWith(target.sharedWith ?? [])
       setSharedPermissions(target.sharedPermissions ?? {})
@@ -185,6 +241,107 @@ function EditorModalSession({ noteId }: { noteId: string }) {
     [readCurrentContent],
   )
 
+  const handleRemoteNoteUpdate = useCallback(
+    (remote: Note, options?: { fromConflict?: boolean }): 'ignored' | 'applied' | 'merged' | 'conflict' => {
+      const coordinator = coordinatorRef.current!
+      const remoteTs = remote.updatedAt ?? null
+      if (
+        !options?.fromConflict &&
+        remoteTs !== null &&
+        coordinator.baseUpdatedAt !== null &&
+        remoteTs <= coordinator.baseUpdatedAt
+      ) {
+        return 'ignored'
+      }
+
+      if (
+        !options?.fromConflict &&
+        !coordinator.dirty &&
+        !coordinator.saving &&
+        !coordinator.conflictNote
+      ) {
+        applyServerNote(remote)
+        if (useNoteStore.getState().notes.some((n) => n.id === remote.id)) {
+          useNoteStore.getState().upsertNote(remote)
+        }
+        showRemoteSyncNotice(remote.lastEditedBy)
+        return 'applied'
+      }
+
+      const localTitle = metaRef.current.title
+      const localContent = readCurrentContent()
+      const titleMerge = mergeTitleThreeWay(baseTitleRef.current, localTitle, remote.title)
+      const contentMerge = mergeHtmlThreeWay(baseContentRef.current, localContent, remote.content)
+
+      if (!titleMerge.hadConflict && !contentMerge.hadConflict) {
+        baseTitleRef.current = remote.title
+        baseContentRef.current = remote.content
+        coordinator.baseUpdatedAt = remoteTs ?? coordinator.baseUpdatedAt
+        coordinator.conflictNote = null
+        setConflictNote(null)
+        setConflictKeepBothHtml(null)
+        setConflictMergedTitle(null)
+        setShowConflictPreview(false)
+
+        setNote(remote)
+        setSharedWith(remote.sharedWith ?? [])
+        setSharedPermissions(remote.sharedPermissions ?? {})
+        setAttachments(remote.attachments ?? [])
+        if (titleMerge.changed) {
+          metaRef.current.title = titleMerge.mergedTitle
+          setTitle(titleMerge.mergedTitle)
+        }
+        if (contentMerge.changed) {
+          latestContentRef.current = contentMerge.mergedHtml
+          setExternalContent(contentMerge.mergedHtml)
+          setContentVersion((v) => v + 1)
+          setWordCount(countWords(contentMerge.mergedHtml))
+        }
+        const nextFolderId = remote.folderId ?? null
+        if (!metaRef.current.isOwner && nextFolderId !== metaRef.current.folderId) {
+          metaRef.current.folderId = nextFolderId
+          setFolderId(nextFolderId)
+        }
+        const nextShared = remote.isShared ?? false
+        if (!metaRef.current.isOwner && nextShared !== metaRef.current.isShared) {
+          metaRef.current.isShared = nextShared
+          setIsShared(nextShared)
+        }
+        const nextColor = remote.color ?? null
+        if (nextColor !== metaRef.current.color && !coordinator.dirty) {
+          metaRef.current.color = nextColor
+          setColor(nextColor)
+        }
+
+        const seqAtMerge = coordinator.editSeq
+        if (timerRef.current) clearTimeout(timerRef.current)
+        if (metaRef.current.canEdit && !deletedRef.current) {
+          coordinator.dirty = true
+          setIsDirty(true)
+          timerRef.current = setTimeout(() => {
+            void performSaveRef.current(seqAtMerge, false)
+          }, MERGE_SAVE_DELAY_MS)
+        }
+        showRemoteSyncNotice(remote.lastEditedBy)
+        toast.success(`Đã tự động gộp thay đổi từ ${remote.lastEditedBy || 'người khác'}`)
+        return 'merged'
+      }
+
+      coordinator.conflictNote = remote
+      setNote(remote)
+      setConflictNote(remote)
+      setConflictKeepBothHtml(contentMerge.keepBothHtml)
+      setConflictMergedTitle(titleMerge.hadConflict ? localTitle : titleMerge.mergedTitle)
+      setIsDirty(coordinator.dirty)
+      setSaveState('idle')
+      return 'conflict'
+    },
+    [applyServerNote, readCurrentContent, showRemoteSyncNotice],
+  )
+
+  const handleRemoteNoteUpdateRef = useRef(handleRemoteNoteUpdate)
+  handleRemoteNoteUpdateRef.current = handleRemoteNoteUpdate
+
   async function runCoordinatorSave(req: {
     expectedUpdatedAt: number | null
     forceOverwrite: boolean
@@ -196,9 +353,14 @@ function EditorModalSession({ noteId }: { noteId: string }) {
         forceOverwrite: req.forceOverwrite,
         skipSingleNotify: true,
       })
+      baseTitleRef.current = patch.title ?? baseTitleRef.current
+      baseContentRef.current = patch.content ?? baseContentRef.current
+      liveRoomRef.current?.notifyIdle()
       if (mountedRef.current) {
         if (saved) {
           setNote(saved)
+          baseTitleRef.current = saved.title
+          baseContentRef.current = saved.content
         } else {
           syncSavedNote(patch as Partial<Note>)
         }
@@ -254,6 +416,8 @@ function EditorModalSession({ noteId }: { noteId: string }) {
 
     if (outcome.status === 'saved') {
       setConflictNote(coordinator.conflictNote)
+      setConflictKeepBothHtml(null)
+      setConflictMergedTitle(null)
       setShowConflictPreview(false)
       setIsDirty(coordinator.dirty)
       setSaveState(coordinator.saving ? 'saving' : coordinator.dirty ? 'idle' : 'saved')
@@ -263,7 +427,12 @@ function EditorModalSession({ noteId }: { noteId: string }) {
 
     if (outcome.status === 'conflict') {
       if (outcome.serverNote) {
-        setNote(outcome.serverNote)
+        const res = handleRemoteNoteUpdateRef.current(outcome.serverNote, { fromConflict: true })
+        if (res === 'merged') {
+          return
+        }
+        toast.error('Xung đột trên cùng đoạn văn. Chọn "Gộp giữ cả 2", "Giữ bản của tôi" hoặc "Tải bản mới nhất".')
+        return
       }
       setConflictNote(coordinator.conflictNote)
       setIsDirty(coordinator.dirty)
@@ -280,21 +449,23 @@ function EditorModalSession({ noteId }: { noteId: string }) {
   const performSaveRef = useRef(performSave)
   performSaveRef.current = performSave
 
-  const markDirty = useCallback(() => {
+  const markDirty = useCallback((field?: 'title' | 'content') => {
     if (!metaRef.current.canEdit || deletedRef.current) return
     const coordinator = coordinatorRef.current!
     const seqAtSchedule = coordinator.markDirty()
     setIsDirty((prev) => (prev ? prev : true))
     setSaveState((prev) => (prev === 'idle' ? prev : 'idle'))
+    liveRoomRef.current?.notifyEditing(field)
     if (coordinator.conflictNote) return
     if (timerRef.current) clearTimeout(timerRef.current)
+    const delay = metaRef.current.isCollaborative ? COLLAB_AUTOSAVE_MS : AUTOSAVE_MS
     timerRef.current = setTimeout(() => {
       void performSaveRef.current(seqAtSchedule, false)
-    }, AUTOSAVE_MS)
+    }, delay)
   }, [])
 
   const handleEditorDocChange = useCallback(() => {
-    markDirty()
+    markDirty('content')
     if (wordTimerRef.current) clearTimeout(wordTimerRef.current)
     wordTimerRef.current = setTimeout(() => {
       if (!mountedRef.current) return
@@ -311,7 +482,22 @@ function EditorModalSession({ noteId }: { noteId: string }) {
     async function loadFreshNote(isInitial: boolean) {
       const coordinator = coordinatorRef.current!
       try {
-        if (isInitial && !initialNote) setLoadingNote(true)
+        if (isInitial && (!initialNote || initialNote.contentTruncated)) {
+          setLoadingNote(true)
+        }
+        if (isInitial && initialNote?.contentTruncated) {
+          const cachedFull = await getSnapshot<Note>(`note:${noteId}`)
+          if (!active) return
+          if (
+            cachedFull &&
+            !cachedFull.contentTruncated &&
+            (cachedFull.updatedAt ?? 0) >= (initialNote.updatedAt ?? 0)
+          ) {
+            applyServerNote(cachedFull)
+            setIsTruncated(false)
+            setLoadingNote(false)
+          }
+        }
         if (isInitial && isRecentlyCreatedNote(noteId)) {
           const created = await waitForPendingNoteCreate(noteId)
           lastCheckedAt = Date.now()
@@ -332,6 +518,7 @@ function EditorModalSession({ noteId }: { noteId: string }) {
             setSharedWith(created.sharedWith ?? [])
             setSharedPermissions(created.sharedPermissions ?? {})
           }
+          setIsTruncated(false)
           return
         }
 
@@ -365,17 +552,20 @@ function EditorModalSession({ noteId }: { noteId: string }) {
             target.createdAt != null &&
             target.createdAt === target.updatedAt,
         })
-        if (accepted && !coordinator.dirty && !coordinator.conflictNote) {
+        if (!isInitial && coordinator.dirty && !coordinator.conflictNote) {
+          handleRemoteNoteUpdateRef.current(target)
+        } else if (accepted && !coordinator.dirty && !coordinator.conflictNote) {
           applyServerNote(target)
         } else {
           setNote(target)
+          if (!target.contentTruncated) setIsTruncated(false)
           setAttachments(target.attachments ?? [])
           setSharedWith(target.sharedWith ?? [])
           setSharedPermissions(target.sharedPermissions ?? {})
         }
       } catch (err) {
         if (!active) return
-        if (isInitial && !initialNote) {
+        if (isInitial && (!initialNote || initialNote.contentTruncated)) {
           toast.error((err as Error).message)
           setEditingNoteId(null)
         } else if (!isInitial && !coordinator.dirty && err instanceof ApiError && err.status === 403) {
@@ -406,7 +596,7 @@ function EditorModalSession({ noteId }: { noteId: string }) {
     }
     const unsubRemote = onDataChanged(`note-remote:${noteId}`, () => {
       const coordinator = coordinatorRef.current!
-      if (!coordinator.dirty && !coordinator.saving && !coordinator.conflictNote) {
+      if (!coordinator.saving && !coordinator.conflictNote) {
         void loadFreshNote(false)
       }
     })
@@ -427,6 +617,10 @@ function EditorModalSession({ noteId }: { noteId: string }) {
         clearTimeout(wordTimerRef.current)
         wordTimerRef.current = null
       }
+      if (syncLabelTimerRef.current) {
+        clearTimeout(syncLabelTimerRef.current)
+        syncLabelTimerRef.current = null
+      }
       const coordinator = coordinatorRef.current!
       if (
         coordinator.dirty &&
@@ -441,6 +635,104 @@ function EditorModalSession({ noteId }: { noteId: string }) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [noteId])
+
+  // Connect on-demand Live Room WS strictly for collaborative/shared notes
+  useEffect(() => {
+    if (!isCollaborativeNote || loadingNote || !user?.uid) {
+      liveRoomRef.current = null
+      setLivePeers([])
+      setEditingPeers([])
+      return
+    }
+    let active = true
+    const currentEmail = (user.email ?? '').trim().toLowerCase()
+
+    const handleRemoteSaved = async (evt: NoteLiveSavedEvent) => {
+      if (!active) return
+      if (evt.isDeleted) {
+        rolledBackRef.current = true
+        toast('Ghi chú đã bị xóa')
+        setEditingNoteId(null)
+        return
+      }
+      if (evt.refetch || typeof evt.content !== 'string') {
+        try {
+          const fresh = await getNote(noteId, { bypassCache: true })
+          if (!active || !fresh) return
+          handleRemoteNoteUpdateRef.current(fresh)
+        } catch {
+          // Ignore transient refetch errors
+        }
+        return
+      }
+
+      const baseNote = note ?? initialNote
+      const remoteCandidate: Note = {
+        id: noteId,
+        userId: baseNote?.userId ?? '',
+        title: evt.title ?? baseNote?.title ?? '',
+        content: evt.content,
+        contentTruncated: false,
+        folderId: evt.folderId !== undefined ? evt.folderId : (baseNote?.folderId ?? null),
+        tags: baseNote?.tags ?? [],
+        isPinned: baseNote?.isPinned ?? false,
+        isFavorite: baseNote?.isFavorite ?? false,
+        type: baseNote?.type ?? 'note',
+        wordCount: evt.wordCount ?? countWords(evt.content),
+        color: evt.color !== undefined ? evt.color : (baseNote?.color ?? null),
+        isDeleted: Boolean(evt.isDeleted),
+        isShared: evt.isShared !== undefined ? evt.isShared : (baseNote?.isShared ?? false),
+        sharedWith: baseNote?.sharedWith ?? [],
+        sharedPermissions: baseNote?.sharedPermissions ?? {},
+        lastEditedBy: evt.actorEmail ?? baseNote?.lastEditedBy ?? null,
+        createdAt: baseNote?.createdAt ?? null,
+        updatedAt: evt.updatedAt,
+        deletedAt: baseNote?.deletedAt ?? null,
+        order: baseNote?.order ?? null,
+        history: baseNote?.history,
+        attachments: baseNote?.attachments,
+      }
+      handleRemoteNoteUpdateRef.current(remoteCandidate)
+    }
+
+    const room = connectNoteLiveRoom(noteId, user.uid, {
+      onPeersChange: (peers) => {
+        if (active) setLivePeers(peers)
+      },
+      onEditingPeersChange: (peers) => {
+        if (active) setEditingPeers(peers)
+      },
+      onRemoteSaved: (evt) => {
+        void handleRemoteSaved(evt)
+      },
+      onAclChanged: (removedEmails) => {
+        if (!active || !currentEmail) return
+        if (removedEmails.some((e) => e.trim().toLowerCase() === currentEmail)) {
+          rolledBackRef.current = true
+          toast('Quyền truy cập ghi chú đã bị thu hồi')
+          setEditingNoteId(null)
+        }
+      },
+      onNoteDeleted: () => {
+        if (!active) return
+        rolledBackRef.current = true
+        toast('Ghi chú đã bị xóa')
+        setEditingNoteId(null)
+      },
+    })
+    liveRoomRef.current = room
+
+    return () => {
+      active = false
+      if (liveRoomRef.current === room) {
+        liveRoomRef.current = null
+      }
+      room.disconnect()
+      setLivePeers([])
+      setEditingPeers([])
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [noteId, isCollaborativeNote, loadingNote, user?.uid, user?.email])
 
   function extractTaskLines(html: string) {
     const doc = new DOMParser().parseFromString(html, 'text/html')
@@ -457,7 +749,7 @@ function EditorModalSession({ noteId }: { noteId: string }) {
   }
 
   async function handleConvertToTasks() {
-    if (!user || !canEdit) return
+    if (!user || !canEditNow) return
     const currentHtml = readCurrentContent()
     const lines = extractTaskLines(currentHtml || title)
     if (lines.length === 0) {
@@ -498,6 +790,8 @@ function EditorModalSession({ noteId }: { noteId: string }) {
         return { result: res, updatedAt: nextUpdatedAt }
       })
       if (!mountedRef.current) return
+      baseTitleRef.current = savedTitle
+      baseContentRef.current = nextContent
       latestContentRef.current = nextContent
       setExternalContent(nextContent)
       setContentVersion((v) => v + 1)
@@ -508,6 +802,8 @@ function EditorModalSession({ noteId }: { noteId: string }) {
         syncSavedNote(patch as Partial<Note>)
       }
       setConflictNote(null)
+      setConflictKeepBothHtml(null)
+      setConflictMergedTitle(null)
       setShowConflictPreview(false)
       setIsDirty(false)
       setSaveState('saved')
@@ -577,7 +873,11 @@ function EditorModalSession({ noteId }: { noteId: string }) {
     const outcome = await coordinator.resolveKeepMine(runCoordinatorSave)
     if (!mountedRef.current) return
     if (outcome.status === 'saved') {
+      baseTitleRef.current = metaRef.current.title
+      baseContentRef.current = readCurrentContent()
       setConflictNote(coordinator.conflictNote)
+      setConflictKeepBothHtml(null)
+      setConflictMergedTitle(null)
       setShowConflictPreview(false)
       setIsDirty(coordinator.dirty)
       setSaveState(coordinator.dirty ? 'idle' : 'saved')
@@ -600,6 +900,31 @@ function EditorModalSession({ noteId }: { noteId: string }) {
     }
     setIsDirty(coordinator.dirty)
     setSaveState(coordinator.dirty ? 'idle' : 'saved')
+  }
+
+  async function handleResolveKeepBoth() {
+    if (!conflictNote || conflictKeepBothHtml === null) return
+    const coordinator = coordinatorRef.current!
+    const nextTitle = conflictMergedTitle ?? metaRef.current.title
+    const nextContent = conflictKeepBothHtml
+    baseTitleRef.current = conflictNote.title
+    baseContentRef.current = conflictNote.content
+    coordinator.baseUpdatedAt = conflictNote.updatedAt ?? coordinator.baseUpdatedAt
+    coordinator.conflictNote = null
+    coordinator.markDirty()
+
+    metaRef.current.title = nextTitle
+    setTitle(nextTitle)
+    latestContentRef.current = nextContent
+    setExternalContent(nextContent)
+    setContentVersion((v) => v + 1)
+    setWordCount(countWords(nextContent))
+    setConflictNote(null)
+    setConflictKeepBothHtml(null)
+    setConflictMergedTitle(null)
+    setShowConflictPreview(false)
+    setIsDirty(true)
+    await performSave(null, true, false)
   }
 
   async function handleUpdateCollaborators(next: ShareSelectionChange) {
@@ -787,7 +1112,7 @@ function EditorModalSession({ noteId }: { noteId: string }) {
   }
 
   async function handleRestoreHistory(entry: NoteHistoryEntry) {
-    if (!canEdit) return
+    if (!canEditNow) return
     if (timerRef.current) {
       clearTimeout(timerRef.current)
       timerRef.current = null
@@ -821,6 +1146,8 @@ function EditorModalSession({ noteId }: { noteId: string }) {
         return { result: res, updatedAt: nextUpdatedAt }
       })
       if (!mountedRef.current) return
+      baseTitleRef.current = restoredTitle
+      baseContentRef.current = entry.content
       metaRef.current.title = restoredTitle
       metaRef.current.color = entry.color
       if (isOwner) {
@@ -843,6 +1170,8 @@ function EditorModalSession({ noteId }: { noteId: string }) {
         syncSavedNote(patch as Partial<Note>)
       }
       setConflictNote(null)
+      setConflictKeepBothHtml(null)
+      setConflictMergedTitle(null)
       setShowConflictPreview(false)
       setIsDirty(false)
       setSaveState('saved')
@@ -906,6 +1235,39 @@ function EditorModalSession({ noteId }: { noteId: string }) {
                 Edited by {note.lastEditedBy}
               </span>
             )}
+            {livePeers.length > 0 && (
+              <div className="flex items-center gap-1" title={livePeers.map((p) => `${p.displayName}${p.email ? ` (${p.email})` : ''}`).join(', ')}>
+                <span className="h-1.5 w-1.5 rounded-full bg-success animate-pulse" />
+                <div className="flex -space-x-1.5">
+                  {livePeers.slice(0, 4).map((peer) => (
+                    <span
+                      key={peer.userId}
+                      title={`${peer.displayName}${peer.email ? ` (${peer.email})` : ''}`}
+                      className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-canvas bg-primary/15 text-[10px] font-semibold text-primary dark:border-dark"
+                    >
+                      {peerInitials(peer.displayName)}
+                    </span>
+                  ))}
+                  {livePeers.length > 4 && (
+                    <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-canvas bg-canvas-card text-[10px] font-semibold text-ink-muted dark:border-dark dark:bg-dark-elevated">
+                      +{livePeers.length - 4}
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+            {editingPeers.length > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-medium text-amber-700 animate-pulse dark:text-amber-300">
+                {editingPeers.length === 1
+                  ? `${editingPeers[0].displayName} đang sửa...`
+                  : `${editingPeers.length} người đang sửa...`}
+              </span>
+            )}
+            {remoteSyncLabel && editingPeers.length === 0 && (
+              <span className="hidden sm:inline-flex items-center rounded-full bg-success/15 px-2.5 py-0.5 text-[11px] font-medium text-success">
+                {remoteSyncLabel}
+              </span>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-3">
@@ -937,7 +1299,7 @@ function EditorModalSession({ noteId }: { noteId: string }) {
             </div>
 
             {/* Save Button */}
-            {canEdit && (
+            {canEditNow && (
               <button
                 onClick={handleSaveImmediate}
                 disabled={!isDirty || saveState === 'saving'}
@@ -976,7 +1338,7 @@ function EditorModalSession({ noteId }: { noteId: string }) {
             </button>
 
             {/* Convert to tasks Button */}
-            {canEdit && (
+            {canEditNow && (
               <button
                 onClick={handleConvertToTasks}
                 title="Convert note to tasks"
@@ -1183,6 +1545,8 @@ function EditorModalSession({ noteId }: { noteId: string }) {
                           setIsDirty(false)
                           setSaveState('saved')
                           setConflictNote(null)
+                          setConflictKeepBothHtml(null)
+                          setConflictMergedTitle(null)
                           setShowConflictPreview(false)
                           toast.success('Đã tải bản mới nhất')
                         }}
@@ -1190,6 +1554,15 @@ function EditorModalSession({ noteId }: { noteId: string }) {
                       >
                         Tải bản mới nhất
                       </button>
+                      {conflictKeepBothHtml !== null && (
+                        <button
+                          type="button"
+                          onClick={() => void handleResolveKeepBoth()}
+                          className="rounded-lg border border-primary/50 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary hover:bg-primary/20"
+                        >
+                          Gộp giữ cả 2
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => void handleResolveKeepMine()}
@@ -1217,12 +1590,12 @@ function EditorModalSession({ noteId }: { noteId: string }) {
 
               <input
                 value={title}
-                readOnly={!canEdit}
+                readOnly={!canEditNow}
                 onChange={(e) => {
                   const nextTitle = e.target.value
                   metaRef.current.title = nextTitle
                   setTitle(nextTitle)
-                  markDirty()
+                  markDirty('title')
                 }}
                 placeholder="Untitled Note"
                 className="mb-1 w-full bg-transparent font-serif text-3xl font-normal text-ink dark:text-gray-100 outline-none placeholder:text-gray-300 dark:placeholder:text-gray-700"
@@ -1234,7 +1607,7 @@ function EditorModalSession({ noteId }: { noteId: string }) {
                 </div>
                 
                 {/* Color Selector circles */}
-                {canEdit && (
+                {canEditNow && (
                   <div className="flex items-center gap-1.5">
                     <span className="text-[11px] text-ink-muted font-medium">Màu:</span>
                     <button
@@ -1280,7 +1653,7 @@ function EditorModalSession({ noteId }: { noteId: string }) {
               </div>
 
               <div className="flex-1">
-                {canEdit && (
+                {canEditNow && (
                   <div className="mb-3 flex flex-wrap items-center gap-2">
                     <input
                       ref={attachmentInputRef}
@@ -1317,7 +1690,7 @@ function EditorModalSession({ noteId }: { noteId: string }) {
                 <NoteAttachments
                   attachments={attachments}
                   busy={attachmentBusy}
-                  canDelete={canEdit}
+                  canDelete={canEditNow}
                   onDelete={(attachment) => void handleDeleteAttachment(attachment)}
                 />
                 <TiptapEditor
@@ -1325,9 +1698,9 @@ function EditorModalSession({ noteId }: { noteId: string }) {
                   contentVersion={contentVersion}
                   onDocChange={handleEditorDocChange}
                   getHtmlRef={getHtmlRef}
-                  editable={canEdit}
+                  editable={canEditNow}
                   uploading={attachmentBusy}
-                  onUploadFiles={canEdit ? (files) => handleUploadFiles(files) : undefined}
+                  onUploadFiles={canEditNow ? (files) => handleUploadFiles(files) : undefined}
                 />
               </div>
             </div>

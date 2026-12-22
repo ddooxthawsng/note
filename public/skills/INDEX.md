@@ -1,7 +1,7 @@
 ---
 status: active
 tags: [skills, wiki-router, tree-menu]
-updated: 2026-12-15
+updated: 2026-12-20
 ---
 
 # Static Coding Skills Vault — Java, React, Angular, Architecture & Security (ECC)
@@ -11,14 +11,15 @@ updated: 2026-12-15
 > 2. **Bước B:** Chỉ mở nhánh `.agents/skills/branches/<branch>.json` khi cần (`core-baseline`, `superpowers`, `frontend`, `backend-java`, `arch-security`, hoặc `custom`).
 > 3. **Bước C:** Task nhỏ làm thẳng theo `AGENTS.md` + `docs/wiki/conventions.md`; chỉ nạp `superpowers` / `frontend` / `backend-java` / `arch-security` / `custom` khi cần chuyên sâu.
 
-- **Tổng skill:** 30 · **Always-On:** `karpathy-guidelines`, `caveman` · **Root Index:** [manifest.json](./manifest.json)
+- **Tổng skill:** 31 · **Always-On:** `karpathy-guidelines`, `caveman` · **Root Index:** [manifest.json](./manifest.json)
 
-## Core Baseline ([`branches/core-baseline.json`](./branches/core-baseline.json) · 3)
+## Core Baseline ([`branches/core-baseline.json`](./branches/core-baseline.json) · 4)
 
 | Skill | Profile | Triggers | Conflicts | File |
 | --- | --- | --- | --- | --- |
 | **Karpathy Rules** (`karpathy-guidelines`) | `core` | `surgical`, `refactor`, `simplicity` | — | [karpathy-guidelines/SKILL.md](./karpathy-guidelines/SKILL.md) |
 | **Caveman Mode** (`caveman`) | `core` | `caveman`, `terse`, `token-saving` | — | [caveman/SKILL.md](./caveman/SKILL.md) |
+| **Deslop Rules** (`deslop-please`) | `core` | `deslop`, `module-cycle`, `field-leak`, `shallow-module` | — | [deslop-please/SKILL.md](./deslop-please/SKILL.md) · [ref](./deslop-please/references/upstream-full.md) |
 | **Obsidian MD** (`obsidian-markdown`) | `core` | `obsidian-md`, `wiki`, `wikilinks`, `callouts` | — | [obsidian-markdown/SKILL.md](./obsidian-markdown/SKILL.md) |
 
 ## Superpowers Workflow ([`branches/superpowers.json`](./branches/superpowers.json) · 11)

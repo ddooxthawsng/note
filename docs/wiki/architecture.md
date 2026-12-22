@@ -1,7 +1,7 @@
 ---
 status: active
 tags: [architecture, cloudflare, rust, notes, chat, skills, storage]
-updated: 2026-12-17
+updated: 2026-12-22
 ---
 
 # Architecture Overview
@@ -22,10 +22,10 @@ updated: 2026-12-17
 - `tools/trending` — **GitHub Trending**: `/api/github/trending` with `h4ckf0r0day/obscura` pinned #1 (`trending_pins`), language/since filters, and Save to Note.
 - `tools/skills` — Agent-Native 2-Tier Skills Vault & Exporter (`public/skills/`, 30 static skills across 5 branches: `core-baseline`, `superpowers`, `frontend`, `backend-java`, `arch-security` + user-defined `custom`), `route-skill.mjs`, `ConflictTreePanel`, pure-Rust `.zip` & local folder export (`showDirectoryPicker()`).
 - `tools/chat` — Realtime chat rooms (`Quick Drop`, private 1-on-1 DM with strict member-only ACL & 7-day retention + fail-safe chat-blob auto-purge, and admin-managed groups) over `ChatRoomDO` WebSockets with Cloudflare file attachments (`Ctrl+V` / drag-drop).
-- `cloudflare/src/*.rs` — Rust router (`lib.rs`), `auth.rs` (5s `USER_CACHE`), `bootstrap.rs`, `events.rs` (`/api/events/ws` reusing `CHAT_ROOM` DO `user-events:{uid}`), `notes.rs` (metadata `ETag`/`304`, `UPDATE ... RETURNING id`, `is_untouched_owned_note`), `folders.rs`, `tasks.rs`, `config.rs`, `skills.rs`, `storage.rs`, `compress.rs`, `ai.rs` (Cloudflare Workers AI `[ai]`), `trending.rs`, `chat.rs` (DM 7-day retention & privacy ACL), `chat_room_do.rs`.
+- `cloudflare/src/*.rs` — Rust router (`lib.rs`), `auth.rs` (5s `USER_CACHE`), `bootstrap.rs`, `events.rs` (`/api/events/ws` reusing `CHAT_ROOM` DO `user-events:{uid}`), `notes.rs` (800-char list preview + `contentTruncated`, `/api/notes/:id/ws` reusing `CHAT_ROOM` DO `note-live:{noteId}`, metadata `ETag`/`304`, `UPDATE ... RETURNING id`, `is_untouched_owned_note`), `folders.rs`, `tasks.rs`, `config.rs`, `skills.rs`, `storage.rs`, `compress.rs`, `ai.rs` (Cloudflare Workers AI `[ai]`), `trending.rs`, `chat.rs` (DM 7-day retention & privacy ACL), `chat_room_do.rs` (`peers` + `editing` broadcasts).
 
 ## Key Data Flows
-1. **SPA / APK → Pure Rust Worker & Realtime Push:** `GET /api/bootstrap` hydrates `user`, `notes`, `folders`, `tasks`, and `storageQuota` in 1 D1 batch; `apiClient` deduplicates concurrent `GET`s and uses lightweight metadata `ETag` / `If-None-Match` (`304`). Authenticated clients connect to `GET /api/events/ws` (`user-events:{uid}` on `CHAT_ROOM` DO) for instant cross-user share/note/folder/DM invalidation. Note saves serialize through `NoteSaveCoordinator` against atomic `UPDATE ... RETURNING id` checks.
+1. **SPA / APK → Pure Rust Worker & Realtime Push:** `GET /api/bootstrap` hydrates `user`, slim `notes` (800-char preview + `contentTruncated`), `folders`, and `tasks` in 1 D1 batch (no storage quota query; `authService` single-flights bootstrap so list services never double-fetch). Heavy UI (`EditorModal`/`tiptap`, `NotesToolLayout`, `NotesQuickChat`) is `React.lazy` and `rust-core` WASM loads on-demand. Authenticated clients connect to `GET /api/events/ws` (`user-events:{uid}` on `CHAT_ROOM` DO) for instant cross-user share/note/folder/DM invalidation. Collaborative/shared notes also open `GET /api/notes/:id/ws` (`note-live:{noteId}` on `CHAT_ROOM` DO) for live presence, `"đang sửa..."` indicators, and `note_saved` push merged via 3-way HTML block merge (`noteBlockMerge.ts`) with atomic `UPDATE ... RETURNING id` OCC as the final guard.
 2. **Offline Notes/Tasks & Fast Client Paths:** Memory-first IndexedDB `localCache` with `BroadcastChannel` cross-tab invalidation/eviction emits cached snapshots immediately and queues offline writes; hot note/folder access, filter, and sort loops use zero-serialization helpers (`noteCoreFast.ts`).
 3. **Storage & Squoosh Uploads:** Client Rust WASM pre-compresses raster images (zero Worker CPU cost for large files) or Worker `compress.rs` auto-compresses `<= 2.5 MB` images before storing in R2 (`<= 25 MB`) or D1 `file_blobs` (`<= 10 MB`), enforcing per-user isolation + `storageUpload`/`windowsSync` ACLs.
 4. **Free AI:** `POST /api/ai/generate` invokes Cloudflare Workers AI (`env.ai("AI")`, `@cf/meta/llama-3.1-8b-instruct-fast`) free tier or optional Groq/OpenRouter fallback.

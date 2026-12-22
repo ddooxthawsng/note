@@ -103,7 +103,7 @@ test('public/skills flat agentskills.io + 2-tier tree: Root <=2.5KB, 3 Branches 
     }
   }
 
-  assert.equal(allSkills.length, 30, `Expected 30 focused skills across 5 branches, got ${allSkills.length}`)
+  assert.equal(allSkills.length, 31, `Expected 31 focused skills across 5 branches, got ${allSkills.length}`)
   const allIds = new Set(allSkills.map((s) => s.id))
   assert.equal(allIds.size, allSkills.length, 'Every skill slug must be globally unique')
   const byId = new Map(allSkills.map((s) => [s.id, s]))
@@ -216,6 +216,28 @@ test('11 heavy skills are split to <=6KB core SKILL.md + verbatim untruncated re
     const actualRefSha = createHash('sha256').update(refBytes).digest('hex')
     assert.equal(actualRefSha, meta.referenceSha256, `referenceSha256 mismatch for ${slug}`)
   }
+
+  // deslop-please ships README.md (~6.5KB) as verbatim upstream-full.md paired with a concise <=6KB core SKILL.md
+  const deslopMeta = bySlug.get('deslop-please')
+  assert.ok(deslopMeta, 'Missing manifest entry for deslop-please')
+  assert.ok(deslopMeta.referenceStaticPath, 'Missing referenceStaticPath for deslop-please')
+  const deslopCorePath = path.join(PUBLIC_SKILLS_DIR, 'deslop-please', 'SKILL.md')
+  const deslopCoreBytes = fs.statSync(deslopCorePath).size
+  assert.ok(deslopCoreBytes <= 6_144, `Core SKILL.md for deslop-please must be <= 6144B, got ${deslopCoreBytes}`)
+  const deslopCoreText = fs.readFileSync(deslopCorePath, 'utf8')
+  assert.ok(
+    deslopCoreText.includes('references/upstream-full.md') && deslopCoreText.includes('DO NOT bulk-read'),
+    'Core SKILL.md for deslop-please must link references/upstream-full.md with DO NOT bulk-read selective guide',
+  )
+  const deslopRefPath = path.join(PUBLIC_SKILLS_DIR, 'deslop-please', 'references', 'upstream-full.md')
+  assert.ok(fs.existsSync(deslopRefPath), 'Missing references/upstream-full.md for deslop-please')
+  const deslopRefBytes = fs.readFileSync(deslopRefPath)
+  assert.ok(deslopRefBytes.length > 1_000, 'Reference file for deslop-please expected non-trivial upstream README')
+  assert.equal(
+    createHash('sha256').update(deslopRefBytes).digest('hex'),
+    deslopMeta.referenceSha256,
+    'referenceSha256 mismatch for deslop-please',
+  )
 })
 
 test('public/skills/INDEX.md links branches/*.json, flat <slug>/SKILL.md, and [ref] for split skills', () => {
@@ -352,6 +374,12 @@ test('vaultGenerator outputs unified .agents/skills/ flat layout + _scripts/ (no
     'conflicts_with',
     'karpathy-guidelines',
     'caveman',
+    'Auto-Load on Planning',
+    'deslop-please',
+    'module-cycle',
+    'field-leak',
+    'shallow-module',
+    'time-in-test',
     'Obsidian',
     'Superpowers',
     'angular-developer',
@@ -498,7 +526,7 @@ test('filterSkillsForExport scopes exported vault to selected stacks, omits empt
     selectedStacks: [],
     styleMode: 'none',
   })
-  assert.equal(scoped.length, 14, 'Core-only export should include 2 baseline + 1 obsidian-md + 11 superpowers = 14 skills')
+  assert.equal(scoped.length, 15, 'Core-only export should include 3 baseline + 1 obsidian-md + 11 superpowers = 15 skills')
   assert.ok(!scoped.some((s) => s.profile === 'stack-specific'))
 
   const scopedFiles = generateStackFiles(
@@ -563,6 +591,44 @@ test('co-located _scripts/route-skill.mjs and _scripts/scaffold-skill.mjs auto-d
   assert.ok(
     wikiRoute.selected_skills.some((s) => s.id === 'obsidian-markdown'),
     'Wiki map query should route to obsidian-markdown',
+  )
+
+  const deslopEnRoute = runRoute(
+    '--query',
+    'Fix module-cycle, field-leak, and shallow-module errors from deslop-please',
+  )
+  assert.ok(
+    deslopEnRoute.selected_skills.some((s) => s.id === 'deslop-please'),
+    'deslop-please EN query should route to deslop-please',
+  )
+
+  const deslopViRoute = runRoute(
+    '--query',
+    'Chữa lỗi vòng lặp module và time-in-test bằng deslop-please',
+  )
+  assert.ok(
+    deslopViRoute.selected_skills.some((s) => s.id === 'deslop-please'),
+    'deslop-please VI query should route to deslop-please',
+  )
+
+  const planViRoute = runRoute('--query', 'Lập kế hoạch xây dựng module quản lý đơn hàng')
+  const planViIds = planViRoute.selected_skills.map((s) => s.id)
+  assert.ok(planViIds.includes('writing-plans'), 'VI plan query should select writing-plans')
+  assert.ok(planViIds.includes('deslop-please'), 'VI plan query should auto-select deslop-please')
+
+  const planEnRoute = runRoute('--query', 'Write an implementation plan for user billing service')
+  const planEnIds = planEnRoute.selected_skills.map((s) => s.id)
+  assert.ok(planEnIds.includes('writing-plans'), 'EN plan query should select writing-plans')
+  assert.ok(planEnIds.includes('deslop-please'), 'EN plan query should auto-select deslop-please')
+
+  const planMultiStackRoute = runRoute(
+    '--query',
+    'Create a plan for Spring Boot 3 Java 21 API with Hibernate and Oracle Liquibase',
+  )
+  const planMultiStackIds = planMultiStackRoute.selected_skills.map((s) => s.id)
+  assert.ok(
+    planMultiStackIds.includes('deslop-please'),
+    `Multi-stack plan query should keep deslop-please above relativeFloor, got: ${planMultiStackIds.join(', ')}`,
   )
 
   // Uncapped routing by default vs explicit --max-skills cap
@@ -680,6 +746,7 @@ test('co-located _scripts/route-skill.mjs and _scripts/scaffold-skill.mjs auto-d
   for (const expectedSlug of [
     'karpathy-guidelines',
     'caveman',
+    'deslop-please',
     'obsidian-markdown',
     'angular-developer',
     'typescript-patterns',
@@ -707,6 +774,7 @@ test('co-located _scripts/route-skill.mjs and _scripts/scaffold-skill.mjs auto-d
   })
   const javaReactSlugs = new Set(javaReactExported.map((s) => s.slug))
   for (const expectedSlug of [
+    'deslop-please',
     'vercel-react-best-practices',
     'vercel-composition-patterns',
     'react-testing',
@@ -875,6 +943,7 @@ test('abstract conflict tree partitions vault into 5 layers + 2 forks and MWIS s
   for (const mustKeep of [
     'karpathy-guidelines',
     'caveman',
+    'deslop-please',
     'obsidian-markdown',
     'subagent-driven-development',
     'angular-developer',
@@ -1011,8 +1080,9 @@ test('local-tools.json manifest & ensure-global-stack -ValidateOnly work cleanly
       byPath.get('docs/INIT.md')?.includes('@colbymchenry/codegraph') &&
       byPath.get('docs/INIT.md')?.includes('codegraph sync --quiet') &&
       byPath.get('docs/INIT.md')?.includes('post-commit') &&
-      byPath.get('docs/INIT.md')?.includes('.codegraph/'),
-    'docs/INIT.md must document .agents/local-tools.json, npm install, and CodeGraph auto-sync hooks',
+      byPath.get('docs/INIT.md')?.includes('.codegraph/') &&
+      byPath.get('docs/INIT.md')?.includes('deslop-please'),
+    'docs/INIT.md must document .agents/local-tools.json, npm install, CodeGraph auto-sync hooks, and deslop-please',
   )
   const psContent = byPath.get('.agents/skills/_scripts/ensure-global-stack.ps1') ?? ''
   const shContent = byPath.get('.agents/skills/_scripts/ensure-global-stack.sh') ?? ''
@@ -1025,6 +1095,8 @@ test('local-tools.json manifest & ensure-global-stack -ValidateOnly work cleanly
       psContent.includes('Install-CodegraphGitHooks') &&
       psContent.includes('SkipCodegraphIndex') &&
       psContent.includes('auto_sync_hooks') &&
+      psContent.includes('deslop-please') &&
+      psContent.includes('deslop_please') &&
       shContent.includes('write_local_tools_manifest') &&
       shContent.includes('--update') &&
       shContent.includes('@colbymchenry/codegraph') &&
@@ -1032,8 +1104,10 @@ test('local-tools.json manifest & ensure-global-stack -ValidateOnly work cleanly
       shContent.includes('sync_codegraph_index') &&
       shContent.includes('install_codegraph_git_hooks') &&
       shContent.includes('--skip-codegraph') &&
-      shContent.includes('auto_sync_hooks'),
-    'Both ensure-global-stack scripts must support init/update/validate, npm codegraph install, auto-sync hooks, and skip flags',
+      shContent.includes('auto_sync_hooks') &&
+      shContent.includes('deslop-please') &&
+      shContent.includes('deslop_please'),
+    'Both ensure-global-stack scripts must support init/update/validate, npm codegraph install, auto-sync hooks, deslop-please, and skip flags',
   )
 
   // Verify exportMode: 'update' preserves project docs/wiki/*, docs/00-Index.md, docs/srs/*, docs/changes/*, docs/plans/*
@@ -1092,6 +1166,7 @@ test('local-tools.json manifest & ensure-global-stack -ValidateOnly work cleanly
       assert.ok(!fs.existsSync(path.join(psTmp, '.git', 'hooks')), '-ValidateOnly must stay side-effect-free and not create .git/hooks')
       assert.equal(typeof localTools.codegraph?.installed, 'boolean')
       assert.equal(typeof localTools.rtk?.installed, 'boolean')
+      assert.equal(typeof localTools.deslop_please?.installed, 'boolean')
       assert.equal(typeof localTools.markitdown?.installed, 'boolean')
 
       fs.mkdirSync(path.join(psTmp, '.git', 'hooks'), { recursive: true })
@@ -1239,6 +1314,7 @@ test('FE-only presets and split-fe-be export layout generate independent fronten
   const feAgentsMd = byPath.get('frontend/AGENTS.md') ?? ''
   const beAgentsMd = byPath.get('backend/AGENTS.md') ?? ''
   assert.ok(feAgentsMd.includes('(Frontend)') && feAgentsMd.includes('angular-developer'))
+  assert.ok(feAgentsMd.includes('deslop-please --lang ts'))
   assert.ok(feAgentsMd.includes('contract-first') && feAgentsMd.includes('security-review'))
   assert.ok(
     !feAgentsMd.includes('Backend Java & Oracle Stack') &&
@@ -1246,6 +1322,7 @@ test('FE-only presets and split-fe-be export layout generate independent fronten
       !feAgentsMd.includes('hexagonal-architecture'),
   )
   assert.ok(beAgentsMd.includes('(Backend)') && beAgentsMd.includes('java-springboot'))
+  assert.ok(beAgentsMd.includes('deslop-please --lang java'))
   assert.ok(beAgentsMd.includes('api-design') && beAgentsMd.includes('hexagonal-architecture'))
   assert.ok(!beAgentsMd.includes('Frontend Stack'))
 
@@ -1306,6 +1383,7 @@ test('FE-only presets and split-fe-be export layout generate independent fronten
   for (const sharedPath of [
     '.agents/skills/karpathy-guidelines/SKILL.md',
     '.agents/skills/caveman/SKILL.md',
+    '.agents/skills/deslop-please/SKILL.md',
     '.agents/skills/obsidian-markdown/SKILL.md',
     '.agents/skills/contract-first/SKILL.md',
     '.agents/skills/security-review/SKILL.md',

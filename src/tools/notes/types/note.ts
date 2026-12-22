@@ -30,6 +30,7 @@ export interface NoteDoc {
   userId: string
   title: string
   content: string // Tiptap HTML
+  contentTruncated?: boolean
   folderId: string | null
   tags: string[]
   isPinned: boolean

@@ -148,7 +148,7 @@ export const EXPORT_STACK_PRESETS: StackPresetDefinition[] = [
   {
     id: 'core-minimal',
     label: 'Core + Superpowers',
-    hint: 'Tối giản: Chỉ giữ Karpathy/Caveman + Obsidian + Superpowers',
+    hint: 'Tối giản: Chỉ giữ Karpathy/Caveman/Deslop + Obsidian + Superpowers',
     stacks: [],
     styleMode: 'none',
     zeroConflict: true,
@@ -255,7 +255,7 @@ function escapeShDoubleQuoted(input: string): string {
 const BRANCH_SCOPE_DESCRIPTIONS: Record<string, { name: string; scope: string }> = {
   'core-baseline': {
     name: 'Core Baseline',
-    scope: 'Always-on Karpathy + Caveman + Markdown rule/wiki indexing.',
+    scope: 'Always-on Karpathy + Caveman + Deslop structure + Markdown/wiki indexing.',
   },
   superpowers: {
     name: 'Superpowers Workflow',
@@ -284,6 +284,7 @@ const ALWAYS_ON_SLUGS = ['karpathy-guidelines', 'caveman']
 const DEFAULT_CORE_SLUGS = new Set([
   'karpathy-guidelines',
   'caveman',
+  'deslop-please',
   'obsidian-markdown',
   'verification-before-completion',
 ])
@@ -667,6 +668,13 @@ function renderAgentsMd(
       ? `- **Contract & AppSec (\`branch:arch-security\`):** Load \`contract-first\` (\`stack:architecture\`) and \`security-review\` (\`stack:security\`) for OpenAPI/TypeScript contract sync and frontend XSS/CSRF/Auth security checks.`
       : `- **Architecture & Security (\`branch:arch-security\`):** Load \`api-design\`, \`hexagonal-architecture\`, \`contract-first\` (\`stack:architecture\`) and \`security-review\` (\`stack:security\`) for REST contracts, Ports/Adapters boundaries, and OWASP Web/API security checks.`
 
+  const deslopCmd =
+    roleScope === 'frontend'
+      ? '`deslop-please --lang ts`'
+      : roleScope === 'backend'
+        ? '`deslop-please --lang java`'
+        : '`deslop-please` (or `--lang java` / `--lang ts`)'
+
   return `# AGENTS.md — ${projectName}${scopeTitle}
 
 ## 1. Progressive Tree Routing (3 Steps — Mandatory)
@@ -677,6 +685,7 @@ function renderAgentsMd(
 
 ## 2. Obsidian-First Indexing, Superpowers On-Demand & Stack Rules (Java / React / Angular)
 - **Default Always-On Baseline:** \`karpathy-guidelines\` (think first, minimal surgical diffs, verify) + \`caveman\` (terse chat/status prose saving ~75% tokens; keep standard clear prose when writing \`docs/\`, ADRs, specs, and design questions).
+- **Auto-Load on Planning (\`deslop-please\`):** Whenever the user asks to create, write, or refine a **plan** (\`writing-plans\`, \`docs/plans/\`), automatically load \`.agents/skills/deslop-please/SKILL.md\` (even without the CLI installed) so planned module boundaries stay deep, narrow, and free of cycles/field-leaks/time-in-test before coding.
 - **Obsidian Knowledge & Custom Skill Self-Orchestration (\`docs/\`):**
   - Store and index **all project conventions, stack rules, and custom skills** inside Obsidian (\`docs/00-Index.md\` → \`docs/wiki/conventions.md\` + \`docs/wiki/skills-index.md\`).
   - For small/direct tasks (\`≤ 2–3\` files), follow \`AGENTS.md\` + \`docs/wiki/conventions.md\` + matching \`custom\` skills directly without heavy workflow ceremony.
@@ -695,6 +704,11 @@ ${feLine}${beLine}${archLine}
   - **CodeGraph Auto Re-Index:** Run \`codegraph sync --quiet\` (fast incremental sync) **before** impact/call-graph queries if commits/pulls happened since the last sync, and **after** editing, adding, renaming, or deleting source files (in Done Gate). Only run \`codegraph index --force\` for a full rebuild if the index is corrupt or severely stale (do **not** re-run \`codegraph init\` on an already-initialized repo — it is a no-op).
   - **RTK:** When \`rtk\` is installed, wrap noisy shell commands (\`rtk git status\`, \`rtk git diff\`, \`rtk <test-cmd>\`) to compress verbose logs and save context tokens.
   - **MarkItDown:** When \`markitdown\` is installed, use \`markitdown <file>\` to read \`.docx\`, \`.pdf\`, \`.xlsx\`, or \`.pptx\` (e.g. specs in \`docs/srs/\`) instead of reading binary files directly.
+  - **Deslop (\`deslop-please\` Structural Hygiene):** Auto-activates on planning requests (\`.agents/skills/deslop-please/SKILL.md\`, even without the CLI installed). When \`deslop-please\` is installed (check \`.agents/local-tools.json\`), run ${deslopCmd} to check for sloppy code structure. Errors flagged by \`deslop-please\` must be fixed from **first principles** (never mechanical moves to hide them) — consult \`.agents/skills/deslop-please/SKILL.md\`:
+    - \`module-cycle\` & \`tangle\`: what is the intended layer of abstraction? Which module belongs at which layer?
+    - \`field-leak\` & \`shallow-module\`: why do these fields/functions exist at all? What are the patterns of use? Hide them behind a narrow interface holistically (not one leak at a time).
+    - \`time-in-test\`: what is the test waiting for? Wait for that itself, or inject a controllable clock and let the test set it.
+    - Draw a before/after diagram to help the user understand the current vs proposed structure.
 - **Project Rules & Index Routing (\`docs/00-Index.md\` is the live Rule Router):**
   - **Read on startup:** Read \`docs/00-Index.md\` first (Anti Re-Init: never overwrite \`docs/wiki/\` agreements silently; keep \`[[wikilinks]]\` intact) and open \`docs/wiki/conventions.md\` plus any linked \`[[rules-<topic>]]\` doc matching the current module/task.
   - **When adding a new project rule:**
@@ -758,6 +772,7 @@ bash ./.agents/skills/_scripts/ensure-global-stack.sh --init
 
 ### Hoặc cài tay từng CLI (tùy chọn)
 - **RTK (nén log CLI \`git\`/\`docker\`/tests):** \`cargo install --git https://github.com/rtk-ai/rtk\`
+- **Deslop (linter cấu trúc deep modules / narrow interfaces):** \`cargo install deslop-please\` (hoặc \`curl -fsSL https://raw.githubusercontent.com/deterministic-machines/deslop-please/main/install.sh | sh\`, repo: \`https://github.com/deterministic-machines/deslop-please\`)
 - **MarkItDown (đọc SRS \`.docx\`/\`.pdf\`/\`.xlsx\` sang Markdown):** \`uv tool install "markitdown[all]"\` (hoặc \`pip install "markitdown[all]"\`)
 - **CodeGraph (truy vết call-graph & blast radius):** \`npm install -g @colbymchenry/codegraph\` (source: \`https://github.com/colbymchenry/codegraph\`)
 
@@ -809,7 +824,7 @@ Kiểm tra: (1) Root \`manifest.json ≤ 2.5 KB\`, (2) ${branchCount} file \`bra
   - Cập nhật trạng thái \`.agents/local-tools.json\`: chạy lại chế độ \`validate\`.
 
 > [!TIP] File local theo từng máy (\`.gitignore\`)
-> Script tự ghi \`.agents/local-tools.json\` (~260 bytes) liệt kê các CLI đã cài (\`codegraph\`, \`rtk\`, \`markitdown\`, \`gh\`), trạng thái \`.codegraph/\` và \`auto_sync_hooks\`. Nên thêm cả \`.agents/local-tools.json\` và \`.codegraph/\` vào \`.gitignore\`.
+> Script tự ghi \`.agents/local-tools.json\` (~260 bytes) liệt kê các CLI đã cài (\`codegraph\`, \`rtk\`, \`deslop-please\`, \`markitdown\`, \`gh\`), trạng thái \`.codegraph/\` và \`auto_sync_hooks\`. Nên thêm cả \`.agents/local-tools.json\` và \`.codegraph/\` vào \`.gitignore\`.
 
 ## Cấu trúc sẵn sàng trong \`.agents/skills/\`
 - \`AGENTS.md\` — Luật định tuyến 3 bước (Bước A -> B -> C) + chuẩn cập nhật rule/docs + Test Execution Policy
@@ -1099,7 +1114,7 @@ Liên kết: [[00-Index]] · [[INIT]]
 
 - **First-time setup & validate tree:** \`./.agents/skills/_scripts/ensure-global-stack.ps1\` (see \`docs/INIT.md\`)
 - **Validate 2-tier tree only:** \`./.agents/skills/_scripts/ensure-global-stack.ps1 -ValidateOnly\` / \`bash ./.agents/skills/_scripts/ensure-global-stack.sh --validate\` (also refreshes \`.agents/local-tools.json\`)
-- **Local CLI status (gitignore):** \`.agents/local-tools.json\` — auto-generated snapshot of \`codegraph\` (installed/indexed/auto_sync_hooks), \`rtk\`, \`markitdown\`, and \`gh\` for AI routing (recommended in \`.gitignore\` together with \`.codegraph/\`)
+- **Local CLI status (gitignore):** \`.agents/local-tools.json\` — auto-generated snapshot of \`codegraph\` (installed/indexed/auto_sync_hooks), \`rtk\`, \`deslop_please\`, \`markitdown\`, and \`gh\` for AI routing (recommended in \`.gitignore\` together with \`.codegraph/\`)
 - **CodeGraph re-index:** \`codegraph sync --quiet\` (incremental update after edits/pulls) or \`codegraph index --force\` (full rebuild)
 - **Install / Build:** \`<lệnh build>\`
 - **Run tests:** \`<lệnh test>\`
@@ -1379,6 +1394,7 @@ function Write-LocalToolsManifest {
     $hasCodegraphIdx = Test-Path (Join-Path $repoDir ".codegraph")
     $hasCodegraphHooks = Test-CodegraphGitHooks -RepoDir $repoDir
     $hasRtk = [bool](Get-Command rtk -ErrorAction SilentlyContinue)
+    $hasDeslop = [bool](Get-Command deslop-please -ErrorAction SilentlyContinue)
     $hasMarkitdown = [bool](Get-Command markitdown -ErrorAction SilentlyContinue)
     $hasGh = [bool](Get-Command gh -ErrorAction SilentlyContinue)
     $payload = [ordered]@{
@@ -1387,11 +1403,12 @@ function Write-LocalToolsManifest {
         mode         = "java-react-angular"
         codegraph    = [ordered]@{ installed = $hasCodegraph; indexed = $hasCodegraphIdx; auto_sync_hooks = $hasCodegraphHooks }
         rtk          = [ordered]@{ installed = $hasRtk }
+        deslop_please = [ordered]@{ installed = $hasDeslop }
         markitdown   = [ordered]@{ installed = $hasMarkitdown }
         gh           = [ordered]@{ installed = $hasGh }
     }
     $payload | ConvertTo-Json -Depth 4 | Set-Content -Path $outPath -Encoding UTF8
-    Write-Host "[ok] Updated .agents/local-tools.json (codegraph=$hasCodegraph/indexed=$hasCodegraphIdx/auto_sync_hooks=$hasCodegraphHooks, rtk=$hasRtk, markitdown=$hasMarkitdown, gh=$hasGh)"
+    Write-Host "[ok] Updated .agents/local-tools.json (codegraph=$hasCodegraph/indexed=$hasCodegraphIdx/auto_sync_hooks=$hasCodegraphHooks, rtk=$hasRtk, deslop_please=$hasDeslop, markitdown=$hasMarkitdown, gh=$hasGh)"
 }
 
 if ($Mode -eq "validate") {
@@ -1428,6 +1445,14 @@ function Ensure-CargoRepo {
 }
 
 Ensure-CargoRepo -BinName "rtk" -RepoUrl "https://github.com/rtk-ai/rtk"
+if (Get-Command deslop-please -ErrorAction SilentlyContinue) {
+    Write-Host "[ok] deslop-please already installed"
+} elseif (Get-Command cargo -ErrorAction SilentlyContinue) {
+    Write-Host "[install] Installing deslop-please via cargo ..."
+    cargo install deslop-please
+} else {
+    Write-Warning "deslop-please not found and cargo is not installed. Repo: https://github.com/deterministic-machines/deslop-please"
+}
 if (Get-Command codegraph -ErrorAction SilentlyContinue) {
     Write-Host "[ok] codegraph already installed"
 } elseif (Get-Command npm.cmd -ErrorAction SilentlyContinue) {
@@ -1667,12 +1692,14 @@ write_local_tools_manifest() {
   local has_codegraph_idx="false"
   local has_codegraph_hooks="false"
   local has_rtk="false"
+  local has_deslop="false"
   local has_markitdown="false"
   local has_gh="false"
   command -v codegraph >/dev/null 2>&1 && has_codegraph="true"
   [ -d "$repo_dir/.codegraph" ] && has_codegraph_idx="true"
   has_codegraph_git_hooks "$repo_dir" && has_codegraph_hooks="true"
   command -v rtk >/dev/null 2>&1 && has_rtk="true"
+  command -v deslop-please >/dev/null 2>&1 && has_deslop="true"
   command -v markitdown >/dev/null 2>&1 && has_markitdown="true"
   command -v gh >/dev/null 2>&1 && has_gh="true"
 
@@ -1685,11 +1712,12 @@ write_local_tools_manifest() {
   "mode": "java-react-angular",
   "codegraph": { "installed": $has_codegraph, "indexed": $has_codegraph_idx, "auto_sync_hooks": $has_codegraph_hooks },
   "rtk": { "installed": $has_rtk },
+  "deslop_please": { "installed": $has_deslop },
   "markitdown": { "installed": $has_markitdown },
   "gh": { "installed": $has_gh }
 }
 JSONEOF
-  echo "[ok] Updated .agents/local-tools.json (codegraph=$has_codegraph/indexed=$has_codegraph_idx/auto_sync_hooks=$has_codegraph_hooks, rtk=$has_rtk, markitdown=$has_markitdown, gh=$has_gh)"
+  echo "[ok] Updated .agents/local-tools.json (codegraph=$has_codegraph/indexed=$has_codegraph_idx/auto_sync_hooks=$has_codegraph_hooks, rtk=$has_rtk, deslop_please=$has_deslop, markitdown=$has_markitdown, gh=$has_gh)"
 }
 
 MODE="init"
@@ -1740,6 +1768,14 @@ ensure_cargo_repo() {
 }
 
 ensure_cargo_repo "rtk" "https://github.com/rtk-ai/rtk"
+if command -v deslop-please >/dev/null 2>&1; then
+  echo "[ok] deslop-please already installed"
+elif command -v cargo >/dev/null 2>&1; then
+  echo "[install] Installing deslop-please via cargo ..."
+  cargo install deslop-please
+else
+  echo "[skip] deslop-please not found and cargo is not installed. Install with: cargo install deslop-please (https://github.com/deterministic-machines/deslop-please)"
+fi
 if command -v codegraph >/dev/null 2>&1; then
   echo "[ok] codegraph already installed"
 elif command -v npm >/dev/null 2>&1; then
