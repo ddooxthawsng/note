@@ -65,7 +65,7 @@ interface BuildDeploySidebarProps {
   onChangeSelectedSetupProjectId: (projectId: string) => void
   onCopyText: (text: string, label: string) => void
   onRunSetup: (name: string, commands: string[], cwd: string, allowHomeFallback: boolean) => void
-  onOpenTemplateEditor: () => void
+  onOpenTemplateEditor?: () => void
 }
 
 export default function BuildDeploySidebar({
@@ -406,14 +406,16 @@ export default function BuildDeploySidebar({
               {note.title}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onOpenTemplateEditor}
-            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-hairline bg-canvas-soft px-2 py-1 text-[10px] font-semibold text-ink-body hover:border-primary/50 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
-          >
-            <FileEdit size={10} />
-            Tuỳ chỉnh
-          </button>
+          {onOpenTemplateEditor && (
+            <button
+              type="button"
+              onClick={onOpenTemplateEditor}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-hairline bg-canvas-soft px-2 py-1 text-[10px] font-semibold text-ink-body hover:border-primary/50 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+            >
+              <FileEdit size={10} />
+              Tuỳ chỉnh
+            </button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">

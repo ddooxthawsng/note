@@ -29,7 +29,6 @@ import toast from 'react-hot-toast'
 import CustomSelect from '@/shared/components/CustomSelect'
 import { ApiError } from '@/shared/lib/apiClient'
 import { cn } from '@/shared/utils/cn'
-import { confirmDialog } from '@/shared/utils/dialog'
 import { countWords, updateNote } from '@/tools/notes/services/noteService'
 import type { Note } from '@/tools/notes/types/note'
 import {
@@ -78,7 +77,7 @@ interface BuildStructuredEditorProps {
   canEdit: boolean
   isOwner: boolean
   editorEmail: string | null
-  allConfigs?: Array<{ id: string; title: string; isStructured: boolean }>
+  allConfigs?: Array<{ id: string; title: string; isStructured: boolean; canDelete?: boolean }>
   activeHomeConfigId?: string
   profiles?: BuildMachineProfile[]
   activeProfile?: BuildMachineProfile
@@ -91,6 +90,7 @@ interface BuildStructuredEditorProps {
   onSaved: (updated: Note) => void
   onConvertToStructured: (schema: BuildTemplateSchema) => Promise<void>
   onDelete?: () => void
+  onDeleteConfig?: (id: string, title: string) => void
 }
 
 export default function BuildStructuredEditor({
@@ -113,6 +113,7 @@ export default function BuildStructuredEditor({
   onSaved,
   onConvertToStructured,
   onDelete,
+  onDeleteConfig,
 }: BuildStructuredEditorProps) {
   const [title, setTitle] = useState(note.title || '')
   const [draft, setDraft] = useState<BuildTemplateSchema>(initialSchema)
@@ -413,16 +414,6 @@ export default function BuildStructuredEditor({
     }
   }
 
-  async function handleDeleteTemplate() {
-    if (!isOwner || !onDelete) return
-    const ok = await confirmDialog(
-      'Xoá Cấu hình?',
-      `Xoá "${note.title}"? Cấu hình sẽ được chuyển vào thùng rác.`,
-      'Xoá cấu hình',
-    )
-    if (ok) onDelete()
-  }
-
   const envMap = useMemo(() => new Map(draft.environments.map((e) => [e.id, e])), [draft.environments])
   const schemaTabs = useMemo(() => resolveSchemaTabs(draft), [draft])
   const tabMap = useMemo(() => new Map(schemaTabs.map((t) => [t.id, t])), [schemaTabs])
@@ -577,6 +568,16 @@ export default function BuildStructuredEditor({
                   {isHome && <span className="hidden sm:inline">Trang chủ</span>}
                 </button>
               )}
+              {cfg.canDelete && onDeleteConfig && (
+                <button
+                  type="button"
+                  onClick={() => onDeleteConfig(cfg.id, cfg.title)}
+                  className="inline-flex items-center border-l border-hairline/70 px-1.5 py-1 text-ink-muted transition hover:bg-error/15 hover:text-error dark:border-gray-700"
+                  title={`Xoá cấu hình "${cfg.title}"`}
+                >
+                  <Trash2 size={10} />
+                </button>
+              )}
             </div>
           )
         })}
@@ -621,6 +622,17 @@ export default function BuildStructuredEditor({
                 {converting ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
                 <span>Chuẩn hoá thành Cấu hình (tự sync Note gốc)</span>
               </button>
+              {onDelete && (
+                <button
+                  type="button"
+                  onClick={onDelete}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-error/40 bg-error/10 px-3.5 py-2.5 text-xs font-semibold text-error transition hover:bg-error hover:text-white"
+                  title="Xoá cấu hình thừa này"
+                >
+                  <Trash2 size={14} />
+                  <span>Xoá cấu hình này</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -744,7 +756,7 @@ export default function BuildStructuredEditor({
           {isOwner && onDelete && (
             <button
               type="button"
-              onClick={() => void handleDeleteTemplate()}
+              onClick={onDelete}
               className="rounded-xl border border-hairline bg-canvas-soft p-1.5 text-ink-muted hover:border-error/40 hover:text-error dark:border-gray-700 dark:bg-dark"
               title="Xoá cấu hình"
             >

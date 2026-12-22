@@ -245,6 +245,11 @@ pub async fn handle_notes_routes(
             .to_string();
         if note_type == "build" {
             require_feature_permission(&user, FeaturePermission::BuildTool)?;
+            if user.role != "admin" {
+                return Err(AppError::Forbidden(
+                    "Chỉ Admin mới có quyền tạo bộ cấu hình Build.".to_string(),
+                ));
+            }
         }
         let word_count = body
             .get("wordCount")
@@ -642,6 +647,14 @@ pub async fn handle_notes_routes(
                 .unwrap_or_else(|| existing.note_type.clone());
             if existing.note_type == "build" || next_type == "build" {
                 require_feature_permission(&user, FeaturePermission::BuildTool)?;
+                let deleting_build = body.get("isDeleted").map(js_truthy).unwrap_or(false);
+                let changing_build_meta =
+                    existing.note_type != next_type || existing.title != next_title || deleting_build;
+                if changing_build_meta && user.role != "admin" {
+                    return Err(AppError::Forbidden(
+                        "Chỉ Admin mới có quyền chỉnh sửa hoặc xoá bộ cấu hình Build.".to_string(),
+                    ));
+                }
             }
 
             let skip_conflict_guard = is_untouched_owned_note(&existing, &user.uid)
@@ -1064,6 +1077,11 @@ pub async fn handle_notes_routes(
             if row.user_id != user.uid {
                 return Err(AppError::Forbidden(
                     "Only the note owner can permanently delete this note".to_string(),
+                ));
+            }
+            if row.r#type.as_deref() == Some("build") && user.role != "admin" {
+                return Err(AppError::Forbidden(
+                    "Chỉ Admin mới có quyền xoá bộ cấu hình Build.".to_string(),
                 ));
             }
 

@@ -159,6 +159,7 @@ function appendSessionWithCap(
 
 export default function BuildToolPage() {
   const { user } = useAuth()
+  const isAdmin = user?.role === 'admin'
   const [searchParams, setSearchParams] = useSearchParams()
   const storeNotes = useNoteStore((s) => s.notes)
   const buildTemplates = useMemo(
@@ -184,6 +185,11 @@ export default function BuildToolPage() {
   )
 
   const [subTab, setSubTab] = useState<BuildSubTab>('deploy')
+  useEffect(() => {
+    if (!isAdmin && subTab === 'editor') {
+      setSubTab('deploy')
+    }
+  }, [isAdmin, subTab])
   const [note, setNote] = useState<Note | null>(null)
   const [loadingNote, setLoadingNote] = useState(true)
   const [noteError, setNoteError] = useState<string | null>(null)
@@ -1591,7 +1597,7 @@ export default function BuildToolPage() {
   }
 
   async function handleRenameEnvKey(oldKey: string, rawNewKey: string) {
-    if (!canEditNote || !note) return
+    if (!isAdmin || !canEditNote || !note) return
     const nextKey = sanitizeEnvKey(rawNewKey)
     if (!nextKey || nextKey === oldKey) return
     setSavingEnv(true)
@@ -1643,16 +1649,18 @@ export default function BuildToolPage() {
       id: t.id,
       title: t.title || 'Untitled',
       isStructured: isStructuredTemplateContent(t.content || ''),
+      canDelete: isAdmin && t.type === 'build',
     }))
     if (note && !items.some((i) => i.id === note.id)) {
       items.unshift({
         id: note.id,
         title: note.title || `Cấu hình (${note.id.slice(0, 8)})`,
         isStructured,
+        canDelete: isAdmin && note.type === 'build',
       })
     }
     return items
-  }, [buildTemplates, isStructured, note])
+  }, [buildTemplates, isAdmin, isStructured, note])
 
   function handleSelectTemplate(nextId: string) {
     if (!nextId) return
@@ -1729,16 +1737,38 @@ export default function BuildToolPage() {
     }
   }
 
-  async function handleDeleteCurrentTemplate() {
-    if (!note || !isOwner) return
+  async function handleDeleteConfigById(configId: string, configTitle: string) {
+    if (!isAdmin) {
+      toast.error('Chỉ Admin mới có quyền xoá bộ cấu hình.')
+      return
+    }
+    const target = buildTemplates.find((t) => t.id === configId) ?? (note?.id === configId ? note : null)
+    if (target && target.type !== 'build') {
+      toast.error('Không thể xoá Note gốc (type: note) từ Build Tool — chỉ xoá được cấu hình type: build.')
+      return
+    }
+    const ok = await confirmDialog(
+      'Xoá bộ cấu hình?',
+      `Xoá "${configTitle}"? Cấu hình sẽ được chuyển vào thùng rác.`,
+      'Xoá cấu hình',
+    )
+    if (!ok) return
     try {
-      await softDeleteNote(note.id)
-      const fallback = buildTemplates.find((t) => t.id !== note.id)?.id ?? DEFAULT_BUILD_NOTE_ID
-      handleSelectTemplate(fallback)
-      setSubTab('deploy')
-      toast.success('Đã xoá template build')
+      await softDeleteNote(configId)
+      const fallback = buildTemplates.find((t) => t.id !== configId)?.id ?? DEFAULT_BUILD_NOTE_ID
+      updateStore((prev) => ({
+        ...prev,
+        noteId: prev.noteId === configId ? fallback : prev.noteId,
+        profiles: prev.profiles.map((p) =>
+          p.defaultTemplateId === configId ? { ...p, defaultTemplateId: fallback } : p,
+        ),
+      }))
+      if (configId === activeNoteId) {
+        handleSelectTemplate(fallback)
+      }
+      toast.success(`Đã xoá cấu hình "${configTitle}"`)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Không thể xoá template')
+      toast.error(err instanceof Error ? err.message : 'Không thể xoá cấu hình')
     }
   }
 
@@ -1861,7 +1891,7 @@ export default function BuildToolPage() {
                 {(
                   [
                     { id: 'deploy', label: `Build (${homeProjects.length})`, icon: Layers },
-                    { id: 'editor', label: 'Cấu hình', icon: FileEdit },
+                    ...(isAdmin ? [{ id: 'editor' as const, label: 'Cấu hình', icon: FileEdit }] : []),
                     { id: 'env', label: `Env (${schema.variables.length + profilePathEnvEntries.length})`, icon: Variable },
                     { id: 'agent', label: 'Agent', icon: ShieldCheck },
                   ] as const
@@ -1894,7 +1924,7 @@ export default function BuildToolPage() {
                 onChange={handleSelectTemplate}
                 className="min-w-[160px] max-w-[240px]"
               />
-              {user && (
+              {isAdmin && (
                 <button
                   type="button"
                   onClick={() => {
@@ -1902,7 +1932,7 @@ export default function BuildToolPage() {
                     setCreatingTemplate((v) => !v)
                   }}
                   className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-white transition hover:bg-primary-hover"
-                  title="Tạo Cấu hình mới"
+                  title="Tạo Cấu hình mới (chỉ Admin)"
                 >
                   <Plus size={14} />
                 </button>
@@ -2150,7 +2180,7 @@ export default function BuildToolPage() {
                   onRunSetup={(name, commands, cwd, allowHomeFallback) =>
                     void handleRunSetup(name, commands, cwd, allowHomeFallback)
                   }
-                  onOpenTemplateEditor={() => setSubTab('editor')}
+                  onOpenTemplateEditor={isAdmin ? () => setSubTab('editor') : undefined}
                 />
 
                 <K8sCheckPanel
@@ -2261,7 +2291,7 @@ export default function BuildToolPage() {
                   <span className="truncate">
                     {filteredProjects.length}/{homeProjects.length} dự án · {activeProfile.name}
                   </span>
-                  {hiddenHomeCount > 0 && (
+                  {hiddenHomeCount > 0 && isAdmin && (
                     <button
                       type="button"
                       onClick={() => setSubTab('editor')}
@@ -2357,13 +2387,13 @@ export default function BuildToolPage() {
           </div>
         )}
 
-        {/* SUB-TAB 2: STRUCTURED CONFIGURATION MANAGER (no legacy HTML editor) */}
-        {subTab === 'editor' && note && (
+        {/* SUB-TAB 2: STRUCTURED CONFIGURATION MANAGER (Admin-only, no legacy HTML editor) */}
+        {isAdmin && subTab === 'editor' && note && (
           <BuildStructuredEditor
             note={note}
             schema={schema}
             isStructured={isStructured}
-            canEdit={canEditNote}
+            canEdit={isAdmin && canEditNote}
             isOwner={isOwner}
             editorEmail={user?.email ?? user?.displayName ?? null}
             allConfigs={allConfigsList}
@@ -2375,13 +2405,24 @@ export default function BuildToolPage() {
             onSavePathOverride={handleSavePathOverride}
             onSelectConfig={handleSelectTemplate}
             onPinConfigToHome={handlePinConfigToHome}
-            onOpenCreateConfig={() => {
-              setNewTemplatePreset(!isStructured && note ? 'convert-current' : 'dual-docker')
-              setCreatingTemplate(true)
-            }}
+            onOpenCreateConfig={
+              isAdmin
+                ? () => {
+                    setNewTemplatePreset(!isStructured && note ? 'convert-current' : 'dual-docker')
+                    setCreatingTemplate(true)
+                  }
+                : undefined
+            }
             onSaved={(saved) => setNote(saved)}
             onConvertToStructured={handleConvertToStructured}
-            onDelete={isOwner && isStructured ? () => void handleDeleteCurrentTemplate() : undefined}
+            onDelete={
+              isAdmin && note.type === 'build'
+                ? () => void handleDeleteConfigById(note.id, note.title || 'Cấu hình')
+                : undefined
+            }
+            onDeleteConfig={
+              isAdmin ? (id, title) => void handleDeleteConfigById(id, title) : undefined
+            }
           />
         )}
 
