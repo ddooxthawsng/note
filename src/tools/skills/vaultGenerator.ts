@@ -148,7 +148,7 @@ export const EXPORT_STACK_PRESETS: StackPresetDefinition[] = [
   {
     id: 'core-minimal',
     label: 'Core + Superpowers',
-    hint: 'Tối giản: Chỉ giữ Karpathy/Caveman/Deslop + Obsidian + Superpowers',
+    hint: 'Tối giản: Chỉ giữ Karpathy/Caveman/Deslop/Spec Kit + Obsidian + Superpowers',
     stacks: [],
     styleMode: 'none',
     zeroConflict: true,
@@ -255,7 +255,7 @@ function escapeShDoubleQuoted(input: string): string {
 const BRANCH_SCOPE_DESCRIPTIONS: Record<string, { name: string; scope: string }> = {
   'core-baseline': {
     name: 'Core Baseline',
-    scope: 'Always-on Karpathy + Caveman + Deslop structure + Markdown/wiki indexing.',
+    scope: 'Always-on Karpathy + Caveman + Deslop + Spec Kit SDD + Markdown/wiki indexing.',
   },
   superpowers: {
     name: 'Superpowers Workflow',

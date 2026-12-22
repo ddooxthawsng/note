@@ -13,6 +13,7 @@ export type FeaturePermissionKey =
   | 'aiRanking'
   | 'telegramStorage'
   | 'docToMarkdown'
+  | 'buildTool'
 
 export type UserPermissions = Record<FeaturePermissionKey, boolean>
 
@@ -83,6 +84,11 @@ export const FEATURE_PERMISSION_META: FeaturePermissionMeta[] = [
     label: 'Document to Markdown',
     description: 'Chuyển đổi PDF, Word, Excel, PowerPoint, HTML, ZIP sang Markdown',
   },
+  {
+    key: 'buildTool',
+    label: 'Build Tool',
+    description: 'Chạy build/deploy local, quản lý cấu hình build và check/update K8s',
+  },
 ]
 
 export const ALL_PERMISSIONS_TRUE: UserPermissions = {
@@ -98,6 +104,7 @@ export const ALL_PERMISSIONS_TRUE: UserPermissions = {
   aiRanking: true,
   telegramStorage: true,
   docToMarkdown: true,
+  buildTool: true,
 }
 
 export const VIEW_ONLY_PERMISSIONS: UserPermissions = {
@@ -113,6 +120,7 @@ export const VIEW_ONLY_PERMISSIONS: UserPermissions = {
   aiRanking: true,
   telegramStorage: false,
   docToMarkdown: true,
+  buildTool: false,
 }
 
 const ALL_PERMISSIONS_FALSE: UserPermissions = {
@@ -128,6 +136,7 @@ const ALL_PERMISSIONS_FALSE: UserPermissions = {
   aiRanking: false,
   telegramStorage: false,
   docToMarkdown: false,
+  buildTool: false,
 }
 
 type PermissionSubject =
@@ -160,6 +169,7 @@ export function resolveUserPermissions(user: PermissionSubject): UserPermissions
     aiRanking: typeof raw?.aiRanking === 'boolean' ? raw.aiRanking : true,
     telegramStorage: typeof raw?.telegramStorage === 'boolean' ? raw.telegramStorage : fallbackUpload,
     docToMarkdown: typeof raw?.docToMarkdown === 'boolean' ? raw.docToMarkdown : true,
+    buildTool: typeof raw?.buildTool === 'boolean' ? raw.buildTool : false,
   }
 }
 

@@ -10,6 +10,7 @@ import { createFolder, deleteFolder, updateFolderPosition, updateFolderShare } f
 import { createNote, updateNote } from '@/tools/notes/services/noteService'
 import { useFolderStore } from '@/tools/notes/store/folderStore'
 import { useNoteStore } from '@/tools/notes/store/noteStore'
+import { isHiddenBuildOnlyNote } from '@/tools/build/buildNoteParser'
 import CollaboratorPicker from '@/tools/notes/components/CollaboratorPicker'
 import ShareModal from '@/tools/notes/components/ShareModal'
 import { computeFolderInsertOrder, resolveAccessRole } from '@/tools/notes/utils/noteCore'
@@ -41,7 +42,8 @@ export default function NotesSidebar({
   const setContextMenu = useUiStore((s) => s.setContextMenu)
   const folders = useFolderStore((s) => s.folders)
   const addFolder = useFolderStore((s) => s.addFolder)
-  const notes = useNoteStore((s) => s.notes)
+  const allNotes = useNoteStore((s) => s.notes)
+  const notes = useMemo(() => allNotes.filter((n) => !isHiddenBuildOnlyNote(n)), [allNotes])
   const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null)
   const [folderReorderEnabled, setFolderReorderEnabled] = useState(false)
   const [folderDropTargetId, setFolderDropTargetId] = useState<string | null>(null)

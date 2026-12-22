@@ -30,6 +30,7 @@ const RESTRICTED_PREFIXES = [
   'view-source:',
   'devtools://',
 ];
+const activeControllers = new Map();
 const INTERNAL_HOSTS = new Set([
   'api-dpm.viettelsoftware.com',
   'minio.viettelsoftware.com',
@@ -155,14 +156,36 @@ extApi.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
 
+  if (msg.type === 'JIRA_EXPORTER_ABORT_FETCH') {
+    const reqId = msg.requestId ? String(msg.requestId) : '';
+    const ctrl = reqId ? activeControllers.get(reqId) : null;
+    if (ctrl) {
+      activeControllers.delete(reqId);
+      try {
+        ctrl.abort();
+      } catch (_e) {}
+    }
+    sendResponse({ ok: true });
+    return false;
+  }
+
   if (msg.type !== 'JIRA_EXPORTER_PROXY_FETCH' && msg.type !== 'JIRA_EXPORTER_FETCH_BINARY') {
     return false;
   }
 
+  let responded = false;
+  const safeRespond = (payload) => {
+    if (responded) return;
+    responded = true;
+    try {
+      sendResponse(payload);
+    } catch (_e) {}
+  };
+
   const url = String(msg.url || '');
   const info = classifyProxyUrl(url);
   if (!info.allowed) {
-    sendResponse({
+    safeRespond({
       ok: false,
       status: 403,
       error: `Origin not allowed (${info.host || url})`,
@@ -171,12 +194,28 @@ extApi.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   }
 
   const responseType = msg.type === 'JIRA_EXPORTER_FETCH_BINARY' ? 'base64' : (msg.responseType || 'text');
+  const reqId = msg.requestId ? String(msg.requestId) : '';
+  const rawTimeout = Number(msg.timeoutMs);
+  const timeoutMs = rawTimeout > 0 ? Math.min(rawTimeout, 180000) : (responseType === 'base64' ? 45000 : 25000);
+
+  const controller = new AbortController();
+  if (reqId) {
+    activeControllers.set(reqId, controller);
+  }
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    try {
+      controller.abort();
+    } catch (_e) {}
+  }, timeoutMs);
 
   (async () => {
     try {
       const fetchOpts = {
         method: String(msg.method || 'GET').toUpperCase(),
         credentials: info.external ? 'omit' : 'include',
+        signal: controller.signal,
       };
       const cleanHeaders = sanitizeProxyHeaders(msg.headers, info.external);
       if (Object.keys(cleanHeaders).length > 0) {
@@ -192,12 +231,12 @@ extApi.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 
       if (responseType === 'base64') {
         if (!res.ok) {
-          sendResponse({ ok: false, status: res.status, contentType, retryAfter, error: `HTTP ${res.status} (${info.host})` });
+          safeRespond({ ok: false, status: res.status, contentType, retryAfter, error: `HTTP ${res.status} (${info.host})` });
           return;
         }
         const buf = await res.arrayBuffer();
         // ponytail: sendMessage limit ~48MB binary; stream via Port chunks only if files >45MB fail
-        sendResponse({
+        safeRespond({
           ok: true,
           status: res.status,
           contentType: contentType || 'application/octet-stream',
@@ -208,7 +247,7 @@ extApi.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       }
 
       const text = await res.text();
-      sendResponse({
+      safeRespond({
         ok: res.ok,
         status: res.status,
         contentType,
@@ -216,24 +255,38 @@ extApi.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         text,
       });
     } catch (err) {
-      if (IS_FIREFOX && extApi.permissions?.contains && info.host) {
-        try {
-          const originAllowed = await extApi.permissions.contains({
-            origins: [`https://${info.host}/*`],
-          });
-          if (!originAllowed) {
-            sendResponse({
-              ok: false,
-              status: 403,
-              error: `Firefox chưa cấp quyền truy cập ${info.host}. Hãy bấm biểu tượng Extension trên thanh công cụ Firefox hoặc vào about:addons -> Jira Full Exporter -> Quyền hạn (Permissions) để bật quyền truy cập trang web.`,
+      if (timedOut) {
+        safeRespond({
+          ok: false,
+          status: 0,
+          timedOut: true,
+          error: `Request timeout after ${Math.round(timeoutMs / 1000)}s (${info.host})`,
+        });
+      } else if (err && err.name === 'AbortError') {
+        safeRespond({ ok: false, status: 0, aborted: true, error: 'Request aborted' });
+      } else {
+        if (IS_FIREFOX && extApi.permissions?.contains && info.host) {
+          try {
+            const originAllowed = await extApi.permissions.contains({
+              origins: [`https://${info.host}/*`],
             });
-            return;
+            if (!originAllowed) {
+              safeRespond({
+                ok: false,
+                status: 403,
+                error: `Firefox chưa cấp quyền truy cập ${info.host}. Hãy bấm biểu tượng Extension trên thanh công cụ Firefox hoặc vào about:addons -> Jira Full Exporter -> Quyền hạn (Permissions) để bật quyền truy cập trang web.`,
+              });
+              return;
+            }
+          } catch (_permErr) {
+            // Fall through to original network error.
           }
-        } catch (_permErr) {
-          // Fall through to original network error.
         }
+        safeRespond({ ok: false, status: 0, error: err ? err.message : 'Background proxy fetch failed' });
       }
-      sendResponse({ ok: false, status: 0, error: err ? err.message : 'Background proxy fetch failed' });
+    } finally {
+      clearTimeout(timer);
+      if (reqId) activeControllers.delete(reqId);
     }
   })();
 

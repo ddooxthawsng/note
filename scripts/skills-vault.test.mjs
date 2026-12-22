@@ -34,6 +34,7 @@ const SYSTEM_TOP_DIRS = new Set(['branches', '_scripts'])
 const ALLOWED_PROFILES = new Set(['core', 'stack-specific', 'optional-style'])
 
 const EXPECTED_SPLIT_SLUGS = [
+  'spec-kit',
   'subagent-driven-development',
   'brainstorming',
   'executing-plans',
@@ -103,7 +104,7 @@ test('public/skills flat agentskills.io + 2-tier tree: Root <=2.5KB, 3 Branches 
     }
   }
 
-  assert.equal(allSkills.length, 31, `Expected 31 focused skills across 5 branches, got ${allSkills.length}`)
+  assert.equal(allSkills.length, 32, `Expected 32 focused skills across 5 branches, got ${allSkills.length}`)
   const allIds = new Set(allSkills.map((s) => s.id))
   assert.equal(allIds.size, allSkills.length, 'Every skill slug must be globally unique')
   const byId = new Map(allSkills.map((s) => [s.id, s]))
@@ -187,7 +188,7 @@ test('public/skills flat agentskills.io + 2-tier tree: Root <=2.5KB, 3 Branches 
   }
 })
 
-test('11 heavy skills are split to <=6KB core SKILL.md + verbatim untruncated references/upstream-full.md', () => {
+test('12 heavy skills are split to <=6KB core SKILL.md + verbatim untruncated references/upstream-full.md', () => {
   const bySlug = new Map(STATIC_SKILLS_MANIFEST.map((s) => [s.slug, s]))
 
   for (const slug of EXPECTED_SPLIT_SLUGS) {
@@ -526,7 +527,7 @@ test('filterSkillsForExport scopes exported vault to selected stacks, omits empt
     selectedStacks: [],
     styleMode: 'none',
   })
-  assert.equal(scoped.length, 15, 'Core-only export should include 3 baseline + 1 obsidian-md + 11 superpowers = 15 skills')
+  assert.equal(scoped.length, 16, 'Core-only export should include 4 baseline + 1 obsidian-md + 11 superpowers = 16 skills')
   assert.ok(!scoped.some((s) => s.profile === 'stack-specific'))
 
   const scopedFiles = generateStackFiles(
@@ -609,6 +610,24 @@ test('co-located _scripts/route-skill.mjs and _scripts/scaffold-skill.mjs auto-d
   assert.ok(
     deslopViRoute.selected_skills.some((s) => s.id === 'deslop-please'),
     'deslop-please VI query should route to deslop-please',
+  )
+
+  const specKitEnRoute = runRoute(
+    '--query',
+    'Use GitHub Spec Kit SDD constitution and spec-driven workflow',
+  )
+  assert.ok(
+    specKitEnRoute.selected_skills.some((s) => s.id === 'spec-kit'),
+    'spec-kit EN query should route to spec-kit',
+  )
+
+  const specKitViRoute = runRoute(
+    '--query',
+    'Phát triển dự án lớn theo đặc tả với Spec Kit',
+  )
+  assert.ok(
+    specKitViRoute.selected_skills.some((s) => s.id === 'spec-kit'),
+    'spec-kit VI query should route to spec-kit',
   )
 
   const planViRoute = runRoute('--query', 'Lập kế hoạch xây dựng module quản lý đơn hàng')

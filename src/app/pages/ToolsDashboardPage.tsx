@@ -13,6 +13,7 @@ import {
   Puzzle,
   Smartphone,
   Sparkles,
+  Terminal,
 } from 'lucide-react'
 import { cn } from '@/shared/utils/cn'
 import { useAuth } from '@/shared/hooks/useAuth'
@@ -90,6 +91,14 @@ const TOOLS: DashboardToolDef[] = [
     href: '/tools/jira',
     icon: Puzzle,
     label: 'Mở Jira Tools',
+  },
+  {
+    title: 'Build Tool',
+    description: 'Chạy docker build/push qua terminal local (SIT / UAT / Cả 2) và tự cập nhật version về Note Env dùng chung.',
+    href: '/tools/build',
+    icon: Terminal,
+    label: 'Mở Build Tool',
+    feature: 'buildTool',
   },
   {
     title: 'Android App',

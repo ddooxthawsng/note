@@ -63,6 +63,8 @@ const VI_PHRASES = [
   ['vong lap module', ['deslop', 'module-cycle']],
   ['phat hien slop', ['deslop', 'shallow-module', 'field-leak']],
   ['module sau', ['deslop', 'shallow-module']],
+  ['dac ta', ['spec-kit', 'sdd', 'spec-driven']],
+  ['phat trien theo dac ta', ['spec-kit', 'sdd', 'spec-driven']],
 ]
 
 const EN_PHRASES = [
@@ -108,6 +110,9 @@ const EN_PHRASES = [
   ['implementation plan', ['plan', 'tasks', 'deslop', 'shallow-module']],
   ['write a plan', ['plan', 'tasks', 'deslop', 'shallow-module']],
   ['writing plans', ['plan', 'tasks', 'deslop', 'shallow-module']],
+  ['spec kit', ['spec-kit', 'sdd', 'spec-driven']],
+  ['spec driven', ['spec-kit', 'sdd', 'spec-driven']],
+  ['specification driven', ['spec-kit', 'sdd', 'spec-driven']],
 ]
 
 const QUERY_SYNONYMS = {
@@ -185,6 +190,9 @@ const QUERY_SYNONYMS = {
   plan: ['plan', 'deslop', 'shallow-module'],
   planning: ['plan', 'tasks', 'deslop', 'shallow-module'],
   roadmap: ['roadmap', 'plan', 'deslop', 'shallow-module'],
+  speckit: ['spec-kit', 'sdd', 'spec-driven'],
+  sdd: ['sdd', 'spec-kit', 'spec-driven'],
+  constitution: ['constitution', 'spec-kit', 'sdd'],
 }
 
 const MIN_MATCH_SCORE = 3.5

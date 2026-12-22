@@ -1,4 +1,4 @@
-export type NoteType = 'note' | 'list' | 'table' | 'sketch'
+export type NoteType = 'note' | 'list' | 'table' | 'sketch' | 'build'
 export type SharePermission = 'view' | 'edit'
 export type AccessRole = 'owner' | 'edit' | 'view' | 'none'
 

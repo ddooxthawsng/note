@@ -164,6 +164,7 @@ const SKILL_ROLE_HINTS: Record<string, string> = {
   'karpathy-guidelines': 'Mặc định: Suy nghĩ trước · Sửa phẫu thuật đúng chỗ · Không đoán mò',
   caveman: 'Mặc định: Nén lời giải thích ~75% token, đi kèm Karpathy Core (0 xung đột)',
   'deslop-please': 'Auto bật khi lập plan: Deep modules, narrow interfaces & sửa lỗi cấu trúc (cycle/leak/shallow/time-in-test) từ gốc',
+  'spec-kit': 'GitHub Spec Kit (SDD): Phát triển theo đặc tả cho dự án lớn (constitution -> spec -> plan -> tasks -> converge)',
   'angular-developer': 'Angular v20+ chính chủ: Standalone, Signals, OnPush, @if/@for, Typed Forms',
   'vercel-react-best-practices': 'Tối ưu render, waterfall & bundle cho React / Next.js',
   'vercel-composition-patterns': 'Mẫu thiết kế Compound Components & React 19 APIs',

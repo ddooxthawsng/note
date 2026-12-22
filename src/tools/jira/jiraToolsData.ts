@@ -60,6 +60,7 @@ export const JIRA_TOOLS: JiraToolDef[] = [
       'Hỗ trợ 2 chế độ: Tự động theo trang hiện tại hoặc Gộp & cứu chéo Workhub + Jira cũ (đối chiếu key -JIRA).',
       'Tải toàn bộ attachments, ảnh inline, ảnh MinIO & Lightshot (prnt.sc) với 4–64 luồng song song.',
       'Xuất đầy đủ index.html (có tìm kiếm & Lightbox ảnh), issues.csv (UTF-8 BOM), issues.json và tách lẻ từng project/issue (.html/.md/.json).',
+      'Giao diện 2 cột theo dõi trực tiếp các luồng đang chạy & nhật ký (live telemetry), kèm timeout/watchdog, hedged GET chống treo và tự mở rộng luồng tải song song.',
       'Firefox MV3: tự động ẩn/khóa chế độ ghi thư mục trực tiếp (chỉ dùng .ZIP) và nhắc cấp quyền trang web nếu thiếu.',
     ],
     chrome: JIRA_EXTENSIONS_META.exporter.chrome,

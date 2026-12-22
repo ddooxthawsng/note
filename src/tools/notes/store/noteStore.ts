@@ -2,8 +2,13 @@ import { create } from 'zustand'
 import type { Note } from '@/tools/notes/types/note'
 import { subscribeToNotes } from '@/tools/notes/services/noteService'
 import { filterAndSortNotes } from '@/tools/notes/utils/noteCore'
+import { isHiddenBuildOnlyNote } from '@/tools/build/buildNoteParser'
 
 type SortKey = 'updatedAt' | 'createdAt' | 'title' | 'custom'
+
+function regularNotesOnly(notes: Note[]): Note[] {
+  return notes.filter((n) => !isHiddenBuildOnlyNote(n))
+}
 
 interface NoteState {
   notes: Note[]
@@ -32,12 +37,12 @@ export const useNoteStore = create<NoteState>((set, get) => ({
   setSearch: (search) =>
     set((state) => ({
       search,
-      visibleNotes: filterAndSortNotes(state.notes, search, state.sortBy),
+      visibleNotes: filterAndSortNotes(regularNotesOnly(state.notes), search, state.sortBy),
     })),
   setSortBy: (sortBy) =>
     set((state) => ({
       sortBy,
-      visibleNotes: filterAndSortNotes(state.notes, state.search, sortBy),
+      visibleNotes: filterAndSortNotes(regularNotesOnly(state.notes), state.search, sortBy),
     })),
   upsertNote: (note) =>
     set((state) => {
@@ -47,7 +52,7 @@ export const useNoteStore = create<NoteState>((set, get) => ({
         : [note, ...state.notes]
       return {
         notes,
-        visibleNotes: filterAndSortNotes(notes, state.search, state.sortBy),
+        visibleNotes: filterAndSortNotes(regularNotesOnly(notes), state.search, state.sortBy),
         loading: false,
       }
     }),
@@ -56,7 +61,7 @@ export const useNoteStore = create<NoteState>((set, get) => ({
       const notes = state.notes.filter((n) => n.id !== noteId)
       return {
         notes,
-        visibleNotes: filterAndSortNotes(notes, state.search, state.sortBy),
+        visibleNotes: filterAndSortNotes(regularNotesOnly(notes), state.search, state.sortBy),
         loading: false,
       }
     }),
@@ -69,7 +74,7 @@ export const useNoteStore = create<NoteState>((set, get) => ({
       (notes) =>
         set((state) => ({
           notes,
-          visibleNotes: filterAndSortNotes(notes, state.search, state.sortBy),
+          visibleNotes: filterAndSortNotes(regularNotesOnly(notes), state.search, state.sortBy),
           loading: false,
         })),
       (err) => set({ error: err.message, loading: false }),

@@ -239,6 +239,16 @@ export const CopyNumberMark = Mark.create({
   inclusive: false,
   excludes: '_',
 
+  addAttributes() {
+    return {
+      envKey: {
+        default: null,
+        parseHTML: (el) => el.getAttribute('data-env-key') || null,
+        renderHTML: (attrs) => (attrs.envKey ? { 'data-env-key': attrs.envKey } : {}),
+      },
+    }
+  },
+
   parseHTML() {
     return [{ tag: 'span[data-copy-number]' }]
   },
@@ -252,8 +262,9 @@ export const CopyNumberMark = Mark.create({
   },
 })
 
-function CopyBlockView({ node, editor, getPos }: NodeViewProps) {
+function CopyBlockView({ node, editor, getPos, extension }: NodeViewProps) {
   const [copied, setCopied] = useState(false)
+  const enableEnvTools = Boolean((extension.options as { enableEnvTools?: boolean } | undefined)?.enableEnvTools)
 
   function incrementNumbers() {
     if (!editor.isEditable || typeof getPos !== 'function') return
@@ -301,8 +312,9 @@ function CopyBlockView({ node, editor, getPos }: NodeViewProps) {
       return
     }
     const selectedText = editor.state.doc.textBetween(from, to)
-    if (!/^\s*-?\d+\s*$/.test(selectedText)) {
-      toast.error('Chỉ đánh dấu được số')
+    const trimmed = selectedText.trim()
+    if (!trimmed || /[\r\n]/.test(selectedText) || trimmed.length > 64) {
+      toast.error('Chọn số hoặc giá trị ngắn 1 dòng (≤ 64 ký tự)')
       return
     }
     editor.chain().focus().setMeta(COPY_NUMBER_MANUAL_TOGGLE_META, true).setMark('copyNumber').run()
@@ -345,7 +357,7 @@ function CopyBlockView({ node, editor, getPos }: NodeViewProps) {
             {copied ? <Check size={12} className="text-success" /> : <ClipboardCopy size={12} />}
             <span>{copied ? 'Copied' : 'Copy'}</span>
           </button>
-          {editor.isEditable && (
+          {editor.isEditable && enableEnvTools && (
             <>
               <button
                 type="button"
@@ -363,7 +375,7 @@ function CopyBlockView({ node, editor, getPos }: NodeViewProps) {
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={toggleNumberMark}
                   className={btnClass}
-                  title="Đánh dấu/bỏ đánh dấu ô số (bôi đen số trước)"
+                  title="Đánh dấu/bỏ đánh dấu biến Env / ô số (bôi đen trước)"
                 >
                   <Hash size={12} />
                 </button>
@@ -386,7 +398,7 @@ function CopyBlockView({ node, editor, getPos }: NodeViewProps) {
   )
 }
 
-export const CopyBlockNode = Node.create({
+export const CopyBlockNode = Node.create<{ enableEnvTools: boolean }>({
   name: 'copyBlock',
   group: 'block',
   content: 'inline*',
@@ -394,6 +406,12 @@ export const CopyBlockNode = Node.create({
   code: true,
   defining: true,
   whitespace: 'pre',
+
+  addOptions() {
+    return {
+      enableEnvTools: false,
+    }
+  },
 
   parseHTML() {
     return [{ tag: '[data-type="copy-block"]', preserveWhitespace: 'full' }]

@@ -174,27 +174,290 @@
     });
   }
 
-  /** Fetch with retries on 429/5xx/network errors and optional credential/header customization. */
+  function formatUrlForDisplay(rawUrl) {
+    const raw = String(rawUrl || '').trim();
+    if (!raw) return '';
+    if (raw.startsWith('data:')) return 'data:image/...';
+    try {
+      const u = new URL(raw, 'https://placeholder.local');
+      if (u.origin === 'https://placeholder.local') return `${u.pathname}${u.search}`.slice(0, 140);
+      const isWorkhubOrJira =
+        u.hostname.includes('viettelsoftware.com') && !u.hostname.includes('minio.');
+      if (isWorkhubOrJira) {
+        const pathAndSearch = `${u.pathname}${u.search}`;
+        return pathAndSearch.length > 140 ? `${pathAndSearch.slice(0, 137)}...` : pathAndSearch;
+      }
+      const clean = `${u.hostname}${u.pathname}`;
+      return clean.length > 140 ? `${clean.slice(0, 137)}...` : clean;
+    } catch (_e) {
+      return raw.length > 140 ? `${raw.slice(0, 137)}...` : raw;
+    }
+  }
+
+  function createTimeoutError(msg) {
+    const err = new Error(msg || 'Request timeout');
+    err.name = 'TimeoutError';
+    err.isTimeout = true;
+    return err;
+  }
+
+  function createLinkedAbortController(parentSignal, timeoutMs) {
+    const controller = new AbortController();
+    let timedOut = false;
+    let timer = null;
+
+    const onParentAbort = () => {
+      try {
+        controller.abort();
+      } catch (_e) {}
+    };
+
+    if (parentSignal) {
+      if (parentSignal.aborted) {
+        onParentAbort();
+      } else {
+        parentSignal.addEventListener('abort', onParentAbort, { once: true });
+      }
+    }
+
+    if (timeoutMs > 0) {
+      timer = setTimeout(() => {
+        timedOut = true;
+        try {
+          controller.abort();
+        } catch (_e) {}
+      }, timeoutMs);
+    }
+
+    const cleanup = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      if (parentSignal) {
+        parentSignal.removeEventListener('abort', onParentAbort);
+      }
+    };
+
+    return {
+      controller,
+      isTimedOut: () => timedOut,
+      cleanup,
+    };
+  }
+
+  /** Fetch with per-attempt timeout, hedged GET race for slow stragglers, and retries on 429/5xx/network errors. */
   async function fetchWithRetry(url, init = {}, retries = 2, signal, customFetch) {
     const fetchFn = customFetch || globalObj.fetch;
     const hdrs = init.headers || {};
     const hasAuth = Object.keys(hdrs).some((k) => k.toLowerCase() === 'authorization' && hdrs[k]);
     const defaultCreds = hasAuth ? 'omit' : 'include';
-    const reqInit = Object.assign({ credentials: defaultCreds }, init, { signal });
+    const method = String(init.method || 'GET').toUpperCase();
+    const isBinary = Boolean(init._binary);
+    const timeoutMs = Number(init._timeoutMs) > 0 ? Number(init._timeoutMs) : (isBinary ? 45000 : 20000);
+    const rawHedge = init._hedgeAfterMs;
+    const hedgeAfterMs =
+      method === 'GET' && retries > 0
+        ? (rawHedge !== undefined ? Math.max(0, Number(rawHedge) || 0) : (isBinary ? 15000 : 8000))
+        : 0;
+    const onEvent = typeof init._onEvent === 'function' ? init._onEvent : null;
+
+    const baseInit = Object.assign({ credentials: defaultCreds }, init);
+    delete baseInit._onEvent;
+    delete baseInit._hedgeAfterMs;
+
+    async function runSingleAttempt(attemptTimeoutMs, linked) {
+      const reqInit = Object.assign({}, baseInit, {
+        signal: linked.controller.signal,
+        _timeoutMs: attemptTimeoutMs,
+      });
+
+      let hardTimer = null;
+      try {
+        const timeoutPromise =
+          attemptTimeoutMs > 0
+            ? new Promise((_, reject) => {
+                hardTimer = setTimeout(() => {
+                  reject(createTimeoutError(`Request timeout after ${Math.round(attemptTimeoutMs / 1000)}s`));
+                }, attemptTimeoutMs + 50);
+              })
+            : null;
+
+        const fetchPromise = Promise.resolve().then(() => fetchFn(url, reqInit));
+        const res = timeoutPromise ? await Promise.race([fetchPromise, timeoutPromise]) : await fetchPromise;
+        return res;
+      } catch (err) {
+        if (signal && signal.aborted) {
+          throw new DOMException('Aborted', 'AbortError');
+        }
+        if (linked.isTimedOut() || (err && (err.name === 'TimeoutError' || err.isTimeout))) {
+          throw createTimeoutError((err && err.message) || `Request timeout after ${Math.round(attemptTimeoutMs / 1000)}s`);
+        }
+        if (err && err.name === 'AbortError') {
+          throw err;
+        }
+        throw err;
+      } finally {
+        if (hardTimer) clearTimeout(hardTimer);
+        linked.cleanup();
+      }
+    }
+
+    function isFinalResponse(res) {
+      if (!res) return false;
+      if (res.status === 401 || res.status === 403) return true;
+      return res.status !== 429 && res.status < 500;
+    }
 
     let lastErr;
     for (let attempt = 0; attempt <= retries; attempt++) {
       if (signal && signal.aborted) {
         throw new DOMException('Aborted', 'AbortError');
       }
+
+      const canHedge = attempt === 0 && hedgeAfterMs > 0 && hedgeAfterMs < timeoutMs;
+
+      if (canHedge) {
+        try {
+          const outcome = await new Promise((resolve, reject) => {
+            let done = false;
+            let hedgeStarted = false;
+            let hedgeTimer = null;
+            let settledCount = 0;
+            let bestRetryRes = null;
+            let lastAttemptErr = null;
+
+            const primaryLinked = createLinkedAbortController(signal, timeoutMs);
+            let hedgeLinked = null;
+
+            const finish = (fn, val) => {
+              if (done) return;
+              done = true;
+              if (hedgeTimer) {
+                clearTimeout(hedgeTimer);
+                hedgeTimer = null;
+              }
+              primaryLinked.cleanup();
+              if (hedgeLinked) hedgeLinked.cleanup();
+              fn(val);
+            };
+
+            const abortOther = (otherLinked) => {
+              if (!otherLinked) return;
+              try {
+                otherLinked.controller.abort();
+              } catch (_e) {}
+              otherLinked.cleanup();
+            };
+
+            const handleResult = (res, otherLinked) => {
+              if (done) return;
+              settledCount++;
+              if (isFinalResponse(res)) {
+                abortOther(otherLinked);
+                finish(resolve, { kind: 'response', res });
+                return;
+              }
+              bestRetryRes = res;
+              if (!hedgeStarted || settledCount >= 2) {
+                finish(resolve, { kind: 'retry_response', res: bestRetryRes });
+              }
+            };
+
+            const handleError = (err) => {
+              if (done) return;
+              if (signal && signal.aborted) {
+                abortOther(primaryLinked);
+                abortOther(hedgeLinked);
+                finish(reject, new DOMException('Aborted', 'AbortError'));
+                return;
+              }
+              settledCount++;
+              lastAttemptErr = err;
+              if (!hedgeStarted || settledCount >= 2) {
+                if (bestRetryRes) {
+                  finish(resolve, { kind: 'retry_response', res: bestRetryRes });
+                } else {
+                  finish(reject, lastAttemptErr);
+                }
+              }
+            };
+
+            runSingleAttempt(timeoutMs, primaryLinked).then(
+              (res) => handleResult(res, hedgeLinked),
+              (err) => handleError(err)
+            );
+
+            hedgeTimer = setTimeout(() => {
+              if (done || (signal && signal.aborted)) return;
+              hedgeStarted = true;
+              if (onEvent) {
+                try {
+                  onEvent({ type: 'hedge', url, waitMs: hedgeAfterMs });
+                } catch (_e) {}
+              }
+              hedgeLinked = createLinkedAbortController(signal, timeoutMs);
+              runSingleAttempt(timeoutMs, hedgeLinked).then(
+                (res) => handleResult(res, primaryLinked),
+                (err) => handleError(err)
+              );
+            }, hedgeAfterMs);
+          });
+
+          if (outcome.kind === 'response') {
+            const res = outcome.res;
+            if (res.status === 401 || res.status === 403) {
+              throw new Error(`Phiên đăng nhập hết hạn hoặc không đủ quyền (HTTP ${res.status}). Hãy tải lại trang và đăng nhập lại.`);
+            }
+            return res;
+          }
+
+          if (outcome.kind === 'retry_response') {
+            const res = outcome.res;
+            if (attempt < retries) {
+              const retryAfter = Number(res.headers && res.headers.get && res.headers.get('Retry-After'));
+              const waitMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 500 * Math.pow(2, attempt);
+              if (onEvent) {
+                try {
+                  onEvent({ type: 'retry', attempt: attempt + 1, retries, reason: `HTTP ${res.status}`, url });
+                } catch (_e) {}
+              }
+              await sleep(waitMs, signal);
+              continue;
+            }
+            return res;
+          }
+        } catch (err) {
+          if (err && err.name === 'AbortError') throw err;
+          if (String((err && err.message) || '').includes('Phiên đăng nhập')) throw err;
+          lastErr = err;
+          if (attempt < retries) {
+            if (onEvent) {
+              try {
+                onEvent({ type: 'retry', attempt: attempt + 1, retries, reason: (err && err.message) || 'Network error', url });
+              } catch (_e) {}
+            }
+            await sleep(500 * Math.pow(2, attempt), signal);
+            continue;
+          }
+          throw err;
+        }
+      }
+
+      const linked = createLinkedAbortController(signal, timeoutMs);
       try {
-        const res = await fetchFn(url, reqInit);
+        const res = await runSingleAttempt(timeoutMs, linked);
         if (res.status === 401 || res.status === 403) {
           throw new Error(`Phiên đăng nhập hết hạn hoặc không đủ quyền (HTTP ${res.status}). Hãy tải lại trang và đăng nhập lại.`);
         }
         if ((res.status === 429 || res.status >= 500) && attempt < retries) {
           const retryAfter = Number(res.headers && res.headers.get && res.headers.get('Retry-After'));
           const waitMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 500 * Math.pow(2, attempt);
+          if (onEvent) {
+            try {
+              onEvent({ type: 'retry', attempt: attempt + 1, retries, reason: `HTTP ${res.status}`, url });
+            } catch (_e) {}
+          }
           await sleep(waitMs, signal);
           continue;
         }
@@ -203,6 +466,11 @@
         if (err && err.name === 'AbortError') throw err;
         lastErr = err;
         if (attempt < retries && !String(err.message || '').includes('Phiên đăng nhập')) {
+          if (onEvent) {
+            try {
+              onEvent({ type: 'retry', attempt: attempt + 1, retries, reason: (err && err.message) || 'Network error', url });
+            } catch (_e) {}
+          }
           await sleep(500 * Math.pow(2, attempt), signal);
           continue;
         }
@@ -212,21 +480,155 @@
     throw lastErr;
   }
 
-  /** Run async worker pool over items with bounded concurrency. */
-  async function runPool(items, concurrency, worker, signal) {
+  /** Run async worker pool with elastic overflow workers when active slots wait too long. */
+  async function runPool(items, concurrency, worker, signal, poolOptions = {}) {
+    if (!items || items.length === 0) return;
+
     let cursor = 0;
-    const count = Math.max(1, Math.min(concurrency || 4, items.length || 1));
-    const runners = Array.from({ length: count }, async () => {
-      while (true) {
-        if (signal && signal.aborted) {
-          throw new DOMException('Aborted', 'AbortError');
-        }
-        const idx = cursor++;
-        if (idx >= items.length) return;
-        await worker(items[idx], idx);
+    const baseCount = Math.max(1, Math.min(concurrency || 4, items.length || 1));
+    const slowThresholdMs = Number(poolOptions.slowThresholdMs) > 0 ? Number(poolOptions.slowThresholdMs) : 5000;
+    const maxExtra =
+      poolOptions.maxExtraWorkers !== undefined
+        ? Math.max(0, Number(poolOptions.maxExtraWorkers) || 0)
+        : Math.min(Math.max(4, Math.ceil(baseCount / 2)), 16);
+    const maxTotalWorkers = Math.min(items.length || 1, Math.min(baseCount + maxExtra, 80));
+
+    const activeTasks = new Map();
+    const runners = [];
+    let spawnedExtra = 0;
+    let totalRetries = 0;
+    let fatalError = null;
+    let nextTaskSeq = 0;
+
+    function buildActiveSnapshot() {
+      const now = Date.now();
+      const list = [];
+      let slowCount = 0;
+      for (const t of activeTasks.values()) {
+        const elapsedMs = Math.max(0, now - t.startedAt);
+        if (elapsedMs >= slowThresholdMs) t.isSlow = true;
+        if (t.isSlow) slowCount++;
+        list.push({
+          id: t.id,
+          label: t.label,
+          path: t.path,
+          detail: t.detail,
+          startedAt: t.startedAt,
+          elapsedMs,
+          isSlow: t.isSlow,
+          retries: t.retries,
+          status: t.status,
+        });
       }
-    });
-    await Promise.all(runners);
+      list.sort((a, b) => b.elapsedMs - a.elapsedMs);
+      return {
+        activeCount: activeTasks.size,
+        concurrencyLimit: baseCount,
+        overflowWorkers: spawnedExtra,
+        slowCount,
+        retryCount: totalRetries,
+        activeTasks: list.slice(0, 12),
+      };
+    }
+
+    function spawnWorker() {
+      const p = (async () => {
+        while (true) {
+          if (fatalError) return;
+          if (signal && signal.aborted) {
+            throw new DOMException('Aborted', 'AbortError');
+          }
+          const idx = cursor++;
+          if (idx >= items.length) return;
+
+          const taskId = ++nextTaskSeq;
+          const taskEntry = {
+            id: taskId,
+            label: `#${idx + 1}`,
+            path: '',
+            detail: 'Đang xử lý',
+            startedAt: Date.now(),
+            isSlow: false,
+            retries: 0,
+            status: 'running',
+          };
+          activeTasks.set(taskId, taskEntry);
+
+          const taskHandle = {
+            update(patch) {
+              if (!patch || typeof patch !== 'object') return;
+              if (patch.label !== undefined) taskEntry.label = String(patch.label);
+              if (patch.path !== undefined) taskEntry.path = String(patch.path);
+              if (patch.detail !== undefined) taskEntry.detail = String(patch.detail);
+              if (patch.status !== undefined) taskEntry.status = String(patch.status);
+            },
+            addRetry(detail) {
+              taskEntry.retries++;
+              totalRetries++;
+              taskEntry.status = 'retrying';
+              if (detail) taskEntry.detail = String(detail);
+            },
+            getSnapshot: buildActiveSnapshot,
+          };
+
+          try {
+            await worker(items[idx], idx, taskHandle);
+          } catch (err) {
+            if (!fatalError) fatalError = err;
+            throw err;
+          } finally {
+            activeTasks.delete(taskId);
+          }
+        }
+      })();
+      runners.push(p);
+      return p;
+    }
+
+    for (let i = 0; i < baseCount; i++) {
+      spawnWorker();
+    }
+
+    const monitorIntervalMs = Number(poolOptions.heartbeatMs) > 0 ? Number(poolOptions.heartbeatMs) : 500;
+    const monitorTimer = setInterval(() => {
+      if (fatalError || (signal && signal.aborted)) return;
+      const snap = buildActiveSnapshot();
+
+      if (cursor < items.length) {
+        while (snap.slowCount > spawnedExtra && runners.length < maxTotalWorkers && cursor < items.length) {
+          spawnedExtra++;
+          spawnWorker();
+          if (typeof poolOptions.onEvent === 'function') {
+            const slowest = snap.activeTasks[0];
+            try {
+              poolOptions.onEvent({
+                type: 'overflow',
+                overflowWorkers: spawnedExtra,
+                slowLabel: slowest ? slowest.label : '',
+                slowMs: slowest ? slowest.elapsedMs : slowThresholdMs,
+                message: `Luồng ${slowest ? slowest.label : ''} chờ >${Math.round(slowThresholdMs / 1000)}s -> mở thêm luồng song song (+${spawnedExtra})`,
+              });
+            } catch (_e) {}
+          }
+        }
+      }
+
+      if (typeof poolOptions.onHeartbeat === 'function') {
+        try {
+          poolOptions.onHeartbeat(buildActiveSnapshot());
+        } catch (_e) {}
+      }
+    }, monitorIntervalMs);
+
+    try {
+      while (true) {
+        const snapshot = runners.slice();
+        await Promise.all(snapshot);
+        if (runners.length === snapshot.length) break;
+      }
+    } finally {
+      clearInterval(monitorTimer);
+    }
   }
 
   // -------------------- Classic Jira Server Adapter --------------------
@@ -405,6 +807,12 @@
       if (onProgress) {
         onProgress({
           phase: 'search',
+          phaseLabel: 'Truy vấn Jira',
+          phaseDone: issues.length,
+          phaseTotal: total || issues.length,
+          currentPath: useGetFallback
+            ? formatUrlForDisplay(`${baseUrl}/rest/api/2/search?jql=...&startAt=${startAt}`)
+            : '/rest/api/2/search',
           message: `Đang tải danh sách issue (${issues.length}/${total})...`,
           issuesLoaded: issues.length,
           issuesTotal: total,
@@ -419,14 +827,16 @@
   }
 
   /** Ensure 100% of Jira Server comments are fetched in parallel and sorted strictly chronologically. */
-  async function ensureAllComments(baseUrl, issues, onProgress, signal, customFetch, concurrency = 32) {
+  async function ensureAllComments(baseUrl, issues, onProgress, signal, customFetch, concurrency = 32, warningsOut = null) {
     let totalComments = 0;
     let doneCount = 0;
+    let lastCurrentPath = '';
 
     await runPool(
       issues,
       concurrency || 32,
-      async (issue) => {
+      async (issue, _idx, taskHandle) => {
+        const key = issue.key || '';
         const commentContainer = issue.fields && issue.fields.comment;
         const initialComments = commentContainer && Array.isArray(commentContainer.comments) ? commentContainer.comments : [];
         const expectedTotal = commentContainer && typeof commentContainer.total === 'number' ? commentContainer.total : initialComments.length;
@@ -450,28 +860,66 @@
         if (expectedTotal > initialComments.length) {
           let startAt = initialComments.length;
           const maxResults = 100;
-          while (fullComments.length < expectedTotal) {
-            const url = `${baseUrl}/rest/api/2/issue/${encodeURIComponent(issue.key)}/comment?expand=renderedBody&startAt=${startAt}&maxResults=${maxResults}`;
-            const res = await fetchWithRetry(
-              url,
-              { method: 'GET', headers: { 'X-Atlassian-Token': 'no-check' } },
-              2,
-              signal,
-              customFetch
-            );
-            if (!res.ok) {
-              throw new Error(`Không tải được comment cho ${issue.key} (HTTP ${res.status})`);
+          try {
+            while (fullComments.length < expectedTotal) {
+              const url = `${baseUrl}/rest/api/2/issue/${encodeURIComponent(key)}/comment?expand=renderedBody&startAt=${startAt}&maxResults=${maxResults}`;
+              const displayPath = formatUrlForDisplay(url);
+              lastCurrentPath = displayPath;
+              if (taskHandle) {
+                taskHandle.update({ label: key, path: displayPath, detail: `Tải comment (${fullComments.length}/${expectedTotal})` });
+              }
+              const res = await fetchWithRetry(
+                url,
+                {
+                  method: 'GET',
+                  headers: { 'X-Atlassian-Token': 'no-check' },
+                  _onEvent: (ev) => {
+                    if (taskHandle) {
+                      taskHandle.addRetry(ev.type === 'hedge' ? 'Chờ lâu -> gửi luồng song song' : `Retry ${ev.attempt}/${ev.retries}`);
+                    }
+                    if (onProgress) {
+                      onProgress({
+                        phase: 'comments',
+                        phaseLabel: 'Đồng bộ Comment Jira',
+                        lastLog: {
+                          level: 'warn',
+                          text: `${key}: ${ev.type === 'hedge' ? 'chờ lâu, gửi request song song' : `retry (${ev.reason})`} -> ${displayPath}`,
+                        },
+                      });
+                    }
+                  },
+                },
+                2,
+                signal,
+                customFetch
+              );
+              if (!res.ok) {
+                throw new Error(`Không tải được comment cho ${key} (HTTP ${res.status})`);
+              }
+              const page = await res.json();
+              const batch = Array.isArray(page.comments) ? page.comments : [];
+              if (batch.length === 0) break;
+              fullComments.push(
+                ...batch.map((c) => ({
+                  ...c,
+                  renderedBody: c.renderedBody || (c.id !== undefined ? renderedById[String(c.id)] || '' : ''),
+                }))
+              );
+              startAt += batch.length;
             }
-            const page = await res.json();
-            const batch = Array.isArray(page.comments) ? page.comments : [];
-            if (batch.length === 0) break;
-            fullComments.push(
-              ...batch.map((c) => ({
-                ...c,
-                renderedBody: c.renderedBody || (c.id !== undefined ? renderedById[String(c.id)] || '' : ''),
-              }))
-            );
-            startAt += batch.length;
+          } catch (err) {
+            if (err && err.name === 'AbortError') throw err;
+            const errMsg = (err && err.message) || String(err);
+            if (errMsg.includes('Phiên đăng nhập')) throw err;
+            const warnMsg = `${key}: lỗi tải thêm comment (${errMsg}), giữ ${fullComments.length}/${expectedTotal} comment đã có`;
+            if (Array.isArray(warningsOut)) warningsOut.push(warnMsg);
+            if (onProgress) {
+              onProgress({
+                phase: 'comments',
+                phaseLabel: 'Đồng bộ Comment Jira',
+                lastLog: { level: 'error', text: warnMsg },
+              });
+            }
           }
         }
 
@@ -482,14 +930,46 @@
         if (onProgress) {
           onProgress({
             phase: 'comments',
+            phaseLabel: 'Đồng bộ Comment Jira',
+            phaseDone: doneCount,
+            phaseTotal: issues.length,
+            currentPath: lastCurrentPath || `/rest/api/2/issue/${key}/comment`,
             message: `Đang đồng bộ comment (${doneCount}/${issues.length} issue)...`,
             commentsLoaded: totalComments,
             issuesLoaded: issues.length,
             issuesTotal: issues.length,
+            ...(taskHandle ? taskHandle.getSnapshot() : {}),
           });
         }
       },
-      signal
+      signal,
+      {
+        slowThresholdMs: 5000,
+        onHeartbeat: (snap) => {
+          if (onProgress) {
+            onProgress({
+              phase: 'comments',
+              phaseLabel: 'Đồng bộ Comment Jira',
+              phaseDone: doneCount,
+              phaseTotal: issues.length,
+              currentPath: (snap.activeTasks[0] && snap.activeTasks[0].path) || lastCurrentPath,
+              commentsLoaded: totalComments,
+              issuesLoaded: issues.length,
+              issuesTotal: issues.length,
+              ...snap,
+            });
+          }
+        },
+        onEvent: (ev) => {
+          if (onProgress && ev.message) {
+            onProgress({
+              phase: 'comments',
+              phaseLabel: 'Đồng bộ Comment Jira',
+              lastLog: { level: 'warn', text: ev.message },
+            });
+          }
+        },
+      }
     );
 
     return totalComments;
@@ -629,9 +1109,14 @@
     };
 
     addItems(firstPaged.items);
+    const endpointDisplay = formatUrlForDisplay(endpoint);
     if (onProgress) {
       onProgress({
         phase: 'search',
+        phaseLabel: 'Truy vấn Workhub',
+        phaseDone: items.length,
+        phaseTotal: total || items.length,
+        currentPath: `${endpointDisplay} (page=${startPage})`,
         message: `Đang tải danh sách issue Workhub (${items.length}/${total})...`,
         issuesLoaded: items.length,
         issuesTotal: total,
@@ -651,20 +1136,55 @@
       await runPool(
         remainingPages,
         Math.min(concurrency || 32, 16),
-        async (pNum, idx) => {
+        async (pNum, idx, taskHandle) => {
+          const pagePath = `${endpointDisplay} (page=${pNum})`;
+          if (taskHandle) {
+            taskHandle.update({ label: `Page ${pNum}`, path: pagePath, detail: 'Đang tải danh sách' });
+          }
           const paged = await fetchPage(pNum);
           pageBuckets[idx] = paged.items;
           loadedCount += paged.items.length;
           if (onProgress) {
             onProgress({
               phase: 'search',
+              phaseLabel: 'Truy vấn Workhub',
+              phaseDone: Math.min(loadedCount, total),
+              phaseTotal: total,
+              currentPath: pagePath,
               message: `Đang tải danh sách issue Workhub (${Math.min(loadedCount, total)}/${total})...`,
               issuesLoaded: Math.min(loadedCount, total),
               issuesTotal: total,
+              ...(taskHandle ? taskHandle.getSnapshot() : {}),
             });
           }
         },
-        signal
+        signal,
+        {
+          slowThresholdMs: 5000,
+          onHeartbeat: (snap) => {
+            if (onProgress) {
+              onProgress({
+                phase: 'search',
+                phaseLabel: 'Truy vấn Workhub',
+                phaseDone: Math.min(loadedCount, total),
+                phaseTotal: total,
+                currentPath: (snap.activeTasks[0] && snap.activeTasks[0].path) || endpointDisplay,
+                issuesLoaded: Math.min(loadedCount, total),
+                issuesTotal: total,
+                ...snap,
+              });
+            }
+          },
+          onEvent: (ev) => {
+            if (onProgress && ev.message) {
+              onProgress({
+                phase: 'search',
+                phaseLabel: 'Truy vấn Workhub',
+                lastLog: { level: 'warn', text: ev.message },
+              });
+            }
+          },
+        }
       );
 
       for (const bucket of pageBuckets) {
@@ -867,71 +1387,156 @@
   async function fetchWorkhubIssueDetailsAndComments(apiBase, rawItems, authHeaders, options, onProgress, signal, customFetch, webOrigin) {
     const normalizedIssues = new Array(rawItems.length);
     const mergedFieldNames = {};
+    const warnings = [];
     let completed = 0;
     let totalComments = 0;
+    let lastCurrentPath = '';
 
     await runPool(
       rawItems,
       options.concurrency || 32,
-      async (rawItem, idx) => {
+      async (rawItem, idx, taskHandle) => {
         const key = rawItem.key || rawItem.issueKey || rawItem.code;
         if (!key) {
           normalizedIssues[idx] = normalizeWorkhubIssue(rawItem, rawItem, [], webOrigin);
           completed++;
+          if (onProgress) {
+            onProgress({
+              phase: 'comments',
+              phaseLabel: 'Chi tiết & Comment Workhub',
+              phaseDone: completed,
+              phaseTotal: rawItems.length,
+              message: `Đang tải chi tiết & comment Workhub (${completed}/${rawItems.length})...`,
+              commentsLoaded: totalComments,
+              issuesLoaded: rawItems.length,
+              issuesTotal: rawItems.length,
+            });
+          }
           return;
         }
 
-        const detailRes = await fetchWithRetry(
-          `${apiBase}/api/v1/vtit-workhub/issues/detail?key=${encodeURIComponent(key)}`,
-          { method: 'GET', headers: authHeaders },
-          2,
-          signal,
-          customFetch
-        );
-        if (!detailRes.ok) {
-          throw new Error(`Không tải được chi tiết issue ${key} (HTTP ${detailRes.status})`);
-        }
-        const detailJson = await detailRes.json();
-        const { top: topDetail, detail: detailObj } = mergeWorkhubDetail(detailJson, rawItem);
-        const issueId = extractWorkhubIssueId(detailObj, rawItem, topDetail);
-
+        let detailJson = null;
         const comments = [];
         const seenCommentIds = new Set();
-        if (options.includeComments !== false && issueId) {
-          let page = 1;
-          const size = 50;
-          let expectedTotal = null;
+        const detailUrl = `${apiBase}/api/v1/vtit-workhub/issues/detail?key=${encodeURIComponent(key)}`;
+        const detailDisplayPath = formatUrlForDisplay(detailUrl);
+        lastCurrentPath = detailDisplayPath;
 
-          while (expectedTotal === null || comments.length < expectedTotal) {
-            const cRes = await fetchWithRetry(
-              `${apiBase}/api/v1/vtit-workhub/issues/${encodeURIComponent(issueId)}/comments/list?page=${page}&size=${size}`,
-              { method: 'GET', headers: authHeaders },
-              2,
-              signal,
-              customFetch
-            );
-            if (!cRes.ok) {
-              throw new Error(`Không tải được comment cho ${key} (HTTP ${cRes.status})`);
+        try {
+          if (taskHandle) {
+            taskHandle.update({ label: key, path: detailDisplayPath, detail: 'Đang tải chi tiết' });
+          }
+
+          const detailRes = await fetchWithRetry(
+            detailUrl,
+            {
+              method: 'GET',
+              headers: authHeaders,
+              _onEvent: (ev) => {
+                if (taskHandle) {
+                  taskHandle.addRetry(ev.type === 'hedge' ? 'Chờ lâu -> gửi luồng song song' : `Retry ${ev.attempt}/${ev.retries}`);
+                }
+                if (onProgress) {
+                  onProgress({
+                    phase: 'comments',
+                    phaseLabel: 'Chi tiết & Comment Workhub',
+                    lastLog: {
+                      level: 'warn',
+                      text: `${key}: ${ev.type === 'hedge' ? 'chờ lâu, gửi request song song' : `retry (${ev.reason})`} -> ${detailDisplayPath}`,
+                    },
+                  });
+                }
+              },
+            },
+            2,
+            signal,
+            customFetch
+          );
+          if (!detailRes.ok) {
+            throw new Error(`Không tải được chi tiết issue ${key} (HTTP ${detailRes.status})`);
+          }
+          detailJson = await detailRes.json();
+          const { top: topDetail, detail: detailObj } = mergeWorkhubDetail(detailJson, rawItem);
+          const issueId = extractWorkhubIssueId(detailObj, rawItem, topDetail);
+
+          if (options.includeComments !== false && issueId) {
+            let page = 1;
+            const size = 50;
+            let expectedTotal = null;
+
+            while (expectedTotal === null || comments.length < expectedTotal) {
+              const commentUrl = `${apiBase}/api/v1/vtit-workhub/issues/${encodeURIComponent(issueId)}/comments/list?page=${page}&size=${size}`;
+              const commentDisplayPath = formatUrlForDisplay(commentUrl);
+              lastCurrentPath = commentDisplayPath;
+              if (taskHandle) {
+                taskHandle.update({
+                  label: key,
+                  path: commentDisplayPath,
+                  detail: `Tải comment trang ${page}`,
+                });
+              }
+
+              const cRes = await fetchWithRetry(
+                commentUrl,
+                {
+                  method: 'GET',
+                  headers: authHeaders,
+                  _onEvent: (ev) => {
+                    if (taskHandle) {
+                      taskHandle.addRetry(ev.type === 'hedge' ? 'Chờ lâu -> gửi luồng song song' : `Retry ${ev.attempt}/${ev.retries}`);
+                    }
+                    if (onProgress) {
+                      onProgress({
+                        phase: 'comments',
+                        phaseLabel: 'Chi tiết & Comment Workhub',
+                        lastLog: {
+                          level: 'warn',
+                          text: `${key}: ${ev.type === 'hedge' ? 'chờ lâu, gửi request song song' : `retry (${ev.reason})`} -> ${commentDisplayPath}`,
+                        },
+                      });
+                    }
+                  },
+                },
+                2,
+                signal,
+                customFetch
+              );
+              if (!cRes.ok) {
+                throw new Error(`Không tải được comment cho ${key} (HTTP ${cRes.status})`);
+              }
+              const cJson = await cRes.json();
+              const paged = extractPagedList(cJson);
+              expectedTotal = paged.total;
+
+              let added = 0;
+              for (const rawC of paged.items) {
+                const norm = normalizeWorkhubComment(rawC);
+                if (norm.id && seenCommentIds.has(norm.id)) continue;
+                if (norm.id) seenCommentIds.add(norm.id);
+                comments.push(norm);
+                added++;
+              }
+
+              if (paged.items.length === 0 || added === 0) break;
+              page++;
             }
-            const cJson = await cRes.json();
-            const paged = extractPagedList(cJson);
-            expectedTotal = paged.total;
-
-            let added = 0;
-            for (const rawC of paged.items) {
-              const norm = normalizeWorkhubComment(rawC);
-              if (norm.id && seenCommentIds.has(norm.id)) continue;
-              if (norm.id) seenCommentIds.add(norm.id);
-              comments.push(norm);
-              added++;
-            }
-
-            if (paged.items.length === 0 || added === 0) break;
-            page++;
+          }
+        } catch (issueErr) {
+          if (issueErr && issueErr.name === 'AbortError') throw issueErr;
+          const errMsg = (issueErr && issueErr.message) || String(issueErr);
+          if (errMsg.includes('Phiên đăng nhập')) throw issueErr;
+          const warnMsg = `${key}: ${errMsg} (bỏ qua chi tiết/comment bị lỗi, dùng dữ liệu tóm tắt)`;
+          warnings.push(warnMsg);
+          if (onProgress) {
+            onProgress({
+              phase: 'comments',
+              phaseLabel: 'Chi tiết & Comment Workhub',
+              lastLog: { level: 'error', text: warnMsg },
+            });
           }
         }
 
-        const normalized = normalizeWorkhubIssue(rawItem, detailJson, comments, webOrigin, apiBase);
+        const normalized = normalizeWorkhubIssue(rawItem, detailJson || rawItem, comments, webOrigin, apiBase);
         Object.assign(mergedFieldNames, normalized.__workhubExtraFieldNames || {});
         normalizedIssues[idx] = normalized;
         totalComments += normalized.__fullComments.length;
@@ -940,20 +1545,53 @@
         if (onProgress) {
           onProgress({
             phase: 'comments',
+            phaseLabel: 'Chi tiết & Comment Workhub',
+            phaseDone: completed,
+            phaseTotal: rawItems.length,
+            currentPath: lastCurrentPath || detailDisplayPath,
             message: `Đang tải chi tiết & comment Workhub (${completed}/${rawItems.length})...`,
             commentsLoaded: totalComments,
             issuesLoaded: rawItems.length,
             issuesTotal: rawItems.length,
+            ...(taskHandle ? taskHandle.getSnapshot() : {}),
           });
         }
       },
-      signal
+      signal,
+      {
+        slowThresholdMs: 5000,
+        onHeartbeat: (snap) => {
+          if (onProgress) {
+            onProgress({
+              phase: 'comments',
+              phaseLabel: 'Chi tiết & Comment Workhub',
+              phaseDone: completed,
+              phaseTotal: rawItems.length,
+              currentPath: (snap.activeTasks[0] && snap.activeTasks[0].path) || lastCurrentPath,
+              commentsLoaded: totalComments,
+              issuesLoaded: rawItems.length,
+              issuesTotal: rawItems.length,
+              ...snap,
+            });
+          }
+        },
+        onEvent: (ev) => {
+          if (onProgress && ev.message) {
+            onProgress({
+              phase: 'comments',
+              phaseLabel: 'Chi tiết & Comment Workhub',
+              lastLog: { level: 'warn', text: ev.message },
+            });
+          }
+        },
+      }
     );
 
     return {
       issues: normalizedIssues.filter(Boolean),
       fieldNames: mergedFieldNames,
       totalComments,
+      warnings,
     };
   }
 
@@ -1222,10 +1860,14 @@
           await runPool(
             chunk,
             Math.min(concurrency || 32, 16),
-            async (k) => {
+            async (k, _idx, taskHandle) => {
+              const probeUrl = `${jiraBaseUrl}/rest/api/2/issue/${encodeURIComponent(k)}?expand=renderedFields,names`;
+              if (taskHandle) {
+                taskHandle.update({ label: k, path: formatUrlForDisplay(probeUrl), detail: 'Đối chiếu Jira cũ' });
+              }
               try {
                 const iRes = await fetchWithRetry(
-                  `${jiraBaseUrl}/rest/api/2/issue/${encodeURIComponent(k)}?expand=renderedFields,names`,
+                  probeUrl,
                   { method: 'GET', headers: { 'X-Atlassian-Token': 'no-check' } },
                   1,
                   signal,
@@ -1242,7 +1884,20 @@
                 if (singleErr && singleErr.name === 'AbortError') throw singleErr;
               }
             },
-            signal
+            signal,
+            {
+              slowThresholdMs: 5000,
+              onHeartbeat: (snap) => {
+                if (onProgress) {
+                  onProgress({
+                    phase: 'search',
+                    phaseLabel: 'Đối chiếu Jira cũ',
+                    currentPath: snap.activeTasks[0] && snap.activeTasks[0].path,
+                    ...snap,
+                  });
+                }
+              },
+            }
           );
         } else {
           warnings.push(`Không đồng bộ được Jira Server (HTTP ${res.status})`);
@@ -1255,9 +1910,14 @@
       }
 
       if (onProgress) {
+        const synced = Math.min(i + chunk.length, cleanKeys.length);
         onProgress({
           phase: 'search',
-          message: `Đang đối chiếu dữ liệu từ Jira cũ (${Math.min(i + chunk.length, cleanKeys.length)}/${cleanKeys.length} keys)...`,
+          phaseLabel: 'Đối chiếu Jira cũ',
+          phaseDone: synced,
+          phaseTotal: cleanKeys.length,
+          currentPath: `/rest/api/2/search (${synced}/${cleanKeys.length} keys)`,
+          message: `Đang đối chiếu dữ liệu từ Jira cũ (${synced}/${cleanKeys.length} keys)...`,
         });
       }
     }
@@ -1790,6 +2450,7 @@
     const errors = [];
     const totalCount = tasks.length;
     const externalFetch = options.fetchExternalViaBackground || customFetch;
+    let lastCurrentPath = '';
 
     class HttpDownloadError extends Error {
       constructor(status, host) {
@@ -1799,9 +2460,27 @@
       }
     }
 
-    async function downloadBinary(url, fetchOpts, fetchImpl, allowBgFallback) {
+    async function downloadBinary(url, fetchOpts, fetchImpl, allowBgFallback, taskHandle, label) {
+      const displayUrl = formatUrlForDisplay(url);
       try {
-        const res = await fetchWithRetry(url, fetchOpts, 2, signal, fetchImpl);
+        const optsWithEv = Object.assign({}, fetchOpts, {
+          _onEvent: (ev) => {
+            if (taskHandle) {
+              taskHandle.addRetry(ev.type === 'hedge' ? 'Chờ lâu -> tải song song' : `Retry ${ev.attempt}/${ev.retries}`);
+            }
+            if (onProgress) {
+              onProgress({
+                phase: 'attachments',
+                phaseLabel: 'Tải tệp đính kèm',
+                lastLog: {
+                  level: 'warn',
+                  text: `${label}: ${ev.type === 'hedge' ? 'chờ lâu, tải song song' : `retry (${ev.reason})`} -> ${displayUrl}`,
+                },
+              });
+            }
+          },
+        });
+        const res = await fetchWithRetry(url, optsWithEv, 2, signal, fetchImpl);
         if (!res.ok) {
           let host = '';
           try {
@@ -1815,7 +2494,10 @@
       } catch (err) {
         if (err && err.name === 'AbortError') throw err;
         if (!(err instanceof HttpDownloadError) && options.fetchBinaryViaBackground && allowBgFallback) {
-          const bgRes = await options.fetchBinaryViaBackground(url);
+          const bgRes = await options.fetchBinaryViaBackground(url, 45000, signal);
+          if (bgRes && bgRes.aborted) {
+            throw new DOMException('Aborted', 'AbortError');
+          }
           if (!bgRes || !bgRes.ok || !bgRes.base64) {
             throw new Error((bgRes && bgRes.error) || err.message || 'Download failed');
           }
@@ -1828,10 +2510,18 @@
     await runPool(
       tasks,
       options.concurrency || 32,
-      async (task) => {
+      async (task, _idx, taskHandle) => {
         const { issueKey, record, usedNames } = task;
+        const label = `${issueKey}/${record.filename}`;
+        lastCurrentPath = record.localPath;
+        if (taskHandle) {
+          taskHandle.update({ label, path: record.localPath, detail: 'Chuẩn bị tải' });
+        }
         try {
           if (skipExistingValid) {
+            if (taskHandle) {
+              taskHandle.update({ label, path: record.localPath, detail: 'Kiểm tra file có sẵn' });
+            }
             const expectImg = isImageAttachment(record) || record.isLightshot;
             const candidates = [{ path: record.localPath, fixedName: null }];
             if (!isImageFilename(record.uniqueName)) {
@@ -1875,9 +2565,33 @@
             let dlDebugSample = '';
 
             if (record.workhubAttachmentId && record.workhubIssueId) {
+              const dlMetaUrl = `${workhubApiBase}/api/v1/vtit-workhub/issues/${encodeURIComponent(record.workhubIssueId)}/attachments/${encodeURIComponent(record.workhubAttachmentId)}/download-url`;
+              const dlMetaDisplay = formatUrlForDisplay(dlMetaUrl);
+              lastCurrentPath = dlMetaDisplay;
+              if (taskHandle) {
+                taskHandle.update({ label, path: dlMetaDisplay, detail: 'Lấy link tải Workhub' });
+              }
               const dlMetaRes = await fetchWithRetry(
-                `${workhubApiBase}/api/v1/vtit-workhub/issues/${encodeURIComponent(record.workhubIssueId)}/attachments/${encodeURIComponent(record.workhubAttachmentId)}/download-url`,
-                { method: 'GET', headers: workhubAuthHeaders },
+                dlMetaUrl,
+                {
+                  method: 'GET',
+                  headers: workhubAuthHeaders,
+                  _onEvent: (ev) => {
+                    if (taskHandle) {
+                      taskHandle.addRetry(ev.type === 'hedge' ? 'Chờ lâu -> gửi song song' : `Retry ${ev.attempt}/${ev.retries}`);
+                    }
+                    if (onProgress) {
+                      onProgress({
+                        phase: 'attachments',
+                        phaseLabel: 'Tải tệp đính kèm',
+                        lastLog: {
+                          level: 'warn',
+                          text: `${label}: ${ev.type === 'hedge' ? 'chờ lâu, lấy link song song' : `retry (${ev.reason})`} -> ${dlMetaDisplay}`,
+                        },
+                      });
+                    }
+                  },
+                },
                 2,
                 signal,
                 customFetch
@@ -1891,6 +2605,11 @@
               targetUrl = resolvedUrl || record.sourceUrl;
               isWorkhubPresigned = Boolean(resolvedUrl);
             } else if (record.isLightshotPage) {
+              const lsDisplay = formatUrlForDisplay(record.sourceUrl);
+              lastCurrentPath = lsDisplay;
+              if (taskHandle) {
+                taskHandle.update({ label, path: lsDisplay, detail: 'Mở trang Lightshot' });
+              }
               const pageRes = await fetchWithRetry(
                 record.sourceUrl,
                 { method: 'GET', credentials: 'omit' },
@@ -1924,8 +2643,14 @@
               ? { method: 'GET', headers: workhubAuthHeaders, _binary: true }
               : { method: 'GET', headers: { 'X-Atlassian-Token': 'no-check' }, _binary: true };
 
+            const targetDisplay = formatUrlForDisplay(targetUrl);
+            lastCurrentPath = `${record.localPath} <- ${targetDisplay}`;
+            if (taskHandle) {
+              taskHandle.update({ label, path: `${record.localPath} <- ${targetDisplay}`, detail: 'Đang tải file' });
+            }
+
             try {
-              const dl = await downloadBinary(targetUrl, fetchOpts, fetchImpl, isMinio || useExternalFetch);
+              const dl = await downloadBinary(targetUrl, fetchOpts, fetchImpl, isMinio || useExternalFetch, taskHandle, label);
               bytes = dl.bytes;
               contentType = dl.contentType;
             } catch (primaryErr) {
@@ -1942,11 +2667,16 @@
 
                 for (const fallbackUrl of fallbackUrls) {
                   try {
+                    if (taskHandle) {
+                      taskHandle.update({ label, path: formatUrlForDisplay(fallbackUrl), detail: 'Cứu file từ Jira cũ' });
+                    }
                     const rescued = await downloadBinary(
                       fallbackUrl,
                       { method: 'GET', headers: { 'X-Atlassian-Token': 'no-check' }, _binary: true },
                       customFetch,
-                      false
+                      false,
+                      taskHandle,
+                      label
                     );
                     if (/text\/html/i.test(rescued.contentType) || looksLikeHtmlOrJson(rescued.bytes)) {
                       needsJiraLogin = true;
@@ -2002,6 +2732,9 @@
             throw new Error('File tải về là HTML/JSON lỗi, không phải ảnh hợp lệ');
           }
 
+          if (taskHandle) {
+            taskHandle.update({ label, path: record.localPath, detail: 'Đang ghi file' });
+          }
           const mtime = record.created ? new Date(record.created) : new Date();
           await sink.writeFile(record.localPath, bytes, mtime);
           if (!record.size) record.size = bytes.byteLength;
@@ -2019,21 +2752,61 @@
             url: record.sourceUrl,
             reason: record.error,
           });
+          if (onProgress) {
+            onProgress({
+              phase: 'attachments',
+              phaseLabel: 'Tải tệp đính kèm',
+              lastLog: { level: 'error', text: `${label}: ${record.error}` },
+            });
+          }
         } finally {
           completed++;
           if (onProgress) {
             onProgress({
               phase: 'attachments',
+              phaseLabel: 'Tải tệp đính kèm',
+              phaseDone: completed,
+              phaseTotal: totalCount,
+              currentPath: record.localPath,
               message: `Đang tải đính kèm (${completed}/${totalCount}${skippedCount ? `, bỏ qua ${skippedCount} đã hợp lệ` : ''})...`,
               attachmentsDone: completed,
               attachmentsTotal: totalCount,
               attachmentsSkipped: skippedCount,
               bytesDownloaded,
+              ...(taskHandle ? taskHandle.getSnapshot() : {}),
             });
           }
         }
       },
-      signal
+      signal,
+      {
+        slowThresholdMs: 5000,
+        onHeartbeat: (snap) => {
+          if (onProgress) {
+            onProgress({
+              phase: 'attachments',
+              phaseLabel: 'Tải tệp đính kèm',
+              phaseDone: completed,
+              phaseTotal: totalCount,
+              currentPath: (snap.activeTasks[0] && snap.activeTasks[0].path) || lastCurrentPath,
+              attachmentsDone: completed,
+              attachmentsTotal: totalCount,
+              attachmentsSkipped: skippedCount,
+              bytesDownloaded,
+              ...snap,
+            });
+          }
+        },
+        onEvent: (ev) => {
+          if (onProgress && ev.message) {
+            onProgress({
+              phase: 'attachments',
+              phaseLabel: 'Tải tệp đính kèm',
+              lastLog: { level: 'warn', text: ev.message },
+            });
+          }
+        },
+      }
     );
 
     return {
@@ -2931,7 +3704,49 @@ ${LIGHTBOX_HTML_AND_JS}
     document.body.appendChild(a);
     a.click();
     a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+
+  function createProgressReporter(onProgress, phaseWeights) {
+    if (typeof onProgress !== 'function') return null;
+
+    const order = ['search', 'comments', 'attachments', 'zip'];
+    const totalWeight = order.reduce((sum, p) => sum + Math.max(0, Number(phaseWeights[p] || 0)), 0) || 100;
+    let maxOverall = 0;
+
+    return (info = {}) => {
+      const phase = info.phase || 'search';
+      if (phase === 'done') {
+        maxOverall = 100;
+        onProgress(Object.assign({}, info, { phasePercent: 100, overallPercent: 100 }));
+        return;
+      }
+
+      const idx = order.indexOf(phase);
+      let completedWeight = 0;
+      for (let i = 0; i < idx; i++) {
+        completedWeight += Math.max(0, Number(phaseWeights[order[i]] || 0));
+      }
+      const curWeight = idx >= 0 ? Math.max(0, Number(phaseWeights[phase] || 0)) : 0;
+
+      let phasePercent = typeof info.phasePercent === 'number' ? info.phasePercent : null;
+      if (phasePercent === null && typeof info.phaseDone === 'number' && typeof info.phaseTotal === 'number') {
+        phasePercent = info.phaseTotal > 0 ? Math.min(100, (info.phaseDone / info.phaseTotal) * 100) : 100;
+      } else if (phasePercent === null) {
+        phasePercent = 0;
+      }
+
+      const rawOverall = ((completedWeight + (curWeight * phasePercent) / 100) / totalWeight) * 100;
+      const bounded = Math.min(99.9, Math.max(maxOverall, rawOverall));
+      maxOverall = bounded;
+
+      onProgress(
+        Object.assign({}, info, {
+          phasePercent: Math.round(phasePercent * 10) / 10,
+          overallPercent: Math.round(bounded * 10) / 10,
+        })
+      );
+    };
   }
 
   /** Orchestrate full Jira/Workhub/Combined export into ZIP or direct local directory. */
@@ -2945,6 +3760,15 @@ ${LIGHTBOX_HTML_AND_JS}
     const customFetch = options.fetchFn;
     const groupByProject = options.groupByProject !== false;
     const concurrency = options.concurrency || 32;
+
+    const hasCommentsPhase = platform === 'workhub' || platform === 'both' || options.includeComments !== false;
+    const hasAttPhase = options.includeAttachments !== false;
+    const reportProgress = createProgressReporter(onProgress, {
+      search: 10,
+      comments: hasCommentsPhase ? 35 : 0,
+      attachments: hasAttPhase ? 45 : 0,
+      zip: 10,
+    });
 
     const outputSink = options.directoryHandle
       ? createDirectorySink(options.directoryHandle)
@@ -2970,13 +3794,20 @@ ${LIGHTBOX_HTML_AND_JS}
       const filterBody = whState.filterBody || options.workhubFilterBody || buildFallbackWorkhubFilterBody(win);
       querySummary = (win && win.location && win.location.search) || JSON.stringify(filterBody);
 
-      if (onProgress) onProgress({ phase: 'search', message: 'Đang truy vấn danh sách issue từ Workhub...' });
+      if (reportProgress) {
+        reportProgress({
+          phase: 'search',
+          phaseLabel: 'Truy vấn Workhub',
+          currentPath: formatUrlForDisplay(whState.filterUrl || `${workhubApiBase}/api/v1/vtit-workhub/issue-search/filter`),
+          message: 'Đang truy vấn danh sách issue từ Workhub...',
+        });
+      }
       const searchRes = await fetchWorkhubAllIssues(
         workhubApiBase,
         whState.filterUrl,
         filterBody,
         workhubAuthHeaders,
-        onProgress,
+        reportProgress,
         signal,
         customFetch,
         whState.filterResponseMeta,
@@ -2989,7 +3820,7 @@ ${LIGHTBOX_HTML_AND_JS}
         searchRes.issues,
         workhubAuthHeaders,
         options,
-        onProgress,
+        reportProgress,
         signal,
         customFetch,
         origin || DEFAULT_WORKHUB_WEB
@@ -2997,6 +3828,9 @@ ${LIGHTBOX_HTML_AND_JS}
       issues = detailRes.issues;
       fieldNames = detailRes.fieldNames;
       totalComments = detailRes.totalComments;
+      if (detailRes.warnings && detailRes.warnings.length) {
+        warnings.push(...detailRes.warnings);
+      }
 
       if (platform === 'both') {
         const jiraBaseUrl = (options.jiraBaseUrl || 'https://jira.viettelsoftware.com').replace(/\/+$/, '');
@@ -3007,8 +3841,15 @@ ${LIGHTBOX_HTML_AND_JS}
 
         if (explicitJql) {
           try {
-            if (onProgress) onProgress({ phase: 'search', message: 'Đang truy vấn thêm issue từ Jira Server...' });
-            const jRes = await fetchAllIssues(jiraBaseUrl, explicitJql, onProgress, signal, jiraFetch);
+            if (reportProgress) {
+              reportProgress({
+                phase: 'search',
+                phaseLabel: 'Truy vấn Jira cũ',
+                currentPath: '/rest/api/2/search',
+                message: 'Đang truy vấn thêm issue từ Jira Server...',
+              });
+            }
+            const jRes = await fetchAllIssues(jiraBaseUrl, explicitJql, reportProgress, signal, jiraFetch);
             Object.assign(jiraFieldNames, jRes.fieldNames || {});
             for (const ji of jRes.issues || []) {
               if (ji && ji.key) jiraByKey.set(canonicalIssueKey(ji.key), ji);
@@ -3024,7 +3865,7 @@ ${LIGHTBOX_HTML_AND_JS}
         const unmatchedWhKeys = issues.map((i) => i.key).filter((k) => k && !jiraByKey.has(canonicalIssueKey(k)));
         if (unmatchedWhKeys.length > 0) {
           try {
-            const kRes = await fetchJiraIssuesByKeys(jiraBaseUrl, unmatchedWhKeys, onProgress, signal, jiraFetch, concurrency);
+            const kRes = await fetchJiraIssuesByKeys(jiraBaseUrl, unmatchedWhKeys, reportProgress, signal, jiraFetch, concurrency);
             Object.assign(jiraFieldNames, kRes.fieldNames || {});
             for (const ji of kRes.issues || []) {
               if (ji && ji.key) {
@@ -3043,7 +3884,7 @@ ${LIGHTBOX_HTML_AND_JS}
         if (jiraIssues.length > 0) {
           try {
             if (options.includeComments !== false) {
-              await ensureAllComments(jiraBaseUrl, jiraIssues, onProgress, signal, jiraFetch, concurrency);
+              await ensureAllComments(jiraBaseUrl, jiraIssues, reportProgress, signal, jiraFetch, concurrency, warnings);
             } else {
               jiraIssues.forEach((i) => {
                 i.__fullComments = [];
@@ -3071,8 +3912,15 @@ ${LIGHTBOX_HTML_AND_JS}
       }
       querySummary = jql;
 
-      if (onProgress) onProgress({ phase: 'search', message: 'Đang truy vấn danh sách issue từ Jira...' });
-      const searchRes = await fetchAllIssues(baseUrl, jql, onProgress, signal, customFetch);
+      if (reportProgress) {
+        reportProgress({
+          phase: 'search',
+          phaseLabel: 'Truy vấn Jira',
+          currentPath: '/rest/api/2/search',
+          message: 'Đang truy vấn danh sách issue từ Jira...',
+        });
+      }
+      const searchRes = await fetchAllIssues(baseUrl, jql, reportProgress, signal, customFetch);
       issues = searchRes.issues;
       fieldNames = searchRes.fieldNames;
       total = searchRes.total;
@@ -3081,7 +3929,7 @@ ${LIGHTBOX_HTML_AND_JS}
       });
 
       if (options.includeComments !== false) {
-        totalComments = await ensureAllComments(baseUrl, issues, onProgress, signal, customFetch, concurrency);
+        totalComments = await ensureAllComments(baseUrl, issues, reportProgress, signal, customFetch, concurrency, warnings);
       } else {
         issues.forEach((i) => {
           i.__fullComments = [];
@@ -3109,7 +3957,7 @@ ${LIGHTBOX_HTML_AND_JS}
         issues,
         outputSink,
         Object.assign({}, options, { groupByProject, workhubApiBase, workhubAuthHeaders }),
-        onProgress,
+        reportProgress,
         signal,
         customFetch
       );
@@ -3143,31 +3991,74 @@ ${LIGHTBOX_HTML_AND_JS}
       })),
     };
 
-    if (onProgress) {
-      onProgress({
+    const includeHtml = options.includeHtml !== false;
+    const includeCsv = options.includeCsv !== false;
+    const includeJson = options.includeJson !== false;
+    const includePerIssue = options.includePerIssueFiles !== false;
+    const totalOutputFiles =
+      (includeHtml ? 1 : 0) +
+      (includeCsv ? 1 : 0) +
+      (includeJson ? 1 : 0) +
+      (groupByProject ? projectBuckets.size * ((includeHtml ? 1 : 0) + (includeCsv ? 1 : 0)) : 0) +
+      (includePerIssue ? issues.length * (1 + (includeHtml ? 1 : 0) + (includeJson ? 1 : 0)) : 0) +
+      1;
+    let writtenOutputFiles = 0;
+
+    async function writeReportFile(filePath, content, mtime) {
+      if (signal && signal.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      await outputSink.writeFile(filePath, content, mtime);
+      writtenOutputFiles++;
+      if (reportProgress) {
+        reportProgress({
+          phase: 'zip',
+          phaseLabel: outputSink.mode === 'directory' ? 'Ghi tệp báo cáo' : 'Đóng gói báo cáo & ZIP',
+          phaseDone: writtenOutputFiles,
+          phaseTotal: totalOutputFiles,
+          currentPath: filePath,
+          message: `Đang ghi (${writtenOutputFiles}/${totalOutputFiles}): ${filePath}`,
+          activeCount: 1,
+          concurrencyLimit: 1,
+          overflowWorkers: 0,
+          slowCount: 0,
+          activeTasks: [{ id: 'zip', label: 'Đóng gói', path: filePath, detail: `${writtenOutputFiles}/${totalOutputFiles}`, elapsedMs: 0, isSlow: false, retries: 0 }],
+        });
+      }
+      if (writtenOutputFiles % 5 === 0) {
+        await new Promise((r) => setTimeout(r, 0));
+      }
+    }
+
+    if (reportProgress) {
+      reportProgress({
         phase: 'zip',
+        phaseLabel: outputSink.mode === 'directory' ? 'Ghi tệp báo cáo' : 'Đóng gói báo cáo & ZIP',
+        phaseDone: 0,
+        phaseTotal: totalOutputFiles,
+        currentPath: 'index.html',
         message: outputSink.mode === 'directory' ? 'Đang ghi báo cáo ra thư mục...' : 'Đang đóng gói báo cáo theo dự án và tệp ZIP...',
       });
     }
 
-    if (options.includeHtml !== false) {
-      await outputSink.writeFile(
+    if (includeHtml) {
+      await writeReportFile(
         'index.html',
         buildHtmlReport(issues, fieldNames, attachmentData, Object.assign({}, options, { groupByProject }), meta, origin, contextPath, { scope: 'root' }),
         exportedAt
       );
     }
-    if (options.includeCsv !== false) {
-      await outputSink.writeFile('issues.csv', buildCsv(issues, fieldNames, attachmentData.attachmentRecordsByKey, options, origin, contextPath), exportedAt);
+    if (includeCsv) {
+      await writeReportFile('issues.csv', buildCsv(issues, fieldNames, attachmentData.attachmentRecordsByKey, options, origin, contextPath), exportedAt);
     }
-    if (options.includeJson !== false) {
-      await outputSink.writeFile('issues.json', buildJsonExport(issues, fieldNames, attachmentData, meta, origin, contextPath), exportedAt);
+    if (includeJson) {
+      await writeReportFile('issues.json', buildJsonExport(issues, fieldNames, attachmentData, meta, origin, contextPath), exportedAt);
     }
 
     if (groupByProject) {
       for (const [folder, bucket] of projectBuckets.entries()) {
-        if (options.includeHtml !== false) {
-          await outputSink.writeFile(
+        if (includeHtml) {
+          await writeReportFile(
             `projects/${folder}/index.html`,
             buildHtmlReport(
               bucket.issues,
@@ -3182,8 +4073,8 @@ ${LIGHTBOX_HTML_AND_JS}
             exportedAt
           );
         }
-        if (options.includeCsv !== false) {
-          await outputSink.writeFile(
+        if (includeCsv) {
+          await writeReportFile(
             `projects/${folder}/issues.csv`,
             buildCsv(bucket.issues, fieldNames, attachmentData.attachmentRecordsByKey, options, origin, contextPath),
             exportedAt
@@ -3192,35 +4083,46 @@ ${LIGHTBOX_HTML_AND_JS}
       }
     }
 
-    if (options.includePerIssueFiles !== false) {
+    if (includePerIssue) {
       const customKeys = options.includeCustomFields === false ? [] : collectCustomFieldKeys(issues);
       for (const issue of issues) {
         const baseDir = getIssueBaseDir(issue, groupByProject);
-        if (options.includeHtml !== false) {
-          await outputSink.writeFile(
+        if (includeHtml) {
+          await writeReportFile(
             `${baseDir}/issue.html`,
             buildSingleIssueHtml(issue, fieldNames, customKeys, attachmentData, Object.assign({}, options, { groupByProject }), meta, origin, contextPath),
             exportedAt
           );
         }
-        await outputSink.writeFile(
+        await writeReportFile(
           `${baseDir}/issue.md`,
           buildSingleIssueMarkdown(issue, fieldNames, customKeys, attachmentData, options, origin, contextPath),
           exportedAt
         );
-        if (options.includeJson !== false) {
+        if (includeJson) {
           const singleJson = JSON.stringify(
             buildIssueObject(issue, fieldNames, customKeys, attachmentData.attachmentRecordsByKey, baseUrl),
             null,
             2
           );
-          await outputSink.writeFile(`${baseDir}/issue.json`, singleJson, exportedAt);
+          await writeReportFile(`${baseDir}/issue.json`, singleJson, exportedAt);
         }
       }
     }
 
-    const finalOut = await outputSink.finalize();
     const filename = outputSink.mode === 'directory' ? '' : `${platform}-export-${formatTimestamp(exportedAt)}.zip`;
+    if (reportProgress) {
+      reportProgress({
+        phase: 'zip',
+        phaseLabel: outputSink.mode === 'directory' ? 'Hoàn thiện thư mục' : 'Tạo tệp ZIP',
+        phaseDone: totalOutputFiles,
+        phaseTotal: totalOutputFiles,
+        currentPath: filename || 'directory',
+        message: outputSink.mode === 'directory' ? 'Đang hoàn tất ghi thư mục...' : `Đang nén tệp ${filename}...`,
+      });
+    }
+
+    const finalOut = await outputSink.finalize();
 
     if (outputSink.mode === 'zip' && finalOut.blob && options.triggerDownload !== false) {
       triggerBrowserDownload(finalOut.blob, filename);
@@ -3243,8 +4145,14 @@ ${LIGHTBOX_HTML_AND_JS}
       filename,
     };
 
-    if (onProgress) {
-      onProgress({ phase: 'done', message: `Hoàn tất! Đã xuất ${issues.length} issue (${projectBuckets.size} dự án).`, ...stats });
+    if (reportProgress) {
+      reportProgress({
+        phase: 'done',
+        phaseLabel: 'Hoàn tất',
+        currentPath: filename || (options.directoryHandle && options.directoryHandle.name) || '',
+        message: `Hoàn tất! Đã xuất ${issues.length} issue (${projectBuckets.size} dự án).`,
+        ...stats,
+      });
     }
 
     return { blob: finalOut.blob, filename, stats };
@@ -3262,6 +4170,7 @@ ${LIGHTBOX_HTML_AND_JS}
     formatReadableDate,
     sortCommentsChronologically,
     fetchWithRetry,
+    runPool,
     fetchAllIssues,
     ensureAllComments,
     fetchWorkhubAllIssues,

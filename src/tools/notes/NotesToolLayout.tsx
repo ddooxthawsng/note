@@ -10,6 +10,7 @@ import { selectVisibleNotes, useNoteStore } from '@/tools/notes/store/noteStore'
 import { useTaskStore } from '@/tools/notes/tasks/store/taskStore'
 import { createNote } from '@/tools/notes/services/noteService'
 import { buildInheritedFolderShare, resolveAccessRole } from '@/tools/notes/utils/noteCore'
+import { isHiddenBuildOnlyNote } from '@/tools/build/buildNoteParser'
 import ContextMenu from '@/tools/notes/components/ContextMenu'
 import NotesSidebar from '@/tools/notes/components/NotesSidebar'
 import { useUiStore } from '@/shared/store/uiStore'
@@ -99,7 +100,7 @@ export default function NotesToolLayout() {
         ? `Results for "${search}"`
         : 'All Notes'
   const notesCount = location.pathname.endsWith('/favorites')
-    ? allNotes.filter((note) => note.isFavorite).length
+    ? allNotes.filter((note) => note.isFavorite && !isHiddenBuildOnlyNote(note)).length
     : folderId
       ? allVisibleNotes.filter((note) => note.folderId === folderId).length
       : allVisibleNotes.length

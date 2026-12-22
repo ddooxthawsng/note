@@ -32,6 +32,7 @@ const TrendingToolPage = lazy(() => import('@/tools/trending/TrendingToolPage'))
 const AiChatToolPage = lazy(() => import('@/tools/ai/AiChatToolPage'))
 const DocumentToMarkdownPage = lazy(() => import('@/tools/markdown/DocumentToMarkdownPage'))
 const JiraToolsPage = lazy(() => import('@/tools/jira/JiraToolsPage'))
+const BuildToolPage = lazy(() => import('@/tools/build/BuildToolPage'))
 
 function RouteFallback() {
   return (
@@ -185,6 +186,14 @@ export default function App() {
           <Route path="/trash" element={<Navigate to="/tools/notes/trash" replace />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/tools/jira" element={<JiraToolsPage />} />
+          <Route
+            path="/tools/build"
+            element={
+              <FeatureGuard feature="buildTool">
+                <BuildToolPage />
+              </FeatureGuard>
+            }
+          />
           <Route path="/download" element={<DownloadAppPage />} />
           <Route
             path="/users"

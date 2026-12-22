@@ -12,7 +12,7 @@ export interface ExtensionPairMeta {
   firefox: ExtensionBuildMeta
 }
 
-export const JIRA_EXTENSIONS_BUILT_AT = '2026-12-11T10:22:00.673Z'
+export const JIRA_EXTENSIONS_BUILT_AT = '2026-12-22T07:11:54.768Z'
 
 export const JIRA_EXTENSIONS_META: {
   exporter: ExtensionPairMeta
@@ -22,16 +22,16 @@ export const JIRA_EXTENSIONS_META: {
     "chrome": {
       "filename": "jira-full-exporter-chrome.zip",
       "downloadPath": "/extensions/jira-full-exporter-chrome.zip",
-      "version": "2.1.0",
-      "sizeBytes": 51623,
-      "sha256": "3db1a34f34ac9b0d13f8c6c8da17efaaa259055d03a2f91804dc7c2fd9a82392"
+      "version": "2.2.0",
+      "sizeBytes": 62446,
+      "sha256": "b866bb8f6ede6653b2129447b338dea2ae60f3e17d3411ceb6a2132b6743be29"
     },
     "firefox": {
       "filename": "jira-full-exporter-firefox.zip",
       "downloadPath": "/extensions/jira-full-exporter-firefox.zip",
-      "version": "2.1.0",
-      "sizeBytes": 51680,
-      "sha256": "449e66320adf89d591a7c42a438efe563f6bfbb68164947f29e2cbde3deb8637"
+      "version": "2.2.0",
+      "sizeBytes": 62503,
+      "sha256": "c5e3653d8ec3acc4671d7185d66b3be3ea9710a1cfbf94a4880e97fb4bcc2446"
     }
   },
   "bulkUpdater": {

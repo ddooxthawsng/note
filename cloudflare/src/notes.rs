@@ -243,6 +243,9 @@ pub async fn handle_notes_routes(
             .and_then(|v| v.as_str())
             .unwrap_or("note")
             .to_string();
+        if note_type == "build" {
+            require_feature_permission(&user, FeaturePermission::BuildTool)?;
+        }
         let word_count = body
             .get("wordCount")
             .and_then(|v| v.as_i64())
@@ -637,6 +640,9 @@ pub async fn handle_notes_routes(
                 .and_then(|v| v.as_str())
                 .map(|s| s.to_string())
                 .unwrap_or_else(|| existing.note_type.clone());
+            if existing.note_type == "build" || next_type == "build" {
+                require_feature_permission(&user, FeaturePermission::BuildTool)?;
+            }
 
             let skip_conflict_guard = is_untouched_owned_note(&existing, &user.uid)
                 || is_noop_content_patch(&existing, &next_title, &next_content, &next_type);

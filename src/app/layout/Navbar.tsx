@@ -17,6 +17,7 @@ import {
   Smartphone,
   Sparkles,
   Sun,
+  Terminal,
   Users,
   WifiOff,
 } from 'lucide-react'
@@ -47,6 +48,7 @@ const links: NavItem[] = [
   { to: '/tools/storage', label: 'Kho', desktopLabel: 'Kho lưu trữ', icon: HardDrive, end: false, feature: 'storage' },
   { to: '/tools/trending', label: 'Trending', desktopLabel: 'GitHub Trending', icon: Flame, end: false, feature: 'githubTrending' },
   { to: '/tools/jira', label: 'Jira', desktopLabel: 'Jira Tools', icon: Puzzle, end: false },
+  { to: '/tools/build', label: 'Build', desktopLabel: 'Build Tool', icon: Terminal, end: false, feature: 'buildTool' },
   { to: '/download', label: 'APK', desktopLabel: 'Android', icon: Smartphone, end: false },
   { to: '/settings', label: 'Settings', desktopLabel: 'Settings', icon: Settings, end: false },
 ]

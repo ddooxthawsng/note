@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Jira Full Exporter",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Export Jira Server & Workhub Search issues with full chronologically sorted comments, custom fields, and attachments grouped by project to ZIP.",
   "permissions": ["activeTab", "scripting"],
   "host_permissions": [

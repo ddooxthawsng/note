@@ -113,9 +113,19 @@ const EDITOR_EXTENSIONS = [
   HighlightMark,
   ChecklistItem,
   TelegramMediaNode,
-  CopyBlockNode,
+  CopyBlockNode.configure({ enableEnvTools: false }),
   CopyNumberMark,
   Placeholder.configure({ placeholder: 'Start writing…' }),
+]
+
+const BUILD_EDITOR_EXTENSIONS = [
+  StarterKit,
+  HighlightMark,
+  ChecklistItem,
+  TelegramMediaNode,
+  CopyBlockNode.configure({ enableEnvTools: true }),
+  CopyNumberMark,
+  Placeholder.configure({ placeholder: 'Nhập template build hoặc dán lệnh…' }),
 ]
 
 interface Props {
@@ -126,6 +136,7 @@ interface Props {
   editable?: boolean
   onUploadFiles?: (files: File[]) => Promise<NoteAttachment[] | void> | void
   uploading?: boolean
+  enableBuildEnvTools?: boolean
 }
 
 function ToolbarButton({
@@ -192,6 +203,7 @@ export default function TiptapEditor({
   editable = true,
   onUploadFiles,
   uploading = false,
+  enableBuildEnvTools = false,
 }: Props) {
   const [searchOpen, setSearchOpen] = useState(false)
   const [findText, setFindText] = useState('')
@@ -226,7 +238,7 @@ export default function TiptapEditor({
   const [editorMenuCoords, setEditorMenuCoords] = useState<{ x: number; y: number } | null>(null)
 
   const editor = useEditor({
-    extensions: EDITOR_EXTENSIONS,
+    extensions: enableBuildEnvTools ? BUILD_EDITOR_EXTENSIONS : EDITOR_EXTENSIONS,
     content,
     editable,
     onUpdate: ({ transaction }) => {

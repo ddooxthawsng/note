@@ -270,6 +270,7 @@ pub struct UserPermissions {
     pub ai_ranking: bool,
     pub telegram_storage: bool,
     pub doc_to_markdown: bool,
+    pub build_tool: bool,
 }
 
 impl Default for UserPermissions {
@@ -293,6 +294,7 @@ impl UserPermissions {
             ai_ranking: true,
             telegram_storage: true,
             doc_to_markdown: true,
+            build_tool: true,
         }
     }
 
@@ -310,6 +312,7 @@ impl UserPermissions {
             ai_ranking: true,
             telegram_storage: can_upload,
             doc_to_markdown: true,
+            build_tool: false,
         }
     }
 }
@@ -351,6 +354,9 @@ pub fn apply_permissions_map(perms: &mut UserPermissions, map: &serde_json::Map<
     if let Some(b) = map.get("docToMarkdown").and_then(|v| v.as_bool()) {
         perms.doc_to_markdown = b;
     }
+    if let Some(b) = map.get("buildTool").and_then(|v| v.as_bool()) {
+        perms.build_tool = b;
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -367,6 +373,7 @@ pub enum FeaturePermission {
     AiRanking,
     TelegramStorage,
     DocToMarkdown,
+    BuildTool,
 }
 
 pub fn require_feature_permission(user: &AuthUser, perm: FeaturePermission) -> Result<(), AppError> {
@@ -386,6 +393,7 @@ pub fn require_feature_permission(user: &AuthUser, perm: FeaturePermission) -> R
         FeaturePermission::AiRanking => user.permissions.ai_ranking,
         FeaturePermission::TelegramStorage => user.permissions.telegram_storage,
         FeaturePermission::DocToMarkdown => user.permissions.doc_to_markdown,
+        FeaturePermission::BuildTool => user.permissions.build_tool,
     };
     if allowed {
         Ok(())
@@ -403,6 +411,7 @@ pub fn require_feature_permission(user: &AuthUser, perm: FeaturePermission) -> R
             FeaturePermission::AiRanking => "Bạn chưa được Admin cấp quyền xem Bảng xếp hạng AI.",
             FeaturePermission::TelegramStorage => "Bạn chưa được Admin cấp quyền upload file lớn qua Telegram fallback.",
             FeaturePermission::DocToMarkdown => "Bạn chưa được Admin cấp quyền sử dụng Document to Markdown.",
+            FeaturePermission::BuildTool => "Bạn chưa được Admin cấp quyền sử dụng Build Tool.",
         };
         Err(AppError::Forbidden(msg.to_string()))
     }
