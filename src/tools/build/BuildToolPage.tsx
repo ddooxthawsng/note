@@ -25,6 +25,7 @@ import { apiRequest, getApiBaseUrl } from '@/shared/lib/apiClient'
 import { CLIENT_TAB_ID, onDataChanged } from '@/shared/lib/localCache'
 import { useAuth } from '@/shared/hooks/useAuth'
 import { cn } from '@/shared/utils/cn'
+import { callGemini } from '@/shared/utils/ai'
 import { confirmDialog } from '@/shared/utils/dialog'
 import CollaboratorPicker, { type ShareSelectionChange } from '@/tools/notes/components/CollaboratorPicker'
 import ShareModal from '@/tools/notes/components/ShareModal'
@@ -165,8 +166,15 @@ import BuildTopControlStrip, {
   type BuildCardDensity,
   type BuildLayoutMode,
 } from './components/BuildTopControlStrip'
+import AiPathDetectModal from './components/AiPathDetectModal'
 import K8sCheckPanel, { type K8sEnvScanStatus } from './components/K8sCheckPanel'
 import OnlinePcPickerModal from './components/OnlinePcPickerModal'
+import {
+  detectWorkspacePathsWithAi,
+  type PathMatchSuggestion,
+  type ProjectPathMatchInput,
+  type ScannedWorkspaceDir,
+} from './workspacePathAi'
 
 const BuildStructuredEditor = lazy(() => import('./components/BuildStructuredEditor'))
 const BuildShellTab = lazy(() => import('./components/BuildShellTab'))
@@ -314,6 +322,15 @@ export default function BuildToolPage() {
 
   const [pathStatuses, setPathStatuses] = useState<Record<string, { fullPath: string; exists: boolean }>>({})
   const [checkingPaths, setCheckingPaths] = useState(false)
+  const [aiDetectingPaths, setAiDetectingPaths] = useState(false)
+  const [aiPathModal, setAiPathModal] = useState<{
+    open: boolean
+    workspaceRoot: string
+    usedAi: boolean
+    aiError?: string
+    suggestions: PathMatchSuggestion[]
+    scannedDirs: ScannedWorkspaceDir[]
+  } | null>(null)
   const [kindFilter, setKindFilter] = useState<string>('all')
   const [groupFilter, setGroupFilter] = useState<string>('ALL')
   const [selectedSetupProjectId, setSelectedSetupProjectId] = useState('')
@@ -1755,8 +1772,9 @@ export default function BuildToolPage() {
   )
 
   const handleCheckPaths = useCallback(async () => {
-    if (!agentHealth) {
-      toast.error('Cần kết nối Local Agent trước.')
+    const useRemote = Boolean(selectedRemoteProfileId && isBuildHubConnected())
+    if (!useRemote && !agentHealth) {
+      toast.error('Cần kết nối Local Agent hoặc chọn PC đang Online trước.')
       return
     }
     if (!effectiveProfile.workspaceRoot.trim()) {
@@ -1766,7 +1784,17 @@ export default function BuildToolPage() {
     setCheckingPaths(true)
     try {
       const pathsToCheck = schema.projects.map((p) => effectiveProfile.pathOverrides[p.id] || p.relativePath).filter(Boolean)
-      const res = await checkWorkspacePaths(effectiveProfile, pathsToCheck)
+      const res = useRemote && selectedRemoteProfileId
+        ? await sendBuildRpc<{
+            workspaceRoot: string
+            workspaceRootExists: boolean
+            results: Record<string, { fullPath: string; exists: boolean }>
+          }>(selectedRemoteProfileId, {
+            type: 'check_paths',
+            workspaceRoot: effectiveProfile.workspaceRoot,
+            paths: pathsToCheck,
+          })
+        : await checkWorkspacePaths(effectiveProfile, pathsToCheck)
       setPathStatuses(res.results)
       if (!res.workspaceRootExists) {
         toast.error(`Workspace Root không tồn tại: ${res.workspaceRoot}`)
@@ -1779,7 +1807,114 @@ export default function BuildToolPage() {
     } finally {
       setCheckingPaths(false)
     }
-  }, [agentHealth, effectiveProfile, schema.projects])
+  }, [agentHealth, effectiveProfile, schema.projects, selectedRemoteProfileId])
+
+  const handleAiDetectPaths = useCallback(async () => {
+    const useRemote = Boolean(selectedRemoteProfileId && isBuildHubConnected())
+    if (!useRemote && !agentHealth) {
+      if (isMobileMode || onlineAgents.length > 0) {
+        setPcPickerOpen(true)
+        toast('Hãy chọn PC đang Online để quét thư mục.', { icon: '💻' })
+        return
+      }
+      toast.error('Cần kết nối Local Agent hoặc chọn PC đang Online trước.')
+      return
+    }
+    if (!effectiveProfile.workspaceRoot.trim()) {
+      toast.error('Nhập Workspace Root trước (vd: C:\\Work\\a1-factory).')
+      return
+    }
+    if (schema.projects.length === 0) {
+      toast.error('Template chưa có dự án nào để đối chiếu đường dẫn.')
+      return
+    }
+    setAiDetectingPaths(true)
+    try {
+      const pathsToCheck = schema.projects.map((p) => effectiveProfile.pathOverrides[p.id] || p.relativePath).filter(Boolean)
+      const scanRes = useRemote && selectedRemoteProfileId
+        ? await sendBuildRpc<{
+            workspaceRoot: string
+            workspaceRootExists: boolean
+            results: Record<string, { fullPath: string; exists: boolean }>
+            scannedDirs?: ScannedWorkspaceDir[]
+          }>(selectedRemoteProfileId, {
+            type: 'check_paths',
+            workspaceRoot: effectiveProfile.workspaceRoot,
+            paths: pathsToCheck,
+            scanDirs: true,
+            maxDepth: 3,
+            maxDirs: 200,
+          })
+        : await checkWorkspacePaths(effectiveProfile, pathsToCheck, {
+            scanDirs: true,
+            maxDepth: 3,
+            maxDirs: 200,
+          })
+
+      setPathStatuses(scanRes.results)
+      if (!scanRes.workspaceRootExists) {
+        toast.error(`Workspace Root không tồn tại: ${scanRes.workspaceRoot}`)
+        return
+      }
+      const scannedDirs = scanRes.scannedDirs || []
+      if (scannedDirs.length === 0) {
+        toast.error('Agent chưa trả về danh sách thư mục con — hãy cập nhật tool-build-agent.mjs mới nhất.')
+        return
+      }
+
+      const projectInputs: ProjectPathMatchInput[] = schema.projects.map((p) => ({
+        id: p.id,
+        name: p.name,
+        kind: p.kind,
+        group: p.group || '',
+        defaultRelativePath: p.relativePath || '',
+        sampleCommand: p.envs[0]?.commands?.[0],
+      }))
+
+      const detected = await detectWorkspacePathsWithAi(
+        projectInputs,
+        scannedDirs,
+        (systemPrompt, userContent) =>
+          callGemini(systemPrompt, userContent, { temperature: 0.1, maxTokens: 1200 }),
+      )
+
+      setAiPathModal({
+        open: true,
+        workspaceRoot: scanRes.workspaceRoot,
+        usedAi: detected.usedAi,
+        aiError: detected.aiError,
+        suggestions: detected.suggestions,
+        scannedDirs,
+      })
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Lỗi AI quét đường dẫn')
+    } finally {
+      setAiDetectingPaths(false)
+    }
+  }, [agentHealth, effectiveProfile, isMobileMode, onlineAgents.length, schema.projects, selectedRemoteProfileId])
+
+  const handleApplyAiDetectedPaths = useCallback(
+    (selectedMap: Record<string, string>) => {
+      const entries = Object.entries(selectedMap).filter(([, rel]) => rel.trim().length > 0)
+      if (entries.length === 0) return
+      const nextOverrides = { ...effectiveProfile.pathOverrides }
+      const nextStatuses = { ...pathStatuses }
+      const rootClean = effectiveProfile.workspaceRoot.trim().replace(/[\\/]+$/, '')
+      const sep = rootClean.includes('\\') ? '\\' : '/'
+      for (const [projectId, relPath] of entries) {
+        nextOverrides[projectId] = relPath
+        nextStatuses[relPath] = {
+          fullPath: rootClean ? `${rootClean}${sep}${relPath.replace(/\//g, sep)}` : relPath,
+          exists: true,
+        }
+      }
+      updateActiveConfigBinding({ pathOverrides: nextOverrides })
+      setPathStatuses(nextStatuses)
+      setAiPathModal(null)
+      toast.success(`Đã áp dụng ${entries.length} đường dẫn dự án (đã lưu theo profile)!`)
+    },
+    [effectiveProfile.pathOverrides, effectiveProfile.workspaceRoot, pathStatuses, updateActiveConfigBinding],
+  )
 
   const cwdOptions = useMemo(() => {
     const opts: Array<{ label: string; value: string }> = []
@@ -3536,6 +3671,7 @@ export default function BuildToolPage() {
               workspaceRoot={effectiveProfile.workspaceRoot}
               pathStatuses={pathStatuses}
               checkingPaths={checkingPaths}
+              aiDetectingPaths={aiDetectingPaths}
               autoDeployK8s={autoDeployK8s}
               k8sDiffCount={k8sDiffCount}
               hasUnpinnedK8sEnv={hasUnpinnedK8sEnv}
@@ -3553,6 +3689,7 @@ export default function BuildToolPage() {
               onOpenPcPicker={() => setPcPickerOpen(true)}
               onChangeWorkspaceRoot={(nextRoot) => updateActiveConfigBinding({ workspaceRoot: nextRoot })}
               onCheckPaths={() => void handleCheckPaths()}
+              onAiDetectPaths={() => void handleAiDetectPaths()}
               onToggleAutoDeployK8s={handleToggleAutoDeployK8s}
               onOpenK8sDrawer={() => setK8sDrawerOpen(true)}
               onOpenSetupDrawer={() => setSetupDrawerOpen(true)}
@@ -3927,6 +4064,9 @@ export default function BuildToolPage() {
             onSavePathOverride={handleSavePathOverride}
             onRemovePathOverride={(projectId) => handleSavePathOverride(projectId, '')}
             onUpdateProfileEnvVars={(envVars) => updateActiveConfigBinding({ envVars })}
+            canAiDetectPaths={isTargetConnected}
+            aiDetectingPaths={aiDetectingPaths}
+            onAiDetectPaths={() => void handleAiDetectPaths()}
           />
         )}
 
@@ -4245,6 +4385,25 @@ export default function BuildToolPage() {
       )}
 
       {/* Online PC Picker Modal (for Android & Remote Build) */}
+      {aiPathModal && (
+        <AiPathDetectModal
+          open={aiPathModal.open}
+          workspaceRoot={aiPathModal.workspaceRoot}
+          usedAi={aiPathModal.usedAi}
+          aiError={aiPathModal.aiError}
+          projects={schema.projects.map((p) => ({
+            id: p.id,
+            name: p.name,
+            kind: p.kind,
+            group: p.group || '',
+            currentPath: effectiveProfile.pathOverrides[p.id] || p.relativePath || '',
+          }))}
+          suggestions={aiPathModal.suggestions}
+          scannedDirs={aiPathModal.scannedDirs}
+          onApply={handleApplyAiDetectedPaths}
+          onClose={() => setAiPathModal(null)}
+        />
+      )}
       <OnlinePcPickerModal
         open={pcPickerOpen}
         onlineAgents={onlineAgents}

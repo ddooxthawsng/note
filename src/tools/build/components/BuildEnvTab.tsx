@@ -1,5 +1,5 @@
 import { memo, useMemo, useState } from 'react'
-import { Copy, Eye, EyeOff, FolderOpen, Loader2, Minus, Pencil, Plus, RotateCcw, Save, Trash2 } from 'lucide-react'
+import { Copy, Eye, EyeOff, FolderOpen, Loader2, Minus, Pencil, Plus, RotateCcw, Save, Sparkles, Trash2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import CustomSelect from '@/shared/components/CustomSelect'
 import { cn } from '@/shared/utils/cn'
@@ -32,6 +32,9 @@ interface BuildEnvTabProps {
   onSavePathOverride: (projectId: string, nextPath: string) => void
   onRemovePathOverride: (projectId: string) => void
   onUpdateProfileEnvVars: (nextEnvVars: Record<string, string>) => void
+  canAiDetectPaths?: boolean
+  aiDetectingPaths?: boolean
+  onAiDetectPaths?: () => void
 }
 
 const SECRET_PROFILE_KEY_RE = /TOKEN|SECRET|PASSWORD|PASS/i
@@ -59,6 +62,9 @@ function BuildEnvTabInner({
   onSavePathOverride,
   onRemovePathOverride,
   onUpdateProfileEnvVars,
+  canAiDetectPaths = false,
+  aiDetectingPaths = false,
+  onAiDetectPaths,
 }: BuildEnvTabProps) {
   const [renamingKey, setRenamingKey] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
@@ -517,14 +523,32 @@ function BuildEnvTabInner({
               Mỗi cặp <strong>(Profile, Cấu hình)</strong> giữ riêng <code className="rounded bg-primary/10 px-1 text-primary">WORKSPACE_ROOT</code> và các biến <code className="rounded bg-emerald-500/10 px-1 text-emerald-700 dark:text-emerald-300">PATH_*</code> — dùng trực tiếp dạng <code className="font-mono">{'{{WORKSPACE_ROOT}}'}</code> / <code className="font-mono">{'{{PATH_...}}'}</code> trong lệnh và <code className="font-mono">$WORKSPACE_ROOT</code> / <code className="font-mono">$PATH_...</code> trong terminal (chỉ lưu local trên trình duyệt này).
             </p>
           </div>
-          <CustomSelect
-            size="sm"
-            ariaLabel="Chọn profile máy"
-            value={activeProfile.id}
-            onChange={onSelectProfile}
-            options={profiles.map((p) => ({ value: p.id, label: p.name }))}
-            className="min-w-[160px]"
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            {onAiDetectPaths && (
+              <button
+                type="button"
+                onClick={onAiDetectPaths}
+                disabled={aiDetectingPaths || !canAiDetectPaths || !activeProfile.workspaceRoot.trim()}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-purple-500/40 bg-purple-500/10 px-2.5 text-xs font-semibold text-purple-700 transition hover:bg-purple-500/20 disabled:opacity-45 dark:text-purple-300"
+                title="Dùng AI quét Workspace Root và tự xác định đường dẫn từng dự án"
+              >
+                {aiDetectingPaths ? (
+                  <Loader2 size={13} className="animate-spin" />
+                ) : (
+                  <Sparkles size={13} />
+                )}
+                <span>AI tự tìm Path</span>
+              </button>
+            )}
+            <CustomSelect
+              size="sm"
+              ariaLabel="Chọn profile máy"
+              value={activeProfile.id}
+              onChange={onSelectProfile}
+              options={profiles.map((p) => ({ value: p.id, label: p.name }))}
+              className="min-w-[160px]"
+            />
+          </div>
         </div>
 
         <div className="mt-4 overflow-x-auto">

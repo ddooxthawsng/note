@@ -4,6 +4,7 @@ import {
   FolderSearch,
   LayoutGrid,
   List,
+  Loader2,
   Monitor,
   Pencil,
   Plus,
@@ -12,6 +13,7 @@ import {
   ScanSearch,
   Settings,
   ShieldCheck,
+  Sparkles,
   Trash2,
   Wifi,
   X,
@@ -35,6 +37,7 @@ interface BuildTopControlStripProps {
   workspaceRoot: string
   pathStatuses: Record<string, { fullPath: string; exists: boolean }>
   checkingPaths: boolean
+  aiDetectingPaths?: boolean
   autoDeployK8s: boolean
   k8sDiffCount: number
   hasUnpinnedK8sEnv: boolean
@@ -52,6 +55,7 @@ interface BuildTopControlStripProps {
   onOpenPcPicker: () => void
   onChangeWorkspaceRoot: (nextRoot: string) => void
   onCheckPaths: () => void
+  onAiDetectPaths?: () => void
   onToggleAutoDeployK8s: (checked: boolean) => void
   onOpenK8sDrawer: () => void
   onOpenSetupDrawer: () => void
@@ -183,6 +187,22 @@ function BuildTopControlStripInner(props: BuildTopControlStripProps) {
               </span>
             )}
           </button>
+          {props.onAiDetectPaths && (
+            <button
+              type="button"
+              onClick={props.onAiDetectPaths}
+              disabled={props.aiDetectingPaths || !isTargetOnline || !props.workspaceRoot.trim()}
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-purple-500/40 bg-purple-500/10 px-2 text-[11px] font-semibold text-purple-700 transition hover:bg-purple-500/20 disabled:opacity-45 dark:text-purple-300"
+              title="Dùng AI quét Workspace Root và tự xác định đường dẫn từng service"
+            >
+              {props.aiDetectingPaths ? (
+                <Loader2 size={12} className="animate-spin" />
+              ) : (
+                <Sparkles size={12} />
+              )}
+              <span className="hidden lg:inline">AI Path</span>
+            </button>
+          )}
         </div>
 
         {/* Auto-Deploy K8s Checkbox */}
@@ -404,8 +424,8 @@ function BuildTopControlStripInner(props: BuildTopControlStripProps) {
               </form>
             )}
 
-            <div className="md:hidden">
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+            <div className="space-y-1.5 md:hidden">
+              <label className="block text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
                 Workspace Root
               </label>
               <input
@@ -415,6 +435,17 @@ function BuildTopControlStripInner(props: BuildTopControlStripProps) {
                 placeholder="C:\Work\a1-factory"
                 className="w-full rounded-lg border border-hairline bg-canvas px-2 py-1.5 font-mono text-xs outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
               />
+              {props.onAiDetectPaths && (
+                <button
+                  type="button"
+                  onClick={props.onAiDetectPaths}
+                  disabled={props.aiDetectingPaths || !isTargetOnline || !props.workspaceRoot.trim()}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-purple-500/40 bg-purple-500/10 px-2.5 py-1.5 text-xs font-semibold text-purple-700 disabled:opacity-45 dark:text-purple-300"
+                >
+                  {props.aiDetectingPaths ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
+                  <span>AI tự tìm Path</span>
+                </button>
+              )}
             </div>
           </div>
 

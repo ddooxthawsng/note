@@ -20,6 +20,7 @@ import {
   type K8sEnvConfig,
 } from './buildProfiles'
 import { splitImageRef, type K8sDiscoveredImage } from './k8sVersionCheck'
+import type { ScannedWorkspaceDir } from './workspacePathAi'
 
 function compareDottedVersionTags(a: string, b: string): number | null {
   const left = a.trim().replace(/^v/i, '')
@@ -134,6 +135,7 @@ export interface CheckPathsResponse {
   workspaceRoot: string
   workspaceRootExists: boolean
   results: Record<string, { fullPath: string; exists: boolean }>
+  scannedDirs?: ScannedWorkspaceDir[]
 }
 
 export interface K8sCollectResponse {
@@ -559,6 +561,7 @@ export async function downloadUnixOneClickInstaller(): Promise<void> {
 export async function checkWorkspacePaths(
   config: Pick<BuildAgentConfig, 'agentUrl' | 'token' | 'workspaceRoot'>,
   relPaths: string[],
+  opts?: { scanDirs?: boolean; maxDepth?: number; maxDirs?: number },
 ): Promise<CheckPathsResponse> {
   const url = `${normalizeAgentUrl(config.agentUrl)}/api/check-paths`
   const res = await fetch(url, {
@@ -567,6 +570,7 @@ export async function checkWorkspacePaths(
     body: JSON.stringify({
       workspaceRoot: config.workspaceRoot,
       paths: relPaths,
+      ...(opts?.scanDirs ? { scanDirs: true, maxDepth: opts.maxDepth ?? 3, maxDirs: opts.maxDirs ?? 200 } : {}),
     }),
   })
   if (!res.ok) {

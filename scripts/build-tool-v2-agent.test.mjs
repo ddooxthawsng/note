@@ -23,6 +23,7 @@ import {
   normalizeMultilineCommand,
   parseCurlHttpResponse,
   parseWsFrames,
+  scanWorkspaceDirs,
   updateWorkloadImageDirectApi,
 } from '../public/tool-build-agent.mjs'
 
@@ -342,5 +343,66 @@ test('TC-LEAK-04: createNodeWsClient sends Authorization Bearer header and excha
     assert.equal(JSON.parse(clientReply).type, 'pong-ok')
   } finally {
     server.close()
+  }
+})
+
+test('scanWorkspaceDirs discovers nested FE/BE markers and hintName while skipping node_modules and .git', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tool-note-ws-scan-'))
+  try {
+    const feDir = path.join(root, 'apps', 'fe-portal')
+    const beDir = path.join(root, 'services', 'orders')
+    const ignoredDir = path.join(feDir, 'node_modules', 'ignored-pkg')
+    const gitDir = path.join(root, '.git', 'hooks')
+    fs.mkdirSync(feDir, { recursive: true })
+    fs.mkdirSync(beDir, { recursive: true })
+    fs.mkdirSync(ignoredDir, { recursive: true })
+    fs.mkdirSync(gitDir, { recursive: true })
+
+    fs.writeFileSync(
+      path.join(feDir, 'package.json'),
+      JSON.stringify({ name: '@acme/fe-admin', version: '1.0.0' }),
+    )
+    fs.writeFileSync(path.join(feDir, 'vite.config.ts'), 'export default {}')
+    fs.writeFileSync(path.join(feDir, 'Dockerfile'), 'FROM node:20')
+
+    fs.writeFileSync(
+      path.join(beDir, 'pom.xml'),
+      `<project>
+        <parent>
+          <groupId>com.acme</groupId>
+          <artifactId>parent-pom</artifactId>
+          <version>1.0.0</version>
+        </parent>
+        <artifactId>order-service</artifactId>
+      </project>`,
+    )
+    fs.writeFileSync(path.join(beDir, 'Dockerfile'), 'FROM eclipse-temurin:21')
+
+    fs.writeFileSync(
+      path.join(ignoredDir, 'package.json'),
+      JSON.stringify({ name: 'ignored-pkg' }),
+    )
+
+    const dirs = scanWorkspaceDirs(root, { maxDepth: 3, maxDirs: 200 })
+    const fe = dirs.find((d) => d.relPath === 'apps/fe-portal')
+    const be = dirs.find((d) => d.relPath === 'services/orders')
+    const ignored = dirs.find((d) => d.relPath.includes('node_modules'))
+    const git = dirs.find((d) => d.relPath.includes('.git'))
+
+    assert.ok(fe, 'should find apps/fe-portal')
+    assert.equal(fe.hintName, '@acme/fe-admin')
+    assert.ok(fe.markers.includes('package.json'))
+    assert.ok(fe.markers.includes('vite.config.ts'))
+    assert.ok(fe.markers.includes('Dockerfile'))
+
+    assert.ok(be, 'should find services/orders')
+    assert.equal(be.hintName, 'order-service')
+    assert.ok(be.markers.includes('pom.xml'))
+    assert.ok(be.markers.includes('Dockerfile'))
+
+    assert.equal(ignored, undefined, 'must skip node_modules')
+    assert.equal(git, undefined, 'must skip .git')
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
   }
 })

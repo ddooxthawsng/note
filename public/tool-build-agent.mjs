@@ -2232,6 +2232,177 @@ function scheduleCloudReconnect(seq) {
   if (typeof cloudReconnectTimer.unref === 'function') cloudReconnectTimer.unref()
 }
 
+const WORKSPACE_SKIP_DIRS = new Set([
+  'node_modules',
+  '.git',
+  'dist',
+  'build',
+  'target',
+  '.next',
+  '.nuxt',
+  '.angular',
+  '.venv',
+  'venv',
+  '__pycache__',
+  '.idea',
+  '.vscode',
+  '.gradle',
+  'out',
+  'bin',
+  'obj',
+  'coverage',
+  'vendor',
+  '.cache',
+  'tmp',
+  'logs',
+])
+
+const WORKSPACE_MARKER_FILES = new Set([
+  'package.json',
+  'angular.json',
+  'vite.config.ts',
+  'vite.config.js',
+  'next.config.mjs',
+  'next.config.js',
+  'pom.xml',
+  'build.gradle',
+  'build.gradle.kts',
+  'Dockerfile',
+  'docker-compose.yml',
+  'Cargo.toml',
+  'go.mod',
+  'pyproject.toml',
+  'requirements.txt',
+  'Makefile',
+  '.git',
+])
+
+function readDirHintName(dirPath, markers) {
+  if (markers.includes('package.json')) {
+    try {
+      const pkgPath = path.join(dirPath, 'package.json')
+      const stat = fs.statSync(pkgPath)
+      if (stat.size <= 64 * 1024) {
+        const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'))
+        if (typeof pkg?.name === 'string' && pkg.name.trim()) return pkg.name.trim()
+      }
+    } catch {
+      // ignore invalid package.json
+    }
+  }
+  if (markers.includes('pom.xml')) {
+    try {
+      const pomPath = path.join(dirPath, 'pom.xml')
+      const fd = fs.openSync(pomPath, 'r')
+      const buf = Buffer.alloc(2048)
+      const bytesRead = fs.readSync(fd, buf, 0, 2048, 0)
+      fs.closeSync(fd)
+      const head = buf.subarray(0, bytesRead).toString('utf8').replace(/<parent[\s\S]*?<\/parent>/gi, '')
+      const m = head.match(/<artifactId>\s*([^<\s]+)\s*<\/artifactId>/i)
+      if (m && m[1]) return m[1].trim()
+    } catch {
+      // ignore unreadable pom.xml
+    }
+  }
+  return undefined
+}
+
+export function scanWorkspaceDirs(rootDir, opts = {}) {
+  const maxDepth = Math.min(Math.max(Number(opts.maxDepth) || 3, 1), 5)
+  const maxDirs = Math.min(Math.max(Number(opts.maxDirs) || 200, 10), 400)
+  const timeoutMs = Math.min(Math.max(Number(opts.timeoutMs) || 3000, 200), 10000)
+  const deadline = Date.now() + timeoutMs
+  const resolvedRoot = path.resolve(rootDir)
+  const results = []
+  const queue = [{ dir: resolvedRoot, relPath: '', depth: 0 }]
+
+  while (queue.length > 0 && results.length < maxDirs && Date.now() < deadline) {
+    const current = queue.shift()
+    let entries
+    try {
+      entries = fs.readdirSync(current.dir, { withFileTypes: true })
+    } catch {
+      continue
+    }
+    const markers = []
+    const subdirs = []
+    for (const entry of entries) {
+      const name = entry.name
+      if (WORKSPACE_MARKER_FILES.has(name)) {
+        markers.push(name)
+      }
+      if (name === '.git' || WORKSPACE_SKIP_DIRS.has(name) || name.startsWith('.')) {
+        continue
+      }
+      const childPath = path.join(current.dir, name)
+      let st
+      try {
+        // lstat skips symlinks to prevent loops or escaping workspaceRoot
+        st = fs.lstatSync(childPath)
+      } catch {
+        continue
+      }
+      if (st.isSymbolicLink() || !st.isDirectory()) continue
+      if (current.depth < maxDepth) {
+        const rel = current.relPath ? `${current.relPath}/${name}` : name
+        subdirs.push({ dir: childPath, relPath: rel, depth: current.depth + 1 })
+      }
+    }
+
+    if (current.relPath || markers.length > 0) {
+      const hintName = readDirHintName(current.dir, markers)
+      results.push({
+        relPath: current.relPath,
+        markers,
+        ...(hintName ? { hintName } : {}),
+      })
+    }
+    for (const sub of subdirs) {
+      queue.push(sub)
+    }
+  }
+  return results
+}
+
+function handleCheckPathsPayload(body) {
+  const workspaceRoot = expandHome(body?.workspaceRoot || '')
+  const resolvedRoot = workspaceRoot ? path.resolve(workspaceRoot) : ''
+  let workspaceRootExists = false
+  try {
+    workspaceRootExists = Boolean(resolvedRoot) && fs.existsSync(resolvedRoot) && fs.statSync(resolvedRoot).isDirectory()
+  } catch {
+    workspaceRootExists = false
+  }
+  const relPaths = Array.isArray(body?.paths) ? body.paths : []
+  const results = {}
+  for (const rel of relPaths) {
+    if (typeof rel !== 'string') continue
+    const expanded = expandHome(rel)
+    const fullPath = path.isAbsolute(expanded)
+      ? path.resolve(expanded)
+      : (resolvedRoot ? path.resolve(resolvedRoot, expanded) : '')
+    let exists = false
+    if (fullPath) {
+      try {
+        exists = fs.existsSync(fullPath) && fs.statSync(fullPath).isDirectory()
+      } catch {
+        exists = false
+      }
+    }
+    results[rel] = { fullPath, exists }
+  }
+  const scannedDirs =
+    body?.scanDirs && workspaceRootExists
+      ? scanWorkspaceDirs(resolvedRoot, { maxDepth: body.maxDepth, maxDirs: body.maxDirs })
+      : undefined
+  return {
+    workspaceRoot: resolvedRoot,
+    workspaceRootExists,
+    results,
+    ...(scannedDirs ? { scannedDirs } : {}),
+  }
+}
+
 async function handleK8sCollectPayload(body) {
   const cfg = body?.envCfg && typeof body.envCfg === 'object' ? { ...body.envCfg, ...body } : (body || {})
   let rawPath = typeof cfg.path === 'string' ? expandHome(cfg.path) : ''
@@ -2602,24 +2773,8 @@ function connectCloudRelay() {
           return
         }
         if (msg.type === 'check_paths') {
-          const workspaceRoot = expandHome(msg.workspaceRoot || '')
-          const resolvedRoot = workspaceRoot ? path.resolve(workspaceRoot) : ''
-          let workspaceRootExists = false
-          try {
-            workspaceRootExists = Boolean(resolvedRoot) && fs.existsSync(resolvedRoot) && fs.statSync(resolvedRoot).isDirectory()
-          } catch { /* ignore */ }
-          const results = {}
-          for (const rel of Array.isArray(msg.paths) ? msg.paths : []) {
-            if (typeof rel !== 'string') continue
-            const expanded = expandHome(rel)
-            const fullPath = path.isAbsolute(expanded) ? path.resolve(expanded) : (resolvedRoot ? path.resolve(resolvedRoot, expanded) : '')
-            let exists = false
-            try {
-              exists = Boolean(fullPath) && fs.existsSync(fullPath) && fs.statSync(fullPath).isDirectory()
-            } catch { /* ignore */ }
-            results[rel] = { fullPath, exists }
-          }
-          client.sendJson({ type: 'rpc_result', reqId: msg.reqId, ok: true, data: { workspaceRoot: resolvedRoot, workspaceRootExists, results } })
+          const data = handleCheckPathsPayload(msg)
+          client.sendJson({ type: 'rpc_result', reqId: msg.reqId, ok: true, data })
           return
         }
         if (msg.type === 'k8s_collect') {
@@ -2792,37 +2947,7 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 400, { error: err.message })
       return
     }
-    const workspaceRoot = expandHome(body.workspaceRoot || '')
-    const resolvedRoot = workspaceRoot ? path.resolve(workspaceRoot) : ''
-    let workspaceRootExists = false
-    try {
-      workspaceRootExists = Boolean(resolvedRoot) && fs.existsSync(resolvedRoot) && fs.statSync(resolvedRoot).isDirectory()
-    } catch {
-      workspaceRootExists = false
-    }
-    const relPaths = Array.isArray(body.paths) ? body.paths : []
-    const results = {}
-    for (const rel of relPaths) {
-      if (typeof rel !== 'string') continue
-      const expanded = expandHome(rel)
-      const fullPath = path.isAbsolute(expanded)
-        ? path.resolve(expanded)
-        : (resolvedRoot ? path.resolve(resolvedRoot, expanded) : '')
-      let exists = false
-      if (fullPath) {
-        try {
-          exists = fs.existsSync(fullPath) && fs.statSync(fullPath).isDirectory()
-        } catch {
-          exists = false
-        }
-      }
-      results[rel] = { fullPath, exists }
-    }
-    sendJson(res, 200, {
-      workspaceRoot: resolvedRoot,
-      workspaceRootExists,
-      results,
-    })
+    sendJson(res, 200, handleCheckPathsPayload(body))
     return
   }
 

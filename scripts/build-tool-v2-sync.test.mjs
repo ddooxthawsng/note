@@ -12,6 +12,11 @@ import {
   sliceStepsForRetry,
 } from '../src/tools/build/buildSyncEngine.ts'
 import {
+  detectWorkspacePathsWithAi,
+  matchWorkspacePathsHeuristic,
+  parseAiPathMatchResponse,
+} from '../src/tools/build/workspacePathAi.ts'
+import {
   detectCommandKind,
   extractCurlMethod,
   maskSecretsInText,
@@ -415,4 +420,51 @@ test('findRetryStartIndex & sliceStepsForRetry support combo retry from failed/a
   // Out-of-bounds slice -> []
   assert.deepEqual(sliceStepsForRetry(fourSteps, -1, 'from-step'), [])
   assert.deepEqual(sliceStepsForRetry(fourSteps, 4, 'single-step'), [])
+})
+
+test('workspacePathAi parses fenced JSON, rejects hallucinated paths, scores heuristics, and falls back gracefully', async () => {
+  const scannedDirs = [
+    { relPath: 'apps/web-admin', markers: ['package.json', 'vite.config.ts', 'Dockerfile'], hintName: '@acme/fe-portal' },
+    { relPath: 'backend/order-svc', markers: ['pom.xml', 'Dockerfile'], hintName: 'order-service' },
+    { relPath: 'docs', markers: [] },
+  ]
+  const projects = [
+    { id: 'proj-fe', name: 'FE Portal', kind: 'fe', group: 'APP', defaultRelativePath: 'old/fe' },
+    { id: 'proj-be', name: 'Order Service', kind: 'be', group: 'API', defaultRelativePath: 'old/be' },
+  ]
+
+  // 1. parseAiPathMatchResponse strips markdown fence, normalizes slashes, rejects hallucinated path
+  const raw = '```json\n' + JSON.stringify({
+    matches: [
+      { projectId: 'proj-fe', relPath: '.\\apps\\web-admin\\', confidence: 'high', reason: 'Khớp package.json @acme/fe-portal' },
+      { projectId: 'proj-be', relPath: 'fake/does-not-exist', confidence: 'high', reason: 'Hallucinated' },
+      { projectId: 'unknown-proj', relPath: 'docs', confidence: 'low', reason: 'Bad id' },
+    ],
+  }) + '\n```'
+  const parsed = parseAiPathMatchResponse(raw, new Set(['proj-fe', 'proj-be']), scannedDirs)
+  assert.equal(parsed.length, 1)
+  assert.equal(parsed[0].projectId, 'proj-fe')
+  assert.equal(parsed[0].relPath, 'apps/web-admin')
+  assert.equal(parsed[0].source, 'ai')
+
+  // 2. matchWorkspacePathsHeuristic maps FE & BE accurately
+  const heur = matchWorkspacePathsHeuristic(projects, scannedDirs)
+  assert.equal(heur.find((s) => s.projectId === 'proj-fe')?.relPath, 'apps/web-admin')
+  assert.equal(heur.find((s) => s.projectId === 'proj-be')?.relPath, 'backend/order-svc')
+
+  // 3. detectWorkspacePathsWithAi merges valid AI + heuristic fallback for unmatched project
+  const merged = await detectWorkspacePathsWithAi(projects, scannedDirs, async () => raw)
+  assert.equal(merged.usedAi, true)
+  assert.equal(merged.suggestions.find((s) => s.projectId === 'proj-fe')?.source, 'ai')
+  assert.equal(merged.suggestions.find((s) => s.projectId === 'proj-be')?.source, 'heuristic')
+  assert.equal(merged.suggestions.find((s) => s.projectId === 'proj-be')?.relPath, 'backend/order-svc')
+
+  // 4. detectWorkspacePathsWithAi falls back completely to heuristic when AI throws
+  const fallback = await detectWorkspacePathsWithAi(projects, scannedDirs, async () => {
+    throw new Error('403 AI disabled')
+  })
+  assert.equal(fallback.usedAi, false)
+  assert.equal(fallback.aiError, '403 AI disabled')
+  assert.equal(fallback.suggestions.length, 2)
+  assert.equal(fallback.suggestions.find((s) => s.projectId === 'proj-fe')?.relPath, 'apps/web-admin')
 })
