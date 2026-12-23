@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  applyOptimisticK8sImageUpdate,
   buildKubectlSetImageCommand,
   buildPreOverwriteLogEntry,
   buildRollbackPatchFromLog,
@@ -566,4 +567,46 @@ test('showOnHome visibility flag round-trips on tabs, projects, and setupItems',
   assert.equal(isVisibleOnHome(parsed.setupItems[1]), false)
   assert.equal(isVisibleOnHome(parsed.projects[0]), true)
   assert.equal(isVisibleOnHome(parsed.projects[1]), false)
+})
+
+test('applyOptimisticK8sImageUpdate updates matching workload/container tag immediately and leaves others intact', () => {
+  const images = [
+    {
+      image: 'cr1.example.com/sit/fe:1.0.80',
+      repo: 'cr1.example.com/sit/fe',
+      tag: '1.0.80',
+      workload: 'Deployment/fe',
+      namespace: 'sit',
+      container: 'web',
+    },
+    {
+      image: 'cr1.example.com/sit/be:1.0.50',
+      repo: 'cr1.example.com/sit/be',
+      tag: '1.0.50',
+      workload: 'Deployment/be',
+      namespace: 'sit',
+      container: 'api',
+    },
+  ]
+
+  const updated = applyOptimisticK8sImageUpdate(images, {
+    workload: 'Deployment/fe',
+    namespace: 'sit',
+    container: 'web',
+    image: 'cr1.example.com/sit/fe:1.0.81',
+  })
+  assert.equal(updated.length, 2)
+  assert.equal(updated[0].tag, '1.0.81')
+  assert.equal(updated[0].image, 'cr1.example.com/sit/fe:1.0.81')
+  assert.equal(updated[1].tag, '1.0.50')
+
+  const appended = applyOptimisticK8sImageUpdate(updated, {
+    workload: 'Deployment/worker',
+    namespace: 'sit',
+    container: 'worker',
+    image: 'cr1.example.com/sit/worker:1.0.12',
+  })
+  assert.equal(appended.length, 3)
+  assert.equal(appended[2].tag, '1.0.12')
+  assert.equal(appended[2].workload, 'Deployment/worker')
 })

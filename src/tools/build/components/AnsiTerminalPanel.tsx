@@ -1,15 +1,18 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  ArrowDown,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
   Copy,
   Loader2,
+  Power,
   Send,
   Square,
   Terminal as TerminalIcon,
   Trash2,
+  Wifi,
   X,
   XCircle,
 } from 'lucide-react'
@@ -121,6 +124,30 @@ function formatDuration(ms: number): string {
   return `${min}m ${sec % 60}s`
 }
 
+interface TerminalLineItem {
+  id: number
+  stream: 'stdout' | 'stderr' | 'meta'
+  text: string
+}
+
+const MemoTerminalLine = memo(function MemoTerminalLine({ line }: { line: TerminalLineItem }) {
+  const segments = useMemo(() => parseAnsiSegments(line.text), [line.text])
+  return (
+    <span
+      className={cn(
+        line.stream === 'meta' && 'text-sky-300 font-semibold',
+        line.stream === 'stderr' && 'text-rose-200',
+      )}
+    >
+      {segments.map((seg, idx) => (
+        <span key={idx} className={seg.className || undefined}>
+          {seg.text}
+        </span>
+      ))}
+    </span>
+  )
+})
+
 interface AnsiTerminalPanelProps {
   runs: TerminalRunSession[]
   activeRunId: string | null
@@ -131,13 +158,16 @@ interface AnsiTerminalPanelProps {
   cwdOptions: Array<{ label: string; value: string }>
   defaultCwd: string
   agentConnected: boolean
+  agentEnabled?: boolean
+  onConnectAgent?: () => void
+  onDisconnectAgent?: () => void
   onRunQuickCommand: (command: string, cwd: string) => void
   collapsed: boolean
   onToggleCollapsed: () => void
   maxConcurrentRuns?: number
 }
 
-export default function AnsiTerminalPanel({
+function AnsiTerminalPanelInner({
   runs,
   activeRunId,
   onSelectRun,
@@ -147,12 +177,17 @@ export default function AnsiTerminalPanel({
   cwdOptions,
   defaultCwd,
   agentConnected,
+  agentEnabled = true,
+  onConnectAgent,
+  onDisconnectAgent,
   onRunQuickCommand,
   collapsed,
   onToggleCollapsed,
   maxConcurrentRuns = 2,
 }: AnsiTerminalPanelProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null)
+  const autoScrollRef = useRef(true)
+  const [isScrolledUp, setIsScrolledUp] = useState(false)
   const [quickCmd, setQuickCmd] = useState('')
   const [quickCwd, setQuickCwd] = useState(defaultCwd)
   const [nowMs, setNowMs] = useState(() => Date.now())
@@ -177,8 +212,33 @@ export default function AnsiTerminalPanel({
     return () => window.clearInterval(timer)
   }, [hasRunning])
 
+  const handleScroll = useCallback(() => {
+    const el = scrollRef.current
+    if (!el) return
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+    autoScrollRef.current = nearBottom
+    setIsScrolledUp(!nearBottom)
+  }, [])
+
+  const scrollToBottom = useCallback(() => {
+    const el = scrollRef.current
+    if (!el) return
+    el.scrollTop = el.scrollHeight
+    autoScrollRef.current = true
+    setIsScrolledUp(false)
+  }, [])
+
   useEffect(() => {
+    autoScrollRef.current = true
+    setIsScrolledUp(false)
     if (collapsed) return
+    const el = scrollRef.current
+    if (!el) return
+    el.scrollTop = el.scrollHeight
+  }, [activeRun?.id, collapsed])
+
+  useEffect(() => {
+    if (collapsed || !autoScrollRef.current) return
     const el = scrollRef.current
     if (!el) return
     el.scrollTop = el.scrollHeight
@@ -315,6 +375,27 @@ export default function AnsiTerminalPanel({
               </button>
             </>
           )}
+          {agentConnected && onDisconnectAgent ? (
+            <button
+              type="button"
+              onClick={onDisconnectAgent}
+              className="inline-flex items-center gap-1 rounded-md border border-emerald-500/35 bg-emerald-500/15 px-2 py-1 text-[10px] font-semibold text-emerald-300 transition hover:border-red-500/40 hover:bg-red-500/20 hover:text-red-300"
+              title="Tắt kết nối Terminal Build"
+            >
+              <Power size={11} />
+              <span className="hidden sm:inline">Tắt</span>
+            </button>
+          ) : !agentConnected && onConnectAgent ? (
+            <button
+              type="button"
+              onClick={onConnectAgent}
+              className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-[10px] font-semibold text-emerald-300 transition hover:bg-emerald-600 hover:text-white"
+              title="Bật kết nối Terminal Build"
+            >
+              <Wifi size={11} />
+              <span className="hidden sm:inline">Kết nối</span>
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={onToggleCollapsed}
@@ -370,37 +451,49 @@ export default function AnsiTerminalPanel({
           )}
 
           {/* Output buffer */}
-          <div
-            ref={scrollRef}
-            className="h-72 overflow-y-auto px-3 py-2.5 font-mono text-xs leading-relaxed selection:bg-primary/40"
-          >
-            {!activeRun || activeRun.lines.length === 0 ? (
-              <div className="flex h-full items-center justify-center text-xs text-gray-500">
-                {agentConnected
-                  ? 'Sẵn sàng — bấm Build trên card hoặc nhập lệnh local ở thanh bên dưới.'
-                  : 'Local Agent đang Offline. Vào tab "Local Agent" để bật kết nối.'}
-              </div>
-            ) : (
-              <pre className="whitespace-pre-wrap break-words font-mono text-xs">
-                {activeRun.lines.map((line) => {
-                  const segments = parseAnsiSegments(line.text)
-                  return (
-                    <span
-                      key={line.id}
-                      className={cn(
-                        line.stream === 'meta' && 'text-sky-300 font-semibold',
-                        line.stream === 'stderr' && 'text-rose-200',
-                      )}
+          <div className="relative">
+            <div
+              ref={scrollRef}
+              onScroll={handleScroll}
+              className="h-72 overflow-y-auto px-3 py-2.5 font-mono text-xs leading-relaxed selection:bg-primary/40"
+            >
+              {!activeRun || activeRun.lines.length === 0 ? (
+                <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-xs text-gray-500">
+                  <span>
+                    {agentConnected
+                      ? 'Sẵn sàng — bấm Build trên card hoặc nhập lệnh local ở thanh bên dưới.'
+                      : agentEnabled
+                        ? 'Local Agent đang Offline.'
+                        : 'Đã tắt kết nối Terminal Build.'}
+                  </span>
+                  {!agentConnected && onConnectAgent && (
+                    <button
+                      type="button"
+                      onClick={onConnectAgent}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-[11px] font-semibold text-emerald-300 transition hover:bg-emerald-600 hover:text-white"
                     >
-                      {segments.map((seg, idx) => (
-                        <span key={idx} className={seg.className || undefined}>
-                          {seg.text}
-                        </span>
-                      ))}
-                    </span>
-                  )
-                })}
-              </pre>
+                      <Wifi size={12} />
+                      <span>{agentEnabled ? 'Kết nối lại Terminal' : 'Bật lại kết nối Terminal'}</span>
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <pre className="whitespace-pre-wrap break-words font-mono text-xs">
+                  {activeRun.lines.map((line) => (
+                    <MemoTerminalLine key={line.id} line={line} />
+                  ))}
+                </pre>
+              )}
+            </div>
+            {isScrolledUp && activeRun && activeRun.lines.length > 0 && (
+              <button
+                type="button"
+                onClick={scrollToBottom}
+                className="absolute bottom-2 right-3 inline-flex items-center gap-1 rounded-full border border-primary/40 bg-[#161b22]/95 px-2.5 py-1 text-[10px] font-semibold text-primary shadow-lg backdrop-blur hover:bg-primary hover:text-white"
+              >
+                <ArrowDown size={11} />
+                <span>Cuộn xuống cuối</span>
+              </button>
             )}
           </div>
 
@@ -445,3 +538,6 @@ export default function AnsiTerminalPanel({
     </section>
   )
 }
+
+const AnsiTerminalPanel = memo(AnsiTerminalPanelInner)
+export default AnsiTerminalPanel

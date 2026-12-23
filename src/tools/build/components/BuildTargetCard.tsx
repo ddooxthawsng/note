@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import {
   ChevronDown,
   ChevronUp,
@@ -50,7 +50,7 @@ interface BuildTargetCardProps {
   configType?: BuildConfigType
   tabLabel?: string
   k8sDriftByEnv?: Record<string, K8sDriftItem>
-  deployingK8sKey?: string | null
+  deployingK8sKeys?: Set<string>
   onDeployK8sImage?: (item: K8sDriftItem) => void
   onChangeVarOverride: (key: string, nextValue: string) => void
   onSavePathOverride: (projectId: string, nextPath: string) => void
@@ -59,7 +59,7 @@ interface BuildTargetCardProps {
   onCopyText: (text: string, label: string) => void
 }
 
-export default function BuildTargetCard({
+function BuildTargetCardInner({
   schema,
   project,
   effectiveRelPath,
@@ -74,7 +74,7 @@ export default function BuildTargetCard({
   configType = 'docker-build',
   tabLabel,
   k8sDriftByEnv,
-  deployingK8sKey,
+  deployingK8sKeys,
   onDeployK8sImage,
   onChangeVarOverride,
   onSavePathOverride,
@@ -86,7 +86,10 @@ export default function BuildTargetCard({
   const [editingPath, setEditingPath] = useState(false)
   const [pathDraft, setPathDraft] = useState(overrideValue || project.relativePath)
 
-  const envMap = new Map(schema.environments.map((e) => [e.id, e]))
+  const envMap = useMemo(
+    () => new Map(schema.environments.map((e) => [e.id, e])),
+    [schema.environments],
+  )
   const hasMultiTagCombo = project.combos.some((c) => c.mode === 'custom-steps' && c.steps.length > 0)
 
   function handleCommitPath() {
@@ -393,7 +396,7 @@ export default function BuildTargetCard({
                 return null
               }
               const key = `${drift.projectId}::${drift.envId}::${drift.varKey}`
-              const busy = deployingK8sKey === key
+              const busy = Boolean(deployingK8sKeys?.has(key))
               return (
                 <button
                   key={`deploy-${pe.envId}`}
@@ -482,3 +485,6 @@ export default function BuildTargetCard({
     </article>
   )
 }
+
+const BuildTargetCard = memo(BuildTargetCardInner)
+export default BuildTargetCard

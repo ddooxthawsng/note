@@ -11,6 +11,7 @@ import {
   Loader2,
   Pencil,
   Plus,
+  Power,
   Terminal as TerminalIcon,
   Trash2,
   Upload,
@@ -33,6 +34,7 @@ interface LocalAgentTabProps {
   profiles: BuildMachineProfile[]
   activeProfile: BuildMachineProfile
   agentHealth: AgentHealthResponse | null
+  agentEnabled: boolean
   checkingAgent: boolean
   openingAgent: boolean
   agentError: string | null
@@ -40,6 +42,7 @@ interface LocalAgentTabProps {
   activeNoteId: string
   activeNoteTitle?: string
   onOpenLocalAgent: () => void
+  onDisconnectAgent: () => void
   onSelectProfile: (profileId: string) => void
   onCreateProfile: (name: string, cloneFromActive: boolean) => void
   onCloneProfile: (profile: BuildMachineProfile) => void
@@ -56,6 +59,7 @@ export default function LocalAgentTab({
   profiles,
   activeProfile,
   agentHealth,
+  agentEnabled,
   checkingAgent,
   openingAgent,
   agentError,
@@ -63,6 +67,7 @@ export default function LocalAgentTab({
   activeNoteId,
   activeNoteTitle,
   onOpenLocalAgent,
+  onDisconnectAgent,
   onSelectProfile,
   onCreateProfile,
   onCloneProfile,
@@ -180,8 +185,25 @@ export default function LocalAgentTab({
               ) : (
                 <TerminalIcon size={15} />
               )}
-              <span>{agentHealth ? 'Đã kết nối · Kiểm tra lại' : 'Mở & Kết nối Terminal'}</span>
+              <span>
+                {agentHealth
+                  ? 'Đã kết nối · Kiểm tra lại'
+                  : agentEnabled
+                    ? 'Mở & Kết nối Terminal'
+                    : 'Bật lại kết nối Terminal'}
+              </span>
             </button>
+            {(agentHealth || agentEnabled) && (
+              <button
+                type="button"
+                onClick={onDisconnectAgent}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs font-semibold text-red-600 transition hover:bg-red-600 hover:text-white dark:text-red-300"
+                title="Ngắt kết nối Terminal Build & tắt tự động kết nối"
+              >
+                <Power size={14} />
+                <span>Tắt kết nối</span>
+              </button>
+            )}
             <button
               type="button"
               disabled={installingOs !== null}

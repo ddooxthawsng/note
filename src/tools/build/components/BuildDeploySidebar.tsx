@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import {
   ChevronDown,
   ChevronUp,
@@ -68,7 +69,7 @@ interface BuildDeploySidebarProps {
   onOpenTemplateEditor?: () => void
 }
 
-export default function BuildDeploySidebar({
+function BuildDeploySidebarInner({
   note,
   schema,
   isStructured,
@@ -457,3 +458,6 @@ export default function BuildDeploySidebar({
     </aside>
   )
 }
+
+const BuildDeploySidebar = memo(BuildDeploySidebarInner)
+export default BuildDeploySidebar

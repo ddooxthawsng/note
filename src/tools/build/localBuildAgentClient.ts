@@ -46,6 +46,25 @@ export {
 } from './buildProfiles'
 
 const CONFIG_STORAGE_KEY = 'tool_build_agent_config_v1'
+const AGENT_ENABLED_STORAGE_KEY = 'tool_build_agent_enabled_v1'
+
+export function loadAgentEnabled(): boolean {
+  try {
+    const raw = localStorage.getItem(AGENT_ENABLED_STORAGE_KEY)
+    if (raw === null) return true
+    return raw !== 'false' && raw !== '0'
+  } catch {
+    return true
+  }
+}
+
+export function saveAgentEnabled(enabled: boolean): void {
+  try {
+    localStorage.setItem(AGENT_ENABLED_STORAGE_KEY, enabled ? 'true' : 'false')
+  } catch {
+    // ignore storage quota / private mode
+  }
+}
 
 export interface BuildAgentConfig {
   noteId: string
@@ -648,8 +667,14 @@ export async function updateK8sWorkloadImage(
     }
 
     let containerName = (target.container || '').trim()
+    const webController = new AbortController()
+    const webTimer = window.setTimeout(() => webController.abort(), 15000)
     try {
-      const getRes = await fetch(resourceUrl, { method: 'GET', headers: authHeaders })
+      const getRes = await fetch(resourceUrl, {
+        method: 'GET',
+        headers: authHeaders,
+        signal: webController.signal,
+      })
       if (!getRes.ok) {
         throw new Error(`HTTP ${getRes.status} khi đọc ${target.workload}`)
       }
@@ -709,18 +734,24 @@ export async function updateK8sWorkloadImage(
           { op: 'test', path: `/spec/template/spec/${listKey}/${containerIdx}/image`, value: currentImage },
           { op: 'replace', path: `/spec/template/spec/${listKey}/${containerIdx}/image`, value: target.image },
         ]),
+        signal: webController.signal,
       })
       if (!patchRes.ok) {
         const text = await patchRes.text().catch(() => '')
         throw new Error(`K8s PATCH HTTP ${patchRes.status}: ${text.slice(0, 200)}`)
       }
     } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        throw new Error('K8s API timeout sau 15s — kiểm tra lại mạng/VPN rồi thử lại.')
+      }
       if (err instanceof TypeError) {
         throw new Error(
           'Trình duyệt không thể PATCH trực tiếp K8s API (CORS/SSL tự ký/VPN). Hãy chuyển sang Local Agent.',
         )
       }
       throw err
+    } finally {
+      window.clearTimeout(webTimer)
     }
 
     return {

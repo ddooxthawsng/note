@@ -8,6 +8,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
+  Power,
   RefreshCw,
   ScanSearch,
   Share2,
@@ -75,9 +76,11 @@ import {
   getActiveProfile,
   getEffectiveProfileForConfig,
   importProfilesJson,
+  loadAgentEnabled,
   loadBuildToolStore,
   renameProfile,
   resolveTargetCwd,
+  saveAgentEnabled,
   saveBuildToolStore,
   startBuildRun,
   stopBuildRun,
@@ -95,6 +98,7 @@ import {
 } from './localBuildAgentClient'
 import {
   appendK8sVersionLog,
+  applyOptimisticK8sImageUpdate,
   buildKubectlSetImageCommand,
   buildPreOverwriteLogEntry,
   buildRollbackPatchFromLog,
@@ -197,9 +201,13 @@ export default function BuildToolPage() {
   const [isReadOnlyPublic, setIsReadOnlyPublic] = useState(false)
 
   const [agentHealth, setAgentHealth] = useState<AgentHealthResponse | null>(null)
+  const [agentEnabled, setAgentEnabled] = useState<boolean>(() => loadAgentEnabled())
   const [checkingAgent, setCheckingAgent] = useState(false)
   const [openingAgent, setOpeningAgent] = useState(false)
   const [agentError, setAgentError] = useState<string | null>(null)
+  const agentEnabledRef = useRef(agentEnabled)
+  agentEnabledRef.current = agentEnabled
+  const connectSeqRef = useRef(0)
 
   const [pathStatuses, setPathStatuses] = useState<Record<string, { fullPath: string; exists: boolean }>>({})
   const [checkingPaths, setCheckingPaths] = useState(false)
@@ -237,16 +245,27 @@ export default function BuildToolPage() {
     loadRecentBuilds(activeNoteId),
   )
   const [savingK8sOverwrite, setSavingK8sOverwrite] = useState(false)
-  const [deployingK8sKey, setDeployingK8sKey] = useState<string | null>(null)
+  const [deployingK8sKeys, setDeployingK8sKeys] = useState<Set<string>>(() => new Set())
   const [k8sModalOpen, setK8sModalOpen] = useState(false)
   const [k8sModalTab, setK8sModalTab] = useState<string>('all')
   const lineSeqRef = useRef(1)
   const abortControllersRef = useRef<Map<string, AbortController>>(new Map())
   const activeRunningIdsRef = useRef<Set<string>>(new Set())
   const queuedJobsRef = useRef<QueuedRunJob[]>([])
+  const pendingOutputRef = useRef<Map<string, Array<{ stream: 'stdout' | 'stderr' | 'meta'; text: string }>>>(new Map())
+  const flushRafRef = useRef<number | null>(null)
   const maxConcurrentRunsRef = useRef<number>(activeProfile.maxConcurrentRuns)
   maxConcurrentRunsRef.current = activeProfile.maxConcurrentRuns
   const drainRunQueueRef = useRef<() => void>(() => {})
+
+  useEffect(() => {
+    return () => {
+      if (flushRafRef.current !== null) {
+        window.cancelAnimationFrame(flushRafRef.current)
+        flushRafRef.current = null
+      }
+    }
+  }, [])
 
   useEffect(() => {
     setRecentBuilds(loadRecentBuilds(activeNoteId))
@@ -334,12 +353,15 @@ export default function BuildToolPage() {
   }, [activeNoteId, loadNote])
 
   const probeAgent = useCallback(
-    async (silent = false, targetProfile?: BuildMachineProfile) => {
+    async (silent = false, targetProfile?: BuildMachineProfile, allowWhenDisabled = false) => {
+      if (!allowWhenDisabled && !agentEnabledRef.current) return null
+      const seq = ++connectSeqRef.current
       const profile = targetProfile ?? activeProfile
       if (!silent) setCheckingAgent(true)
       setAgentError(null)
       try {
         const { health, pairedToken } = await connectOrAutoPairAgent(profile)
+        if (seq !== connectSeqRef.current || !agentEnabledRef.current) return null
         setAgentHealth(health)
         const patch: Partial<Omit<BuildMachineProfile, 'id'>> = {}
         if (pairedToken) patch.token = pairedToken
@@ -357,6 +379,7 @@ export default function BuildToolPage() {
         }
         return health
       } catch (err) {
+        if (seq !== connectSeqRef.current) return null
         setAgentHealth(null)
         const msg = err instanceof Error ? err.message : 'Local Agent đang Offline'
         if (!silent) {
@@ -365,35 +388,87 @@ export default function BuildToolPage() {
         }
         return null
       } finally {
-        if (!silent) setCheckingAgent(false)
+        if (!silent && seq === connectSeqRef.current) setCheckingAgent(false)
       }
     },
     [activeProfile, updateStore],
   )
 
   useEffect(() => {
-    void probeAgent(true)
+    if (agentEnabledRef.current) {
+      void probeAgent(true)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const handleDisconnectAgent = useCallback(() => {
+    connectSeqRef.current += 1
+    agentEnabledRef.current = false
+    setAgentEnabled(false)
+    saveAgentEnabled(false)
+    setAgentHealth(null)
+    setAgentError(null)
+    setCheckingAgent(false)
+    setOpeningAgent(false)
+
+    const queuedIds = new Set(queuedJobsRef.current.map((j) => j.sessionId))
+    queuedJobsRef.current = []
+    for (const ctrl of abortControllersRef.current.values()) {
+      ctrl.abort()
+    }
+    abortControllersRef.current.clear()
+    activeRunningIdsRef.current.clear()
+    pendingOutputRef.current.clear()
+    if (flushRafRef.current !== null) {
+      window.cancelAnimationFrame(flushRafRef.current)
+      flushRafRef.current = null
+    }
+    setRuns((prev) =>
+      prev.map((r) =>
+        r.status === 'running' || r.status === 'queued' || queuedIds.has(r.id)
+          ? {
+              ...r,
+              status: 'aborted',
+              durationMs: r.status === 'running' ? Date.now() - r.startedAt : 0,
+              lines: appendLinesWithCap(r.lines, [
+                {
+                  id: lineSeqRef.current++,
+                  stream: 'meta',
+                  text: '\n⊘ Đã tắt kết nối Terminal Build.\n',
+                },
+              ]),
+            }
+          : r,
+      ),
+    )
+    toast('Đã tắt kết nối Terminal Build', { icon: '🔌' })
   }, [])
 
   const handleOpenLocalAgent = useCallback(async () => {
     if (openingAgent) return
+    agentEnabledRef.current = true
+    setAgentEnabled(true)
+    saveAgentEnabled(true)
+    const seq = ++connectSeqRef.current
     setOpeningAgent(true)
     setAgentError(null)
     try {
-      const direct = await probeAgent(true)
+      const direct = await probeAgent(true, undefined, true)
       if (direct) {
         toast.success(`Đã kết nối Terminal local (${direct.defaultShell})!`)
         return
       }
+      if (!agentEnabledRef.current) return
       triggerLocalAgentProtocol()
       toast('Đang mở Local Terminal Agent...', { icon: '🚀' })
 
       const deadline = Date.now() + 8000
       while (Date.now() < deadline) {
         await new Promise((r) => window.setTimeout(r, 600))
+        if (!agentEnabledRef.current || connectSeqRef.current > seq + 1) return
         try {
           const { health, pairedToken } = await connectOrAutoPairAgent(activeProfile)
+          if (!agentEnabledRef.current) return
           setAgentHealth(health)
           const patch: Partial<Omit<BuildMachineProfile, 'id'>> = {}
           if (pairedToken) patch.token = pairedToken
@@ -409,6 +484,7 @@ export default function BuildToolPage() {
         }
       }
 
+      if (!agentEnabledRef.current) return
       setAgentError('Chưa phát hiện Local Agent. Hãy cài bộ cài 1-click (.bat / .sh) 1 lần duy nhất.')
       setSubTab('agent')
       toast.error('Chưa thấy Agent phản hồi — bấm "Cài 1-click Windows (.bat)" để cài 1 lần.')
@@ -627,7 +703,9 @@ export default function BuildToolPage() {
   )
 
   const handleScanK8s = useCallback(
-    async (onlyEnvId?: string) => {
+    async (onlyEnvId?: string, opts?: { openModal?: boolean; silent?: boolean }) => {
+      const openModal = opts?.openModal !== false
+      const silent = Boolean(opts?.silent)
       const targetEnvs = onlyEnvId
         ? schema.environments.filter((e) => e.id === onlyEnvId)
         : schema.environments
@@ -637,24 +715,30 @@ export default function BuildToolPage() {
         return Boolean((cfg.fileContent || '').trim() || (cfg.path || '').trim())
       })
       if (configured.length === 0) {
-        setSidebarOpen(true)
-        toast('Hãy nhập file .kubeconfig / .yml cho môi trường trước khi quét.', {
-          icon: '📌',
-        })
+        if (!silent) {
+          setSidebarOpen(true)
+          toast('Hãy nhập file .kubeconfig / .yml cho môi trường trước khi quét.', {
+            icon: '📌',
+          })
+        }
         return
       }
 
-      setSidebarOpen(true)
-      setK8sModalTab(onlyEnvId ? onlyEnvId : 'all')
-      setK8sModalOpen(true)
+      if (openModal) {
+        setSidebarOpen(true)
+        setK8sModalTab(onlyEnvId ? onlyEnvId : 'all')
+        setK8sModalOpen(true)
+      }
 
-      setK8sScanStatuses((prev) => {
-        const next = { ...prev }
-        for (const env of configured) {
-          next[env.id] = { ...(prev[env.id] ?? {}), loading: true, error: undefined }
-        }
-        return next
-      })
+      if (!silent) {
+        setK8sScanStatuses((prev) => {
+          const next = { ...prev }
+          for (const env of configured) {
+            next[env.id] = { ...(prev[env.id] ?? {}), loading: true, error: undefined }
+          }
+          return next
+        })
+      }
 
       let okEnvs = 0
       await Promise.all(
@@ -685,23 +769,27 @@ export default function BuildToolPage() {
               }))
             } catch (err) {
               const msg = err instanceof Error ? err.message : 'Không đọc được file YAML đã lưu'
-              setK8sScanStatuses((prev) => ({
-                ...prev,
-                [env.id]: { ...(prev[env.id] ?? {}), loading: false, error: msg },
-              }))
+              if (!silent) {
+                setK8sScanStatuses((prev) => ({
+                  ...prev,
+                  [env.id]: { ...(prev[env.id] ?? {}), loading: false, error: msg },
+                }))
+              }
             }
             return
           }
 
           if (cfg.sourceType !== 'web-api' && !agentHealth) {
-            setK8sScanStatuses((prev) => ({
-              ...prev,
-              [env.id]: {
-                ...(prev[env.id] ?? {}),
-                loading: false,
-                error: 'Local Agent đang Offline. Hãy bấm "Mở Terminal" để quét kubeconfig nội bộ.',
-              },
-            }))
+            if (!silent) {
+              setK8sScanStatuses((prev) => ({
+                ...prev,
+                [env.id]: {
+                  ...(prev[env.id] ?? {}),
+                  loading: false,
+                  error: 'Local Agent đang Offline. Hãy bấm "Mở Terminal" để quét kubeconfig nội bộ.',
+                },
+              }))
+            }
             return
           }
 
@@ -726,22 +814,26 @@ export default function BuildToolPage() {
             }))
           } catch (err) {
             const msg = err instanceof Error ? err.message : 'Lỗi quét K8s'
-            setK8sScanStatuses((prev) => ({
-              ...prev,
-              [env.id]: {
-                ...(prev[env.id] ?? {}),
-                loading: false,
-                error: msg,
-              },
-            }))
+            if (!silent) {
+              setK8sScanStatuses((prev) => ({
+                ...prev,
+                [env.id]: {
+                  ...(prev[env.id] ?? {}),
+                  loading: false,
+                  error: msg,
+                },
+              }))
+            }
           }
         }),
       )
 
-      if (okEnvs > 0) {
-        toast.success(`Đã quét K8s xong (${okEnvs}/${configured.length} môi trường)`)
-      } else {
-        toast.error('Không quét được môi trường K8s nào — xem chi tiết lỗi trong modal.')
+      if (!silent) {
+        if (okEnvs > 0) {
+          toast.success(`Đã quét K8s xong (${okEnvs}/${configured.length} môi trường)`)
+        } else {
+          toast.error('Không quét được môi trường K8s nào — xem chi tiết lỗi trong modal.')
+        }
       }
     },
     [agentHealth, effectiveProfile, schema.environments],
@@ -944,7 +1036,11 @@ export default function BuildToolPage() {
       if (!confirmed) return
 
       const key = `${item.projectId}::${item.envId}::${item.varKey}`
-      setDeployingK8sKey(key)
+      setDeployingK8sKeys((prev) => {
+        const next = new Set(prev)
+        next.add(key)
+        return next
+      })
       try {
         const res = await updateK8sWorkloadImage(effectiveProfile, envCfg, {
           workload: item.workload,
@@ -957,7 +1053,7 @@ export default function BuildToolPage() {
           profileId: effectiveProfile.id,
           profileName: effectiveProfile.name,
           noteId: activeNoteId,
-          sources: [envCfg.path],
+          sources: [envCfg.path || envCfg.fileName || ''],
           changes: [
             {
               varKey: item.varKey,
@@ -974,12 +1070,28 @@ export default function BuildToolPage() {
         setK8sLogs(appendK8sVersionLog(deployLog))
         clearRecentBuild(activeNoteId, item.varKey)
         setRecentBuilds(loadRecentBuilds(activeNoteId))
+        // Optimistically update in-memory K8s image tag so UI reflects success immediately
+        setK8sImagesByEnv((prev) => ({
+          ...prev,
+          [item.envId]: applyOptimisticK8sImageUpdate(prev[item.envId] ?? [], {
+            workload: item.workload!,
+            namespace: item.namespace || envCfg.namespace,
+            container: item.container,
+            image: item.targetImage!,
+          }),
+        }))
         toast.success(`Đã cập nhật ${res.workload} → ${item.templateFullTag} (${res.transport})!`)
-        void handleScanK8s(item.envId)
+        // Silent background reconcile without forcing modal open or flickering loading state
+        void handleScanK8s(item.envId, { openModal: false, silent: true })
       } catch (err) {
         toast.error(err instanceof Error ? err.message : 'Lỗi cập nhật image trên K8s')
       } finally {
-        setDeployingK8sKey(null)
+        setDeployingK8sKeys((prev) => {
+          if (!prev.has(key)) return prev
+          const next = new Set(prev)
+          next.delete(key)
+          return next
+        })
       }
     },
     [activeNoteId, agentHealth, effectiveProfile, handleScanK8s],
@@ -1148,63 +1260,109 @@ export default function BuildToolPage() {
     return opts
   }, [effectiveProfile.workspaceRoot, effectiveProfile.pathOverrides, effectiveProfile.envVars, schema.projects])
 
-  const handleApplyStreamEvent = useCallback((sessionId: string, evt: AgentStreamEvent) => {
+  const flushPendingOutput = useCallback(() => {
+    flushRafRef.current = null
+    const pending = pendingOutputRef.current
+    if (pending.size === 0) return
+    const snapshot = new Map(pending)
+    pending.clear()
     setRuns((prev) =>
       prev.map((run) => {
-        if (run.id !== sessionId) return run
-        if (evt.type === 'run_start') {
-          return {
-            ...run,
-            agentRunId: evt.runId,
-            cwd: evt.cwd,
-            lines: appendLinesWithCap(run.lines, [
-              { id: lineSeqRef.current++, stream: 'meta', text: `[${evt.shellLabel || evt.shell}] cwd: ${evt.cwd}\n` },
-            ]),
-          }
+        const chunks = snapshot.get(run.id)
+        if (!chunks || chunks.length === 0) return run
+        return {
+          ...run,
+          lines: appendLinesWithCap(
+            run.lines,
+            chunks.map((c) => ({ id: lineSeqRef.current++, stream: c.stream, text: c.text })),
+          ),
         }
-        if (evt.type === 'step_start') {
-          return {
-            ...run,
-            steps: run.steps.map((s) => (s.id === evt.stepId ? { ...s, status: 'running' } : s)),
-            lines: appendLinesWithCap(run.lines, [
-              { id: lineSeqRef.current++, stream: 'meta', text: `\n▶ [${evt.index + 1}/${evt.total}] ${evt.label}\n$ ${evt.command}\n` },
-            ]),
-          }
-        }
-        if (evt.type === 'output') {
-          return {
-            ...run,
-            lines: appendLinesWithCap(run.lines, [{ id: lineSeqRef.current++, stream: evt.stream, text: evt.data }]),
-          }
-        }
-        if (evt.type === 'step_end') {
-          return {
-            ...run,
-            steps: run.steps.map((s) =>
-              s.id === evt.stepId
-                ? { ...s, status: evt.exitCode === 0 ? 'success' : 'error', durationMs: evt.durationMs }
-                : s,
-            ),
-            lines: appendLinesWithCap(run.lines, [
-              {
-                id: lineSeqRef.current++,
-                stream: evt.exitCode === 0 ? 'meta' : 'stderr',
-                text: evt.exitCode === 0 ? `✓ Hoàn tất (${evt.durationMs}ms)\n` : `✗ Dừng với mã lỗi ${evt.exitCode} (${evt.durationMs}ms)\n`,
-              },
-            ]),
-          }
-        }
-        if (evt.type === 'run_end') {
-          return {
-            ...run,
-            status: evt.aborted ? 'aborted' : evt.ok ? 'success' : 'error',
-            durationMs: evt.durationMs,
-          }
-        }
-        return run
       }),
     )
   }, [])
+
+  const scheduleFlushOutput = useCallback(() => {
+    if (flushRafRef.current !== null) return
+    flushRafRef.current = window.requestAnimationFrame(flushPendingOutput)
+  }, [flushPendingOutput])
+
+  const handleApplyStreamEvent = useCallback(
+    (sessionId: string, evt: AgentStreamEvent) => {
+      if (evt.type === 'output') {
+        const list = pendingOutputRef.current.get(sessionId)
+        if (list) {
+          list.push({ stream: evt.stream, text: evt.data })
+        } else {
+          pendingOutputRef.current.set(sessionId, [{ stream: evt.stream, text: evt.data }])
+        }
+        scheduleFlushOutput()
+        return
+      }
+      // Flush any buffered output before applying step/run boundary markers to keep ordering exact
+      const buffered = pendingOutputRef.current.get(sessionId)
+      if (buffered && buffered.length > 0) {
+        pendingOutputRef.current.delete(sessionId)
+      }
+      setRuns((prev) =>
+        prev.map((run) => {
+          if (run.id !== sessionId) return run
+          const baseLines =
+            buffered && buffered.length > 0
+              ? appendLinesWithCap(
+                  run.lines,
+                  buffered.map((c) => ({ id: lineSeqRef.current++, stream: c.stream, text: c.text })),
+                )
+              : run.lines
+          if (evt.type === 'run_start') {
+            return {
+              ...run,
+              agentRunId: evt.runId,
+              cwd: evt.cwd,
+              lines: appendLinesWithCap(baseLines, [
+                { id: lineSeqRef.current++, stream: 'meta', text: `[${evt.shellLabel || evt.shell}] cwd: ${evt.cwd}\n` },
+              ]),
+            }
+          }
+          if (evt.type === 'step_start') {
+            return {
+              ...run,
+              steps: run.steps.map((s) => (s.id === evt.stepId ? { ...s, status: 'running' } : s)),
+              lines: appendLinesWithCap(baseLines, [
+                { id: lineSeqRef.current++, stream: 'meta', text: `\n▶ [${evt.index + 1}/${evt.total}] ${evt.label}\n$ ${evt.command}\n` },
+              ]),
+            }
+          }
+          if (evt.type === 'step_end') {
+            return {
+              ...run,
+              steps: run.steps.map((s) =>
+                s.id === evt.stepId
+                  ? { ...s, status: evt.exitCode === 0 ? 'success' : 'error', durationMs: evt.durationMs }
+                  : s,
+              ),
+              lines: appendLinesWithCap(baseLines, [
+                {
+                  id: lineSeqRef.current++,
+                  stream: evt.exitCode === 0 ? 'meta' : 'stderr',
+                  text: evt.exitCode === 0 ? `✓ Hoàn tất (${evt.durationMs}ms)\n` : `✗ Dừng với mã lỗi ${evt.exitCode} (${evt.durationMs}ms)\n`,
+                },
+              ]),
+            }
+          }
+          if (evt.type === 'run_end') {
+            return {
+              ...run,
+              status: evt.aborted ? 'aborted' : evt.ok ? 'success' : 'error',
+              durationMs: evt.durationMs,
+              lines: baseLines,
+            }
+          }
+          return run
+        }),
+      )
+    },
+    [scheduleFlushOutput],
+  )
 
   const executeQueuedJob = useCallback(
     async (job: QueuedRunJob) => {
@@ -1822,8 +1980,16 @@ export default function BuildToolPage() {
     updateActiveConfigBinding({ pathOverrides: nextOverrides })
   }
 
-  const runningCount = runs.filter((r) => r.status === 'running').length
-  const queuedCount = runs.filter((r) => r.status === 'queued').length
+  const runningCount = useMemo(() => runs.filter((r) => r.status === 'running').length, [runs])
+  const queuedCount = useMemo(() => runs.filter((r) => r.status === 'queued').length, [runs])
+  const runningTitles = useMemo(
+    () => runs.filter((r) => r.status === 'running').map((r) => r.title),
+    [runs],
+  )
+  const queuedTitles = useMemo(
+    () => runs.filter((r) => r.status === 'queued').map((r) => r.title),
+    [runs],
+  )
 
   const templateSelectOptions = [
     ...(!buildTemplates.some((t) => t.id === activeNoteId)
@@ -1855,24 +2021,41 @@ export default function BuildToolPage() {
                 Build Tool
               </h1>
               {agentHealth ? (
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
-                  <Wifi size={11} />
-                  {agentHealth.defaultShell}
-                </span>
+                <div className="inline-flex items-center overflow-hidden rounded-full border border-emerald-500/35 bg-emerald-500/15">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                    <Wifi size={11} />
+                    {agentHealth.defaultShell}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleDisconnectAgent}
+                    className="inline-flex items-center gap-0.5 border-l border-emerald-500/30 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 transition hover:bg-red-500 hover:text-white dark:text-emerald-300"
+                    title="Tắt kết nối Terminal Build"
+                    aria-label="Tắt kết nối Terminal Build"
+                  >
+                    <Power size={10} />
+                    <span className="hidden sm:inline">Tắt</span>
+                  </button>
+                </div>
               ) : (
                 <button
                   type="button"
                   disabled={openingAgent || checkingAgent}
                   onClick={() => void handleOpenLocalAgent()}
-                  className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 transition hover:bg-emerald-600 hover:text-white disabled:opacity-50 dark:text-emerald-300"
-                  title="Mở & tự kết nối Local Terminal Agent"
+                  className={cn(
+                    'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold transition disabled:opacity-50',
+                    agentEnabled
+                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-700 hover:bg-emerald-600 hover:text-white dark:text-emerald-300'
+                      : 'border-hairline bg-canvas-soft text-ink-muted hover:border-emerald-500/40 hover:bg-emerald-500/15 hover:text-emerald-700 dark:border-gray-700 dark:bg-dark dark:hover:text-emerald-300',
+                  )}
+                  title={agentEnabled ? 'Mở & tự kết nối Local Terminal Agent' : 'Terminal Build đang tắt — bấm để bật lại kết nối'}
                 >
                   {openingAgent || checkingAgent ? (
                     <Loader2 size={10} className="animate-spin" />
                   ) : (
                     <WifiOff size={10} />
                   )}
-                  <span>Mở Terminal</span>
+                  <span>{agentEnabled ? 'Mở Terminal' : 'Bật Terminal'}</span>
                 </button>
               )}
               {(runningCount > 0 || queuedCount > 0) && (
@@ -2193,7 +2376,7 @@ export default function BuildToolPage() {
                   agentVersion={agentHealth?.version}
                   canEdit={canEditNote}
                   savingOverwrite={savingK8sOverwrite}
-                  deployingKey={deployingK8sKey}
+                  deployingKeys={deployingK8sKeys}
                   activeProfileName={effectiveProfile.name}
                   modalOpen={k8sModalOpen}
                   modalActiveTab={k8sModalTab}
@@ -2334,15 +2517,15 @@ export default function BuildToolPage() {
                         resolvedCwd={resolvedCwd}
                         overrideValue={effectiveProfile.pathOverrides[project.id] || ''}
                         pathCheck={effectiveRelPath ? pathStatuses[effectiveRelPath] : undefined}
-                        isRunning={runs.some((r) => r.status === 'running' && r.title.startsWith(project.name))}
-                        isQueued={runs.some((r) => r.status === 'queued' && r.title.startsWith(project.name))}
+                        isRunning={runningTitles.some((t) => t.startsWith(project.name))}
+                        isQueued={queuedTitles.some((t) => t.startsWith(project.name))}
                         agentConnected={Boolean(agentHealth)}
                         plannedVarsMap={plannedVarsMap}
                         resolvedBuildVars={resolvedBuildVars}
                         configType={projectConfigType}
                         tabLabel={projectTab?.label}
                         k8sDriftByEnv={k8sDriftByProject[project.id]}
-                        deployingK8sKey={deployingK8sKey}
+                        deployingK8sKeys={deployingK8sKeys}
                         onDeployK8sImage={(drift) => void handleDeployK8sImage(drift)}
                         onChangeVarOverride={(key, val) =>
                           setVarOverrides((prev) => ({ ...prev, [key]: val }))
@@ -2377,6 +2560,9 @@ export default function BuildToolPage() {
                   cwdOptions={cwdOptions}
                   defaultCwd={effectiveProfile.workspaceRoot.trim()}
                   agentConnected={Boolean(agentHealth)}
+                  agentEnabled={agentEnabled}
+                  onConnectAgent={() => void handleOpenLocalAgent()}
+                  onDisconnectAgent={handleDisconnectAgent}
                   onRunQuickCommand={(cmd, cwd) => void handleRunQuickCommand(cmd, cwd)}
                   collapsed={terminalCollapsed}
                   onToggleCollapsed={() => setTerminalCollapsed((v) => !v)}
@@ -2454,6 +2640,7 @@ export default function BuildToolPage() {
             profiles={storeState.profiles}
             activeProfile={effectiveProfile}
             agentHealth={agentHealth}
+            agentEnabled={agentEnabled}
             checkingAgent={checkingAgent}
             openingAgent={openingAgent}
             agentError={agentError}
@@ -2461,6 +2648,7 @@ export default function BuildToolPage() {
             activeNoteId={activeNoteId}
             activeNoteTitle={note?.title}
             onOpenLocalAgent={() => void handleOpenLocalAgent()}
+            onDisconnectAgent={handleDisconnectAgent}
             onSelectProfile={handleSelectProfile}
             onCreateProfile={handleCreateProfile}
             onCloneProfile={(p) => {

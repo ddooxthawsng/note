@@ -738,3 +738,51 @@ export function clearRecentBuild(noteId: string, varKey: string): void {
   delete all[key]
   writeAllRecentBuildsRaw(all)
 }
+
+export function applyOptimisticK8sImageUpdate(
+  images: K8sDiscoveredImage[],
+  target: {
+    workload: string
+    namespace?: string
+    container?: string
+    image: string
+  },
+): K8sDiscoveredImage[] {
+  const ref = splitImageRef(target.image)
+  if (!ref || !target.workload) return images
+  const targetWorkload = target.workload.trim().toLowerCase()
+  const targetNs = (target.namespace || '').trim().toLowerCase()
+  const targetContainer = (target.container || '').trim().toLowerCase()
+
+  let updated = false
+  const next = images.map((img) => {
+    const sameWorkload = (img.workload || '').trim().toLowerCase() === targetWorkload
+    if (!sameWorkload) return img
+    if (targetNs && img.namespace && img.namespace.trim().toLowerCase() !== targetNs) {
+      return img
+    }
+    if (targetContainer && img.container && img.container.trim().toLowerCase() !== targetContainer) {
+      return img
+    }
+    updated = true
+    return {
+      ...img,
+      image: ref.image,
+      repo: ref.repo,
+      tag: ref.tag,
+    }
+  })
+
+  if (updated) return next
+  return [
+    ...images,
+    {
+      image: ref.image,
+      repo: ref.repo,
+      tag: ref.tag,
+      workload: target.workload.trim(),
+      ...(target.namespace?.trim() ? { namespace: target.namespace.trim() } : {}),
+      ...(target.container?.trim() ? { container: target.container.trim() } : {}),
+    },
+  ]
+}

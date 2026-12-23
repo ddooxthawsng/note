@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -58,7 +58,7 @@ interface K8sCheckPanelProps {
   agentVersion?: string
   canEdit: boolean
   savingOverwrite: boolean
-  deployingKey: string | null
+  deployingKeys: Set<string>
   activeProfileName: string
   modalOpen: boolean
   modalActiveTab: string
@@ -123,7 +123,7 @@ function getBaseName(input: string): string {
   return parts[parts.length - 1] || cleaned
 }
 
-export default function K8sCheckPanel({
+function K8sCheckPanelInner({
   schema,
   k8sConfigs,
   scanStatuses,
@@ -133,7 +133,7 @@ export default function K8sCheckPanel({
   agentVersion,
   canEdit,
   savingOverwrite,
-  deployingKey,
+  deployingKeys,
   activeProfileName,
   modalOpen,
   modalActiveTab,
@@ -154,6 +154,7 @@ export default function K8sCheckPanel({
   const [expandedSettings, setExpandedSettings] = useState<Record<string, boolean>>({})
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set())
+  const seenKeysRef = useRef<Set<string>>(new Set())
   const [updatingAgent, setUpdatingAgent] = useState(false)
   const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({})
 
@@ -190,15 +191,54 @@ export default function K8sCheckPanel({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [modalOpen, onCloseModal])
 
-  // Auto-tick ONLY `k8s-ahead` items; NEVER auto-tick `pending-deploy` or `template-ahead`
+  // Preserve manual selections across updates; auto-tick ONLY newly discovered `k8s-ahead` items
   useEffect(() => {
-    const next = new Set<string>()
+    const validKeys = new Set<string>()
     for (const item of driftItems) {
-      if (item.status === 'k8s-ahead') {
-        next.add(makeItemKey(item))
+      validKeys.add(makeItemKey(item))
+    }
+    setSelectedKeys((prev) => {
+      const next = new Set<string>()
+      for (const k of prev) {
+        if (validKeys.has(k)) next.add(k)
+      }
+      for (const item of driftItems) {
+        const key = makeItemKey(item)
+        if (!seenKeysRef.current.has(key) && item.status === 'k8s-ahead') {
+          next.add(key)
+        }
+      }
+      return next
+    })
+    seenKeysRef.current = validKeys
+  }, [driftItems])
+
+  const envStatsById = useMemo(() => {
+    const stats: Record<
+      string,
+      { total: number; match: number; pending: number; ahead: number; revert: number; diffs: number }
+    > = {}
+    for (const item of driftItems) {
+      if (!stats[item.envId]) {
+        stats[item.envId] = { total: 0, match: 0, pending: 0, ahead: 0, revert: 0, diffs: 0 }
+      }
+      const s = stats[item.envId]
+      s.total += 1
+      if (item.status === 'match') s.match += 1
+      else if (item.status === 'pending-deploy') {
+        s.pending += 1
+        s.diffs += 1
+      } else if (item.status === 'k8s-ahead') {
+        s.ahead += 1
+        s.diffs += 1
+      } else if (item.status === 'template-ahead') {
+        s.revert += 1
+        s.diffs += 1
+      } else if (item.status === 'diff') {
+        s.diffs += 1
       }
     }
-    setSelectedKeys(next)
+    return stats
   }, [driftItems])
 
   const tabDriftItems = useMemo(() => {
@@ -363,11 +403,11 @@ export default function K8sCheckPanel({
             const hasFile = Boolean((cfg.fileContent || '').trim())
             const hasPath = Boolean((cfg.path || '').trim())
             const isKubeFile = hasFile && isLikelyKubeconfigContent(cfg.fileContent || '')
-            const envDrift = driftItems.filter((i) => i.envId === env.id)
-            const envMatch = envDrift.filter((i) => i.status === 'match').length
-            const envPending = envDrift.filter((i) => i.status === 'pending-deploy').length
-            const envAhead = envDrift.filter((i) => i.status === 'k8s-ahead').length
-            const envRevert = envDrift.filter((i) => i.status === 'template-ahead').length
+            const es = envStatsById[env.id]
+            const envMatch = es?.match ?? 0
+            const envPending = es?.pending ?? 0
+            const envAhead = es?.ahead ?? 0
+            const envRevert = es?.revert ?? 0
             const showSettings = Boolean(expandedSettings[env.id])
             const canScan = hasFile || hasPath
 
@@ -671,10 +711,9 @@ export default function K8sCheckPanel({
                 {schema.environments.map((env) => {
                   const active = modalActiveTab === env.id
                   const envStatus = scanStatuses[env.id]
-                  const envItems = driftItems.filter((i) => i.envId === env.id)
-                  const envDiffs = envItems.filter(
-                    (i) => i.status === 'k8s-ahead' || i.status === 'pending-deploy' || i.status === 'template-ahead' || i.status === 'diff',
-                  ).length
+                  const es = envStatsById[env.id]
+                  const envItemCount = es?.total ?? 0
+                  const envDiffs = es?.diffs ?? 0
                   const styles = ENV_COLOR_STYLES[env.color] ?? ENV_COLOR_STYLES.sky
 
                   return (
@@ -706,9 +745,9 @@ export default function K8sCheckPanel({
                         >
                           {envDiffs}
                         </span>
-                      ) : envItems.length > 0 ? (
+                      ) : envItemCount > 0 ? (
                         <span className={cn('text-[10px]', active ? 'opacity-90' : 'text-ink-muted')}>
-                          ({envItems.length})
+                          ({envItemCount})
                         </span>
                       ) : null}
                     </button>
@@ -836,10 +875,17 @@ export default function K8sCheckPanel({
               ) : (
                 <div className="flex flex-col gap-3">
                   {/* Per-env metadata / loading / error */}
-                  {activeEnvMeta && scanStatuses[activeEnvMeta.id]?.loading && (
+                  {activeEnvMeta && scanStatuses[activeEnvMeta.id]?.loading && tabDriftItems.length === 0 && (
                     <div className="flex items-center justify-center gap-2 rounded-xl border border-hairline bg-canvas-soft/50 py-10 text-xs text-ink-muted dark:border-gray-800 dark:bg-dark/40">
                       <Loader2 size={16} className="animate-spin text-primary" />
                       <span>Đang quét K8s cho môi trường <strong>{activeEnvMeta.label}</strong>...</span>
+                    </div>
+                  )}
+
+                  {activeEnvMeta && scanStatuses[activeEnvMeta.id]?.loading && tabDriftItems.length > 0 && (
+                    <div className="flex items-center gap-2 rounded-lg border border-primary/25 bg-primary/5 px-3 py-1.5 text-[11px] text-primary">
+                      <Loader2 size={12} className="animate-spin" />
+                      <span>Đang làm mới dữ liệu K8s <strong>{activeEnvMeta.label}</strong>...</span>
                     </div>
                   )}
 
@@ -1085,7 +1131,7 @@ export default function K8sCheckPanel({
                                         <>
                                           <button
                                             type="button"
-                                            disabled={deployingKey === key}
+                                            disabled={deployingKeys.has(key)}
                                             onClick={() => void onDeployK8sImage(item)}
                                             className={cn(
                                               'inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[10px] font-semibold transition disabled:opacity-45',
@@ -1095,12 +1141,12 @@ export default function K8sCheckPanel({
                                             )}
                                             title={`Cập nhật ${item.workload} → ${item.targetImage}`}
                                           >
-                                            {deployingKey === key ? (
+                                            {deployingKeys.has(key) ? (
                                               <Loader2 size={10} className="animate-spin" />
                                             ) : (
                                               <Rocket size={10} />
                                             )}
-                                            <span>Update K8s</span>
+                                            <span>{deployingKeys.has(key) ? 'Đang cập nhật...' : 'Update K8s'}</span>
                                           </button>
                                           <button
                                             type="button"
@@ -1155,3 +1201,6 @@ export default function K8sCheckPanel({
     </>
   )
 }
+
+const K8sCheckPanel = memo(K8sCheckPanelInner)
+export default K8sCheckPanel
