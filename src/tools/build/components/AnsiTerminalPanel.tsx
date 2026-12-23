@@ -8,6 +8,7 @@ import {
   Copy,
   Loader2,
   Power,
+  RotateCcw,
   Save,
   Send,
   Square,
@@ -20,6 +21,7 @@ import {
 import toast from 'react-hot-toast'
 import CustomSelect from '@/shared/components/CustomSelect'
 import { cn } from '@/shared/utils/cn'
+import { findRetryStartIndex } from '../buildSyncEngine'
 
 export type TerminalRunStatus = 'queued' | 'running' | 'success' | 'error' | 'aborted'
 
@@ -43,6 +45,7 @@ export interface TerminalRunSession {
   noteSyncStatus?: string
   isObserver?: boolean
   remoteLabel?: string
+  canRetry?: boolean
 }
 
 export const MAX_TERMINAL_LINES = 4000
@@ -157,6 +160,7 @@ interface AnsiTerminalPanelProps {
   onSelectRun: (id: string) => void
   onCloseRun: (id: string) => void
   onStopRun: (run: TerminalRunSession) => void
+  onRetryRunStep?: (run: TerminalRunSession, startIndex: number, mode: 'from-step' | 'single-step') => void
   onClearRun: (id: string) => void
   cwdOptions: Array<{ label: string; value: string }>
   defaultCwd: string
@@ -178,6 +182,7 @@ function AnsiTerminalPanelInner({
   onSelectRun,
   onCloseRun,
   onStopRun,
+  onRetryRunStep,
   onClearRun,
   cwdOptions,
   defaultCwd,
@@ -278,6 +283,16 @@ function AnsiTerminalPanelInner({
     ? activeRun.durationMs ?? Math.max(0, nowMs - activeRun.startedAt)
     : 0
 
+  const retryable = Boolean(
+    activeRun &&
+      (activeRun.status === 'error' || activeRun.status === 'aborted') &&
+      activeRun.canRetry &&
+      !activeRun.isObserver &&
+      onRetryRunStep,
+  )
+  const failedStepIndex = retryable && activeRun ? findRetryStartIndex(activeRun.steps) : -1
+  const failedStep = failedStepIndex >= 0 && activeRun ? activeRun.steps[failedStepIndex] : null
+
   return (
     <section
       className={cn(
@@ -369,6 +384,17 @@ function AnsiTerminalPanelInner({
                   <span>Stop</span>
                 </button>
               )}
+              {failedStepIndex >= 0 && (
+                <button
+                  type="button"
+                  onClick={() => onRetryRunStep?.(activeRun, failedStepIndex, 'from-step')}
+                  className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/20 px-2 py-1 text-[11px] font-semibold text-amber-200 transition hover:bg-amber-500/35"
+                  title="Chạy tiếp từ bước bị lỗi/dừng"
+                >
+                  <RotateCcw size={10} />
+                  <span>Thử lại bước lỗi</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => void handleCopyLog()}
@@ -425,29 +451,57 @@ function AnsiTerminalPanelInner({
           {activeRun && (
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-800/80 bg-[#0d1117] px-3 py-1.5 text-[11px]">
               <div className="flex flex-wrap items-center gap-1.5">
-                {activeRun.steps.map((step) => (
-                  <span
-                    key={step.id}
-                    className={cn(
-                      'inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium',
-                      step.status === 'running'
-                        ? 'bg-amber-500/20 text-amber-300'
-                        : step.status === 'success'
-                          ? 'bg-emerald-500/15 text-emerald-300'
-                          : step.status === 'error'
-                            ? 'bg-red-500/20 text-red-300'
-                            : 'bg-gray-800 text-gray-400',
-                    )}
-                  >
-                    {step.status === 'running' && <Loader2 size={10} className="animate-spin" />}
-                    {step.status === 'success' && <CheckCircle2 size={10} />}
-                    {step.status === 'error' && <XCircle size={10} />}
-                    <span>{step.label}</span>
-                    {step.durationMs !== undefined && (
-                      <span className="opacity-70">({formatDuration(step.durationMs)})</span>
-                    )}
-                  </span>
-                ))}
+                {activeRun.steps.map((step, idx) => {
+                  const pillCls = cn(
+                    'inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium transition',
+                    step.status === 'running'
+                      ? 'bg-amber-500/20 text-amber-300'
+                      : step.status === 'success'
+                        ? 'bg-emerald-500/15 text-emerald-300'
+                        : step.status === 'error'
+                          ? 'bg-red-500/20 text-red-300'
+                          : 'bg-gray-800 text-gray-400',
+                    retryable && 'cursor-pointer hover:ring-1 hover:ring-amber-400/60',
+                  )
+                  const content = (
+                    <>
+                      {step.status === 'running' && <Loader2 size={10} className="animate-spin" />}
+                      {step.status === 'success' && <CheckCircle2 size={10} />}
+                      {step.status === 'error' && <XCircle size={10} />}
+                      <span>{step.label}</span>
+                      {step.durationMs !== undefined && (
+                        <span className="opacity-70">({formatDuration(step.durationMs)})</span>
+                      )}
+                      {retryable && (
+                        <RotateCcw
+                          size={9}
+                          className={cn(
+                            'ml-0.5',
+                            step.status === 'error' ? 'text-amber-200 opacity-100' : 'opacity-45',
+                          )}
+                        />
+                      )}
+                    </>
+                  )
+                  if (retryable) {
+                    return (
+                      <button
+                        key={step.id}
+                        type="button"
+                        onClick={() => onRetryRunStep?.(activeRun, idx, 'from-step')}
+                        className={pillCls}
+                        title={`Chạy tiếp từ bước ${idx + 1}: ${step.label}`}
+                      >
+                        {content}
+                      </button>
+                    )
+                  }
+                  return (
+                    <span key={step.id} className={pillCls}>
+                      {content}
+                    </span>
+                  )
+                })}
                 {activeRun.isObserver && (
                   <span className="rounded-full bg-amber-500/20 px-2 py-0.5 font-semibold text-amber-300">
                     Chạy từ thiết bị khác
@@ -464,6 +518,35 @@ function AnsiTerminalPanelInner({
                   cwd: {activeRun.cwd}
                 </span>
               )}
+            </div>
+          )}
+
+          {/* Failure recovery bar for combo / multi-step retry */}
+          {failedStepIndex >= 0 && failedStep && activeRun && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-[11px]">
+              <span className="font-medium text-amber-200">
+                {activeRun.status === 'aborted' ? 'Đã dừng' : 'Lỗi'} ở bước {failedStepIndex + 1}/{activeRun.steps.length}:{' '}
+                <strong className="text-amber-100">{failedStep.label}</strong>
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => onRetryRunStep?.(activeRun, failedStepIndex, 'from-step')}
+                  className="inline-flex items-center gap-1 rounded-md border border-amber-400/50 bg-amber-500/25 px-2.5 py-1 text-[11px] font-semibold text-amber-100 transition hover:bg-amber-500/40"
+                >
+                  <RotateCcw size={10} />
+                  <span>Chạy tiếp từ bước lỗi ({activeRun.steps.length - failedStepIndex} bước)</span>
+                </button>
+                {failedStepIndex < activeRun.steps.length - 1 && (
+                  <button
+                    type="button"
+                    onClick={() => onRetryRunStep?.(activeRun, failedStepIndex, 'single-step')}
+                    className="inline-flex items-center gap-1 rounded-md border border-gray-600 bg-gray-800/80 px-2.5 py-1 text-[11px] font-semibold text-gray-200 transition hover:border-amber-400/40 hover:text-amber-100"
+                  >
+                    <span>Chỉ chạy bước này</span>
+                  </button>
+                )}
+              </div>
             </div>
           )}
 

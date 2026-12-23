@@ -134,6 +134,7 @@ import {
   reconcilePreBuildVersions,
   resolveTargetedK8sFastPath,
   shouldOwnRunSideEffects,
+  sliceStepsForRetry,
 } from './buildSyncEngine'
 import {
   appendK8sVersionLog,
@@ -215,14 +216,28 @@ interface QueuedRunJob {
   onCompletedEnvs?: (envs: string[]) => Promise<string | null>
 }
 
+interface RunRetryMeta {
+  baseTitle: string
+  cwd: string
+  allowHomeFallback?: boolean
+  steps: BuildCommandStep[]
+  projectId?: string
+  envId?: string
+  versionValue?: string
+  onCompletedEnvs?: (envs: string[]) => Promise<string | null>
+}
+
 function appendSessionWithCap(
   existing: TerminalRunSession[],
   next: TerminalRunSession,
+  onDrop?: (droppedIds: string[]) => void,
 ): TerminalRunSession[] {
   const maxFinished = 10
   const finished = existing.filter((r) => r.status !== 'running' && r.status !== 'queued')
   const dropCount = Math.max(0, finished.length - maxFinished + 1)
-  const dropIds = new Set(finished.slice(0, dropCount).map((r) => r.id))
+  const dropped = finished.slice(0, dropCount).map((r) => r.id)
+  if (dropped.length > 0 && onDrop) onDrop(dropped)
+  const dropIds = new Set(dropped)
   return [...existing.filter((r) => !dropIds.has(r.id)), next]
 }
 
@@ -336,6 +351,7 @@ export default function BuildToolPage() {
   const handleScanK8sRef = useRef<(envId: string, opts?: { openModal?: boolean; silent?: boolean }) => Promise<void>>(async () => {})
   const handleApplyStreamEventRef = useRef<(sessionId: string, evt: AgentStreamEvent) => void>(() => {})
   const activeRemoteRunsRef = useRef<Map<string, string>>(new Map()) // runId -> profileId
+  const runRetryMetaRef = useRef<Map<string, RunRetryMeta>>(new Map())
   const remoteRunCallbacksRef = useRef<
     Map<
       string,
@@ -2012,6 +2028,7 @@ export default function BuildToolPage() {
   const launchRun = useCallback(
     async (opts: {
       title: string
+      baseTitle?: string
       cwd: string
       allowHomeFallback?: boolean
       steps: BuildCommandStep[]
@@ -2038,6 +2055,19 @@ export default function BuildToolPage() {
       }
 
       const sessionId = crypto.randomUUID()
+      runRetryMetaRef.current.set(sessionId, {
+        baseTitle: opts.baseTitle || opts.title,
+        cwd: opts.cwd,
+        allowHomeFallback: opts.allowHomeFallback,
+        steps: opts.steps,
+        projectId: opts.projectId,
+        envId: opts.envId,
+        versionValue: opts.versionValue,
+        onCompletedEnvs: opts.onCompletedEnvs,
+      })
+      const pruneDroppedMeta = (ids: string[]) => {
+        for (const id of ids) runRetryMetaRef.current.delete(id)
+      }
       const secretValues = cloudSharedEnv
         .filter((e) => e.isSecret && e.envValue.length >= 3)
         .map((e) => e.envValue)
@@ -2061,6 +2091,7 @@ export default function BuildToolPage() {
           cwd: opts.cwd,
           status: 'running',
           startedAt: Date.now(),
+          canRetry: opts.steps.length > 0,
           lines: [
             {
               id: lineSeqRef.current++,
@@ -2077,7 +2108,7 @@ export default function BuildToolPage() {
           rawOutput: '',
         })
         activeRemoteRunsRef.current.set(sessionId, selectedRemoteProfileId)
-        setRuns((prev) => appendSessionWithCap(prev, session))
+        setRuns((prev) => appendSessionWithCap(prev, session, pruneDroppedMeta))
         setTerminalOpen(true)
         setTerminalCollapsed(false)
         setActiveRunId(sessionId)
@@ -2120,6 +2151,7 @@ export default function BuildToolPage() {
         cwd: opts.cwd,
         status: willQueue ? 'queued' : 'running',
         startedAt: Date.now(),
+        canRetry: opts.steps.length > 0,
         lines: willQueue
           ? [
               {
@@ -2148,7 +2180,7 @@ export default function BuildToolPage() {
         onCompletedEnvs: opts.onCompletedEnvs,
       })
 
-      setRuns((prev) => appendSessionWithCap(prev, session))
+      setRuns((prev) => appendSessionWithCap(prev, session, pruneDroppedMeta))
       setTerminalOpen(true)
       setTerminalCollapsed(false)
       if (!willQueue) {
@@ -2511,6 +2543,53 @@ export default function BuildToolPage() {
 
   const handleRunProjectCombo = useCallback(
     async (project: TemplateProject, combo: TemplateComboBuild) => {
+      let freshStrategy = storeState.versionStrategy
+      let freshPlannedMap: Record<string, PlannedVarInfo> = { ...plannedVarsMap }
+      let freshResolvedBuildVars: Record<string, string> = { ...resolvedBuildVars }
+
+      try {
+        const fast = await fetchTemplateVersionsFast(activeNoteId, versionsEtagRef.current)
+        if (!fast.notModified) {
+          versionsEtagRef.current = fast.etag
+          freshStrategy = fast.versionStrategy ?? storeState.versionStrategy
+          const rec = reconcilePreBuildVersions({
+            templateVars: templateCurrentVars,
+            freshServerVars: fast.variables,
+            varOverrides,
+            versionStrategy: freshStrategy,
+          })
+          if (rec.overrideConflicts.length > 0) {
+            toast(
+              `Lưu ý: Server vừa nâng ${rec.overrideConflicts.map((c) => `${c.key}=${c.serverValue}`).join(', ')}, đang dùng override tay của bạn.`,
+              { icon: '⚠️' },
+            )
+          } else if (rec.updatedKeys.length > 0) {
+            for (const key of rec.updatedKeys) {
+              const existing = freshPlannedMap[key]
+              const freshVal = rec.effectiveVars[key]
+              if (existing && freshVal !== undefined) {
+                const isNum = /^\d+$/.test(freshVal.trim())
+                const nextVal = isNum ? (incrementNumericString(freshVal) ?? freshVal) : freshVal
+                const buildVal = freshStrategy === 'bump-then-build' ? nextVal : freshVal
+                const savedVal = freshStrategy === 'bump-then-build' ? buildVal : nextVal
+                freshPlannedMap[key] = {
+                  ...existing,
+                  currentValue: freshVal,
+                  buildValue: buildVal,
+                  savedValue: savedVal,
+                  isNumeric: isNum,
+                }
+                freshResolvedBuildVars[key] = buildVal
+              }
+            }
+            toast(`Đã tự cập nhật config mới nhất trước khi build (${rec.updatedKeys.join(', ')})`, { icon: '🔄' })
+            void loadNote(activeNoteId, true, true)
+          }
+        }
+      } catch {
+        // Proceed with cached vars if offline
+      }
+
       const cwd = resolveTargetCwd(
         effectiveProfile.workspaceRoot,
         project.relativePath,
@@ -2521,16 +2600,41 @@ export default function BuildToolPage() {
         toast.error('Vui lòng nhập Workspace Root hoặc đường dẫn riêng cho dự án.')
         return
       }
-      const steps = buildStepsForSchemaCombo(schema, project, combo, resolvedBuildVars)
+      const steps = buildStepsForSchemaCombo(schema, project, combo, freshResolvedBuildVars)
       await launchRun({
         title: `${project.name} · ${combo.label}`,
         cwd: cwd || effectiveProfile.workspaceRoot.trim(),
         allowHomeFallback: !cwd && !effectiveProfile.workspaceRoot.trim(),
         steps,
-        onCompletedEnvs: (envs) => syncCompletedProjectEnvs(project, envs),
+        projectId: project.id,
+        envId: combo.envIds.join('+'),
+        onCompletedEnvs: (envs) => syncCompletedProjectEnvs(project, envs, freshPlannedMap),
       })
     },
-    [effectiveProfile.envVars, effectiveProfile.pathOverrides, effectiveProfile.workspaceRoot, launchRun, resolvedBuildVars, schema, syncCompletedProjectEnvs],
+    [activeNoteId, effectiveProfile.envVars, effectiveProfile.pathOverrides, effectiveProfile.workspaceRoot, launchRun, loadNote, plannedVarsMap, resolvedBuildVars, schema, storeState.versionStrategy, syncCompletedProjectEnvs, templateCurrentVars, varOverrides],
+  )
+
+  const handleRetryRunStep = useCallback(
+    async (run: TerminalRunSession, startIndex: number, mode: 'from-step' | 'single-step') => {
+      const meta = runRetryMetaRef.current.get(run.id)
+      if (!meta) {
+        toast.error('Không tìm thấy thông tin bước để thử lại.')
+        return
+      }
+      const nextSteps = sliceStepsForRetry(meta.steps, startIndex, mode)
+      if (nextSteps.length === 0) return
+      const rangeSuffix =
+        mode === 'from-step' && nextSteps.length > 1
+          ? `→${startIndex + nextSteps.length}`
+          : ''
+      await launchRun({
+        ...meta,
+        title: `${meta.baseTitle} · Retry #${startIndex + 1}${rangeSuffix}`,
+        baseTitle: meta.baseTitle,
+        steps: nextSteps,
+      })
+    },
+    [launchRun],
   )
 
   const handleRunSetup = useCallback(
@@ -3689,10 +3793,12 @@ export default function BuildToolPage() {
                     }}
                     onCloseRun={(id) => {
                       queuedJobsRef.current = queuedJobsRef.current.filter((j) => j.sessionId !== id)
+                      runRetryMetaRef.current.delete(id)
                       setRuns((prev) => prev.filter((r) => r.id !== id))
                       if (activeRunId === id) setActiveRunId(null)
                     }}
                     onStopRun={(run) => void handleStopRun(run)}
+                    onRetryRunStep={(run, idx, mode) => void handleRetryRunStep(run, idx, mode)}
                     onClearRun={(id) =>
                       setRuns((prev) => prev.map((r) => (r.id === id ? { ...r, lines: [] } : r)))
                     }

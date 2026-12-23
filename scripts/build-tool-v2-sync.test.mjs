@@ -4,10 +4,12 @@ import test from 'node:test'
 import {
   computeMonotonicVersionPatch,
   evaluatePendingDeployGuard,
+  findRetryStartIndex,
   mapLegacyLocalStoreToCloudPayload,
   reconcilePreBuildVersions,
   resolveTargetedK8sFastPath,
   shouldOwnRunSideEffects,
+  sliceStepsForRetry,
 } from '../src/tools/build/buildSyncEngine.ts'
 import {
   detectCommandKind,
@@ -357,4 +359,60 @@ test('TC-LEAK-07: buildHubSocket ref-counts grace disconnect, rejects pending RP
       // ignore
     }
   }
+})
+
+test('findRetryStartIndex & sliceStepsForRetry support combo retry from failed/aborted step and single step', () => {
+  // 4-step combo failed at step 3 (Build UAT)
+  const fourSteps = [
+    { id: 's1', label: 'Build SIT', command: 'docker build sit', completesEnv: undefined },
+    { id: 's2', label: 'Push SIT', command: 'docker push sit', completesEnv: 'sit' },
+    { id: 's3', label: 'Build UAT', command: 'docker build uat', completesEnv: undefined },
+    { id: 's4', label: 'Push UAT', command: 'docker push uat', completesEnv: 'uat' },
+  ]
+  const failedAt3 = [
+    { status: 'success' },
+    { status: 'success' },
+    { status: 'error' },
+    { status: 'pending' },
+  ]
+  const idx = findRetryStartIndex(failedAt3)
+  assert.equal(idx, 2)
+  assert.deepEqual(
+    sliceStepsForRetry(fourSteps, idx, 'from-step').map((s) => s.label),
+    ['Build UAT', 'Push UAT'],
+  )
+  assert.deepEqual(
+    sliceStepsForRetry(fourSteps, idx, 'single-step').map((s) => s.label),
+    ['Build UAT'],
+  )
+
+  // Multi-tag 3-step combo failed at Push UAT -> preserves completesEnv: 'uat'
+  const multiTagSteps = [
+    { id: 'm1', label: 'Build Multi-tag', command: 'docker build -t sit -t uat' },
+    { id: 'm2', label: 'Push SIT', command: 'docker push sit', completesEnv: 'sit' },
+    { id: 'm3', label: 'Push UAT', command: 'docker push uat', completesEnv: 'uat' },
+  ]
+  const multiIdx = findRetryStartIndex([
+    { status: 'success' },
+    { status: 'success' },
+    { status: 'error' },
+  ])
+  assert.equal(multiIdx, 2)
+  const retryMulti = sliceStepsForRetry(multiTagSteps, multiIdx, 'from-step')
+  assert.equal(retryMulti.length, 1)
+  assert.equal(retryMulti[0].completesEnv, 'uat')
+
+  // Aborted combo stopped at step 2
+  assert.equal(
+    findRetryStartIndex([{ status: 'success' }, { status: 'running' }, { status: 'pending' }]),
+    1,
+  )
+
+  // All steps succeeded -> -1
+  assert.equal(findRetryStartIndex([{ status: 'success' }, { status: 'success' }]), -1)
+  assert.equal(findRetryStartIndex([]), -1)
+
+  // Out-of-bounds slice -> []
+  assert.deepEqual(sliceStepsForRetry(fourSteps, -1, 'from-step'), [])
+  assert.deepEqual(sliceStepsForRetry(fourSteps, 4, 'single-step'), [])
 })

@@ -227,3 +227,21 @@ export function mapLegacyLocalStoreToCloudPayload(
 
   return { profiles, legacyEnvVars, hasSecretEnvKeys }
 }
+
+export function findRetryStartIndex(
+  steps: Array<{ status: 'pending' | 'running' | 'success' | 'error' }>,
+): number {
+  if (steps.length === 0) return -1
+  const errIdx = steps.findIndex((s) => s.status === 'error')
+  if (errIdx >= 0) return errIdx
+  return steps.findIndex((s) => s.status !== 'success')
+}
+
+export function sliceStepsForRetry<T>(
+  steps: T[],
+  startIndex: number,
+  mode: 'from-step' | 'single-step',
+): T[] {
+  if (startIndex < 0 || startIndex >= steps.length) return []
+  return mode === 'single-step' ? [steps[startIndex]] : steps.slice(startIndex)
+}
