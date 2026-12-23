@@ -78,7 +78,7 @@ export interface K8sVersionChangeRecord {
 export interface K8sVersionLogEntry {
   id: string
   createdAt: number
-  action: 'k8s-overwrite' | 'rollback-restore' | 'k8s-deploy'
+  action: 'k8s-overwrite' | 'rollback-restore' | 'k8s-deploy' | 'build-cancel-revert'
   profileId: string
   profileName: string
   noteId: string
@@ -563,7 +563,7 @@ function generateLogId(): string {
 }
 
 export function buildPreOverwriteLogEntry(params: {
-  action?: 'k8s-overwrite' | 'rollback-restore' | 'k8s-deploy'
+  action?: 'k8s-overwrite' | 'rollback-restore' | 'k8s-deploy' | 'build-cancel-revert'
   profileId: string
   profileName: string
   noteId: string

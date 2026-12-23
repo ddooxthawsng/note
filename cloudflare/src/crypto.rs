@@ -2,7 +2,7 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use hmac::{Hmac, Mac};
 use pbkdf2::pbkdf2_hmac;
 use serde::{Deserialize, Serialize};
-use sha2::Sha256;
+use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
 use crate::error::AppError;
@@ -180,6 +180,128 @@ pub fn verify_jwt_at(token: &str, secret: &str, now: i64) -> Option<JwtClaims> {
     Some(claims)
 }
 
+pub fn sha256_hex(input: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(input.as_bytes());
+    hex::encode(hasher.finalize())
+}
+
+pub fn constant_time_eq_hex(a: &str, b: &str) -> bool {
+    let al = a.trim().to_ascii_lowercase();
+    let bl = b.trim().to_ascii_lowercase();
+    if al.is_empty() || al.len() != bl.len() {
+        return false;
+    }
+    al.as_bytes().ct_eq(bl.as_bytes()).into()
+}
+
+pub fn derive_k8s_enc_key(secret_material: &str) -> [u8; 32] {
+    derive_domain_key("tool-note:build-k8s:v1:enc:", secret_material)
+}
+
+fn derive_domain_key(prefix: &str, secret_material: &str) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(prefix.as_bytes());
+    hasher.update(secret_material.as_bytes());
+    let digest = hasher.finalize();
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&digest);
+    out
+}
+
+fn apply_hmac_ctr_keystream(enc_key: &[u8; 32], nonce: &[u8; 16], data: &[u8]) -> Result<Vec<u8>, AppError> {
+    let mut out = Vec::with_capacity(data.len());
+    let mut block_idx: u32 = 0;
+    for chunk in data.chunks(32) {
+        let mut mac = HmacSha256::new_from_slice(enc_key)
+            .map_err(|_| AppError::Internal("Invalid encryption key".to_string()))?;
+        mac.update(nonce);
+        mac.update(&block_idx.to_be_bytes());
+        let ks = mac.finalize().into_bytes();
+        for (b, k) in chunk.iter().zip(ks.iter()) {
+            out.push(b ^ k);
+        }
+        block_idx = block_idx
+            .checked_add(1)
+            .ok_or_else(|| AppError::Internal("Payload too large".to_string()))?;
+    }
+    Ok(out)
+}
+
+fn compute_etm_tag(mac_key: &[u8; 32], nonce: &[u8; 16], ciphertext: &[u8]) -> Result<[u8; 32], AppError> {
+    let mut mac = HmacSha256::new_from_slice(mac_key)
+        .map_err(|_| AppError::Internal("Invalid MAC key".to_string()))?;
+    mac.update(b"v1:");
+    mac.update(nonce);
+    mac.update(ciphertext);
+    let digest = mac.finalize().into_bytes();
+    let mut tag = [0u8; 32];
+    tag.copy_from_slice(&digest);
+    Ok(tag)
+}
+
+/// Encrypt-then-MAC authenticated encryption (HMAC-SHA256-CTR + HMAC-SHA256 tag)
+/// using independent domain-separated subkeys. Format: `v1:<nonce_b64>:<ct_and_tag_b64>`.
+pub fn encrypt_secret(plaintext: &str, key_material: &str) -> Result<String, AppError> {
+    if key_material.trim().is_empty() {
+        return Err(AppError::Internal("Missing encryption key material".to_string()));
+    }
+    let mut nonce = [0u8; 16];
+    getrandom::getrandom(&mut nonce)
+        .map_err(|e| AppError::Internal(format!("RNG failure: {e}")))?;
+    let enc_key = derive_k8s_enc_key(key_material);
+    let mac_key = derive_domain_key("tool-note:build-k8s:v1:mac:", key_material);
+    let ciphertext = apply_hmac_ctr_keystream(&enc_key, &nonce, plaintext.as_bytes())?;
+    let tag = compute_etm_tag(&mac_key, &nonce, &ciphertext)?;
+
+    let mut payload = Vec::with_capacity(ciphertext.len() + 32);
+    payload.extend_from_slice(&ciphertext);
+    payload.extend_from_slice(&tag);
+    Ok(format!(
+        "v1:{}:{}",
+        URL_SAFE_NO_PAD.encode(nonce),
+        URL_SAFE_NO_PAD.encode(payload)
+    ))
+}
+
+pub fn decrypt_secret(encoded: &str, key_material: &str) -> Result<String, AppError> {
+    if key_material.trim().is_empty() {
+        return Err(AppError::Internal("Missing encryption key material".to_string()));
+    }
+    let mut parts = encoded.split(':');
+    let version = parts.next().unwrap_or("");
+    let nonce_b64 = parts.next().unwrap_or("");
+    let payload_b64 = parts.next().unwrap_or("");
+    if version != "v1" || parts.next().is_some() || nonce_b64.is_empty() || payload_b64.is_empty() {
+        return Err(AppError::Internal("Invalid ciphertext format".to_string()));
+    }
+    let nonce_vec = URL_SAFE_NO_PAD
+        .decode(nonce_b64)
+        .map_err(|_| AppError::Internal("Invalid ciphertext nonce".to_string()))?;
+    if nonce_vec.len() != 16 {
+        return Err(AppError::Internal("Invalid ciphertext nonce length".to_string()));
+    }
+    let mut nonce = [0u8; 16];
+    nonce.copy_from_slice(&nonce_vec);
+
+    let payload = URL_SAFE_NO_PAD
+        .decode(payload_b64)
+        .map_err(|_| AppError::Internal("Invalid ciphertext payload".to_string()))?;
+    if payload.len() < 32 {
+        return Err(AppError::Internal("Truncated ciphertext".to_string()));
+    }
+    let (ciphertext, tag) = payload.split_at(payload.len() - 32);
+    let mac_key = derive_domain_key("tool-note:build-k8s:v1:mac:", key_material);
+    let expected_tag = compute_etm_tag(&mac_key, &nonce, ciphertext)?;
+    if !bool::from(expected_tag.ct_eq(tag)) {
+        return Err(AppError::Internal("Ciphertext authentication failed".to_string()));
+    }
+    let enc_key = derive_k8s_enc_key(key_material);
+    let plaintext_bytes = apply_hmac_ctr_keystream(&enc_key, &nonce, ciphertext)?;
+    String::from_utf8(plaintext_bytes)
+        .map_err(|_| AppError::Internal("Decrypted secret is not valid UTF-8".to_string()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -260,5 +382,46 @@ mod tests {
         )
         .unwrap();
         assert!(verify_jwt_at(&expired, secret, now).is_none());
+    }
+
+    #[test]
+    fn test_sha256_and_constant_time_eq_hex() {
+        let digest = sha256_hex("hello");
+        assert_eq!(
+            digest,
+            "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+        );
+        assert!(constant_time_eq_hex(&digest, &digest.to_uppercase()));
+        assert!(!constant_time_eq_hex(&digest, "0000"));
+        assert!(!constant_time_eq_hex(
+            &digest,
+            "3cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+        ));
+    }
+
+    #[test]
+    fn test_encrypt_decrypt_secret_roundtrip_and_tamper() {
+        let key = "test-build-k8s-master-secret";
+        let plaintext = "apiVersion: v1\nclusters:\n- name: sit\n  cluster:\n    server: https://10.0.0.1:6443\n";
+        let c1 = encrypt_secret(plaintext, key).unwrap();
+        let c2 = encrypt_secret(plaintext, key).unwrap();
+        assert!(c1.starts_with("v1:"));
+        assert!(c2.starts_with("v1:"));
+        assert_ne!(c1, c2, "random 16-byte nonce must produce distinct ciphertexts");
+        assert_eq!(decrypt_secret(&c1, key).unwrap(), plaintext);
+        assert_eq!(decrypt_secret(&c2, key).unwrap(), plaintext);
+
+        // Wrong key fails
+        assert!(decrypt_secret(&c1, "wrong-key").is_err());
+
+        // Missing prefix fails
+        assert!(decrypt_secret("v0:abc:def", key).is_err());
+
+        // Tamper 1 byte in ciphertext payload fails AES-GCM auth tag verification
+        let mut chars: Vec<char> = c1.chars().collect();
+        let last = chars.len() - 2;
+        chars[last] = if chars[last] == 'A' { 'B' } else { 'A' };
+        let tampered: String = chars.into_iter().collect();
+        assert!(decrypt_secret(&tampered, key).is_err());
     }
 }

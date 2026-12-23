@@ -11,6 +11,7 @@ import {
   Play,
   Plus,
   Rocket,
+  Undo2,
   X,
 } from 'lucide-react'
 import { cn } from '@/shared/utils/cn'
@@ -45,6 +46,8 @@ interface BuildTargetCardProps {
   isRunning: boolean
   isQueued?: boolean
   agentConnected: boolean
+  density?: 'compact' | 'full'
+  liveBuilders?: Array<{ envId: string; machineName?: string; userName?: string; versionValue?: string }>
   plannedVarsMap: Record<string, PlannedVarInfo>
   resolvedBuildVars: Record<string, string>
   configType?: BuildConfigType
@@ -52,6 +55,7 @@ interface BuildTargetCardProps {
   k8sDriftByEnv?: Record<string, K8sDriftItem>
   deployingK8sKeys?: Set<string>
   onDeployK8sImage?: (item: K8sDriftItem) => void
+  onRevertPendingBuild?: (project: TemplateProject, envId: string, varKey: string) => void
   onChangeVarOverride: (key: string, nextValue: string) => void
   onSavePathOverride: (projectId: string, nextPath: string) => void
   onRunEnv: (project: TemplateProject, envId: string) => void
@@ -69,6 +73,8 @@ function BuildTargetCardInner({
   isRunning,
   isQueued = false,
   agentConnected,
+  density = 'full',
+  liveBuilders,
   plannedVarsMap,
   resolvedBuildVars,
   configType = 'docker-build',
@@ -76,6 +82,7 @@ function BuildTargetCardInner({
   k8sDriftByEnv,
   deployingK8sKeys,
   onDeployK8sImage,
+  onRevertPendingBuild,
   onChangeVarOverride,
   onSavePathOverride,
   onRunEnv,
@@ -98,7 +105,25 @@ function BuildTargetCardInner({
   }
 
   return (
-    <article className="flex flex-col gap-2 rounded-xl border border-hairline/80 bg-canvas-card/85 p-3 shadow-sm backdrop-blur-xl transition hover:border-primary/40 dark:border-gray-800/80 dark:bg-dark-elevated/85">
+    <article
+      className={cn(
+        'flex flex-col rounded-xl border border-hairline/80 bg-canvas-card/85 shadow-sm backdrop-blur-xl transition hover:border-primary/40 dark:border-gray-800/80 dark:bg-dark-elevated/85',
+        density === 'compact' ? 'gap-1.5 p-2.5' : 'gap-2 p-3',
+      )}
+    >
+      {/* Live concurrent builders banner */}
+      {liveBuilders && liveBuilders.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1 rounded-lg bg-sky-500/10 px-2 py-1 text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+          <Loader2 size={10} className="animate-spin shrink-0" />
+          {liveBuilders.map((b, i) => (
+            <span key={`${b.envId}-${i}`}>
+              {b.machineName || b.userName || 'Máy khác'} đang build {b.envId.toUpperCase()}
+              {b.versionValue ? ` (${b.versionValue})` : ''}…
+            </span>
+          ))}
+        </div>
+      )}
+
       {/* Compact Single-row Header + Path */}
       <div className="min-w-0">
         <div className="flex items-center justify-between gap-2">
@@ -205,8 +230,25 @@ function BuildTargetCardInner({
       </div>
 
       {/* Dynamic Environment Version Pills (Single-line compact) */}
-      {project.envs.some((pe) => pe.versionVarKey && plannedVarsMap[pe.versionVarKey]) && (
+      {density === 'full' && project.envs.some((pe) => pe.versionVarKey && plannedVarsMap[pe.versionVarKey]) && (
         <div className="grid gap-1.5 sm:grid-cols-2">
+          {onRevertPendingBuild &&
+            project.envs.map((pe) => {
+              const drift = k8sDriftByEnv?.[pe.envId]
+              if (!drift || drift.status !== 'pending-deploy' || !pe.versionVarKey) return null
+              return (
+                <button
+                  key={`revert-${pe.envId}`}
+                  type="button"
+                  onClick={() => onRevertPendingBuild(project, pe.envId, pe.versionVarKey!)}
+                  className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 hover:bg-amber-500/20 dark:text-amber-200"
+                  title={`Huỷ & hoàn tác version ${drift.envLabel} về bản trước đó`}
+                >
+                  <Undo2 size={9} />
+                  <span>Hoàn tác {drift.envLabel}</span>
+                </button>
+              )
+            })}
           {project.envs.map((pe) => {
             if (!pe.versionVarKey) return null
             const info = plannedVarsMap[pe.versionVarKey]

@@ -11,13 +11,50 @@
 
 import http from 'node:http'
 import https from 'node:https'
+import tls from 'node:tls'
+import net from 'node:net'
 import { spawn, execFileSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
+import { pathToFileURL } from 'node:url'
 
-const AGENT_VERSION = '1.4.0'
+export const AGENT_VERSION = '2.0.0'
+export const MAX_AGENT_CONCURRENT_RUNS = 12
+export const BUILD_RUN_TIMEOUT_MS = 30 * 60 * 1000
+export const EXEC_RUN_TIMEOUT_MS = 2 * 60 * 1000
+export const RING_BUFFER_MAX_LINES = 500
+export const RING_BUFFER_TTL_MS = 10 * 60 * 1000
+export const RING_BUFFER_MAX_RUNS = 20
+
+const k8sHttpsAgent = new https.Agent({
+  keepAlive: true,
+  maxSockets: 6,
+  keepAliveMsecs: 30000,
+})
+const k8sHttpAgent = new http.Agent({
+  keepAlive: true,
+  maxSockets: 6,
+  keepAliveMsecs: 30000,
+})
+
+export const activeTempFiles = new Set()
+
+export function cleanupAllTempFiles() {
+  for (const tmpPath of Array.from(activeTempFiles)) {
+    try {
+      if (fs.existsSync(tmpPath)) {
+        fs.unlinkSync(tmpPath)
+      }
+    } catch {
+      // ignore cleanup failure
+    } finally {
+      activeTempFiles.delete(tmpPath)
+    }
+  }
+}
+
 const DEFAULT_PORT = 17420
 const HOST = '127.0.0.1'
 const IS_WIN = process.platform === 'win32'
@@ -92,15 +129,15 @@ const cliOpts = parseArgs(process.argv.slice(2))
 const AUTH_TOKEN = loadOrCreateToken(cliOpts.token)
 const EXTRA_ORIGINS = new Set(cliOpts.origins.filter(Boolean))
 
-function isAllowedOrigin(origin) {
+export function isAllowedOrigin(origin) {
   if (!origin) return true
   const normalized = origin.trim().replace(/\/+$/, '')
   if (EXTRA_ORIGINS.has(normalized)) return true
   if (normalized === 'https://thangdo-note.pages.dev') return true
   if (/^https:\/\/[a-z0-9-]+\.thangdo-note\.pages\.dev$/i.test(normalized)) return true
   if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(normalized)) return true
-  if (/^https:\/\/[a-z0-9-]+\.web\.app$/i.test(normalized)) return true
-  if (/^https:\/\/[a-z0-9-]+\.firebaseapp\.com$/i.test(normalized)) return true
+  if (normalized === 'tauri://localhost' || normalized === 'http://tauri.localhost' || normalized === 'https://tauri.localhost') return true
+  if (normalized === 'https://thangdo-note.web.app' || normalized === 'https://random-note-6c0e3.web.app' || normalized === 'https://random-note-6c0e3.firebaseapp.com') return true
   return false
 }
 
@@ -375,6 +412,11 @@ function writeNdjson(res, payload) {
 }
 
 async function executeRun(res, body) {
+  if (activeRuns.size >= MAX_AGENT_CONCURRENT_RUNS) {
+    sendJson(res, 429, { error: `Agent đạt giới hạn ${MAX_AGENT_CONCURRENT_RUNS} tiến trình chạy cùng lúc.` })
+    return
+  }
+
   const rawCwd = expandHome(body.cwd || '')
   let resolvedCwd = rawCwd ? path.resolve(rawCwd) : ''
   if (!resolvedCwd && body.allowHomeFallback) {
@@ -397,14 +439,33 @@ async function executeRun(res, body) {
     return
   }
 
+  const maskedValues = Array.isArray(body.maskedValues) ? body.maskedValues : []
+  const isExec = Boolean(body.isExec)
   const shellSpec = resolveShell(body.shell)
   const runId = crypto.randomUUID()
   const startedAt = Date.now()
   const runState = {
     child: null,
     aborted: false,
+    timedOut: false,
   }
   activeRuns.set(runId, runState)
+
+  const timeoutMs = isExec ? EXEC_RUN_TIMEOUT_MS : BUILD_RUN_TIMEOUT_MS
+  const runTimeout = setTimeout(() => {
+    runState.timedOut = true
+    runState.aborted = true
+    if (runState.child) killProcessTree(runState.child)
+  }, timeoutMs)
+  if (typeof runTimeout.unref === 'function') runTimeout.unref()
+
+  const onClientClose = () => {
+    if (!res.writableEnded && activeRuns.has(runId)) {
+      runState.aborted = true
+      if (runState.child) killProcessTree(runState.child)
+    }
+  }
+  res.on('close', onClientClose)
 
   res.writeHead(200, {
     'Content-Type': 'application/x-ndjson; charset=utf-8',
@@ -430,7 +491,7 @@ async function executeRun(res, body) {
     for (let index = 0; index < steps.length; index += 1) {
       if (runState.aborted) {
         ok = false
-        finalExitCode = -1
+        finalExitCode = runState.timedOut ? 124 : 130
         break
       }
 
@@ -438,6 +499,7 @@ async function executeRun(res, body) {
       const stepId = typeof step.id === 'string' && step.id ? step.id : `step-${index + 1}`
       const label = typeof step.label === 'string' && step.label ? step.label : stepId
       const command = step.command.trim()
+      const displayCommand = maskSecretValuesInCommand(command, maskedValues)
       const completesEnv =
         typeof step.completesEnv === 'string' && step.completesEnv.trim().length > 0
           ? step.completesEnv.trim()
@@ -449,7 +511,7 @@ async function executeRun(res, body) {
         runId,
         stepId,
         label,
-        command,
+        command: displayCommand,
         index,
         total: steps.length,
         completesEnv,
@@ -484,10 +546,10 @@ async function executeRun(res, body) {
         child.stderr.setEncoding('utf8')
 
         child.stdout.on('data', (chunk) => {
-          writeNdjson(res, { type: 'output', runId, stepId, stream: 'stdout', data: chunk })
+          writeNdjson(res, { type: 'output', runId, stepId, stream: 'stdout', data: maskSecretValuesInCommand(chunk, maskedValues) })
         })
         child.stderr.on('data', (chunk) => {
-          writeNdjson(res, { type: 'output', runId, stepId, stream: 'stderr', data: chunk })
+          writeNdjson(res, { type: 'output', runId, stepId, stream: 'stderr', data: maskSecretValuesInCommand(chunk, maskedValues) })
         })
         child.on('error', (err) => {
           writeNdjson(res, {
@@ -500,7 +562,7 @@ async function executeRun(res, body) {
           finish(1)
         })
         child.on('close', (code) => {
-          finish(code === null ? (runState.aborted ? 130 : 1) : code)
+          finish(runState.timedOut ? 124 : code === null ? (runState.aborted ? 130 : 1) : code)
         })
       })
 
@@ -525,13 +587,16 @@ async function executeRun(res, body) {
       }
     }
   } finally {
+    clearTimeout(runTimeout)
+    res.off('close', onClientClose)
     activeRuns.delete(runId)
     writeNdjson(res, {
       type: 'run_end',
       runId,
       ok,
       exitCode: finalExitCode,
-      aborted: runState.aborted,
+      aborted: runState.aborted && !runState.timedOut,
+      timedOut: runState.timedOut,
       completedEnvs,
       durationMs: Date.now() - startedAt,
     })
@@ -896,6 +961,9 @@ function findKubectlBinary() {
 function collectFromKubeconfig(filePath, opts = {}) {
   const context = typeof opts.context === 'string' ? opts.context.trim() : ''
   const namespace = typeof opts.namespace === 'string' ? opts.namespace.trim() : ''
+  if (context.startsWith('-') || namespace.startsWith('-')) {
+    throw new Error('Tên context/namespace không hợp lệ (không được bắt đầu bằng "-").')
+  }
   const args = ['--kubeconfig', filePath]
   if (context) args.push('--context', context)
   args.push('get', 'deployments,statefulsets,daemonsets')
@@ -1106,12 +1174,556 @@ function readKubeTlsAsset(baseDir, b64Data, filePath) {
     return Buffer.from(b64Data, 'base64')
   }
   if (filePath) {
+    // Disallow reading arbitrary local files from in-memory/cloud kubeconfigs (baseDir === '')
+    if (!baseDir) return undefined
     const resolved = path.isAbsolute(filePath) ? filePath : path.resolve(baseDir, filePath)
     if (fs.existsSync(resolved)) {
       return fs.readFileSync(resolved)
     }
   }
   return undefined
+}
+
+function compareDottedVersions(a, b) {
+  const left = String(a || '').trim()
+  const right = String(b || '').trim()
+  if (!left || !right) return null
+  if (!/^\d+(?:\.\d+)*$/.test(left) || !/^\d+(?:\.\d+)*$/.test(right)) return null
+  const pa = left.split('.').map((n) => Number.parseInt(n, 10))
+  const pb = right.split('.').map((n) => Number.parseInt(n, 10))
+  const len = Math.max(pa.length, pb.length)
+  for (let i = 0; i < len; i += 1) {
+    const na = pa[i] ?? 0
+    const nb = pb[i] ?? 0
+    if (na > nb) return 1
+    if (na < nb) return -1
+  }
+  return 0
+}
+
+export function classifyK8sSyncOutcome(currentImage, targetImage) {
+  const currentRef = splitImageRef(currentImage)
+  const targetRef = splitImageRef(targetImage)
+  if (!targetRef) {
+    return { action: 'repo-mismatch', currentTag: currentRef?.tag || '', targetTag: '' }
+  }
+  if (currentRef?.repo && targetRef.repo && currentRef.repo.toLowerCase() !== targetRef.repo.toLowerCase()) {
+    return { action: 'repo-mismatch', currentTag: currentRef.tag, targetTag: targetRef.tag }
+  }
+  if (currentRef && currentRef.image === targetRef.image) {
+    return { action: 'already-synced', currentTag: currentRef.tag, targetTag: targetRef.tag }
+  }
+  if (currentRef?.tag && targetRef.tag) {
+    const cmp = compareDottedVersions(currentRef.tag, targetRef.tag)
+    if (cmp === 0) {
+      return { action: 'already-synced', currentTag: currentRef.tag, targetTag: targetRef.tag }
+    }
+    if (cmp !== null && cmp > 0) {
+      return { action: 'cluster-ahead', currentTag: currentRef.tag, targetTag: targetRef.tag }
+    }
+  }
+  return { action: 'patch', currentTag: currentRef?.tag || '', targetTag: targetRef.tag }
+}
+
+export function createKubeconfigParseCache(maxEntries = 16, parseFn = parseKubeconfigYaml) {
+  const map = new Map()
+  return {
+    get(content, context = '') {
+      const key = crypto
+        .createHash('sha256')
+        .update(String(content || ''))
+        .update('\0')
+        .update(String(context || ''))
+        .digest('hex')
+      if (map.has(key)) {
+        const val = map.get(key)
+        map.delete(key)
+        map.set(key, val)
+        return val
+      }
+      const parsed = parseFn(content, context)
+      if (map.size >= maxEntries) {
+        const oldestKey = map.keys().next().value
+        if (oldestKey !== undefined) map.delete(oldestKey)
+      }
+      map.set(key, parsed)
+      return parsed
+    },
+    size() {
+      return map.size
+    },
+  }
+}
+
+const kubeconfigCache = createKubeconfigParseCache(16, parseKubeconfigYaml)
+
+export function maskSecretValuesInCommand(command, maskedValues = []) {
+  let out = String(command || '')
+  for (const val of maskedValues) {
+    if (typeof val === 'string' && val.length >= 3) {
+      out = out.split(val).join('••••••')
+    }
+  }
+  return out
+}
+
+export function normalizeMultilineCommand(command) {
+  return String(command || '')
+    .replace(/\r\n/g, '\n')
+    .replace(/[\\^]\s*\n\s*/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+}
+
+export function parseCurlHttpResponse(rawOutput, durationMs = 0) {
+  const raw = String(rawOutput || '')
+  const normalized = raw.replace(/\r\n/g, '\n')
+  const blocks = normalized.split('\n\n')
+  let headerBlockIdx = -1
+  for (let i = 0; i < blocks.length; i += 1) {
+    if (/^HTTP\/\d(?:\.\d)?\s+\d{3}/i.test(blocks[i].trim())) {
+      headerBlockIdx = i
+    } else if (headerBlockIdx >= 0) {
+      break
+    }
+  }
+  let statusCode = 0
+  let statusText = ''
+  const headers = {}
+  let body = raw
+  if (headerBlockIdx >= 0) {
+    const headerLines = blocks[headerBlockIdx].split('\n')
+    const statusMatch = headerLines[0].trim().match(/^HTTP\/\d(?:\.\d)?\s+(\d{3})\s*(.*)$/i)
+    if (statusMatch) {
+      statusCode = Number.parseInt(statusMatch[1], 10)
+      statusText = statusMatch[2].trim()
+    }
+    for (let i = 1; i < headerLines.length; i += 1) {
+      const colon = headerLines[i].indexOf(':')
+      if (colon > 0) {
+        const k = headerLines[i].slice(0, colon).trim().toLowerCase()
+        const v = headerLines[i].slice(colon + 1).trim()
+        headers[k] = v
+      }
+    }
+    body = blocks.slice(headerBlockIdx + 1).join('\n\n')
+  }
+  let isJson = false
+  const trimmedBody = body.trim()
+  if ((trimmedBody.startsWith('{') && trimmedBody.endsWith('}')) || (trimmedBody.startsWith('[') && trimmedBody.endsWith(']'))) {
+    try {
+      JSON.parse(trimmedBody)
+      isJson = true
+    } catch {
+      isJson = false
+    }
+  }
+  return {
+    statusCode,
+    statusText,
+    headers,
+    body,
+    sizeBytes: Buffer.byteLength(body, 'utf8'),
+    durationMs,
+    isJson,
+  }
+}
+
+export function createOutputBatcher({ flushMs = 50, maxBytes = 16384, onFlush }) {
+  let buf = ''
+  let bufBytes = 0
+  let timer = null
+
+  const emitChunk = (str) => {
+    if (!str) return
+    onFlush(str)
+  }
+
+  const flush = () => {
+    if (timer !== null) {
+      clearTimeout(timer)
+      timer = null
+    }
+    if (buf.length === 0) return
+    const toSend = buf
+    buf = ''
+    bufBytes = 0
+    emitChunk(toSend)
+  }
+
+  const push = (chunk) => {
+    const str = String(chunk || '')
+    if (!str) return
+    const chunkBytes = Buffer.byteLength(str, 'utf8')
+    if (chunkBytes > maxBytes) {
+      flush()
+      // Split safely on UTF-8 character boundaries
+      let part = ''
+      let partBytes = 0
+      for (const ch of str) {
+        const cb = Buffer.byteLength(ch, 'utf8')
+        if (partBytes + cb > maxBytes && part.length > 0) {
+          emitChunk(part)
+          part = ch
+          partBytes = cb
+        } else {
+          part += ch
+          partBytes += cb
+        }
+      }
+      if (part) emitChunk(part)
+      return
+    }
+    if (bufBytes + chunkBytes > maxBytes) {
+      flush()
+    }
+    buf += str
+    bufBytes += chunkBytes
+    if (timer === null) {
+      timer = setTimeout(flush, flushMs)
+      if (typeof timer.unref === 'function') timer.unref()
+    }
+  }
+
+  return { push, flush }
+}
+
+export function createRunBufferStore({
+  maxLines = RING_BUFFER_MAX_LINES,
+  ttlMs = RING_BUFFER_TTL_MS,
+  maxRuns = RING_BUFFER_MAX_RUNS,
+} = {}) {
+  const runs = new Map()
+  const prune = (now) => {
+    for (const [id, entry] of runs.entries()) {
+      if (entry.completedAt && now - entry.completedAt > ttlMs) {
+        runs.delete(id)
+      }
+    }
+    while (runs.size > maxRuns) {
+      const oldest = runs.keys().next().value
+      if (oldest === undefined) break
+      runs.delete(oldest)
+    }
+  }
+  return {
+    append(runId, stream, data, now = Date.now()) {
+      prune(now)
+      let entry = runs.get(runId)
+      if (!entry) {
+        entry = { lines: [], pendingCompletion: null, updatedAt: now, completedAt: null }
+        runs.set(runId, entry)
+      }
+      entry.lines.push({ stream, data })
+      if (entry.lines.length > maxLines) {
+        entry.lines.splice(0, entry.lines.length - maxLines)
+      }
+      entry.updatedAt = now
+    },
+    complete(runId, runEndEvent, now = Date.now()) {
+      prune(now)
+      let entry = runs.get(runId)
+      if (!entry) {
+        entry = { lines: [], pendingCompletion: null, updatedAt: now, completedAt: null }
+        runs.set(runId, entry)
+      }
+      entry.pendingCompletion = runEndEvent
+      entry.updatedAt = now
+      entry.completedAt = now
+    },
+    get(runId, now = Date.now()) {
+      prune(now)
+      return runs.get(runId) || null
+    },
+  }
+}
+
+export function computeReconnectDelayMs(attempt, randFn = Math.random) {
+  const base = Math.min(30000, 2000 * Math.pow(2, Math.max(0, attempt)))
+  const jitter = 0.8 + randFn() * 0.4 // ±20%
+  return Math.round(base * jitter)
+}
+
+export function encodeWsClientFrame(opcode, payloadBuffer, maskKey = crypto.randomBytes(4)) {
+  const payload = Buffer.isBuffer(payloadBuffer) ? payloadBuffer : Buffer.from(payloadBuffer || '')
+  const len = payload.length
+  let header
+  if (len < 126) {
+    header = Buffer.alloc(2)
+    header[1] = 0x80 | len
+  } else if (len < 65536) {
+    header = Buffer.alloc(4)
+    header[1] = 0x80 | 126
+    header.writeUInt16BE(len, 2)
+  } else {
+    header = Buffer.alloc(10)
+    header[1] = 0x80 | 127
+    header.writeBigUInt64BE(BigInt(len), 2)
+  }
+  header[0] = 0x80 | (opcode & 0x0f)
+  const masked = Buffer.alloc(len)
+  for (let i = 0; i < len; i += 1) {
+    masked[i] = payload[i] ^ maskKey[i % 4]
+  }
+  return Buffer.concat([header, maskKey, masked])
+}
+
+export function parseWsFrames(buffer) {
+  const frames = []
+  let offset = 0
+  while (offset + 2 <= buffer.length) {
+    const b0 = buffer[offset]
+    const b1 = buffer[offset + 1]
+    const fin = (b0 & 0x80) !== 0
+    const opcode = b0 & 0x0f
+    const masked = (b1 & 0x80) !== 0
+    let len = b1 & 0x7f
+    let headerLen = 2
+    if (len === 126) {
+      if (offset + 4 > buffer.length) break
+      len = buffer.readUInt16BE(offset + 2)
+      headerLen = 4
+    } else if (len === 127) {
+      if (offset + 10 > buffer.length) break
+      const bigLen = buffer.readBigUInt64BE(offset + 2)
+      if (bigLen > BigInt(16 * 1024 * 1024)) {
+        throw new Error('WebSocket frame exceeds 16 MB safety cap')
+      }
+      len = Number(bigLen)
+      headerLen = 10
+    }
+    const maskLen = masked ? 4 : 0
+    if (offset + headerLen + maskLen + len > buffer.length) break
+    let payload = buffer.subarray(offset + headerLen + maskLen, offset + headerLen + maskLen + len)
+    if (masked) {
+      const mask = buffer.subarray(offset + headerLen, offset + headerLen + 4)
+      const unmasked = Buffer.alloc(len)
+      for (let i = 0; i < len; i += 1) {
+        unmasked[i] = payload[i] ^ mask[i % 4]
+      }
+      payload = unmasked
+    } else {
+      payload = Buffer.from(payload)
+    }
+    frames.push({ fin, opcode, payload })
+    offset += headerLen + maskLen + len
+  }
+  return { frames, remainder: buffer.subarray(offset) }
+}
+
+export function createNodeWsClient(wsUrl, extraHeaders = {}, handlers = {}) {
+  const parsed = new URL(wsUrl)
+  const isSecure = parsed.protocol === 'wss:'
+  const port = Number(parsed.port || (isSecure ? 443 : 80))
+  const key = crypto.randomBytes(16).toString('base64')
+  const expectedAccept = crypto
+    .createHash('sha1')
+    .update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+    .digest('base64')
+
+  let socket = null
+  let closed = false
+  let upgraded = false
+  let rxBuffer = Buffer.alloc(0)
+  let fragChunks = []
+  let fragBytes = 0
+  let pingTimer = null
+  let pongTimer = null
+  let handshakeTimer = null
+
+  const clearWatchdog = () => {
+    if (handshakeTimer !== null) {
+      clearTimeout(handshakeTimer)
+      handshakeTimer = null
+    }
+    if (pingTimer !== null) {
+      clearInterval(pingTimer)
+      pingTimer = null
+    }
+    if (pongTimer !== null) {
+      clearTimeout(pongTimer)
+      pongTimer = null
+    }
+  }
+
+  const emitClose = (code, reason = '') => {
+    if (closed) return
+    closed = true
+    clearWatchdog()
+    if (socket && !socket.destroyed) socket.destroy()
+    handlers.onClose?.(code, reason)
+  }
+
+  const sendFrame = (opcode, payload) => {
+    if (closed || !upgraded || !socket || socket.destroyed) return false
+    try {
+      socket.write(encodeWsClientFrame(opcode, payload))
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  const rawSocket = isSecure
+    ? tls.connect({ host: parsed.hostname, port, servername: parsed.hostname, rejectUnauthorized: true })
+    : net.connect({ host: parsed.hostname, port })
+  socket = rawSocket
+
+  handshakeTimer = setTimeout(() => {
+    if (!closed && !upgraded) {
+      const err = new Error('WebSocket handshake timeout (15s)')
+      handlers.onError?.(err)
+      emitClose(1006, err.message)
+    }
+  }, handlers.handshakeTimeoutMs ?? 15000)
+  if (typeof handshakeTimer.unref === 'function') handshakeTimer.unref()
+
+  rawSocket.on('connect', () => {
+    const reqPath = `${parsed.pathname}${parsed.search}`
+    const lines = [
+      `GET ${reqPath} HTTP/1.1`,
+      `Host: ${parsed.host}`,
+      'Upgrade: websocket',
+      'Connection: Upgrade',
+      `Sec-WebSocket-Key: ${key}`,
+      'Sec-WebSocket-Version: 13',
+    ]
+    for (const [k, v] of Object.entries(extraHeaders)) {
+      if (v) lines.push(`${k}: ${v}`)
+    }
+    lines.push('', '')
+    rawSocket.write(lines.join('\r\n'))
+  })
+
+  rawSocket.on('data', (chunk) => {
+    if (closed) return
+    rxBuffer = Buffer.concat([rxBuffer, chunk])
+    if (!upgraded) {
+      const headerEnd = rxBuffer.indexOf('\r\n\r\n')
+      if (headerEnd < 0) {
+        if (rxBuffer.length > 16384) {
+          const err = new Error('HTTP upgrade header too large')
+          handlers.onError?.(err)
+          emitClose(1002, err.message)
+        }
+        return
+      }
+      const headerStr = rxBuffer.subarray(0, headerEnd).toString('utf8')
+      const statusLine = headerStr.split('\r\n')[0] || ''
+      const statusMatch = statusLine.match(/^HTTP\/1\.\d\s+(\d{3})/)
+      const statusCode = statusMatch ? Number.parseInt(statusMatch[1], 10) : 0
+      if (statusCode !== 101) {
+        const err = new Error(`WS upgrade rejected (${statusCode || statusLine})`)
+        err.statusCode = statusCode
+        handlers.onError?.(err)
+        emitClose(statusCode === 401 || statusCode === 403 ? 4001 : 1006, err.message)
+        return
+      }
+      const acceptMatch = headerStr.match(/sec-websocket-accept:\s*([^\r\n]+)/i)
+      if (!acceptMatch || acceptMatch[1].trim() !== expectedAccept) {
+        const err = new Error('Invalid Sec-WebSocket-Accept header')
+        handlers.onError?.(err)
+        emitClose(1002, err.message)
+        return
+      }
+      upgraded = true
+      if (handshakeTimer !== null) {
+        clearTimeout(handshakeTimer)
+        handshakeTimer = null
+      }
+      rxBuffer = rxBuffer.subarray(headerEnd + 4)
+      handlers.onOpen?.()
+      const pingMs = handlers.pingMs ?? 25000
+      const pongTimeoutMs = handlers.pongTimeoutMs ?? 10000
+      pingTimer = setInterval(() => {
+        if (closed || !upgraded) return
+        sendFrame(0x9, Buffer.alloc(0))
+        if (pongTimer !== null) clearTimeout(pongTimer)
+        pongTimer = setTimeout(() => {
+          const err = new Error('WebSocket pong timeout (dead connection)')
+          handlers.onError?.(err)
+          emitClose(1006, err.message)
+        }, pongTimeoutMs)
+        if (typeof pongTimer.unref === 'function') pongTimer.unref()
+      }, pingMs)
+      if (typeof pingTimer.unref === 'function') pingTimer.unref()
+    }
+
+    let parsedFrames
+    try {
+      parsedFrames = parseWsFrames(rxBuffer)
+    } catch (err) {
+      handlers.onError?.(err)
+      emitClose(1009, err.message)
+      return
+    }
+    rxBuffer = parsedFrames.remainder
+    for (const f of parsedFrames.frames) {
+      if (f.opcode === 0x9) {
+        sendFrame(0xa, f.payload)
+      } else if (f.opcode === 0xa) {
+        if (pongTimer !== null) {
+          clearTimeout(pongTimer)
+          pongTimer = null
+        }
+      } else if (f.opcode === 0x8) {
+        let code = 1000
+        let reason = ''
+        if (f.payload.length >= 2) {
+          code = f.payload.readUInt16BE(0)
+          reason = f.payload.subarray(2).toString('utf8')
+        }
+        emitClose(code, reason)
+        return
+      } else if (f.opcode === 0x1 || f.opcode === 0x0) {
+        fragBytes += f.payload.length
+        if (fragBytes > 16 * 1024 * 1024) {
+          const err = new Error('Fragmented WebSocket message exceeds 16 MB limit')
+          handlers.onError?.(err)
+          emitClose(1009, err.message)
+          return
+        }
+        fragChunks.push(f.payload)
+        if (f.fin) {
+          const text = Buffer.concat(fragChunks).toString('utf8')
+          fragChunks = []
+          fragBytes = 0
+          handlers.onMessage?.(text)
+        }
+      }
+    }
+  })
+
+  rawSocket.on('error', (err) => {
+    if (!closed) {
+      handlers.onError?.(err)
+      emitClose(1006, err.message)
+    }
+  })
+  rawSocket.on('close', () => {
+    emitClose(1006, 'socket_closed')
+  })
+
+  return {
+    sendText(text) {
+      return sendFrame(0x1, Buffer.from(String(text), 'utf8'))
+    },
+    sendJson(obj) {
+      return sendFrame(0x1, Buffer.from(JSON.stringify(obj), 'utf8'))
+    },
+    close(code = 1000, reason = '') {
+      if (closed) return
+      const reasonBuf = Buffer.from(String(reason || ''), 'utf8').subarray(0, 100)
+      const payload = Buffer.alloc(2 + reasonBuf.length)
+      payload.writeUInt16BE(code, 0)
+      reasonBuf.copy(payload, 2)
+      sendFrame(0x8, payload)
+      emitClose(code, reason)
+    },
+    isOpen() {
+      return upgraded && !closed
+    },
+  }
 }
 
 function fetchK8sResourceJson(urlStr, tlsOpts, authHeader) {
@@ -1127,6 +1739,7 @@ function fetchK8sResourceJson(urlStr, tlsOpts, authHeader) {
     const client = isHttps ? https : http
     const reqOpts = {
       method: 'GET',
+      agent: isHttps ? k8sHttpsAgent : k8sHttpAgent,
       protocol: parsedUrl.protocol,
       hostname: parsedUrl.hostname,
       port: parsedUrl.port || (isHttps ? 443 : 80),
@@ -1280,6 +1893,7 @@ function patchK8sResourceJson(urlStr, tlsOpts, authHeader, patchObj, contentType
     const client = isHttps ? https : http
     const reqOpts = {
       method: 'PATCH',
+      agent: isHttps ? k8sHttpsAgent : k8sHttpAgent,
       protocol: parsedUrl.protocol,
       hostname: parsedUrl.hostname,
       port: parsedUrl.port || (isHttps ? 443 : 80),
@@ -1305,7 +1919,9 @@ function patchK8sResourceJson(urlStr, tlsOpts, authHeader, patchObj, contentType
             resolve({})
           }
         } else {
-          reject(new Error(`K8s PATCH HTTP ${res.statusCode}: ${body.slice(0, 260)}`))
+          const err = new Error(`K8s PATCH HTTP ${res.statusCode}: ${body.slice(0, 260)}`)
+          err.statusCode = res.statusCode
+          reject(err)
         }
       })
     })
@@ -1318,12 +1934,12 @@ function patchK8sResourceJson(urlStr, tlsOpts, authHeader, patchObj, contentType
   })
 }
 
-async function updateWorkloadImageDirectApi(filePath, parsedKube, opts = {}) {
+export async function updateWorkloadImageDirectApi(filePath, parsedKube, opts = {}) {
   const spec = parseWorkloadSpec(opts.workload)
   if (!spec) {
     throw new Error(`Workload không hợp lệ (cần Deployment/name, StatefulSet/name hoặc DaemonSet/name): ${opts.workload}`)
   }
-  const baseDir = path.dirname(filePath)
+  const baseDir = filePath ? path.dirname(filePath) : process.cwd()
   const serverUrl = parsedKube.cluster?.server
   if (!serverUrl) {
     throw new Error('Kubeconfig không có địa chỉ cluster server.')
@@ -1353,57 +1969,103 @@ async function updateWorkloadImageDirectApi(filePath, parsedKube, opts = {}) {
     : (parsedKube.activeContext?.namespace || 'default')
   const resourceUrl = `${serverUrl}/apis/apps/v1/namespaces/${encodeURIComponent(ns)}/${spec.plural}/${encodeURIComponent(spec.name)}`
 
-  // Always GET the live workload first to locate the exact container index and validate repo
-  const existing = await fetchK8sResourceJson(resourceUrl, tlsOpts, authHeader)
-  const podSpec = existing?.spec?.template?.spec
-  const containers = Array.isArray(podSpec?.containers) ? podSpec.containers : []
-  const initContainers = Array.isArray(podSpec?.initContainers) ? podSpec.initContainers : []
-
-  let listKey = 'containers'
-  let containerIdx = -1
-  const requestedContainer = typeof opts.container === 'string' ? opts.container.trim() : ''
-
-  if (requestedContainer) {
-    containerIdx = containers.findIndex((c) => c && c.name === requestedContainer)
-    if (containerIdx < 0) {
-      containerIdx = initContainers.findIndex((c) => c && c.name === requestedContainer)
-      if (containerIdx >= 0) listKey = 'initContainers'
+  const locateContainer = (workloadDoc) => {
+    const podSpec = workloadDoc?.spec?.template?.spec
+    const containers = Array.isArray(podSpec?.containers) ? podSpec.containers : []
+    const initContainers = Array.isArray(podSpec?.initContainers) ? podSpec.initContainers : []
+    let listKey = 'containers'
+    let containerIdx = -1
+    const requestedContainer = typeof opts.container === 'string' ? opts.container.trim() : ''
+    if (requestedContainer === '*') {
+      throw new Error('Không cho phép container wildcard "*" để tránh ghi đè nhầm sidecar.')
     }
-    if (containerIdx < 0) {
-      throw new Error(`Không tìm thấy container "${requestedContainer}" trong ${spec.kind}/${spec.name} (ns: ${ns}) — huỷ để tránh làm sai cấu trúc pod.`)
+    if (requestedContainer) {
+      containerIdx = containers.findIndex((c) => c && c.name === requestedContainer)
+      if (containerIdx < 0) {
+        containerIdx = initContainers.findIndex((c) => c && c.name === requestedContainer)
+        if (containerIdx >= 0) listKey = 'initContainers'
+      }
+      if (containerIdx < 0) {
+        throw new Error(`Không tìm thấy container "${requestedContainer}" trong ${spec.kind}/${spec.name} (ns: ${ns}) — huỷ để tránh làm sai cấu trúc pod.`)
+      }
+    } else if (containers.length === 1) {
+      containerIdx = 0
+    } else if (containers.length > 1) {
+      throw new Error(`${spec.kind}/${spec.name} có ${containers.length} container (${containers.map((c) => c?.name).join(', ')}). Hãy chỉ định rõ tên container để không sửa nhầm sidecar.`)
+    } else {
+      throw new Error(`Không tìm thấy container trong ${spec.kind}/${spec.name} (ns: ${ns}).`)
     }
-  } else if (containers.length === 1) {
-    containerIdx = 0
-  } else if (containers.length > 1) {
-    throw new Error(`${spec.kind}/${spec.name} có ${containers.length} container (${containers.map((c) => c?.name).join(', ')}). Hãy chỉ định rõ tên container để không sửa nhầm sidecar.`)
-  } else {
-    throw new Error(`Không tìm thấy container trong ${spec.kind}/${spec.name} (ns: ${ns}).`)
+    const foundContainer = (listKey === 'initContainers' ? initContainers : containers)[containerIdx]
+    return {
+      listKey,
+      containerIdx,
+      targetContainer: String(foundContainer.name),
+      currentImage: typeof foundContainer.image === 'string' ? foundContainer.image : '',
+    }
   }
 
-  const foundContainer = (listKey === 'initContainers' ? initContainers : containers)[containerIdx]
-  const targetContainer = String(foundContainer.name)
-  const currentImage = typeof foundContainer.image === 'string' ? foundContainer.image : ''
-  const currentRef = splitImageRef(currentImage)
-  const newRef = splitImageRef(opts.image)
-  if (currentRef?.repo && newRef?.repo && currentRef.repo.toLowerCase() !== newRef.repo.toLowerCase()) {
-    throw new Error(`Chỉ cho phép đổi tag/version cùng repository (hiện tại: ${currentRef.repo}, mới: ${newRef.repo}).`)
+  // Always GET the live workload first to check idempotency and validate repo
+  const existing = await fetchK8sResourceJson(resourceUrl, tlsOpts, authHeader)
+  const { listKey, containerIdx, targetContainer, currentImage } = locateContainer(existing)
+  const outcome = classifyK8sSyncOutcome(currentImage, opts.image)
+  if (outcome.action === 'repo-mismatch') {
+    const currentRef = splitImageRef(currentImage)
+    const newRef = splitImageRef(opts.image)
+    throw new Error(`Chỉ cho phép đổi tag/version cùng repository (hiện tại: ${currentRef?.repo || currentImage}, mới: ${newRef?.repo || opts.image}).`)
+  }
+  if (outcome.action === 'already-synced' || outcome.action === 'cluster-ahead') {
+    return {
+      ok: true,
+      alreadySynced: true,
+      syncState: outcome.action,
+      transport: 'direct-api',
+      workload: `${spec.kind}/${spec.name}`,
+      namespace: ns,
+      container: targetContainer,
+      image: currentImage,
+    }
   }
 
   // Atomic RFC 6902 JSON Patch: verify container name & current image, then replace ONLY its image field
-  await patchK8sResourceJson(
-    resourceUrl,
-    tlsOpts,
-    authHeader,
-    [
-      { op: 'test', path: `/spec/template/spec/${listKey}/${containerIdx}/name`, value: targetContainer },
-      { op: 'test', path: `/spec/template/spec/${listKey}/${containerIdx}/image`, value: currentImage },
-      { op: 'replace', path: `/spec/template/spec/${listKey}/${containerIdx}/image`, value: opts.image },
-    ],
-    'application/json-patch+json',
-  )
+  try {
+    await patchK8sResourceJson(
+      resourceUrl,
+      tlsOpts,
+      authHeader,
+      [
+        { op: 'test', path: `/spec/template/spec/${listKey}/${containerIdx}/name`, value: targetContainer },
+        { op: 'test', path: `/spec/template/spec/${listKey}/${containerIdx}/image`, value: currentImage },
+        { op: 'replace', path: `/spec/template/spec/${listKey}/${containerIdx}/image`, value: opts.image },
+      ],
+      'application/json-patch+json',
+    )
+  } catch (err) {
+    if (err && (err.statusCode === 409 || err.statusCode === 422)) {
+      // Another machine may have just patched the exact same version -> re-GET once
+      const rechecked = await fetchK8sResourceJson(resourceUrl, tlsOpts, authHeader)
+      const latest = locateContainer(rechecked)
+      const latestOutcome = classifyK8sSyncOutcome(latest.currentImage, opts.image)
+      if (latestOutcome.action === 'already-synced' || latestOutcome.action === 'cluster-ahead') {
+        return {
+          ok: true,
+          alreadySynced: true,
+          syncState: latestOutcome.action,
+          transport: 'direct-api',
+          workload: `${spec.kind}/${spec.name}`,
+          namespace: ns,
+          container: latest.targetContainer,
+          image: latest.currentImage,
+        }
+      }
+      throw new Error(`Xung đột K8s khi cập nhật (cluster hiện đang ở ${latest.currentImage}): ${err.message}`)
+    }
+    throw err
+  }
 
   return {
     ok: true,
+    alreadySynced: false,
+    syncState: 'updated',
     transport: 'direct-api',
     workload: `${spec.kind}/${spec.name}`,
     namespace: ns,
@@ -1422,6 +2084,9 @@ function updateWorkloadImageViaKubectl(filePath, opts = {}) {
   const targetContainer = typeof opts.container === 'string' ? opts.container.trim() : ''
   if (!targetContainer || targetContainer === '*') {
     throw new Error('Phải chỉ định rõ tên container (không dùng "*" để tránh ghi đè nhầm sidecar).')
+  }
+  if (context.startsWith('-') || ns.startsWith('-') || targetContainer.startsWith('-')) {
+    throw new Error('Tham số context/namespace/container không hợp lệ (không được bắt đầu bằng "-").')
   }
   const args = ['--kubeconfig', filePath]
   if (context) args.push('--context', context)
@@ -1454,15 +2119,553 @@ function updateWorkloadImageViaKubectl(filePath, opts = {}) {
 async function withTempKubeconfig(content, fn) {
   const tmpPath = path.join(os.tmpdir(), `tool-note-kc-${crypto.randomBytes(8).toString('hex')}.kubeconfig`)
   fs.writeFileSync(tmpPath, content, { encoding: 'utf8', mode: 0o600 })
+  activeTempFiles.add(tmpPath)
   try {
     return await fn(tmpPath)
   } finally {
+    activeTempFiles.delete(tmpPath)
     try {
       fs.unlinkSync(tmpPath)
     } catch {
       // ignore cleanup failure
     }
   }
+}
+
+function loadAgentConfigJson() {
+  try {
+    if (fs.existsSync(CONFIG_PATH)) {
+      const parsed = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'))
+      if (parsed && typeof parsed === 'object') return parsed
+    }
+  } catch {
+    // ignore corrupt config
+  }
+  return {}
+}
+
+function saveAgentConfigJson(data) {
+  try {
+    fs.writeFileSync(CONFIG_PATH, JSON.stringify(data, null, 2), { encoding: 'utf8', mode: 0o600 })
+    if (!IS_WIN) fs.chmodSync(CONFIG_PATH, 0o600)
+  } catch (err) {
+    console.warn(`[build-agent] Could not save config: ${err.message}`)
+  }
+}
+
+function isValidCloudApiBase(urlStr) {
+  try {
+    const u = new URL(urlStr)
+    if (u.protocol === 'https:') return true
+    if (u.protocol === 'http:' && (u.hostname === '127.0.0.1' || u.hostname === 'localhost')) return true
+    return false
+  } catch {
+    return false
+  }
+}
+
+async function fetchCloudK8sMaterial(cloudCfg, configId, envId) {
+  if (!cloudCfg?.apiBaseUrl || !cloudCfg?.machineToken) {
+    throw new Error('Agent chưa ghép nối Cloud Relay để tải kubeconfig dùng chung.')
+  }
+  const url = `${cloudCfg.apiBaseUrl.replace(/\/+$/, '')}/api/build/agent/k8s-material/${encodeURIComponent(configId)}/${encodeURIComponent(envId)}`
+  const res = await fetch(url, {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${cloudCfg.machineToken}`,
+      Accept: 'application/json',
+    },
+    signal: AbortSignal.timeout(15000),
+  })
+  if (!res.ok) {
+    const text = await res.text().catch(() => '')
+    throw new Error(`Không tải được kubeconfig cloud (HTTP ${res.status}): ${text.slice(0, 200)}`)
+  }
+  return res.json()
+}
+
+const runBuffers = createRunBufferStore({
+  maxLines: RING_BUFFER_MAX_LINES,
+  ttlMs: RING_BUFFER_TTL_MS,
+  maxRuns: RING_BUFFER_MAX_RUNS,
+})
+
+let cloudCfg = (() => {
+  const cfg = loadAgentConfigJson()
+  return cfg.cloud && typeof cfg.cloud === 'object' ? cfg.cloud : null
+})()
+let cloudWs = null
+let cloudSeq = 0
+let cloudAttempt = 0
+let cloudReconnectTimer = null
+let cloudConnected = false
+let cloudError = null
+let shuttingDown = false
+
+function clearCloudReconnect() {
+  if (cloudReconnectTimer !== null) {
+    clearTimeout(cloudReconnectTimer)
+    cloudReconnectTimer = null
+  }
+}
+
+function disconnectCloudRelay() {
+  cloudSeq += 1
+  clearCloudReconnect()
+  cloudConnected = false
+  const prev = cloudWs
+  cloudWs = null
+  if (prev) {
+    prev.close(1000, 'manual_disconnect')
+  }
+}
+
+function scheduleCloudReconnect(seq) {
+  if (shuttingDown || !cloudCfg || seq !== cloudSeq) return
+  clearCloudReconnect()
+  const delay = computeReconnectDelayMs(cloudAttempt)
+  cloudAttempt += 1
+  cloudReconnectTimer = setTimeout(() => {
+    cloudReconnectTimer = null
+    if (seq === cloudSeq) connectCloudRelay()
+  }, delay)
+  if (typeof cloudReconnectTimer.unref === 'function') cloudReconnectTimer.unref()
+}
+
+async function handleK8sCollectPayload(body) {
+  const cfg = body?.envCfg && typeof body.envCfg === 'object' ? { ...body.envCfg, ...body } : (body || {})
+  let rawPath = typeof cfg.path === 'string' ? expandHome(cfg.path) : ''
+  let fileContent = typeof cfg.fileContent === 'string' ? cfg.fileContent : ''
+  let fileName = typeof cfg.fileName === 'string' && cfg.fileName.trim() ? cfg.fileName.trim() : 'uploaded-k8s-file'
+  let sourceType = cfg.sourceType === 'kubeconfig' || cfg.sourceType === 'manifest' || cfg.sourceType === 'web-api' ? cfg.sourceType : 'auto'
+  let context = typeof cfg.context === 'string' ? cfg.context.trim() : ''
+  let namespace = typeof cfg.namespace === 'string' ? cfg.namespace.trim() : ''
+  const allowInsecureTls = Boolean(cfg.insecureSkipTlsVerify === true)
+
+  if (!fileContent.trim() && !rawPath && body.cloudK8sRef?.configId && body.cloudK8sRef?.envId) {
+    const mat = await fetchCloudK8sMaterial(cloudCfg, body.cloudK8sRef.configId, body.cloudK8sRef.envId)
+    fileContent = mat.fileContent || ''
+    fileName = mat.fileName || fileName
+    sourceType = mat.sourceType || sourceType
+    context = context || mat.context || ''
+    namespace = namespace || mat.namespace || ''
+    if (sourceType === 'web-api' && mat.filePathHint) {
+      rawPath = mat.filePathHint
+    }
+  }
+
+  if (sourceType === 'web-api' && rawPath) {
+    const nsSeg = namespace ? `namespaces/${encodeURIComponent(namespace)}/` : ''
+    const baseUrl = rawPath.replace(/\/+$/, '')
+    const authHeader = fileContent.trim() ? `Bearer ${fileContent.trim()}` : ''
+    const resources = ['deployments', 'statefulsets', 'daemonsets']
+    const images = []
+    const seen = new Set()
+    for (const r of resources) {
+      const json = await fetchK8sResourceJson(`${baseUrl}/apis/apps/v1/${nsSeg}${r}`, { rejectUnauthorized: !allowInsecureTls }, authHeader)
+      const items = Array.isArray(json?.items) ? json.items : []
+      for (const item of items) {
+        const name = item.metadata?.name || ''
+        const itemNs = item.metadata?.namespace || namespace
+        const workload = `${item.kind || r}/${name}`
+        for (const c of [...(item.spec?.template?.spec?.containers || []), ...(item.spec?.template?.spec?.initContainers || [])]) {
+          const ref = splitImageRef(c?.image)
+          if (!ref) continue
+          const key = `${ref.image}|${workload}|${itemNs}|${c?.name || ''}`
+          if (seen.has(key)) continue
+          seen.add(key)
+          images.push({ image: ref.image, repo: ref.repo, tag: ref.tag, workload, namespace: itemNs, container: c?.name || undefined })
+        }
+      }
+    }
+    return { ok: true, detectedSourceType: 'web-api', transport: 'direct-api', resolvedPath: baseUrl, images }
+  }
+
+  if (fileContent.trim()) {
+    const detectedSourceType = sourceType === 'auto' ? (isLikelyKubeconfig(fileContent) ? 'kubeconfig' : 'manifest') : sourceType
+    if (detectedSourceType === 'kubeconfig') {
+      const parsedKube = kubeconfigCache.get(fileContent, context)
+      const contexts = Array.from(new Set([...extractKubeconfigContexts(fileContent), ...parsedKube.contextNames]))
+      if (parsedKube.cluster?.server && !parsedKube.user?.hasExecPlugin) {
+        try {
+          const images = await collectFromKubeconfigDirectApi('', parsedKube, { context, namespace })
+          return { ok: true, detectedSourceType: 'kubeconfig', transport: 'direct-api', resolvedPath: fileName, contexts, images }
+        } catch (err) {
+          const images = await withTempKubeconfig(fileContent, (tmpPath) => collectFromKubeconfig(tmpPath, { context, namespace }))
+          return { ok: true, detectedSourceType: 'kubeconfig', transport: 'kubectl', resolvedPath: fileName, contexts, images, fallbackFrom: err.message }
+        }
+      }
+      const images = await withTempKubeconfig(fileContent, (tmpPath) => collectFromKubeconfig(tmpPath, { context, namespace }))
+      return { ok: true, detectedSourceType: 'kubeconfig', transport: 'kubectl', resolvedPath: fileName, contexts, images }
+    }
+    return { ok: true, detectedSourceType: 'manifest', transport: 'manifest', resolvedPath: fileName, images: parseYamlImagesFromText(fileContent, fileName) }
+  }
+
+  if (!rawPath) throw new Error('Thiếu đường dẫn hoặc file kubeconfig / manifest .yml.')
+  const resolvedPath = path.resolve(rawPath)
+  const stat = fs.statSync(resolvedPath)
+  if (stat.isDirectory()) {
+    if (sourceType === 'kubeconfig') throw new Error(`Chế độ kubeconfig yêu cầu file: ${resolvedPath}`)
+    const files = collectYamlFilesRecursively(resolvedPath, 4, 200)
+    const images = []
+    for (const file of files) {
+      try {
+        images.push(...parseYamlImagesFromText(fs.readFileSync(file, 'utf8'), path.relative(resolvedPath, file)))
+      } catch { /* skip */ }
+    }
+    return { ok: true, detectedSourceType: 'manifest', resolvedPath, images }
+  }
+  const text = fs.readFileSync(resolvedPath, 'utf8')
+  const detectedSourceType = sourceType === 'auto' ? (isLikelyKubeconfig(text) ? 'kubeconfig' : 'manifest') : sourceType
+  if (detectedSourceType === 'kubeconfig') {
+    const parsedKube = kubeconfigCache.get(text, context)
+    const contexts = Array.from(new Set([...extractKubeconfigContexts(text), ...parsedKube.contextNames]))
+    if (parsedKube.cluster?.server && !parsedKube.user?.hasExecPlugin) {
+      try {
+        const images = await collectFromKubeconfigDirectApi(resolvedPath, parsedKube, { context, namespace })
+        return { ok: true, detectedSourceType: 'kubeconfig', transport: 'direct-api', resolvedPath, contexts, images }
+      } catch {
+        const images = collectFromKubeconfig(resolvedPath, { context, namespace })
+        return { ok: true, detectedSourceType: 'kubeconfig', transport: 'kubectl', resolvedPath, contexts, images }
+      }
+    }
+    const images = collectFromKubeconfig(resolvedPath, { context, namespace })
+    return { ok: true, detectedSourceType: 'kubeconfig', transport: 'kubectl', resolvedPath, contexts, images }
+  }
+  return { ok: true, detectedSourceType: 'manifest', resolvedPath, images: parseYamlImagesFromText(text, path.basename(resolvedPath)) }
+}
+
+async function handleK8sSetImagePayload(body) {
+  const cfg = body?.envCfg && typeof body.envCfg === 'object' ? { ...body.envCfg, ...body } : (body || {})
+  let rawPath = typeof cfg.path === 'string' ? expandHome(cfg.path) : ''
+  let fileContent = typeof cfg.fileContent === 'string' ? cfg.fileContent : ''
+  const workload = typeof body.workload === 'string' ? body.workload.trim() : ''
+  const image = typeof body.image === 'string' ? body.image.trim() : ''
+  let namespace = typeof cfg.namespace === 'string' ? cfg.namespace.trim() : ''
+  let context = typeof cfg.context === 'string' ? cfg.context.trim() : ''
+  const container = typeof body.container === 'string' ? body.container.trim() : ''
+  let sourceType = cfg.sourceType || 'auto'
+  const allowInsecureTls = Boolean(cfg.insecureSkipTlsVerify === true)
+
+  if (!workload || !parseWorkloadSpec(workload)) throw new Error(`Workload không hợp lệ: ${workload}`)
+  if (!image || /\s/.test(image)) throw new Error(`Image không hợp lệ: ${image}`)
+
+  if (!fileContent.trim() && !rawPath && body.cloudK8sRef?.configId && body.cloudK8sRef?.envId) {
+    const mat = await fetchCloudK8sMaterial(cloudCfg, body.cloudK8sRef.configId, body.cloudK8sRef.envId)
+    fileContent = mat.fileContent || ''
+    sourceType = mat.sourceType || sourceType
+    context = context || mat.context || ''
+    namespace = namespace || mat.namespace || ''
+    if (sourceType === 'web-api' && mat.filePathHint) {
+      rawPath = mat.filePathHint
+    }
+  }
+
+  if (sourceType === 'web-api' && rawPath) {
+    const parsedSynthetic = {
+      cluster: { server: rawPath.replace(/\/+$/, ''), insecureSkipTlsVerify: allowInsecureTls },
+      user: fileContent.trim() ? { token: fileContent.trim() } : {},
+      activeContext: { namespace },
+    }
+    return updateWorkloadImageDirectApi('', parsedSynthetic, { workload, namespace, container, image })
+  }
+
+  let resolvedPath = ''
+  let text = ''
+  if (fileContent.trim()) {
+    text = fileContent
+  } else {
+    if (!rawPath) throw new Error('Thiếu đường dẫn hoặc nội dung file kubeconfig.')
+    resolvedPath = path.resolve(rawPath)
+    text = fs.readFileSync(resolvedPath, 'utf8')
+  }
+
+  const parsedKube = kubeconfigCache.get(text, context)
+  if (parsedKube.cluster?.server && !parsedKube.user?.hasExecPlugin) {
+    try {
+      return await updateWorkloadImageDirectApi(resolvedPath, parsedKube, { workload, namespace, container, image })
+    } catch (err) {
+      // Only fall back to kubectl for transport/auth issues, never for repo-mismatch/container safety errors
+      if (/repository|container|wildcard|Xung đột K8s/i.test(err.message)) throw err
+    }
+  }
+  const execOpts = { workload, namespace: namespace || parsedKube.activeContext?.namespace || 'default', context, container, image }
+  const result = fileContent.trim()
+    ? await withTempKubeconfig(fileContent, (tmpPath) => updateWorkloadImageViaKubectl(tmpPath, execOpts))
+    : updateWorkloadImageViaKubectl(resolvedPath, execOpts)
+  return { ...result, alreadySynced: false, syncState: 'updated' }
+}
+
+function executeRelayRun(ws, msg) {
+  const isExec = msg.type === 'build_exec'
+  const runId = typeof msg.runId === 'string' && msg.runId ? msg.runId : crypto.randomUUID()
+  const originClientId = typeof msg.originClientId === 'string' ? msg.originClientId : undefined
+
+  const emitEvent = (evt) => {
+    const liveWs = cloudWs || ws
+    liveWs?.sendJson?.({
+      type: 'build_event',
+      originClientId,
+      profileId: cloudCfg?.profileId,
+      event: evt,
+    })
+  }
+
+  if (activeRuns.size >= MAX_AGENT_CONCURRENT_RUNS) {
+    emitEvent({ type: 'run_end', runId, ok: false, exitCode: 125, aborted: false, completedEnvs: [], durationMs: 0, error: `Agent đạt giới hạn ${MAX_AGENT_CONCURRENT_RUNS} tiến trình chạy cùng lúc.` })
+    return
+  }
+
+  const rawCwd = expandHome(msg.cwd || '')
+  let resolvedCwd = rawCwd ? path.resolve(rawCwd) : ''
+  if (!resolvedCwd && (msg.allowHomeFallback || isExec)) resolvedCwd = os.homedir()
+  if (!resolvedCwd || !fs.existsSync(resolvedCwd) || !fs.statSync(resolvedCwd).isDirectory()) {
+    const errText = resolvedCwd ? `Thư mục không tồn tại: ${resolvedCwd}` : 'Chưa cấu hình thư mục làm việc (cwd).'
+    emitEvent({ type: 'output', runId, stepId: 'init', stream: 'stderr', data: `${errText}\n` })
+    emitEvent({ type: 'run_end', runId, ok: false, exitCode: 1, aborted: false, completedEnvs: [], durationMs: 0 })
+    return
+  }
+
+  const steps = isExec
+    ? [{ id: 'exec', label: String(msg.command || '').slice(0, 40), command: String(msg.command || '').trim() }]
+    : (Array.isArray(msg.steps) ? msg.steps.filter((s) => s && typeof s.command === 'string' && s.command.trim()) : [])
+  if (steps.length === 0) {
+    emitEvent({ type: 'run_end', runId, ok: false, exitCode: 1, aborted: false, completedEnvs: [], durationMs: 0 })
+    return
+  }
+
+  const maskedValues = Array.isArray(msg.maskedValues) ? msg.maskedValues : []
+  const shellSpec = resolveShell(msg.shell)
+  const startedAt = Date.now()
+  const runState = { child: null, aborted: false, timedOut: false }
+  activeRuns.set(runId, runState)
+
+  const timeoutMs = isExec ? EXEC_RUN_TIMEOUT_MS : BUILD_RUN_TIMEOUT_MS
+  const runTimeout = setTimeout(() => {
+    runState.timedOut = true
+    runState.aborted = true
+    if (runState.child) killProcessTree(runState.child)
+  }, timeoutMs)
+  if (typeof runTimeout.unref === 'function') runTimeout.unref()
+
+  ;(async () => {
+    emitEvent({ type: 'run_start', runId, cwd: resolvedCwd, shell: shellSpec.id, shellLabel: shellSpec.label, startedAt })
+    const completedEnvs = []
+    let ok = true
+    let finalExitCode = 0
+    try {
+      for (let i = 0; i < steps.length; i += 1) {
+        if (runState.aborted) {
+          ok = false
+          finalExitCode = runState.timedOut ? 124 : 130
+          break
+        }
+        const step = steps[i]
+        const stepId = step.id || `step-${i + 1}`
+        const rawCmd = isExec && msg.parseHttpMeta ? normalizeMultilineCommand(step.command) : step.command.trim()
+        const displayCmd = maskSecretValuesInCommand(rawCmd, maskedValues)
+        const completesEnv = typeof step.completesEnv === 'string' && step.completesEnv.trim() ? step.completesEnv.trim() : undefined
+        const stepStart = Date.now()
+        emitEvent({ type: 'step_start', runId, stepId, label: step.label || stepId, command: displayCmd, index: i, total: steps.length, completesEnv })
+
+        const stdoutBatcher = createOutputBatcher({
+          flushMs: 50,
+          maxBytes: 16384,
+          onFlush: (text) => {
+            const safe = maskSecretValuesInCommand(text, maskedValues)
+            runBuffers.append(runId, 'stdout', safe)
+            emitEvent({ type: 'output', runId, stepId, stream: 'stdout', data: safe })
+          },
+        })
+        const stderrBatcher = createOutputBatcher({
+          flushMs: 50,
+          maxBytes: 16384,
+          onFlush: (text) => {
+            const safe = maskSecretValuesInCommand(text, maskedValues)
+            runBuffers.append(runId, 'stderr', safe)
+            emitEvent({ type: 'output', runId, stepId, stream: 'stderr', data: safe })
+          },
+        })
+
+        const exitCode = await new Promise((resolve) => {
+          let settled = false
+          const finish = (code) => {
+            if (settled) return
+            settled = true
+            runState.child = null
+            stdoutBatcher.flush()
+            stderrBatcher.flush()
+            resolve(typeof code === 'number' ? code : 1)
+          }
+          let child
+          try {
+            child = spawnShellCommand(shellSpec, rawCmd, resolvedCwd, msg.env)
+          } catch (err) {
+            stderrBatcher.push(`Failed to start shell: ${err.message}\n`)
+            finish(1)
+            return
+          }
+          runState.child = child
+          child.stdout.setEncoding('utf8')
+          child.stderr.setEncoding('utf8')
+          child.stdout.on('data', (c) => stdoutBatcher.push(c))
+          child.stderr.on('data', (c) => stderrBatcher.push(c))
+          child.on('error', (err) => {
+            stderrBatcher.push(`Process error: ${err.message}\n`)
+            finish(1)
+          })
+          child.on('close', (code) => finish(runState.timedOut ? 124 : code === null ? (runState.aborted ? 130 : 1) : code))
+        })
+
+        emitEvent({ type: 'step_end', runId, stepId, exitCode, durationMs: Date.now() - stepStart, completesEnv })
+        if (exitCode === 0 && completesEnv && !completedEnvs.includes(completesEnv)) completedEnvs.push(completesEnv)
+        if (exitCode !== 0 || runState.aborted) {
+          ok = false
+          finalExitCode = exitCode
+          break
+        }
+      }
+    } finally {
+      clearTimeout(runTimeout)
+      activeRuns.delete(runId)
+      const endEvt = { type: 'run_end', runId, ok, exitCode: finalExitCode, aborted: runState.aborted && !runState.timedOut, timedOut: runState.timedOut, completedEnvs, durationMs: Date.now() - startedAt }
+      runBuffers.complete(runId, endEvt)
+      emitEvent(endEvt)
+      const liveWs = cloudWs || ws
+      liveWs?.sendJson?.({ type: 'agent_status', activeRuns: activeRuns.size, hostname: os.hostname(), platform: process.platform, version: AGENT_VERSION })
+    }
+  })()
+}
+
+function connectCloudRelay() {
+  if (shuttingDown || !cloudCfg?.apiBaseUrl || !cloudCfg?.machineToken) return
+  const seq = ++cloudSeq
+  clearCloudReconnect()
+  if (cloudWs) {
+    cloudWs.close(1000, 'reconnecting')
+    cloudWs = null
+  }
+  cloudError = null
+  const wsBase = cloudCfg.apiBaseUrl.replace(/\/+$/, '').replace(/^http/i, 'ws')
+  const wsUrl = `${wsBase}/api/build/agent/ws`
+
+  const client = createNodeWsClient(
+    wsUrl,
+    { Authorization: `Bearer ${cloudCfg.machineToken}` },
+    {
+      onOpen: () => {
+        if (seq !== cloudSeq) return
+        cloudConnected = true
+        cloudAttempt = 0
+        cloudError = null
+        console.log(`[build-agent] Cloud relay CONNECTED (${cloudCfg.profileName || cloudCfg.profileId})`)
+        client.sendJson({
+          type: 'agent_status',
+          activeRuns: activeRuns.size,
+          hostname: os.hostname(),
+          platform: process.platform,
+          version: AGENT_VERSION,
+          defaultShell: SHELL_INFO.defaultShell,
+          detectedShells: SHELL_INFO.detectedShells,
+        })
+      },
+      onMessage: async (text) => {
+        if (seq !== cloudSeq) return
+        let msg
+        try {
+          msg = JSON.parse(text)
+        } catch {
+          return
+        }
+        if (!msg || typeof msg.type !== 'string') return
+        if (msg.type === 'pong') return
+        if (msg.type === 'build_run' || msg.type === 'build_exec') {
+          executeRelayRun(client, msg)
+          return
+        }
+        if (msg.type === 'build_stop') {
+          const runState = activeRuns.get(msg.runId)
+          if (runState) {
+            runState.aborted = true
+            if (runState.child) killProcessTree(runState.child)
+          }
+          return
+        }
+        if (msg.type === 'run_attach') {
+          const buf = runBuffers.get(msg.runId)
+          client.sendJson({
+            type: 'rpc_result',
+            reqId: msg.reqId,
+            ok: Boolean(buf),
+            data: buf ? { runId: msg.runId, lines: buf.lines, pendingCompletion: buf.pendingCompletion } : null,
+          })
+          return
+        }
+        if (msg.type === 'check_paths') {
+          const workspaceRoot = expandHome(msg.workspaceRoot || '')
+          const resolvedRoot = workspaceRoot ? path.resolve(workspaceRoot) : ''
+          let workspaceRootExists = false
+          try {
+            workspaceRootExists = Boolean(resolvedRoot) && fs.existsSync(resolvedRoot) && fs.statSync(resolvedRoot).isDirectory()
+          } catch { /* ignore */ }
+          const results = {}
+          for (const rel of Array.isArray(msg.paths) ? msg.paths : []) {
+            if (typeof rel !== 'string') continue
+            const expanded = expandHome(rel)
+            const fullPath = path.isAbsolute(expanded) ? path.resolve(expanded) : (resolvedRoot ? path.resolve(resolvedRoot, expanded) : '')
+            let exists = false
+            try {
+              exists = Boolean(fullPath) && fs.existsSync(fullPath) && fs.statSync(fullPath).isDirectory()
+            } catch { /* ignore */ }
+            results[rel] = { fullPath, exists }
+          }
+          client.sendJson({ type: 'rpc_result', reqId: msg.reqId, ok: true, data: { workspaceRoot: resolvedRoot, workspaceRootExists, results } })
+          return
+        }
+        if (msg.type === 'k8s_collect') {
+          try {
+            const data = await handleK8sCollectPayload(msg)
+            client.sendJson({ type: 'rpc_result', reqId: msg.reqId, ok: true, data })
+          } catch (err) {
+            client.sendJson({ type: 'rpc_result', reqId: msg.reqId, ok: false, error: err.message })
+          }
+          return
+        }
+        if (msg.type === 'k8s_set_image') {
+          try {
+            const data = await handleK8sSetImagePayload(msg)
+            client.sendJson({ type: 'rpc_result', reqId: msg.reqId, ok: true, data })
+          } catch (err) {
+            client.sendJson({ type: 'rpc_result', reqId: msg.reqId, ok: false, error: err.message })
+          }
+        }
+      },
+      onError: (err) => {
+        if (seq !== cloudSeq) return
+        cloudError = err.message
+        if (err.statusCode === 401 || err.statusCode === 403) {
+          cloudError = 'Token đã bị thu hồi hoặc không hợp lệ — hãy ghép nối lại trên web.'
+        }
+      },
+      onClose: (code, reason) => {
+        if (seq !== cloudSeq) return
+        cloudConnected = false
+        cloudWs = null
+        if (code === 4001) {
+          cloudError = 'Token đã bị thu hồi — hãy ghép nối lại trên web.'
+          console.warn('[build-agent] Cloud relay stopped (token revoked).')
+          return
+        }
+        if (code === 4002 || reason === 'replaced_by_new_connection') {
+          cloudError = 'Kết nối đã được thay thế bởi phiên agent khác cùng profile.'
+          console.warn('[build-agent] Cloud relay stopped (replaced by new connection).')
+          return
+        }
+        scheduleCloudReconnect(seq)
+      },
+    },
+  )
+  cloudWs = client
 }
 
 const server = http.createServer(async (req, res) => {
@@ -1530,7 +2733,54 @@ const server = http.createServer(async (req, res) => {
       defaultShell: SHELL_INFO.defaultShell,
       detectedShells: SHELL_INFO.detectedShells,
       activeRuns: activeRuns.size,
+      cloudConnected,
+      cloudProfileId: cloudCfg?.profileId || null,
+      cloudProfileName: cloudCfg?.profileName || null,
+      cloudError,
     })
+    return
+  }
+
+  if (req.method === 'POST' && pathname === '/api/cloud-pair') {
+    let body
+    try {
+      body = await readJsonBody(req)
+    } catch (err) {
+      sendJson(res, 400, { error: err.message })
+      return
+    }
+    const apiBaseUrl = typeof body.apiBaseUrl === 'string' ? body.apiBaseUrl.trim().replace(/\/+$/, '') : ''
+    const machineToken = typeof body.machineToken === 'string' ? body.machineToken.trim() : ''
+    const profileId = typeof body.profileId === 'string' ? body.profileId.trim() : ''
+    const profileName = typeof body.profileName === 'string' ? body.profileName.trim() : ''
+    if (!isValidCloudApiBase(apiBaseUrl)) {
+      sendJson(res, 400, { error: 'apiBaseUrl phải dùng https:// (hoặc localhost khi dev).' })
+      return
+    }
+    if (!machineToken.startsWith('tnm_') || machineToken.length < 20) {
+      sendJson(res, 400, { error: 'machineToken không hợp lệ.' })
+      return
+    }
+    if (!profileId) {
+      sendJson(res, 400, { error: 'Thiếu profileId.' })
+      return
+    }
+    cloudCfg = { apiBaseUrl, machineToken, profileId, profileName }
+    const existingCfg = loadAgentConfigJson()
+    saveAgentConfigJson({ ...existingCfg, token: AUTH_TOKEN, cloud: cloudCfg })
+    connectCloudRelay()
+    sendJson(res, 200, { ok: true, profileId, profileName })
+    return
+  }
+
+  if (req.method === 'POST' && pathname === '/api/cloud-unpair') {
+    disconnectCloudRelay()
+    cloudCfg = null
+    cloudError = null
+    const existingCfg = loadAgentConfigJson()
+    delete existingCfg.cloud
+    saveAgentConfigJson({ ...existingCfg, token: AUTH_TOKEN })
+    sendJson(res, 200, { ok: true })
     return
   }
 
@@ -1584,186 +2834,12 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 400, { error: err.message })
       return
     }
-    const rawPath = typeof body.path === 'string' ? expandHome(body.path) : ''
-    const fileContent = typeof body.fileContent === 'string' ? body.fileContent : ''
-    const fileName = typeof body.fileName === 'string' && body.fileName.trim() ? body.fileName.trim() : 'uploaded-k8s-file'
-    const sourceType =
-      body.sourceType === 'kubeconfig' || body.sourceType === 'manifest' ? body.sourceType : 'auto'
-    const context = typeof body.context === 'string' ? body.context.trim() : ''
-    const namespace = typeof body.namespace === 'string' ? body.namespace.trim() : ''
-
-    if (fileContent.trim()) {
-      const detectedSourceType =
-        sourceType === 'auto'
-          ? (isLikelyKubeconfig(fileContent) ? 'kubeconfig' : 'manifest')
-          : sourceType
-
-      if (detectedSourceType === 'kubeconfig') {
-        const parsedKube = parseKubeconfigYaml(fileContent, context)
-        const contexts = Array.from(new Set([...extractKubeconfigContexts(fileContent), ...parsedKube.contextNames]))
-        let directErr = null
-
-        if (parsedKube.cluster?.server && !parsedKube.user?.hasExecPlugin) {
-          try {
-            const images = await collectFromKubeconfigDirectApi('', parsedKube, { context, namespace })
-            sendJson(res, 200, {
-              ok: true,
-              detectedSourceType: 'kubeconfig',
-              transport: 'direct-api',
-              resolvedPath: fileName,
-              contexts,
-              images,
-            })
-            return
-          } catch (err) {
-            directErr = err
-          }
-        }
-
-        try {
-          const images = await withTempKubeconfig(fileContent, (tmpPath) =>
-            collectFromKubeconfig(tmpPath, { context, namespace }),
-          )
-          sendJson(res, 200, {
-            ok: true,
-            detectedSourceType: 'kubeconfig',
-            transport: 'kubectl',
-            resolvedPath: fileName,
-            contexts,
-            images,
-          })
-        } catch (kubectlErr) {
-          const msg = directErr
-            ? `${directErr.message} | Fallback ${kubectlErr.message}`
-            : kubectlErr.message
-          sendJson(res, 400, {
-            error: msg,
-            detectedSourceType: 'kubeconfig',
-            resolvedPath: fileName,
-            contexts,
-          })
-        }
-        return
-      }
-
-      const images = parseYamlImagesFromText(fileContent, fileName)
-      sendJson(res, 200, {
-        ok: true,
-        detectedSourceType: 'manifest',
-        transport: 'manifest',
-        resolvedPath: fileName,
-        images,
-      })
-      return
-    }
-
-    if (!rawPath) {
-      sendJson(res, 400, { error: 'Thiếu đường dẫn hoặc file kubeconfig / manifest .yml.' })
-      return
-    }
-    const resolvedPath = path.resolve(rawPath)
-    let stat
     try {
-      stat = fs.statSync(resolvedPath)
-    } catch {
-      sendJson(res, 400, { error: `Không tìm thấy đường dẫn: ${resolvedPath}` })
-      return
-    }
-
-    if (stat.isDirectory()) {
-      if (sourceType === 'kubeconfig') {
-        sendJson(res, 400, {
-          error: `Chế độ kubeconfig yêu cầu file, nhưng đường dẫn là thư mục: ${resolvedPath}`,
-          detectedSourceType: 'manifest',
-          resolvedPath,
-        })
-        return
-      }
-      const files = collectYamlFilesRecursively(resolvedPath, 4, 200)
-      const images = []
-      for (const file of files) {
-        try {
-          const text = fs.readFileSync(file, 'utf8')
-          images.push(...parseYamlImagesFromText(text, path.relative(resolvedPath, file)))
-        } catch {
-          // skip unreadable file
-        }
-      }
-      sendJson(res, 200, {
-        ok: true,
-        detectedSourceType: 'manifest',
-        resolvedPath,
-        images,
-      })
-      return
-    }
-
-    let text
-    try {
-      text = fs.readFileSync(resolvedPath, 'utf8')
+      const data = await handleK8sCollectPayload(body)
+      sendJson(res, 200, data)
     } catch (err) {
-      sendJson(res, 400, { error: `Không đọc được file: ${err.message}` })
-      return
+      sendJson(res, 400, { error: err.message })
     }
-
-    const detectedSourceType =
-      sourceType === 'auto'
-        ? (isLikelyKubeconfig(text) ? 'kubeconfig' : 'manifest')
-        : sourceType
-
-    if (detectedSourceType === 'kubeconfig') {
-      const parsedKube = parseKubeconfigYaml(text, context)
-      const contexts = Array.from(new Set([...extractKubeconfigContexts(text), ...parsedKube.contextNames]))
-      let directErr = null
-
-      if (parsedKube.cluster?.server && !parsedKube.user?.hasExecPlugin) {
-        try {
-          const images = await collectFromKubeconfigDirectApi(resolvedPath, parsedKube, { context, namespace })
-          sendJson(res, 200, {
-            ok: true,
-            detectedSourceType: 'kubeconfig',
-            transport: 'direct-api',
-            resolvedPath,
-            contexts,
-            images,
-          })
-          return
-        } catch (err) {
-          directErr = err
-        }
-      }
-
-      try {
-        const images = collectFromKubeconfig(resolvedPath, { context, namespace })
-        sendJson(res, 200, {
-          ok: true,
-          detectedSourceType: 'kubeconfig',
-          transport: 'kubectl',
-          resolvedPath,
-          contexts,
-          images,
-        })
-      } catch (kubectlErr) {
-        const msg = directErr
-          ? `${directErr.message} | Fallback ${kubectlErr.message}`
-          : kubectlErr.message
-        sendJson(res, 400, {
-          error: msg,
-          detectedSourceType: 'kubeconfig',
-          resolvedPath,
-          contexts,
-        })
-      }
-      return
-    }
-
-    const images = parseYamlImagesFromText(text, path.basename(resolvedPath))
-    sendJson(res, 200, {
-      ok: true,
-      detectedSourceType: 'manifest',
-      resolvedPath,
-      images,
-    })
     return
   }
 
@@ -1775,75 +2851,11 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 400, { error: err.message })
       return
     }
-    const rawPath = typeof body.path === 'string' ? expandHome(body.path) : ''
-    const fileContent = typeof body.fileContent === 'string' ? body.fileContent : ''
-    const workload = typeof body.workload === 'string' ? body.workload.trim() : ''
-    const image = typeof body.image === 'string' ? body.image.trim() : ''
-    const namespace = typeof body.namespace === 'string' ? body.namespace.trim() : ''
-    const context = typeof body.context === 'string' ? body.context.trim() : ''
-    const container = typeof body.container === 'string' ? body.container.trim() : ''
-
-    if (!workload || !parseWorkloadSpec(workload)) {
-      sendJson(res, 400, { error: `Workload không hợp lệ: ${workload}` })
-      return
-    }
-    if (!image || /\s/.test(image)) {
-      sendJson(res, 400, { error: `Image không hợp lệ: ${image}` })
-      return
-    }
-
-    let resolvedPath = ''
-    let text = ''
-    if (fileContent.trim()) {
-      text = fileContent
-    } else {
-      if (!rawPath) {
-        sendJson(res, 400, { error: 'Thiếu đường dẫn hoặc nội dung file kubeconfig.' })
-        return
-      }
-      resolvedPath = path.resolve(rawPath)
-      try {
-        text = fs.readFileSync(resolvedPath, 'utf8')
-      } catch (err) {
-        sendJson(res, 400, { error: `Không đọc được file kubeconfig: ${err.message}` })
-        return
-      }
-    }
-
-    const parsedKube = parseKubeconfigYaml(text, context)
-    let directErr = null
-    if (parsedKube.cluster?.server && !parsedKube.user?.hasExecPlugin) {
-      try {
-        const result = await updateWorkloadImageDirectApi(resolvedPath, parsedKube, {
-          workload,
-          namespace,
-          container,
-          image,
-        })
-        sendJson(res, 200, result)
-        return
-      } catch (err) {
-        directErr = err
-      }
-    }
-
     try {
-      const execOpts = {
-        workload,
-        namespace: namespace || parsedKube.activeContext?.namespace || 'default',
-        context,
-        container,
-        image,
-      }
-      const result = fileContent.trim()
-        ? await withTempKubeconfig(fileContent, (tmpPath) => updateWorkloadImageViaKubectl(tmpPath, execOpts))
-        : updateWorkloadImageViaKubectl(resolvedPath, execOpts)
+      const result = await handleK8sSetImagePayload(body)
       sendJson(res, 200, result)
-    } catch (kubectlErr) {
-      const msg = directErr
-        ? `${directErr.message} | Fallback ${kubectlErr.message}`
-        : kubectlErr.message
-      sendJson(res, 400, { error: msg })
+    } catch (err) {
+      sendJson(res, 400, { error: err.message })
     }
     return
   }
@@ -1874,10 +2886,12 @@ const server = http.createServer(async (req, res) => {
       return
     }
     await executeRun(res, {
+      isExec: true,
       cwd: body.cwd || '',
       shell: body.shell || 'auto',
       allowHomeFallback: true,
       env: body.env,
+      maskedValues: body.maskedValues,
       steps: [{ id: 'exec', label: cmd, command: cmd }],
     })
     return
@@ -1885,7 +2899,13 @@ const server = http.createServer(async (req, res) => {
 
   const stopMatch = pathname.match(/^\/api\/runs\/([^/]+)\/stop$/)
   if (req.method === 'POST' && stopMatch) {
-    const runId = decodeURIComponent(stopMatch[1])
+    let runId = ''
+    try {
+      runId = decodeURIComponent(stopMatch[1])
+    } catch {
+      sendJson(res, 400, { error: 'Invalid runId encoding' })
+      return
+    }
     const runState = activeRuns.get(runId)
     if (!runState) {
       sendJson(res, 404, { error: 'Run not found or already finished' })
@@ -1912,20 +2932,58 @@ server.on('error', (err) => {
   }
 })
 
-server.listen(cliOpts.port, HOST, () => {
-  console.log('')
-  console.log('======================================================')
-  console.log(`  Tool Note Local Build Agent v${AGENT_VERSION}`)
-  console.log('======================================================')
-  console.log(`  URL:    http://${HOST}:${cliOpts.port}`)
-  console.log(`  Pair:   ${cliOpts.strictPair ? 'manual token only (--strict-pair)' : '1-click auto-pair ENABLED (allowed origins only)'}`)
-  console.log(`  Token:  ${AUTH_TOKEN}`)
-  console.log(`  Config: ${CONFIG_PATH}`)
-  console.log(`  Shell:  ${SHELL_INFO.defaultShell} (${SHELL_INFO.detectedShells.map((s) => s.id).join(', ')})`)
-  console.log('  Bind:   loopback only (127.0.0.1)')
-  console.log('======================================================')
-  console.log('  Open Tool Note -> Build Tool: auto-connects in 1 click!')
-  console.log('  (Use Token above only if --strict-pair is enabled.)')
-  console.log('  Press Ctrl+C to stop.')
-  console.log('')
-})
+function gracefulShutdown(signal) {
+  if (shuttingDown) return
+  shuttingDown = true
+  console.log(`[build-agent] Shutting down (${signal})...`)
+  disconnectCloudRelay()
+  for (const runState of activeRuns.values()) {
+    runState.aborted = true
+    if (runState.child) killProcessTree(runState.child)
+  }
+  activeRuns.clear()
+  cleanupAllTempFiles()
+  try {
+    k8sHttpsAgent.destroy()
+    k8sHttpAgent.destroy()
+  } catch { /* ignore */ }
+  server.close(() => process.exit(0))
+  setTimeout(() => process.exit(0), 1500).unref()
+}
+
+const isMainModule = (() => {
+  if (!process.argv[1]) return false
+  try {
+    return import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
+  } catch {
+    return false
+  }
+})()
+
+if (isMainModule) {
+  process.on('SIGINT', () => gracefulShutdown('SIGINT'))
+  process.on('SIGTERM', () => gracefulShutdown('SIGTERM'))
+  process.on('exit', () => cleanupAllTempFiles())
+
+  server.listen(cliOpts.port, HOST, () => {
+    console.log('')
+    console.log('======================================================')
+    console.log(`  Tool Note Local Build Agent v${AGENT_VERSION}`)
+    console.log('======================================================')
+    console.log(`  URL:    http://${HOST}:${cliOpts.port}`)
+    console.log(`  Pair:   ${cliOpts.strictPair ? 'manual token only (--strict-pair)' : '1-click auto-pair ENABLED (allowed origins only)'}`)
+    console.log(`  Token:  ${AUTH_TOKEN}`)
+    console.log(`  Config: ${CONFIG_PATH}`)
+    console.log(`  Shell:  ${SHELL_INFO.defaultShell} (${SHELL_INFO.detectedShells.map((s) => s.id).join(', ')})`)
+    console.log(`  Cloud:  ${cloudCfg ? `ENABLED (${cloudCfg.profileName || cloudCfg.profileId})` : 'not paired yet'}`)
+    console.log('  Bind:   loopback only (127.0.0.1)')
+    console.log('======================================================')
+    console.log('  Open Tool Note -> Build Tool: auto-connects in 1 click!')
+    console.log('  (Use Token above only if --strict-pair is enabled.)')
+    console.log('  Press Ctrl+C to stop.')
+    console.log('')
+    if (cloudCfg) {
+      connectCloudRelay()
+    }
+  })
+}

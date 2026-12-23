@@ -83,6 +83,7 @@ export function isVisibleOnHome(item: { showOnHome?: boolean }): boolean {
 export interface BuildTemplateSchema {
   schemaVersion: 1 | 2
   linkedNoteId?: string
+  versionStrategy?: 'bump-then-build' | 'build-then-bump'
   tabs?: TemplateTabConfig[]
   environments: TemplateEnvironment[]
   variables: TemplateVariable[]
@@ -304,6 +305,9 @@ export function parseStructuredTemplateJson(content: string): BuildTemplateSchem
       schemaVersion: raw.schemaVersion === 2 ? 2 : 1,
       ...(typeof raw.linkedNoteId === 'string' && raw.linkedNoteId.trim()
         ? { linkedNoteId: raw.linkedNoteId.trim() }
+        : {}),
+      ...(raw.versionStrategy === 'build-then-bump' || raw.versionStrategy === 'bump-then-build'
+        ? { versionStrategy: raw.versionStrategy }
         : {}),
       ...(tabs && tabs.length > 0 ? { tabs } : {}),
       environments,

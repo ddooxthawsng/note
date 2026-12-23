@@ -1,0 +1,360 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+import {
+  computeMonotonicVersionPatch,
+  evaluatePendingDeployGuard,
+  mapLegacyLocalStoreToCloudPayload,
+  reconcilePreBuildVersions,
+  resolveTargetedK8sFastPath,
+  shouldOwnRunSideEffects,
+} from '../src/tools/build/buildSyncEngine.ts'
+import {
+  detectCommandKind,
+  extractCurlMethod,
+  maskSecretsInText,
+  normalizeMultilineForExec,
+  parseCurlOutput,
+  prepareCurlForMetadataCapture,
+} from '../src/tools/build/curlParser.ts'
+
+test('TC-CONC-01/02/08/09: reconcilePreBuildVersions handles fresh server updates, manual overrides, and non-numeric tags', () => {
+  // Stale WS (1.0.4) vs fresh server (1.0.5) -> auto-updates and computes next 1.0.6
+  const r1 = reconcilePreBuildVersions({
+    templateVars: { FE_SIT: '4', BE_TAG: 'sha-abc' },
+    freshServerVars: { FE_SIT: '5', BE_TAG: 'sha-def' },
+    varOverrides: {},
+    versionStrategy: 'bump-then-build',
+  })
+  assert.deepEqual(r1.updatedKeys, ['FE_SIT', 'BE_TAG'])
+  assert.equal(r1.effectiveVars.FE_SIT, '5')
+  assert.equal(r1.effectiveVars.BE_TAG, 'sha-def')
+  assert.equal(r1.overrideConflicts.length, 0)
+
+  // Manual override wins even when server moved, emitting conflict warning
+  const r2 = reconcilePreBuildVersions({
+    templateVars: { FE_SIT: '4' },
+    freshServerVars: { FE_SIT: '5' },
+    varOverrides: { FE_SIT: '9' },
+    versionStrategy: 'bump-then-build',
+  })
+  assert.equal(r2.overrideConflicts.length, 1)
+  assert.equal(r2.overrideConflicts[0].key, 'FE_SIT')
+  assert.equal(r2.overrideConflicts[0].overrideValue, '9')
+  assert.equal(r2.overrideConflicts[0].serverValue, '5')
+})
+
+test('TC-CONC-03/05/06/07 & TC-CANCEL-04/07: computeMonotonicVersionPatch prevents double-bump, preserves peer keys, and supports forceRevert', () => {
+  // 2 machines both finished 1.0.5 -> server already has 5 -> skip (no double-bump)
+  const rSame = computeMonotonicVersionPatch({
+    serverVars: { FE_SIT: '5' },
+    plannedUpdates: { FE_SIT: '5' },
+  })
+  assert.deepEqual(rSame.patch, {})
+  assert.deepEqual(rSame.skippedAlreadyAtOrAhead, ['FE_SIT'])
+
+  // Server ahead (6) vs slow machine (5) -> skip (no downgrade)
+  const rAhead = computeMonotonicVersionPatch({
+    serverVars: { FE_SIT: '6' },
+    plannedUpdates: { FE_SIT: '5' },
+  })
+  assert.deepEqual(rAhead.patch, {})
+  assert.deepEqual(rAhead.skippedAlreadyAtOrAhead, ['FE_SIT'])
+
+  // Different service keys merge cleanly without dropping peer updates
+  const rPeer = computeMonotonicVersionPatch({
+    serverVars: { FE_SIT: '5', BE_SIT: '2' },
+    plannedUpdates: { BE_SIT: '3' },
+  })
+  assert.deepEqual(rPeer.patch, { BE_SIT: '3' })
+  assert.deepEqual(rPeer.skippedAlreadyAtOrAhead, [])
+
+  // Intentional Cancel/Revert (forceRevert: true) allows 5 -> 4
+  const rRevert = computeMonotonicVersionPatch({
+    serverVars: { FE_SIT: '5' },
+    plannedUpdates: { FE_SIT: '4' },
+    forceRevert: true,
+  })
+  assert.deepEqual(rRevert.patch, { FE_SIT: '4' })
+  assert.deepEqual(rRevert.skippedAlreadyAtOrAhead, [])
+
+  // Non-numeric tag only updates if string differs (no NaN / numeric comparison)
+  const rNonNum = computeMonotonicVersionPatch({
+    serverVars: { TAG: 'sha-old' },
+    plannedUpdates: { TAG: 'sha-new' },
+  })
+  assert.deepEqual(rNonNum.patch, { TAG: 'sha-new' })
+})
+
+test('TC-CANCEL-05/06: evaluatePendingDeployGuard prompts when un-deployed version exists', () => {
+  const g1 = evaluatePendingDeployGuard({
+    projectId: 'fe',
+    envId: 'sit',
+    varKey: 'FE_SIT',
+    recentBuild: {
+      noteId: 'n1',
+      projectId: 'fe',
+      envId: 'sit',
+      varKey: 'FE_SIT',
+      previousValue: '4',
+      builtValue: '5',
+      savedValue: '5',
+      builtAt: Date.now(),
+    },
+    drift: {
+      projectId: 'fe',
+      projectName: 'FE',
+      envId: 'sit',
+      envLabel: 'SIT',
+      varKey: 'FE_SIT',
+      prefix: '1.0.',
+      templateValue: '5',
+      templateFullTag: '1.0.5',
+      k8sTag: '1.0.4',
+      status: 'pending-deploy',
+      isRevertRisk: false,
+    },
+  })
+  assert.equal(g1.shouldPrompt, true)
+  assert.equal(g1.previousValue, '4')
+  assert.equal(g1.builtValue, '5')
+  assert.equal(g1.k8sTag, '1.0.4')
+
+  const gMatch = evaluatePendingDeployGuard({
+    projectId: 'fe',
+    envId: 'sit',
+    varKey: 'FE_SIT',
+    drift: {
+      projectId: 'fe',
+      projectName: 'FE',
+      envId: 'sit',
+      envLabel: 'SIT',
+      varKey: 'FE_SIT',
+      prefix: '1.0.',
+      templateValue: '5',
+      templateFullTag: '1.0.5',
+      k8sTag: '1.0.5',
+      status: 'match',
+      isRevertRisk: false,
+    },
+  })
+  assert.equal(gMatch.shouldPrompt, false)
+})
+
+test('TC-CONC-10: shouldOwnRunSideEffects enforces single originClientId owner', () => {
+  assert.equal(shouldOwnRunSideEffects('tab-android', 'tab-android'), true)
+  assert.equal(shouldOwnRunSideEffects('tab-android', 'tab-pc'), false)
+  assert.equal(shouldOwnRunSideEffects(undefined, 'tab-pc'), false)
+})
+
+test('TC-PERF-04: resolveTargetedK8sFastPath skips cluster scan when workload is known', () => {
+  const fast = resolveTargetedK8sFastPath({
+    projectId: 'fe',
+    projectName: 'FE',
+    envId: 'sit',
+    envLabel: 'SIT',
+    varKey: 'FE_SIT',
+    prefix: '1.0.',
+    templateValue: '5',
+    templateFullTag: '1.0.5',
+    workload: 'Deployment/fe-app',
+    namespace: 'sit',
+    container: 'fe-app',
+    status: 'pending-deploy',
+    isRevertRisk: false,
+  })
+  assert.equal(fast.canSkipScan, true)
+  assert.equal(fast.workload, 'Deployment/fe-app')
+  assert.equal(fast.namespace, 'sit')
+  assert.equal(fast.container, 'fe-app')
+
+  const slow = resolveTargetedK8sFastPath(undefined)
+  assert.equal(slow.canSkipScan, false)
+})
+
+test('mapLegacyLocalStoreToCloudPayload strips loopback tokens and separates legacy envVars', () => {
+  const mapped = mapLegacyLocalStoreToCloudPayload({
+    noteId: 'n1',
+    versionStrategy: 'bump-then-build',
+    activeProfileId: 'p1',
+    profiles: [
+      {
+        id: 'p1',
+        name: 'Máy Cty',
+        agentUrl: 'http://127.0.0.1:17420',
+        token: 'SECRET_LOOPBACK_TOKEN',
+        workspaceRoot: 'C:\\Work',
+        shell: 'git-bash',
+        buildkitPlain: true,
+        maxConcurrentRuns: 3,
+        pathOverrides: { fe: 'apps/fe' },
+        envVars: { REGISTRY: 'cr.example.com', API_TOKEN: 'tok_xyz' },
+        k8sConfigs: {},
+        configBindings: {
+          n1: {
+            workspaceRoot: 'C:\\Work',
+            pathOverrides: { fe: 'apps/fe' },
+            envVars: { EXTRA_FLAG: '1' },
+          },
+        },
+        updatedAt: 1,
+      },
+    ],
+  })
+  assert.equal(mapped.profiles.length, 1)
+  assert.equal('token' in mapped.profiles[0], false)
+  assert.equal(mapped.legacyEnvVars.REGISTRY, 'cr.example.com')
+  assert.equal(mapped.legacyEnvVars.API_TOKEN, 'tok_xyz')
+  assert.equal(mapped.legacyEnvVars.EXTRA_FLAG, '1')
+  assert.equal(mapped.hasSecretEnvKeys, true)
+})
+
+test('TC-PERF-05 & TC-SEC-09: curlParser detects method, normalizes multiline, captures headers, pretty-prints JSON, and masks secrets', () => {
+  assert.equal(detectCommandKind('curl -X POST https://api.local/test'), 'curl')
+  assert.equal(detectCommandKind('docker ps'), 'shell')
+  assert.equal(extractCurlMethod('curl https://api.local/items'), 'GET')
+  assert.equal(extractCurlMethod('curl -X PUT https://api.local/items/1'), 'PUT')
+  assert.equal(extractCurlMethod('curl -d \'{"a":1}\' https://api.local/items'), 'POST')
+  assert.equal(
+    normalizeMultilineForExec('curl \\\n  -H "A: B" \\\n  https://x.y'),
+    'curl -H "A: B" https://x.y',
+  )
+  assert.equal(
+    normalizeMultilineForExec('curl ^\r\n  -X DELETE ^\r\n  https://x.y'),
+    'curl -X DELETE https://x.y',
+  )
+  assert.equal(prepareCurlForMetadataCapture('curl https://x.y'), 'curl -sS -i https://x.y')
+  assert.equal(prepareCurlForMetadataCapture('curl -i https://x.y'), 'curl -i https://x.y')
+
+  const raw = 'HTTP/1.1 100 Continue\r\n\r\nHTTP/2 200 OK\r\ncontent-type: application/json\r\n\r\n{"ok":true}'
+  const parsed = parseCurlOutput(raw, 42)
+  assert.equal(parsed.statusCode, 200)
+  assert.equal(parsed.isJson, true)
+  assert.equal(parsed.prettyBody, '{\n  "ok": true\n}')
+  assert.equal(parsed.durationMs, 42)
+  assert.equal(maskSecretsInText('token=my_secret_123', ['my_secret_123']), 'token=••••••')
+})
+
+test('TC-LEAK-07: buildHubSocket ref-counts grace disconnect, rejects pending RPCs on close/timeout, and cleans up template socket listeners', async () => {
+  const { registerHooks } = await import('node:module')
+  const createdSockets = []
+  const winListeners = new Map()
+  const docListeners = new Map()
+
+  class MockWebSocket {
+    static CONNECTING = 0
+    static OPEN = 1
+    static CLOSING = 2
+    static CLOSED = 3
+    constructor(url) {
+      this.url = url
+      this.readyState = MockWebSocket.CONNECTING
+      this.sent = []
+      this.onopen = null
+      this.onmessage = null
+      this.onclose = null
+      this.onerror = null
+      createdSockets.push(this)
+    }
+    send(data) {
+      this.sent.push(data)
+    }
+    close(code, reason) {
+      this.readyState = MockWebSocket.CLOSED
+      this.closeCode = code
+      this.closeReason = reason
+      this.onclose?.({ code, reason })
+    }
+    open() {
+      this.readyState = MockWebSocket.OPEN
+      this.onopen?.()
+    }
+  }
+
+  const prevWS = globalThis.WebSocket
+  const prevWin = globalThis.window
+  const prevDoc = globalThis.document
+  const prevNav = globalThis.navigator
+
+  globalThis.WebSocket = MockWebSocket
+  globalThis.window = {
+    addEventListener(evt, fn) {
+      winListeners.set(evt, (winListeners.get(evt) || 0) + 1)
+    },
+    removeEventListener(evt) {
+      winListeners.set(evt, Math.max(0, (winListeners.get(evt) || 0) - 1))
+    },
+  }
+  globalThis.document = {
+    hidden: false,
+    addEventListener(evt, fn) {
+      docListeners.set(evt, (docListeners.get(evt) || 0) + 1)
+    },
+    removeEventListener(evt) {
+      docListeners.set(evt, Math.max(0, (docListeners.get(evt) || 0) - 1))
+    },
+  }
+  try {
+    Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true })
+  } catch {
+    // ignore if read-only in some environments
+  }
+
+  const hooks = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (specifier === '@/shared/lib/apiClient') {
+        return { shortCircuit: true, url: 'data:text/javascript,export const AUTH_EXPIRED_EVENT="auth-expired";export const getAuthToken=()=>"tok";export const getWsUrl=(p)=>"wss://example.test"+p;' }
+      }
+      if (specifier === '@/shared/lib/localCache') {
+        return { shortCircuit: true, url: 'data:text/javascript,export const CLIENT_TAB_ID="tab-test-1";' }
+      }
+      return nextResolve(specifier, context)
+    },
+  })
+
+  try {
+    const hub = await import('../src/tools/build/buildHubSocket.ts')
+
+    // Rapid unmount/remount (StrictMode) keeps a single socket within 250ms grace window
+    const u1 = hub.connectBuildHub('u1', {})
+    assert.equal(createdSockets.length, 1)
+    const ws = createdSockets[0]
+    ws.open()
+    u1()
+    const u2 = hub.connectBuildHub('u1', {})
+    await new Promise((r) => setTimeout(r, 300))
+    assert.equal(createdSockets.length, 1)
+    assert.equal(ws.readyState, MockWebSocket.OPEN)
+
+    // RPC timeout rejects cleanly
+    await assert.rejects(
+      () => hub.sendBuildRpc('prof-1', { type: 'check_paths' }, 30),
+      /quá thời gian/i,
+    )
+
+    // Pending RPC rejects immediately when socket closes
+    const rpcPromise = hub.sendBuildRpc('prof-1', { type: 'check_paths' }, 5000)
+    ws.close(1006, 'drop')
+    await assert.rejects(() => rpcPromise, /Mất kết nối Build Hub/i)
+
+    // Unsubscribe all + template live -> listeners detached after grace timer
+    const ut = hub.connectBuildTemplateLive('note-1', {})
+    assert.equal(createdSockets.length >= 2, true)
+    u2()
+    ut()
+    await new Promise((r) => setTimeout(r, 320))
+    assert.equal(winListeners.get('online') || 0, 0)
+    assert.equal(winListeners.get('auth-expired') || 0, 0)
+    assert.equal(docListeners.get('visibilitychange') || 0, 0)
+  } finally {
+    hooks.deregister?.()
+    globalThis.WebSocket = prevWS
+    globalThis.window = prevWin
+    globalThis.document = prevDoc
+    try {
+      Object.defineProperty(globalThis, 'navigator', { value: prevNav, configurable: true })
+    } catch {
+      // ignore
+    }
+  }
+})

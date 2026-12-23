@@ -57,6 +57,10 @@ interface K8sCheckPanelProps {
   agentConnected: boolean
   agentVersion?: string
   canEdit: boolean
+  isAdmin?: boolean
+  cloudK8sConfigs?: Record<string, { sourceType: string; fileName?: string | null; hasContent: boolean; filePathHint?: string | null; namespace?: string | null; context?: string | null; updatedBy?: string | null }>
+  onUploadCloudK8s?: (envId: string, files: FileList) => Promise<void>
+  onDeleteCloudK8s?: (envId: string) => Promise<void>
   savingOverwrite: boolean
   deployingKeys: Set<string>
   activeProfileName: string
@@ -132,6 +136,10 @@ function K8sCheckPanelInner({
   agentConnected,
   agentVersion,
   canEdit,
+  isAdmin = false,
+  cloudK8sConfigs,
+  onUploadCloudK8s,
+  onDeleteCloudK8s,
   savingOverwrite,
   deployingKeys,
   activeProfileName,
@@ -157,10 +165,14 @@ function K8sCheckPanelInner({
   const seenKeysRef = useRef<Set<string>>(new Set())
   const [updatingAgent, setUpdatingAgent] = useState(false)
   const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({})
+  const cloudFileInputRefs = useRef<Record<string, HTMLInputElement | null>>({})
 
   const unconfiguredEnvs = useMemo(
-    () => schema.environments.filter((e) => !hasEnvSource(k8sConfigs[e.id])),
-    [k8sConfigs, schema.environments],
+    () =>
+      schema.environments.filter(
+        (e) => !hasEnvSource(k8sConfigs[e.id]) && !cloudK8sConfigs?.[e.id]?.hasContent,
+      ),
+    [cloudK8sConfigs, k8sConfigs, schema.environments],
   )
   const configuredCount = schema.environments.length - unconfiguredEnvs.length
   const anyScanning = Object.values(scanStatuses).some((s) => s.loading)
@@ -402,6 +414,8 @@ function K8sCheckPanelInner({
             const styles = ENV_COLOR_STYLES[env.color] ?? ENV_COLOR_STYLES.sky
             const hasFile = Boolean((cfg.fileContent || '').trim())
             const hasPath = Boolean((cfg.path || '').trim())
+            const cloudMeta = cloudK8sConfigs?.[env.id]
+            const hasCloud = Boolean(cloudMeta?.hasContent || cloudMeta?.filePathHint)
             const isKubeFile = hasFile && isLikelyKubeconfigContent(cfg.fileContent || '')
             const es = envStatsById[env.id]
             const envMatch = es?.match ?? 0
@@ -409,7 +423,7 @@ function K8sCheckPanelInner({
             const envAhead = es?.ahead ?? 0
             const envRevert = es?.revert ?? 0
             const showSettings = Boolean(expandedSettings[env.id])
-            const canScan = hasFile || hasPath
+            const canScan = hasFile || hasPath || hasCloud
 
             return (
               <div
@@ -575,6 +589,59 @@ function K8sCheckPanelInner({
                         className="w-[95px] rounded-lg border border-hairline bg-canvas px-2 py-1 font-mono text-[10px] outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
                       />
                     )}
+                  </div>
+                )}
+
+                {isAdmin && onUploadCloudK8s && (
+                  <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-sky-500/30 bg-sky-500/5 px-2 py-1 text-[10px]">
+                    <input
+                      ref={(el) => {
+                        cloudFileInputRefs.current[env.id] = el
+                      }}
+                      type="file"
+                      accept=".kubeconfig,.yml,.yaml,.conf,.txt"
+                      className="hidden"
+                      onChange={(e) => {
+                        if (e.target.files && e.target.files.length > 0) {
+                          void onUploadCloudK8s(env.id, e.target.files)
+                        }
+                        e.target.value = ''
+                      }}
+                    />
+                    <span className="font-semibold text-sky-700 dark:text-sky-300">
+                      Cloud Kubeconfig:
+                    </span>
+                    <span className="truncate font-mono text-ink-muted">
+                      {cloudMeta?.hasContent
+                        ? cloudMeta.fileName || 'đã upload (mã hoá)'
+                        : 'Chưa upload'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => cloudFileInputRefs.current[env.id]?.click()}
+                      className="ml-auto rounded bg-sky-600 px-1.5 py-0.5 font-semibold text-white hover:bg-sky-700"
+                    >
+                      {cloudMeta?.hasContent ? 'Cập nhật Cloud' : 'Upload Cloud'}
+                    </button>
+                    {cloudMeta?.hasContent && onDeleteCloudK8s && (
+                      <button
+                        type="button"
+                        onClick={() => void onDeleteCloudK8s(env.id)}
+                        className="rounded border border-red-500/40 px-1.5 py-0.5 font-semibold text-red-600 hover:bg-red-500 hover:text-white dark:text-red-300"
+                      >
+                        Xoá
+                      </button>
+                    )}
+                  </div>
+                )}
+                {!isAdmin && cloudMeta?.hasContent && (
+                  <div className="flex items-center gap-1 text-[10px] text-sky-700 dark:text-sky-300">
+                    <span className="rounded bg-sky-500/15 px-1.5 py-0.5 font-semibold">
+                      Cloud
+                    </span>
+                    <span className="truncate font-mono">
+                      {cloudMeta.fileName || 'kubeconfig dùng chung'} (Admin quản lý)
+                    </span>
                   </div>
                 )}
 
@@ -814,14 +881,18 @@ function K8sCheckPanelInner({
                                       ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                                       : entry.action === 'k8s-deploy'
                                         ? 'bg-purple-500/15 text-purple-700 dark:text-purple-300'
-                                        : 'bg-sky-500/15 text-sky-700 dark:text-sky-300',
+                                        : entry.action === 'build-cancel-revert'
+                                          ? 'bg-amber-500/15 text-amber-800 dark:text-amber-200'
+                                          : 'bg-sky-500/15 text-sky-700 dark:text-sky-300',
                                   )}
                                 >
                                   {entry.action === 'rollback-restore'
                                     ? 'Khôi phục'
                                     : entry.action === 'k8s-deploy'
                                       ? 'Deploy K8s'
-                                      : 'Ghi đè K8s'}
+                                      : entry.action === 'build-cancel-revert'
+                                        ? 'Hoàn tác build'
+                                        : 'Ghi đè K8s'}
                                 </span>
                                 <span className="font-mono text-[11px] text-ink-muted">
                                   {formatTime(entry.createdAt)}
@@ -833,7 +904,7 @@ function K8sCheckPanelInner({
                                   </span>
                                 )}
                               </div>
-                              {entry.action !== 'k8s-deploy' && (
+                              {entry.action !== 'k8s-deploy' && entry.action !== 'build-cancel-revert' && (
                                 <button
                                   type="button"
                                   disabled={!canEdit || savingOverwrite}

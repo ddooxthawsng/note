@@ -8,6 +8,7 @@ import {
   Copy,
   Loader2,
   Power,
+  Save,
   Send,
   Square,
   Terminal as TerminalIcon,
@@ -40,6 +41,8 @@ export interface TerminalRunSession {
   lines: Array<{ id: number; stream: 'stdout' | 'stderr' | 'meta'; text: string }>
   steps: TerminalStepState[]
   noteSyncStatus?: string
+  isObserver?: boolean
+  remoteLabel?: string
 }
 
 export const MAX_TERMINAL_LINES = 4000
@@ -162,9 +165,11 @@ interface AnsiTerminalPanelProps {
   onConnectAgent?: () => void
   onDisconnectAgent?: () => void
   onRunQuickCommand: (command: string, cwd: string) => void
+  onSaveQuickCommand?: (command: string) => void
   collapsed: boolean
   onToggleCollapsed: () => void
   maxConcurrentRuns?: number
+  className?: string
 }
 
 function AnsiTerminalPanelInner({
@@ -181,9 +186,11 @@ function AnsiTerminalPanelInner({
   onConnectAgent,
   onDisconnectAgent,
   onRunQuickCommand,
+  onSaveQuickCommand,
   collapsed,
   onToggleCollapsed,
   maxConcurrentRuns = 2,
+  className,
 }: AnsiTerminalPanelProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const autoScrollRef = useRef(true)
@@ -272,7 +279,12 @@ function AnsiTerminalPanelInner({
     : 0
 
   return (
-    <section className="flex flex-col overflow-hidden rounded-2xl border border-gray-800 bg-[#0d1117] text-gray-100 shadow-xl">
+    <section
+      className={cn(
+        'flex flex-col overflow-hidden rounded-2xl border border-gray-800 bg-[#0d1117] text-gray-100 shadow-xl',
+        className,
+      )}
+    >
       {/* Tabs & Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-800 bg-[#161b22] px-3 py-2">
         <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
@@ -436,6 +448,11 @@ function AnsiTerminalPanelInner({
                     )}
                   </span>
                 ))}
+                {activeRun.isObserver && (
+                  <span className="rounded-full bg-amber-500/20 px-2 py-0.5 font-semibold text-amber-300">
+                    Chạy từ thiết bị khác
+                  </span>
+                )}
                 {activeRun.noteSyncStatus && (
                   <span className="rounded-full bg-primary/20 px-2 py-0.5 font-semibold text-primary">
                     {activeRun.noteSyncStatus}
@@ -524,6 +541,17 @@ function AnsiTerminalPanelInner({
                 className="min-w-0 flex-1 bg-transparent font-mono text-xs text-gray-100 outline-none placeholder:text-gray-500"
               />
             </div>
+            {onSaveQuickCommand && quickCmd.trim() && (
+              <button
+                type="button"
+                onClick={() => onSaveQuickCommand(quickCmd.trim())}
+                className="inline-flex items-center gap-1 rounded-lg border border-gray-700 bg-[#0d1117] px-2.5 py-1.5 text-xs font-semibold text-gray-200 hover:border-primary hover:text-primary"
+                title="Lưu lệnh này vào tab Shell / API"
+              >
+                <Save size={12} />
+                <span className="hidden sm:inline">Lưu</span>
+              </button>
+            )}
             <button
               type="submit"
               disabled={!agentConnected || !quickCmd.trim()}

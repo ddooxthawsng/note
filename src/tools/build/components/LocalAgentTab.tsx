@@ -41,6 +41,10 @@ interface LocalAgentTabProps {
   buildTemplates: Note[]
   activeNoteId: string
   activeNoteTitle?: string
+  cloudPaired?: boolean
+  cloudOnline?: boolean
+  onCloudPair?: () => Promise<void>
+  onCloudRevoke?: () => Promise<void>
   onOpenLocalAgent: () => void
   onDisconnectAgent: () => void
   onSelectProfile: (profileId: string) => void
@@ -66,6 +70,10 @@ export default function LocalAgentTab({
   buildTemplates,
   activeNoteId,
   activeNoteTitle,
+  cloudPaired = false,
+  cloudOnline = false,
+  onCloudPair,
+  onCloudRevoke,
   onOpenLocalAgent,
   onDisconnectAgent,
   onSelectProfile,
@@ -87,6 +95,7 @@ export default function LocalAgentTab({
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [showToken, setShowToken] = useState(false)
   const [installingOs, setInstallingOs] = useState<'win' | 'unix' | null>(null)
+  const [cloudBusy, setCloudBusy] = useState(false)
   const importFileRef = useRef<HTMLInputElement | null>(null)
 
   const shellOptions = agentHealth?.detectedShells.length
@@ -202,6 +211,49 @@ export default function LocalAgentTab({
               >
                 <Power size={14} />
                 <span>Tắt kết nối</span>
+              </button>
+            )}
+            {onCloudPair && (
+              <button
+                type="button"
+                disabled={cloudBusy || !agentHealth}
+                onClick={async () => {
+                  setCloudBusy(true)
+                  try {
+                    await onCloudPair()
+                  } finally {
+                    setCloudBusy(false)
+                  }
+                }}
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-xs font-semibold transition disabled:opacity-50',
+                  cloudOnline
+                    ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                    : 'border-sky-500/40 bg-sky-500/10 text-sky-700 hover:bg-sky-600 hover:text-white dark:text-sky-300',
+                )}
+                title="Ghép nối PC này lên Cloud Relay v2.0 để điều khiển Build từ Android"
+              >
+                {cloudBusy ? <Loader2 size={14} className="animate-spin" /> : <Wifi size={14} />}
+                <span>{cloudOnline ? 'Cloud Online · Ghép lại' : 'Ghép nối Cloud (Android)'}</span>
+              </button>
+            )}
+            {cloudPaired && onCloudRevoke && (
+              <button
+                type="button"
+                disabled={cloudBusy}
+                onClick={async () => {
+                  setCloudBusy(true)
+                  try {
+                    await onCloudRevoke()
+                  } finally {
+                    setCloudBusy(false)
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-xs font-semibold text-amber-800 hover:bg-amber-600 hover:text-white disabled:opacity-50 dark:text-amber-200"
+                title="Thu hồi machine token & ngắt kết nối PC khỏi Cloud Relay"
+              >
+                <Power size={13} />
+                <span>Thu hồi token</span>
               </button>
             )}
             <button

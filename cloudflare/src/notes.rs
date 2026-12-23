@@ -108,6 +108,41 @@ async fn broadcast_note_room(env: &Env, note_id: &str, event: &Value) {
     }
 }
 
+pub async fn broadcast_build_template_event(env: &Env, note_id: &str, event: &Value) {
+    let Ok(ns) = env.durable_object("CHAT_ROOM") else {
+        return;
+    };
+    let room_key = format!("build-template:{note_id}");
+    let Ok(stub) = ns.get_by_name(&room_key) else {
+        return;
+    };
+    let payload = event.to_string();
+    let mut init = RequestInit::new();
+    init.with_method(Method::Post);
+    init.with_body(Some(wasm_bindgen::JsValue::from_str(&payload)));
+    if let Ok(do_req) = Request::new_with_init("https://do/broadcast", &init) {
+        let _ = stub.fetch_with_request(do_req).await;
+    }
+}
+
+pub fn can_access_build_note_without_notes_perm(
+    user: &crate::domain::AuthUser,
+    note_type: &str,
+    access: AccessRole,
+    is_shared_public: bool,
+) -> bool {
+    if note_type != "build" {
+        return false;
+    }
+    if user.role == "admin" {
+        return true;
+    }
+    if !user.permissions.build_tool {
+        return false;
+    }
+    is_shared_public || access != AccessRole::None
+}
+
 pub fn build_notes_etag_seed(notes: &[NoteDto]) -> String {
     let mut out = String::with_capacity(notes.len() * 48);
     for n in notes {
@@ -587,7 +622,6 @@ pub async fn handle_notes_routes(
             if user.status != "approved" && user.role != "admin" {
                 return Err(AppError::Forbidden("Account is not approved".to_string()));
             }
-            require_feature_permission(&user, FeaturePermission::Notes)?;
             let role = resolve_access_role(
                 &note.user_id,
                 &note.shared_with,
@@ -595,6 +629,17 @@ pub async fn handle_notes_routes(
                 Some(&user.uid),
                 Some(&user.email),
             );
+            if note.note_type == "build" {
+                if !user.permissions.notes
+                    && !can_access_build_note_without_notes_perm(&user, &note.note_type, role, note.is_shared && !note.is_deleted)
+                {
+                    return Err(AppError::Forbidden(
+                        "Bạn chưa được Admin cấp quyền sử dụng Build Tool.".to_string(),
+                    ));
+                }
+            } else {
+                require_feature_permission(&user, FeaturePermission::Notes)?;
+            }
             if role == AccessRole::None && user.role != "admin" {
                 return Err(AppError::Forbidden("Forbidden".to_string()));
             }
@@ -608,7 +653,6 @@ pub async fn handle_notes_routes(
 
         if method == Method::Patch {
             let user = authenticate(req, env, false, true, false).await?;
-            require_feature_permission(&user, FeaturePermission::Notes)?;
             let body: Map<String, Value> = read_json_body(req).await?;
 
             let row = db
@@ -618,6 +662,12 @@ pub async fn handle_notes_routes(
                 .await?
                 .ok_or_else(|| AppError::NotFound("Note not found".to_string()))?;
             let existing = map_note_row(row);
+
+            if existing.note_type == "build" {
+                require_feature_permission(&user, FeaturePermission::BuildTool)?;
+            } else {
+                require_feature_permission(&user, FeaturePermission::Notes)?;
+            }
 
             let role = validate_note_update_acl(&existing, &body, &user.uid, &user.email)
                 .map_err(AppError::Forbidden)?;
@@ -1033,6 +1083,27 @@ pub async fn handle_notes_routes(
                 }
             }
 
+            if next_type == "build" || existing.note_type == "build" {
+                let reason = body
+                    .get("reason")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("updated");
+                let mut evt = serde_json::json!({
+                    "type": "template_version_updated",
+                    "noteId": &existing.id,
+                    "updatedAt": now,
+                    "lastEditedBy": &next_last_edited_by,
+                    "reason": reason,
+                });
+                if let Some(cid) = actor_client_id {
+                    if let Some(obj) = evt.as_object_mut() {
+                        obj.insert("actorClientId".to_string(), Value::String(cid.to_string()));
+                    }
+                }
+                broadcast_build_template_event(env, &existing.id, &evt).await;
+            }
+
             let updated = NoteDto {
                 id: existing.id,
                 user_id: existing.user_id,
@@ -1298,5 +1369,56 @@ mod tests {
         assert!(!NOTE_SHARED_PUBLIC_COLUMNS.contains("SUBSTR("));
         assert!(NOTE_SHARED_PUBLIC_COLUMNS.contains("0 AS content_truncated"));
         assert!(NOTE_SHARED_PUBLIC_COLUMNS.contains("'[]' AS history_json"));
+    }
+
+    #[test]
+    fn test_build_tool_only_user_can_read_shared_build_note_but_not_regular_note() {
+        let mut perms = crate::domain::UserPermissions::from_legacy(false);
+        perms.notes = false;
+        perms.build_tool = true;
+        let user = crate::domain::AuthUser {
+            uid: "u-build".to_string(),
+            email: "build@example.com".to_string(),
+            display_name: Some("Builder".to_string()),
+            photo_url: None,
+            role: "user".to_string(),
+            status: "approved".to_string(),
+            can_upload: false,
+            permissions: perms,
+            gemini_api_key: None,
+            must_change_password: false,
+            created_at: 1,
+            updated_at: 1,
+        };
+        assert!(can_access_build_note_without_notes_perm(
+            &user,
+            "build",
+            AccessRole::Edit,
+            false
+        ));
+        assert!(can_access_build_note_without_notes_perm(
+            &user,
+            "build",
+            AccessRole::View,
+            false
+        ));
+        assert!(can_access_build_note_without_notes_perm(
+            &user,
+            "build",
+            AccessRole::None,
+            true
+        ));
+        assert!(!can_access_build_note_without_notes_perm(
+            &user,
+            "build",
+            AccessRole::None,
+            false
+        ));
+        assert!(!can_access_build_note_without_notes_perm(
+            &user,
+            "note",
+            AccessRole::Edit,
+            true
+        ));
     }
 }

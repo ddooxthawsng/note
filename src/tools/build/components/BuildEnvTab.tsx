@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { Copy, Eye, EyeOff, FolderOpen, Loader2, Minus, Pencil, Plus, RotateCcw, Save, Trash2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import CustomSelect from '@/shared/components/CustomSelect'
@@ -7,12 +7,19 @@ import { incrementNumericString } from '../buildNoteParser'
 import type { BuildMachineProfile, ProfilePathEnvEntry } from '../buildProfiles'
 import type { BuildTemplateSchema, ProjectKind, TemplateVariable } from '../buildTemplateSchema'
 import { ENV_COLOR_STYLES, PROJECT_KIND_BADGE } from '../buildEnvColors'
+import type { CloudSharedEnvItem } from '../buildApiClient'
 
 interface BuildEnvTabProps {
   schema: BuildTemplateSchema
   envDrafts: Record<string, string>
   savingEnv: boolean
   canEdit: boolean
+  isAdmin?: boolean
+  sharedEnv?: CloudSharedEnvItem[]
+  legacyEnvVarsCount?: number
+  onMigrateLegacyEnv?: () => void
+  onUpsertSharedEnv?: (key: string, payload: { value: string; isSecret: boolean; description?: string }) => Promise<void>
+  onDeleteSharedEnv?: (key: string) => Promise<void>
   profiles: BuildMachineProfile[]
   activeProfile: BuildMachineProfile
   configTitle?: string
@@ -29,11 +36,17 @@ interface BuildEnvTabProps {
 
 const SECRET_PROFILE_KEY_RE = /TOKEN|SECRET|PASSWORD|PASS/i
 
-export default function BuildEnvTab({
+function BuildEnvTabInner({
   schema,
   envDrafts,
   savingEnv,
   canEdit,
+  isAdmin = false,
+  sharedEnv = [],
+  legacyEnvVarsCount = 0,
+  onMigrateLegacyEnv,
+  onUpsertSharedEnv,
+  onDeleteSharedEnv,
   profiles,
   activeProfile,
   configTitle,
@@ -51,9 +64,46 @@ export default function BuildEnvTab({
   const [renameDraft, setRenameDraft] = useState('')
   const [newProfileKey, setNewProfileKey] = useState('')
   const [newProfileValue, setNewProfileValue] = useState('')
+  const [newSharedKey, setNewSharedKey] = useState('')
+  const [newSharedValue, setNewSharedValue] = useState('')
+  const [newSharedSecret, setNewSharedSecret] = useState(false)
+  const [newSharedDesc, setNewSharedDesc] = useState('')
+  const [sharedSearch, setSharedSearch] = useState('')
   const [revealedKeys, setRevealedKeys] = useState<Set<string>>(() => new Set())
   const dirtyCount = Object.keys(envDrafts).length
   const profileEnvEntries = Object.entries(activeProfile.envVars ?? {})
+  const filteredSharedEnv = useMemo(() => {
+    const q = sharedSearch.trim().toLowerCase()
+    if (!q) return sharedEnv
+    return sharedEnv.filter(
+      (item) =>
+        item.envKey.toLowerCase().includes(q) ||
+        item.description.toLowerCase().includes(q),
+    )
+  }, [sharedEnv, sharedSearch])
+
+  async function handleAddSharedEnv(e: React.FormEvent) {
+    e.preventDefault()
+    if (!onUpsertSharedEnv) return
+    const cleanKey = newSharedKey
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9_]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+    if (!cleanKey || !/^[A-Z_][A-Z0-9_]*$/.test(cleanKey)) {
+      toast.error('Tên biến chỉ gồm A-Z, 0-9, _')
+      return
+    }
+    await onUpsertSharedEnv(cleanKey, {
+      value: newSharedValue,
+      isSecret: newSharedSecret,
+      description: newSharedDesc.trim(),
+    })
+    setNewSharedKey('')
+    setNewSharedValue('')
+    setNewSharedSecret(false)
+    setNewSharedDesc('')
+  }
 
   function handleAddProfileEnv(e: React.FormEvent) {
     e.preventDefault()
@@ -79,8 +129,8 @@ export default function BuildEnvTab({
       .catch(() => toast.error('Không thể copy vào clipboard'))
   }
 
-  const envMap = new Map(schema.environments.map((e) => [e.id, e]))
-  const projectMap = new Map(schema.projects.map((p) => [p.id, p]))
+  const envMap = useMemo(() => new Map(schema.environments.map((e) => [e.id, e])), [schema.environments])
+  const projectMap = useMemo(() => new Map(schema.projects.map((p) => [p.id, p])), [schema.projects])
 
   return (
     <section className="space-y-5">
@@ -264,6 +314,181 @@ export default function BuildEnvTab({
                 })}
               </tbody>
             </table>
+          </div>
+        )}
+      </div>
+
+      {/* Shared Global Env (ALL accounts with buildTool) */}
+      <div className="rounded-2xl border border-primary/30 bg-canvas-card/90 p-5 dark:border-gray-800/80 dark:bg-dark-elevated/90">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-sans text-base font-semibold text-ink dark:text-gray-100">
+              Env Dùng Chung — Tất cả Account ({sharedEnv.length})
+            </h2>
+            <p className="text-xs text-ink-muted">
+              Dùng chung cho toàn bộ tài khoản có quyền Build Tool (mã hoá secret at-rest). Thứ tự ưu tiên: <strong>Override tại card &gt; Biến Template &gt; Path Profile &gt; Env Dùng Chung</strong>.
+            </p>
+          </div>
+          {legacyEnvVarsCount > 0 && onMigrateLegacyEnv && (
+            <button
+              type="button"
+              onClick={onMigrateLegacyEnv}
+              className="rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-500/25 dark:text-amber-200"
+            >
+              Di trú {legacyEnvVarsCount} biến cũ từ trình duyệt
+            </button>
+          )}
+        </div>
+
+        {onUpsertSharedEnv && (
+          <form onSubmit={(e) => void handleAddSharedEnv(e)} className="mb-3 flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              value={newSharedKey}
+              onChange={(e) => setNewSharedKey(e.target.value)}
+              placeholder="TEN_BIEN_CHUNG (vd: API_BASE_URL)"
+              className="w-52 rounded-xl border border-hairline bg-canvas px-3 py-1.5 font-mono text-xs uppercase outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+            />
+            <input
+              type={newSharedSecret ? 'password' : 'text'}
+              value={newSharedValue}
+              onChange={(e) => setNewSharedValue(e.target.value)}
+              placeholder="Giá trị dùng chung..."
+              className="min-w-[180px] flex-1 rounded-xl border border-hairline bg-canvas px-3 py-1.5 font-mono text-xs outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+            />
+            <input
+              type="text"
+              value={newSharedDesc}
+              onChange={(e) => setNewSharedDesc(e.target.value)}
+              placeholder="Mô tả ngắn"
+              className="w-40 rounded-xl border border-hairline bg-canvas px-3 py-1.5 text-xs outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+            />
+            <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-ink-body dark:text-gray-300">
+              <input
+                type="checkbox"
+                checked={newSharedSecret}
+                onChange={(e) => setNewSharedSecret(e.target.checked)}
+              />
+              Secret
+            </label>
+            <button
+              type="submit"
+              disabled={!newSharedKey.trim()}
+              className="inline-flex items-center gap-1 rounded-xl bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-hover disabled:opacity-45"
+            >
+              <Plus size={12} /> Lưu
+            </button>
+          </form>
+        )}
+
+        <input
+          type="text"
+          value={sharedSearch}
+          onChange={(e) => setSharedSearch(e.target.value)}
+          placeholder="Tìm biến dùng chung..."
+          className="mb-2.5 w-full max-w-xs rounded-lg border border-hairline bg-canvas px-2.5 py-1 text-xs outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+        />
+
+        {filteredSharedEnv.length === 0 ? (
+          <p className="py-4 text-center text-xs text-ink-muted">Chưa có biến dùng chung nào.</p>
+        ) : (
+          <div className="space-y-1.5">
+            {filteredSharedEnv.map((item) => {
+              const revealed = revealedKeys.has(`shared:${item.envKey}`)
+              return (
+                <div
+                  key={item.envKey}
+                  className="flex flex-wrap items-center gap-2 rounded-xl border border-hairline bg-canvas px-3 py-2 dark:border-gray-800 dark:bg-dark"
+                >
+                  <code className="w-48 shrink-0 truncate font-mono text-xs font-semibold text-primary" title={item.envKey}>
+                    {item.envKey}
+                  </code>
+                  {item.isSecret && (
+                    <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-bold uppercase text-amber-800 dark:text-amber-200">
+                      Secret
+                    </span>
+                  )}
+                  {item.hasDecryptError && (
+                    <span className="rounded bg-red-500/15 px-1.5 py-0.5 text-[9px] font-bold uppercase text-red-700 dark:text-red-300" title="Không giải mã được (khoá mã hoá đã thay đổi). Nhập giá trị mới nếu muốn ghi đè.">
+                      Lỗi giải mã
+                    </span>
+                  )}
+                  <input
+                    type={item.isSecret && !revealed ? 'password' : 'text'}
+                    defaultValue={item.envValue}
+                    placeholder={item.hasDecryptError ? 'Không giải mã được — nhập lại để ghi đè' : undefined}
+                    onBlur={(e) => {
+                      if (item.hasDecryptError && !e.target.value.trim()) return
+                      if (e.target.value !== item.envValue && onUpsertSharedEnv) {
+                        void onUpsertSharedEnv(item.envKey, {
+                          value: e.target.value,
+                          isSecret: item.isSecret,
+                          description: item.description,
+                        })
+                      }
+                    }}
+                    className="min-w-[160px] flex-1 rounded-lg border border-hairline bg-canvas-soft px-2.5 py-1 font-mono text-xs text-ink outline-none focus:border-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+                  />
+                  {item.description && (
+                    <span className="hidden max-w-[160px] truncate text-[11px] text-ink-muted xl:inline" title={item.description}>
+                      {item.description}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleCopyPlaceholder(item.envKey)}
+                    className="rounded p-1 text-ink-muted hover:text-primary"
+                    title={`Copy {{${item.envKey}}}`}
+                  >
+                    <Copy size={12} />
+                  </button>
+                  {item.isSecret && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setRevealedKeys((prev) => {
+                          const next = new Set(prev)
+                          const rk = `shared:${item.envKey}`
+                          if (next.has(rk)) next.delete(rk)
+                          else next.add(rk)
+                          return next
+                        })
+                      }
+                      className="rounded p-1 text-ink-muted hover:text-primary"
+                      title={revealed ? 'Ẩn' : 'Hiện'}
+                    >
+                      {revealed ? <EyeOff size={13} /> : <Eye size={13} />}
+                    </button>
+                  )}
+                  {isAdmin && item.isSecret && onUpsertSharedEnv && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void onUpsertSharedEnv(item.envKey, {
+                          value: item.envValue,
+                          isSecret: false,
+                          description: item.description,
+                        })
+                      }
+                      className="rounded border border-hairline px-1.5 py-0.5 text-[10px] text-ink-muted hover:text-amber-600 dark:border-gray-700"
+                      title="Chỉ Admin: bỏ đánh dấu Secret"
+                    >
+                      Bỏ secret
+                    </button>
+                  )}
+                  {isAdmin && onDeleteSharedEnv && (
+                    <button
+                      type="button"
+                      onClick={() => void onDeleteSharedEnv(item.envKey)}
+                      className="rounded p-1 text-ink-muted hover:text-error"
+                      title={`Chỉ Admin: xoá ${item.envKey}`}
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  )}
+                </div>
+              )
+            })}
           </div>
         )}
       </div>
@@ -526,3 +751,6 @@ export default function BuildEnvTab({
     </section>
   )
 }
+
+const BuildEnvTab = memo(BuildEnvTabInner)
+export default BuildEnvTab

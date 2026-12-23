@@ -2,6 +2,7 @@ pub mod ai;
 pub mod analytics;
 pub mod auth;
 pub mod bootstrap;
+pub mod build;
 pub mod chat;
 pub mod chat_room_do;
 pub mod compress;
@@ -62,6 +63,9 @@ async fn dispatch(
     pathname: &str,
 ) -> std::result::Result<Option<Response>, AppError> {
     if let Some(res) = bootstrap::handle_bootstrap_routes(req, env, pathname).await? {
+        return Ok(Some(res));
+    }
+    if let Some(res) = build::handle_build_routes(req, env, pathname).await? {
         return Ok(Some(res));
     }
     if let Some(res) = auth::handle_auth_routes(req, env, pathname).await? {

@@ -20,13 +20,13 @@ export default function DownloadAppPage() {
               </div>
               <div>
                 <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-semibold text-primary">
-                  <Sparkles size={11} /> Android APK (100% Rust · Tauri v2) · v2.1.0
+                  <Sparkles size={11} /> Android APK (100% Rust · Tauri v2) · v2.2.0
                 </span>
                 <h1 className="mt-1.5 text-2xl sm:text-3xl font-serif font-normal text-ink dark:text-gray-100">
                   Tool Mobile App
                 </h1>
                 <p className="mt-1 text-sm text-ink-muted">
-                  Shell Android viết hoàn toàn bằng Rust + Tauri v2, đồng bộ đầy đủ toàn bộ tính năng web mới nhất (Notes, Chat, AI đa nguồn, Doc → MD, Kho lưu trữ Telegram Fallback &amp; fix thanh trạng thái Android).
+                  Shell Android viết hoàn toàn bằng Rust + Tauri v2, đồng bộ đầy đủ toàn bộ tính năng web mới nhất (Build Tool v2 điều khiển PC đang Online từ xa, Tự đẩy K8s idempotent, Shell/API curl, Notes, Chat, AI đa nguồn, Doc → MD &amp; Kho lưu trữ).
                 </p>
               </div>
             </div>
@@ -60,10 +60,10 @@ export default function DownloadAppPage() {
               <CheckCircle2 size={18} className="text-success" /> Tính năng nổi bật
             </h2>
             <ul className="space-y-2 text-sm text-ink-body dark:text-gray-300">
-              <li>• Chuẩn Android WindowInsets: thanh thông báo &amp; thanh điều hướng không còn đè lên giao diện app</li>
-              <li>• AI Workspace đa nguồn (7 providers, Ping nhanh &amp; xếp hạng), dán ảnh phân tích &amp; sửa code đồng bộ</li>
-              <li>• Chuyển tài liệu Doc → Markdown (PDF/Word/Excel/ZIP), Ghi chú &amp; Chat realtime</li>
-              <li>• Kho lưu trữ Cloudflare + Telegram Fallback file lớn, xem trước Office/PDF/Ảnh/Video qua Rust WASM</li>
+              <li>• Build Tool v2 từ xa: chạm Build trên Android để chọn PC đang Online, stream log realtime &amp; tự reconnect khi khoá màn hình</li>
+              <li>• Tự động đẩy K8s idempotent, đồng bộ 2 máy build trùng ver (&ldquo;Ver đã đồng bộ K8s&rdquo;), nút Hoàn tác ver</li>
+              <li>• Shell &amp; Kho API (curl) đã lưu (Cá nhân &amp; Dùng chung), tách Env dùng chung &amp; Path riêng theo Profile</li>
+              <li>• Chuẩn Android WindowInsets, AI đa nguồn, Doc → Markdown, Ghi chú &amp; Chat realtime, Kho lưu trữ Cloudflare</li>
             </ul>
           </section>
 

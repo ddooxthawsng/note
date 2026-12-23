@@ -9,8 +9,10 @@ import {
 import {
   parseStructuredTemplateJson,
   patchSchemaVariables,
+  resolveTemplateVariablesMap,
   serializeBuildTemplateSchema,
 } from './buildTemplateSchema'
+import { computeMonotonicVersionPatch } from './buildSyncEngine'
 import {
   normalizeBuildStoreState,
   type BuildMachineProfile,
@@ -18,6 +20,36 @@ import {
   type K8sEnvConfig,
 } from './buildProfiles'
 import { splitImageRef, type K8sDiscoveredImage } from './k8sVersionCheck'
+
+function compareDottedVersionTags(a: string, b: string): number | null {
+  const left = a.trim().replace(/^v/i, '')
+  const right = b.trim().replace(/^v/i, '')
+  if (!/^\d+(?:\.\d+)*$/.test(left) || !/^\d+(?:\.\d+)*$/.test(right)) return null
+  const pa = left.split('.').map((n) => Number.parseInt(n, 10))
+  const pb = right.split('.').map((n) => Number.parseInt(n, 10))
+  const len = Math.max(pa.length, pb.length)
+  for (let i = 0; i < len; i += 1) {
+    const na = pa[i] ?? 0
+    const nb = pb[i] ?? 0
+    if (na > nb) return 1
+    if (na < nb) return -1
+  }
+  return 0
+}
+
+function classifyBrowserK8sSync(currentImage: string, targetImage: string): 'already-synced' | 'cluster-ahead' | 'patch' | 'repo-mismatch' {
+  const curRef = splitImageRef(currentImage)
+  const tgtRef = splitImageRef(targetImage)
+  if (!tgtRef) return 'repo-mismatch'
+  if (curRef?.repo && tgtRef.repo && curRef.repo.toLowerCase() !== tgtRef.repo.toLowerCase()) return 'repo-mismatch'
+  if (curRef && curRef.image === tgtRef.image) return 'already-synced'
+  if (curRef?.tag && tgtRef.tag) {
+    const cmp = compareDottedVersionTags(curRef.tag, tgtRef.tag)
+    if (cmp === 0) return 'already-synced'
+    if (cmp !== null && cmp > 0) return 'cluster-ahead'
+  }
+  return 'patch'
+}
 
 export {
   DEFAULT_MAX_CONCURRENT_RUNS,
@@ -92,6 +124,10 @@ export interface AgentHealthResponse {
   defaultShell: string
   detectedShells: DetectedShell[]
   activeRuns?: number
+  cloudConnected?: boolean
+  cloudProfileId?: string | null
+  cloudProfileName?: string | null
+  cloudError?: string | null
 }
 
 export interface CheckPathsResponse {
@@ -118,11 +154,53 @@ export interface K8sSetImageRequest {
 
 export interface K8sSetImageResponse {
   ok: boolean
+  alreadySynced?: boolean
+  syncState?: 'updated' | 'already-synced' | 'cluster-ahead'
   transport: string
   workload: string
   namespace: string
   container: string
   image: string
+}
+
+export function isMobileOrTauriAndroid(): boolean {
+  if (typeof navigator === 'undefined') return false
+  const ua = navigator.userAgent || ''
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(ua)
+}
+
+export async function cloudPairLocalAgent(
+  config: Pick<BuildAgentConfig, 'agentUrl' | 'token'>,
+  payload: {
+    apiBaseUrl: string
+    machineToken: string
+    profileId: string
+    profileName: string
+  },
+): Promise<{ ok: boolean; profileId: string; profileName: string }> {
+  const url = `${normalizeAgentUrl(config.agentUrl)}/api/cloud-pair`
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: buildAuthHeaders(config.token, { 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  })
+  if (!res.ok) {
+    throw new Error(await parseAgentError(res))
+  }
+  return (await res.json()) as { ok: boolean; profileId: string; profileName: string }
+}
+
+export async function cloudUnpairLocalAgent(
+  config: Pick<BuildAgentConfig, 'agentUrl' | 'token'>,
+): Promise<void> {
+  const url = `${normalizeAgentUrl(config.agentUrl)}/api/cloud-unpair`
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: buildAuthHeaders(config.token),
+  })
+  if (!res.ok && res.status !== 404) {
+    throw new Error(await parseAgentError(res))
+  }
 }
 
 export type AgentStreamEvent =
@@ -180,19 +258,37 @@ export const DEFAULT_BUILD_AGENT_CONFIG: BuildAgentConfig = {
   buildkitPlain: true,
 }
 
-export function loadBuildToolStore(): BuildToolStoreState {
+export function getBuildToolStorageKey(userId?: string | null): string {
+  const clean = (userId || '').trim()
+  return clean ? `${CONFIG_STORAGE_KEY}:${clean}` : CONFIG_STORAGE_KEY
+}
+
+export function loadBuildToolStore(userId?: string | null): BuildToolStoreState {
+  const scopedKey = getBuildToolStorageKey(userId)
   try {
-    const raw = localStorage.getItem(CONFIG_STORAGE_KEY)
-    if (!raw) return normalizeBuildStoreState(null)
-    return normalizeBuildStoreState(JSON.parse(raw))
+    const raw = localStorage.getItem(scopedKey)
+    if (raw) {
+      return normalizeBuildStoreState(JSON.parse(raw))
+    }
+    // One-time migration from legacy unscoped key so existing users keep their paths
+    if (scopedKey !== CONFIG_STORAGE_KEY) {
+      const legacy = localStorage.getItem(CONFIG_STORAGE_KEY)
+      if (legacy) {
+        const migrated = normalizeBuildStoreState(JSON.parse(legacy))
+        localStorage.setItem(scopedKey, JSON.stringify(migrated))
+        return migrated
+      }
+    }
+    return normalizeBuildStoreState(null)
   } catch {
     return normalizeBuildStoreState(null)
   }
 }
 
-export function saveBuildToolStore(state: BuildToolStoreState): void {
+export function saveBuildToolStore(state: BuildToolStoreState, userId?: string | null): void {
+  const scopedKey = getBuildToolStorageKey(userId)
   try {
-    localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(state))
+    localStorage.setItem(scopedKey, JSON.stringify(state))
   } catch {
     // ignore storage quota / private mode
   }
@@ -717,10 +813,23 @@ export async function updateK8sWorkloadImage(
       const found = (listKey === 'initContainers' ? initContainers : containers)[containerIdx]
       containerName = String(found.name || '')
       const currentImage = typeof found.image === 'string' ? found.image : ''
-      const currentRef = splitImageRef(currentImage)
-      const newRef = splitImageRef(target.image)
-      if (currentRef?.repo && newRef?.repo && currentRef.repo.toLowerCase() !== newRef.repo.toLowerCase()) {
-        throw new Error(`Chỉ cho phép đổi tag/version cùng repository (hiện tại: ${currentRef.repo}, mới: ${newRef.repo}).`)
+      const outcome = classifyBrowserK8sSync(currentImage, target.image)
+      if (outcome === 'repo-mismatch') {
+        const currentRef = splitImageRef(currentImage)
+        const newRef = splitImageRef(target.image)
+        throw new Error(`Chỉ cho phép đổi tag/version cùng repository (hiện tại: ${currentRef?.repo || currentImage}, mới: ${newRef?.repo || target.image}).`)
+      }
+      if (outcome === 'already-synced' || outcome === 'cluster-ahead') {
+        return {
+          ok: true,
+          alreadySynced: true,
+          syncState: outcome,
+          transport: 'web-api',
+          workload: target.workload,
+          namespace: target.namespace || 'default',
+          container: containerName,
+          image: currentImage,
+        }
       }
 
       const patchRes = await fetch(resourceUrl, {
@@ -737,6 +846,34 @@ export async function updateK8sWorkloadImage(
         signal: webController.signal,
       })
       if (!patchRes.ok) {
+        if (patchRes.status === 409 || patchRes.status === 422) {
+          const retryGet = await fetch(resourceUrl, {
+            method: 'GET',
+            headers: authHeaders,
+            signal: webController.signal,
+          })
+          if (retryGet.ok) {
+            const retryObj = (await retryGet.json()) as {
+              spec?: { template?: { spec?: { containers?: Array<{ name?: string; image?: string }>; initContainers?: Array<{ name?: string; image?: string }> } } }
+            }
+            const retryList = listKey === 'initContainers' ? retryObj?.spec?.template?.spec?.initContainers : retryObj?.spec?.template?.spec?.containers
+            const retryMatch = Array.isArray(retryList) ? retryList.find((c) => c?.name === containerName) : undefined
+            const latestImage = typeof retryMatch?.image === 'string' ? retryMatch.image : ''
+            const retryOutcome = classifyBrowserK8sSync(latestImage, target.image)
+            if (retryOutcome === 'already-synced' || retryOutcome === 'cluster-ahead') {
+              return {
+                ok: true,
+                alreadySynced: true,
+                syncState: retryOutcome,
+                transport: 'web-api',
+                workload: target.workload,
+                namespace: target.namespace || 'default',
+                container: containerName,
+                image: latestImage,
+              }
+            }
+          }
+        }
         const text = await patchRes.text().catch(() => '')
         throw new Error(`K8s PATCH HTTP ${patchRes.status}: ${text.slice(0, 200)}`)
       }
@@ -863,6 +1000,7 @@ export async function startBuildRun(
     cwd: string
     allowHomeFallback?: boolean
     steps: BuildCommandStep[]
+    maskedValues?: string[]
   },
   onEvent: (event: AgentStreamEvent) => void,
   signal?: AbortSignal,
@@ -879,6 +1017,7 @@ export async function startBuildRun(
       shell: config.shell || 'auto',
       allowHomeFallback: Boolean(payload.allowHomeFallback),
       env,
+      maskedValues: payload.maskedValues,
       steps: payload.steps,
     },
     onEvent,
@@ -890,7 +1029,7 @@ export async function execLocalCommand(
   config: Pick<BuildAgentConfig, 'agentUrl' | 'token' | 'shell' | 'buildkitPlain'> & {
     envVars?: Record<string, string>
   },
-  payload: { cwd: string; command: string },
+  payload: { cwd: string; command: string; maskedValues?: string[] },
   onEvent: (event: AgentStreamEvent) => void,
   signal?: AbortSignal,
 ): Promise<void> {
@@ -905,6 +1044,7 @@ export async function execLocalCommand(
       cwd: payload.cwd,
       shell: config.shell || 'auto',
       env,
+      maskedValues: payload.maskedValues,
       command: payload.command,
     },
     onEvent,
@@ -930,7 +1070,14 @@ export async function updateNoteEnvVarsSafely(
   noteId: string,
   updates: Record<string, string>,
   editorEmail: string | null,
-): Promise<{ updatedAt: number | null; changedCount: number; content: string; linkedSynced?: boolean }> {
+  options?: { forceRevert?: boolean; monotonic?: boolean },
+): Promise<{
+  updatedAt: number | null
+  changedCount: number
+  content: string
+  linkedSynced?: boolean
+  skippedAlreadyAtOrAhead?: string[]
+}> {
   const attempt = async () => {
     const fresh = await getNote(noteId, { bypassCache: true })
     if (!fresh) {
@@ -938,13 +1085,32 @@ export async function updateNoteEnvVarsSafely(
     }
     const structured = parseStructuredTemplateJson(fresh.content || '')
     if (structured) {
-      const patchedSchema = patchSchemaVariables(structured, updates)
+      const serverVars = resolveTemplateVariablesMap(structured)
+      const { patch, skippedAlreadyAtOrAhead } =
+        options?.monotonic && !options?.forceRevert
+          ? computeMonotonicVersionPatch({
+              serverVars,
+              plannedUpdates: updates,
+              forceRevert: false,
+            })
+          : { patch: updates, skippedAlreadyAtOrAhead: [] }
+      if (Object.keys(patch).length === 0) {
+        return {
+          updatedAt: fresh.updatedAt ?? null,
+          changedCount: 0,
+          content: fresh.content || '',
+          linkedSynced: false,
+          skippedAlreadyAtOrAhead,
+        }
+      }
+      const patchedSchema = patchSchemaVariables(structured, patch)
       if (patchedSchema.changedCount === 0) {
         return {
           updatedAt: fresh.updatedAt ?? null,
           changedCount: 0,
           content: fresh.content || '',
           linkedSynced: false,
+          skippedAlreadyAtOrAhead,
         }
       }
       const nextContent = serializeBuildTemplateSchema(patchedSchema.schema)
@@ -966,7 +1132,7 @@ export async function updateNoteEnvVarsSafely(
         try {
           const linkedNote = await getNote(linkedNoteId, { bypassCache: true })
           if (linkedNote) {
-            const linkedPatched = patchNoteEnvVars(linkedNote.content || '', updates)
+            const linkedPatched = patchNoteEnvVars(linkedNote.content || '', patch)
             if (linkedPatched.changedCount > 0) {
               await updateNote(
                 linkedNoteId,
@@ -986,6 +1152,7 @@ export async function updateNoteEnvVarsSafely(
         changedCount: patchedSchema.changedCount,
         content: saved?.content ?? nextContent,
         linkedSynced,
+        skippedAlreadyAtOrAhead,
       }
     }
 
@@ -996,6 +1163,7 @@ export async function updateNoteEnvVarsSafely(
         updatedAt: fresh.updatedAt ?? null,
         changedCount: 0,
         content: fresh.content || '',
+        skippedAlreadyAtOrAhead: [],
       }
     }
     const saved = await updateNote(
@@ -1012,6 +1180,7 @@ export async function updateNoteEnvVarsSafely(
       updatedAt: saved?.updatedAt ?? Date.now(),
       changedCount: patched.changedCount,
       content: saved?.content ?? patched.html,
+      skippedAlreadyAtOrAhead: [],
     }
   }
 
@@ -1023,4 +1192,18 @@ export async function updateNoteEnvVarsSafely(
     }
     throw err
   }
+}
+
+export async function revertNoteEnvVarSafely(
+  noteId: string,
+  varKey: string,
+  previousValue: string,
+  editorEmail: string | null,
+): Promise<{ updatedAt: number | null; changedCount: number; content: string; linkedSynced?: boolean }> {
+  return updateNoteEnvVarsSafely(
+    noteId,
+    { [varKey]: previousValue },
+    editorEmail,
+    { forceRevert: true, monotonic: false },
+  )
 }
