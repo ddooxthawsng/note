@@ -13,8 +13,9 @@ import {
 } from '@/shared/lib/realtimeEventParser'
 
 const HEARTBEAT_MS = 55_000
-const INITIAL_RECONNECT_MS = 1_000
-const MAX_RECONNECT_MS = 15_000
+const INITIAL_RECONNECT_MS = 1_500
+const MAX_RECONNECT_MS = 60_000
+const DISCONNECT_GRACE_MS = 250
 
 type ChatRemoteListener = (event: ChatRoomsChangedEvent) => void
 
@@ -25,7 +26,9 @@ let activeUserId: string | null = null
 let socket: WebSocket | null = null
 let pingTimer: ReturnType<typeof setInterval> | null = null
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null
+let disconnectGraceTimer: ReturnType<typeof setTimeout> | null = null
 let reconnectDelayMs = INITIAL_RECONNECT_MS
+let consecutiveFailures = 0
 let listenersAttached = false
 
 export function onChatRemoteEvent(cb: ChatRemoteListener): () => void {
@@ -44,6 +47,10 @@ function clearTimers(): void {
     clearTimeout(reconnectTimer)
     reconnectTimer = null
   }
+  if (disconnectGraceTimer !== null) {
+    clearTimeout(disconnectGraceTimer)
+    disconnectGraceTimer = null
+  }
 }
 
 function closeCurrentSocket(): void {
@@ -51,16 +58,27 @@ function closeCurrentSocket(): void {
   const current = socket
   socket = null
   if (current) {
-    current.onopen = null
     current.onmessage = null
     current.onerror = null
     current.onclose = null
-    try {
-      if (current.readyState === WebSocket.OPEN || current.readyState === WebSocket.CONNECTING) {
+    if (current.readyState === WebSocket.OPEN) {
+      current.onopen = null
+      try {
         current.close(1000, 'client_disconnect')
+      } catch {
+        // Ignore close errors
       }
-    } catch {
-      // Ignore close errors
+    } else if (current.readyState === WebSocket.CONNECTING) {
+      // Avoid browser error: "WebSocket is closed before the connection is established."
+      current.onopen = () => {
+        try {
+          current.close(1000, 'client_disconnect')
+        } catch {
+          // Ignore close errors
+        }
+      }
+    } else {
+      current.onopen = null
     }
   }
 }
@@ -119,10 +137,14 @@ function handleIncomingMessage(raw: string): void {
 function scheduleReconnect(): void {
   if (!activeUserId || reconnectTimer !== null) return
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+  if (typeof document !== 'undefined' && document.hidden) return
   if (!getAuthToken()) return
 
   const delay = reconnectDelayMs
-  reconnectDelayMs = Math.min(reconnectDelayMs * 2, MAX_RECONNECT_MS)
+  reconnectDelayMs = Math.min(
+    consecutiveFailures >= 3 ? reconnectDelayMs * 2.5 : reconnectDelayMs * 2,
+    MAX_RECONNECT_MS,
+  )
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null
     openSocket()
@@ -133,6 +155,7 @@ function openSocket(): void {
   if (!activeUserId) return
   if (typeof WebSocket === 'undefined') return
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+  if (typeof document !== 'undefined' && document.hidden) return
   if (!getAuthToken()) return
   if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) {
     return
@@ -147,6 +170,7 @@ function openSocket(): void {
   try {
     ws = new WebSocket(getWsUrl('/api/events/ws'))
   } catch {
+    consecutiveFailures += 1
     scheduleReconnect()
     return
   }
@@ -156,6 +180,7 @@ function openSocket(): void {
   ws.onopen = () => {
     if (socket !== ws) return
     reconnectDelayMs = INITIAL_RECONNECT_MS
+    consecutiveFailures = 0
     if (pingTimer !== null) clearInterval(pingTimer)
     pingTimer = setInterval(() => {
       if (socket === ws && ws.readyState === WebSocket.OPEN) {
@@ -186,7 +211,16 @@ function openSocket(): void {
       clearInterval(pingTimer)
       pingTimer = null
     }
+    consecutiveFailures += 1
     scheduleReconnect()
+  }
+}
+
+function handleVisibilityChange(): void {
+  if (!activeUserId || typeof document === 'undefined' || document.hidden) return
+  if (!socket || socket.readyState === WebSocket.CLOSED) {
+    reconnectDelayMs = INITIAL_RECONNECT_MS
+    openSocket()
   }
 }
 
@@ -194,6 +228,7 @@ function handleWindowOnline(): void {
   if (!activeUserId) return
   if (!socket || socket.readyState === WebSocket.CLOSED || socket.readyState === WebSocket.CLOSING) {
     reconnectDelayMs = INITIAL_RECONNECT_MS
+    consecutiveFailures = 0
     openSocket()
   }
 }
@@ -206,6 +241,9 @@ function ensureWindowListeners(): void {
   if (listenersAttached || typeof window === 'undefined') return
   window.addEventListener('online', handleWindowOnline)
   window.addEventListener(AUTH_EXPIRED_EVENT, handleAuthExpired)
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+  }
   listenersAttached = true
 }
 
@@ -213,6 +251,9 @@ function removeWindowListeners(): void {
   if (!listenersAttached || typeof window === 'undefined') return
   window.removeEventListener('online', handleWindowOnline)
   window.removeEventListener(AUTH_EXPIRED_EVENT, handleAuthExpired)
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('visibilitychange', handleVisibilityChange)
+  }
   listenersAttached = false
 }
 
@@ -223,16 +264,29 @@ function syncConnection(): void {
   }
 
   if (!desiredUserId) {
-    activeUserId = null
-    closeCurrentSocket()
-    removeWindowListeners()
+    // Grace delay avoids tearing down a CONNECTING socket on StrictMode/quick remounts
+    if (disconnectGraceTimer === null) {
+      disconnectGraceTimer = setTimeout(() => {
+        disconnectGraceTimer = null
+        if (activeSubscriptions.size > 0) return
+        activeUserId = null
+        closeCurrentSocket()
+        removeWindowListeners()
+      }, DISCONNECT_GRACE_MS)
+    }
     return
+  }
+
+  if (disconnectGraceTimer !== null) {
+    clearTimeout(disconnectGraceTimer)
+    disconnectGraceTimer = null
   }
 
   ensureWindowListeners()
   if (desiredUserId !== activeUserId) {
     activeUserId = desiredUserId
     reconnectDelayMs = INITIAL_RECONNECT_MS
+    consecutiveFailures = 0
     closeCurrentSocket()
     openSocket()
     return
