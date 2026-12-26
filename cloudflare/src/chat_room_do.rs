@@ -12,6 +12,12 @@ use crate::http::now_ms;
 pub const MAX_WEB_SOCKETS_PER_USER: usize = 20;
 pub const ACTIVE_BUILD_TTL_MS: i64 = 30 * 60 * 1000;
 const ACTIVE_BUILDS_STORAGE_KEY: &str = "active_builds_v1";
+const MAX_WS_HUB_MSG_BYTES: usize = 256 * 1024;
+const MAX_WS_OTHER_MSG_BYTES: usize = 64 * 1024;
+
+fn truncate_str(s: &str, max_chars: usize) -> String {
+    s.chars().take(max_chars).collect()
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -75,8 +81,10 @@ pub fn can_mutate_build_template(access_role: Option<&str>) -> bool {
 }
 
 pub fn should_forward_agent_event(sender_kind: Option<&str>, msg_type: &str) -> bool {
-    matches!(msg_type, "build_event" | "rpc_result" | "agent_status")
-        && sender_kind == Some("agent")
+    matches!(
+        msg_type,
+        "build_event" | "rpc_result" | "agent_status" | "k8s_log_event"
+    ) && sender_kind == Some("agent")
 }
 
 #[durable_object(websocket)]
@@ -103,6 +111,15 @@ impl DurableObject for ChatRoomDO {
         if path == "/online-agents" && req.method() == Method::Get {
             let agents = self.collect_online_agents();
             return Response::from_json(&serde_json::json!({ "agents": agents }));
+        }
+
+        if path == "/kick-all" && req.method() == Method::Post {
+            let mut kicked = 0usize;
+            for ws in self.state.get_websockets() {
+                let _ = ws.close(Some(4001), Some("session_revoked"));
+                kicked += 1;
+            }
+            return Response::from_json(&serde_json::json!({ "ok": true, "kicked": kicked }));
         }
 
         if path == "/kick-agent" && req.method() == Method::Post {
@@ -270,6 +287,17 @@ impl DurableObject for ChatRoomDO {
         let WebSocketIncomingMessage::String(text) = message else {
             return Ok(());
         };
+        let meta = ws.deserialize_attachment::<SocketAttachment>().ok().flatten();
+        let room_kind = meta.as_ref().and_then(|m| m.room_kind.as_deref());
+        let sender_kind = meta.as_ref().and_then(|m| m.client_kind.as_deref());
+        let max_bytes = if room_kind == Some("build-hub") {
+            MAX_WS_HUB_MSG_BYTES
+        } else {
+            MAX_WS_OTHER_MSG_BYTES
+        };
+        if text.len() > max_bytes {
+            return Ok(());
+        }
         let Ok(data) = serde_json::from_str::<Value>(&text) else {
             return Ok(());
         };
@@ -283,15 +311,12 @@ impl DurableObject for ChatRoomDO {
             return Ok(());
         }
 
-        let meta = ws.deserialize_attachment::<SocketAttachment>().ok().flatten();
-        let room_kind = meta.as_ref().and_then(|m| m.room_kind.as_deref());
-        let sender_kind = meta.as_ref().and_then(|m| m.client_kind.as_deref());
-
         if room_kind == Some("build-hub") {
             match msg_type {
                 // Web -> Target Agent relay
                 "build_run" | "build_exec" | "build_stop" | "check_paths" | "k8s_collect"
-                | "k8s_set_image" | "run_attach" => {
+                | "k8s_set_image" | "run_attach" | "list_runs" | "k8s_list_pods"
+                | "k8s_pod_events" | "k8s_logs_start" | "k8s_logs_stop" => {
                     if sender_kind != Some("web") {
                         return Ok(());
                     }
@@ -316,20 +341,39 @@ impl DurableObject for ChatRoomDO {
                             }
                         }
                     }
-                    if !delivered && !req_id.is_null() {
-                        let err_msg = serde_json::json!({
-                            "type": "rpc_result",
-                            "reqId": req_id,
-                            "ok": false,
-                            "code": "AGENT_OFFLINE",
-                            "error": "PC Agent đang Offline",
-                        })
-                        .to_string();
-                        let _ = ws.send_with_str(&err_msg);
+                    if !delivered {
+                        if !req_id.is_null() {
+                            let err_msg = serde_json::json!({
+                                "type": "rpc_result",
+                                "reqId": req_id,
+                                "ok": false,
+                                "code": "AGENT_OFFLINE",
+                                "error": "PC Agent đang Offline",
+                            })
+                            .to_string();
+                            let _ = ws.send_with_str(&err_msg);
+                        } else if matches!(msg_type, "k8s_logs_start" | "k8s_logs_stop") {
+                            if let Some(stream_id) = data
+                                .get("streamId")
+                                .and_then(|v| v.as_str())
+                                .filter(|s| !s.is_empty())
+                            {
+                                let err_msg = serde_json::json!({
+                                    "type": "k8s_log_event",
+                                    "event": {
+                                        "type": "log_error",
+                                        "streamId": stream_id,
+                                        "error": "PC Agent đang Offline",
+                                    },
+                                })
+                                .to_string();
+                                let _ = ws.send_with_str(&err_msg);
+                            }
+                        }
                     }
                 }
                 // Agent -> All Web sockets relay (strictly blocks web spoofing)
-                "build_event" | "rpc_result" | "agent_status" => {
+                "build_event" | "rpc_result" | "agent_status" | "k8s_log_event" => {
                     if !should_forward_agent_event(sender_kind, msg_type) {
                         return Ok(());
                     }
@@ -385,17 +429,24 @@ impl DurableObject for ChatRoomDO {
                         return Ok(());
                     }
                     let now = now_ms();
-                    let mut entry = data.clone();
-                    if let Some(obj) = entry.as_object_mut() {
-                        obj.insert("projectId".to_string(), Value::String(project_id.to_string()));
-                        obj.insert("envId".to_string(), Value::String(env_id.to_string()));
-                        obj.insert("startedAt".to_string(), Value::from(now));
-                        obj.insert("expiresAt".to_string(), Value::from(now + ACTIVE_BUILD_TTL_MS));
-                        if let Some(ref m) = meta {
-                            obj.insert("userName".to_string(), Value::String(m.display_name.clone()));
-                            obj.insert("userId".to_string(), Value::String(m.user_id.clone()));
-                        }
-                    }
+                    let version_value = data
+                        .get("versionValue")
+                        .and_then(|v| v.as_str())
+                        .map(|s| truncate_str(s.trim(), 64));
+                    let machine_name = data
+                        .get("machineName")
+                        .and_then(|v| v.as_str())
+                        .map(|s| truncate_str(s.trim(), 64));
+                    let entry = serde_json::json!({
+                        "projectId": project_id,
+                        "envId": env_id,
+                        "versionValue": version_value,
+                        "machineName": machine_name,
+                        "userName": meta.as_ref().map(|m| truncate_str(&m.display_name, 64)),
+                        "userId": meta.as_ref().map(|m| m.user_id.as_str()),
+                        "startedAt": now,
+                        "expiresAt": now + ACTIVE_BUILD_TTL_MS,
+                    });
                     let key = format!("{project_id}::{env_id}");
                     let mut builds = self.load_active_builds().await;
                     prune_expired_active_builds(&mut builds, now);
@@ -426,9 +477,30 @@ impl DurableObject for ChatRoomDO {
                     let key = format!("{project_id}::{env_id}");
                     let mut builds = self.load_active_builds().await;
                     prune_expired_active_builds(&mut builds, now_ms());
+                    let can_remove = match builds.get(&key) {
+                        Some(existing) => {
+                            let owner_uid = existing.get("userId").and_then(|v| v.as_str());
+                            let actor_uid = meta.as_ref().map(|m| m.user_id.as_str());
+                            matches!(access_role, Some("admin" | "owner"))
+                                || owner_uid.is_none()
+                                || owner_uid == actor_uid
+                        }
+                        None => true,
+                    };
+                    if !can_remove {
+                        return Ok(());
+                    }
                     builds.remove(&key);
                     self.save_active_builds(&builds).await;
-                    self.broadcast_raw(&text, None);
+                    let out = serde_json::json!({
+                        "type": "build_finished",
+                        "projectId": project_id,
+                        "envId": env_id,
+                        "status": data.get("status").and_then(|v| v.as_str()).map(|s| truncate_str(s, 32)),
+                        "userId": meta.as_ref().map(|m| m.user_id.as_str()),
+                        "userName": meta.as_ref().map(|m| truncate_str(&m.display_name, 64)),
+                    });
+                    self.broadcast_raw(&out.to_string(), None);
                 }
                 "k8s_synced" | "template_version_updated" => {
                     let mut out = data.clone();
@@ -503,8 +575,27 @@ impl ChatRoomDO {
     fn on_socket_disconnected(&self, meta: Option<&SocketAttachment>) {
         match meta.and_then(|m| m.room_kind.as_deref()) {
             Some("build-hub") => {
-                if meta.and_then(|m| m.client_kind.as_deref()) == Some("agent") {
+                let kind = meta.and_then(|m| m.client_kind.as_deref());
+                if kind == Some("agent") {
                     self.broadcast_agents_online();
+                } else if kind == Some("web") {
+                    let remaining_web = self
+                        .state
+                        .get_websockets()
+                        .into_iter()
+                        .filter(|ws| {
+                            ws.deserialize_attachment::<SocketAttachment>()
+                                .ok()
+                                .flatten()
+                                .and_then(|m| m.client_kind)
+                                .as_deref()
+                                == Some("web")
+                        })
+                        .count();
+                    if remaining_web == 0 {
+                        let payload = serde_json::json!({ "type": "web_clients_empty" }).to_string();
+                        self.broadcast_to_kind(&payload, "agent");
+                    }
                 }
             }
             Some("build-template") => {}
@@ -655,8 +746,11 @@ mod tests {
         assert!(should_forward_agent_event(Some("agent"), "build_event"));
         assert!(should_forward_agent_event(Some("agent"), "rpc_result"));
         assert!(should_forward_agent_event(Some("agent"), "agent_status"));
+        assert!(should_forward_agent_event(Some("agent"), "k8s_log_event"));
         assert!(!should_forward_agent_event(Some("web"), "build_event"));
+        assert!(!should_forward_agent_event(Some("web"), "k8s_log_event"));
         assert!(!should_forward_agent_event(None, "rpc_result"));
+        assert!(!should_forward_agent_event(None, "k8s_log_event"));
         assert!(!should_forward_agent_event(Some("agent"), "build_run"));
     }
 

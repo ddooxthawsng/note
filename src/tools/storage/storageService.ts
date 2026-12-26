@@ -11,8 +11,9 @@ import {
   getCachedFileBlob,
   putCachedFileBlob,
 } from '@/shared/lib/localCache'
-import { rustCompressImage, rustFormatBytes } from '@/shared/wasm/rustCore'
-import { buildZipBlob, type ZipEntryInput } from './zipArchive'
+import { formatBytes } from '@/shared/utils/format'
+import { buildZipBlob, type ZipEntryInput } from '@/shared/utils/zipArchive'
+import { rustCompressImage } from '@/shared/wasm/rustCore'
 import type {
   BatchStorageAction,
   ImageCompressApiResult,
@@ -124,13 +125,7 @@ function uploadWithHeaders<T>(
 }
 
 export function formatStorageBytes(bytes: number): string {
-  const safeBytes = Number.isFinite(bytes) && bytes > 0 ? bytes : 0
-  const wasmResult = rustFormatBytes(safeBytes)
-  if (wasmResult !== null) return wasmResult
-  if (safeBytes < 1024) return `${Math.round(safeBytes)} B`
-  if (safeBytes < 1024 * 1024) return `${(safeBytes / 1024).toFixed(1)} KB`
-  if (safeBytes < 1024 * 1024 * 1024) return `${(safeBytes / (1024 * 1024)).toFixed(1)} MB`
-  return `${(safeBytes / (1024 * 1024 * 1024)).toFixed(2)} GB`
+  return formatBytes(bytes)
 }
 
 export type StoragePreviewKind =

@@ -106,8 +106,19 @@ pub fn compress_image_bytes(
         });
     }
 
-    let img = image::load_from_memory(input)
-        .map_err(|e| AppError::BadRequest(format!("Invalid image data: {e}")))?;
+    let img = {
+        let mut reader = image::ImageReader::new(std::io::Cursor::new(input))
+            .with_guessed_format()
+            .map_err(|e| AppError::BadRequest(format!("Invalid image data: {e}")))?;
+        let mut limits = image::Limits::default();
+        limits.max_image_width = Some(8192);
+        limits.max_image_height = Some(8192);
+        limits.max_alloc = Some(32 * 1024 * 1024);
+        reader.limits(limits);
+        reader
+            .decode()
+            .map_err(|e| AppError::BadRequest(format!("Invalid or oversized image: {e}")))?
+    };
 
     let orig_w = img.width();
     let orig_h = img.height();
@@ -364,5 +375,22 @@ mod tests {
         assert!(!res.compressed);
         assert_eq!(res.bytes, small_jpg);
         assert_eq!(res.compressed_bytes, small_jpg.len());
+    }
+
+    #[test]
+    fn rejects_oversized_dimensions_above_limits() {
+        // Minimal PNG header declaring 16384x16384 (decompression bomb defense)
+        let mut fake_png = vec![
+            0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, // signature
+            0x00, 0x00, 0x00, 0x0D, // IHDR len
+            b'I', b'H', b'D', b'R',
+            0x00, 0x00, 0x40, 0x00, // width = 16384
+            0x00, 0x00, 0x40, 0x00, // height = 16384
+            8, 2, 0, 0, 0,
+            0, 0, 0, 0,
+        ];
+        fake_png.extend_from_slice(&[0; 16]);
+        let err = compress_image_bytes(&fake_png, "image/png", 80, 1920, "auto");
+        assert!(err.is_err());
     }
 }

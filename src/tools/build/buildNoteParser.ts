@@ -1,3 +1,6 @@
+import { escapeHtml as escapeHtmlText } from '../../shared/utils/format.ts'
+
+export { escapeHtmlText }
 export const DEFAULT_BUILD_NOTE_ID = '4c65d753-b7ea-42e8-b12f-d3fa75eb5476'
 
 export function isBuildTemplateNote(note: { id?: string | null; type?: string | null }): boolean {
@@ -129,15 +132,6 @@ export function decodeHtmlEntities(input: string): string {
     .replace(/&#(\d+);/g, (_m, code) => String.fromCharCode(Number(code)))
     .replace(/&#x([0-9a-fA-F]+);/g, (_m, hex) => String.fromCharCode(Number.parseInt(hex, 16)))
     .replace(/&amp;/g, '&')
-}
-
-export function escapeHtmlText(input: string): string {
-  return input
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;')
 }
 
 function stripTags(html: string): string {

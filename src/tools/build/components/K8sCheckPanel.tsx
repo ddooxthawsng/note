@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Copy,
   Download,
+  FileSearch,
   FileText,
   HelpCircle,
   History,
@@ -77,6 +78,7 @@ interface K8sCheckPanelProps {
   onOverwriteItems: (items: K8sDriftItem[]) => Promise<boolean>
   onDeployK8sImage: (item: K8sDriftItem) => Promise<void>
   onCopyKubectlCommand: (item: K8sDriftItem) => void
+  onViewPodLogs?: (item: K8sDriftItem) => void
   onRestoreLog: (entry: K8sVersionLogEntry) => Promise<void>
   onClearLogs: () => void
 }
@@ -156,6 +158,7 @@ function K8sCheckPanelInner({
   onOverwriteItems,
   onDeployK8sImage,
   onCopyKubectlCommand,
+  onViewPodLogs,
   onRestoreLog,
   onClearLogs,
 }: K8sCheckPanelProps) {
@@ -1227,6 +1230,16 @@ function K8sCheckPanelInner({
                                           >
                                             <Copy size={11} />
                                           </button>
+                                          {onViewPodLogs && (
+                                            <button
+                                              type="button"
+                                              onClick={() => onViewPodLogs(item)}
+                                              className="inline-flex h-6 items-center gap-1 rounded border border-sky-500/35 bg-sky-500/10 px-1.5 text-[10px] font-semibold text-sky-700 hover:bg-sky-500/20 dark:text-sky-300"
+                                              title={`Xem live log pod & phân tích AI cho ${item.workload}`}
+                                            >
+                                              <FileSearch size={11} /> Log Pod
+                                            </button>
+                                          )}
                                         </>
                                       )}
                                       {canOverwrite && (

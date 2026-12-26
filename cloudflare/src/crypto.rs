@@ -50,6 +50,169 @@ pub fn verify_password(password: &str, salt_hex: &str, expected_hash_hex: &str) 
     dk.ct_eq(expected.as_slice()).into()
 }
 
+pub fn generate_temp_password(len: usize) -> Result<String, AppError> {
+    const ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+    let target_len = len.max(12);
+    let mut raw = vec![0u8; target_len];
+    getrandom::getrandom(&mut raw).map_err(|e| AppError::Internal(format!("RNG failure: {e}")))?;
+    let mut out = String::with_capacity(target_len);
+    for b in raw {
+        out.push(ALPHABET[(b as usize) % ALPHABET.len()] as char);
+    }
+    Ok(out)
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn webcrypto_pbkdf2_sha256(password: &str, salt: &[u8], iterations: u32) -> Option<[u8; 32]> {
+    use js_sys::{Array, Object, Promise, Reflect, Uint8Array};
+    use wasm_bindgen::{JsCast, JsValue};
+    use wasm_bindgen_futures::JsFuture;
+
+    let global = js_sys::global();
+    let crypto_val = Reflect::get(&global, &JsValue::from_str("crypto")).ok()?;
+    let subtle_val = Reflect::get(&crypto_val, &JsValue::from_str("subtle")).ok()?;
+    if subtle_val.is_undefined() || subtle_val.is_null() {
+        return None;
+    }
+
+    let import_fn: js_sys::Function = Reflect::get(&subtle_val, &JsValue::from_str("importKey"))
+        .ok()?
+        .dyn_into()
+        .ok()?;
+    let derive_fn: js_sys::Function = Reflect::get(&subtle_val, &JsValue::from_str("deriveBits"))
+        .ok()?
+        .dyn_into()
+        .ok()?;
+
+    let pw_bytes = Uint8Array::from(password.as_bytes());
+    let usages = Array::new();
+    usages.push(&JsValue::from_str("deriveBits"));
+    let import_args = Array::new();
+    import_args.push(&JsValue::from_str("raw"));
+    import_args.push(&pw_bytes);
+    import_args.push(&JsValue::from_str("PBKDF2"));
+    import_args.push(&JsValue::from_bool(false));
+    import_args.push(&usages);
+    let key_promise: Promise = import_fn.apply(&subtle_val, &import_args).ok()?.dyn_into().ok()?;
+    let crypto_key = JsFuture::from(key_promise).await.ok()?;
+
+    let algo = Object::new();
+    Reflect::set(&algo, &JsValue::from_str("name"), &JsValue::from_str("PBKDF2")).ok()?;
+    let salt_u8 = Uint8Array::from(salt);
+    Reflect::set(&algo, &JsValue::from_str("salt"), &salt_u8).ok()?;
+    Reflect::set(
+        &algo,
+        &JsValue::from_str("iterations"),
+        &JsValue::from_f64(iterations as f64),
+    )
+    .ok()?;
+    Reflect::set(&algo, &JsValue::from_str("hash"), &JsValue::from_str("SHA-256")).ok()?;
+
+    let bits_promise: Promise = derive_fn
+        .call3(&subtle_val, &algo, &crypto_key, &JsValue::from_f64(256.0))
+        .ok()?
+        .dyn_into()
+        .ok()?;
+    let buf = JsFuture::from(bits_promise).await.ok()?;
+    let out_u8 = Uint8Array::new(&buf);
+    if out_u8.length() != 32 {
+        return None;
+    }
+    let mut dk = [0u8; 32];
+    out_u8.copy_to(&mut dk);
+    Some(dk)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn webcrypto_pbkdf2_sha256(_password: &str, _salt: &[u8], _iterations: u32) -> Option<[u8; 32]> {
+    None
+}
+
+pub async fn hash_password_async(
+    password: &str,
+    salt_hex: Option<&str>,
+) -> Result<(String, String), AppError> {
+    let salt: Vec<u8> = match salt_hex {
+        Some(s) => hex::decode(s.trim())
+            .map_err(|_| AppError::Internal("Invalid password salt hex".to_string()))?,
+        None => {
+            let mut buf = [0u8; 16];
+            getrandom::getrandom(&mut buf)
+                .map_err(|e| AppError::Internal(format!("RNG failure: {e}")))?;
+            buf.to_vec()
+        }
+    };
+
+    if let Some(dk) = webcrypto_pbkdf2_sha256(password, &salt, PBKDF2_ITERATIONS).await {
+        return Ok((hex::encode(&salt), hex::encode(dk)));
+    }
+
+    let mut dk = [0u8; 32];
+    pbkdf2_hmac::<Sha256>(password.as_bytes(), &salt, PBKDF2_ITERATIONS, &mut dk);
+    Ok((hex::encode(&salt), hex::encode(dk)))
+}
+
+pub async fn verify_password_async(
+    password: &str,
+    salt_hex: &str,
+    expected_hash_hex: &str,
+) -> bool {
+    if password.is_empty() || salt_hex.is_empty() || expected_hash_hex.is_empty() {
+        return false;
+    }
+    let Ok(salt) = hex::decode(salt_hex.trim()) else {
+        return false;
+    };
+    let Ok(expected) = hex::decode(expected_hash_hex.trim()) else {
+        return false;
+    };
+    if expected.len() != 32 {
+        return false;
+    }
+
+    if let Some(dk) = webcrypto_pbkdf2_sha256(password, &salt, PBKDF2_ITERATIONS).await {
+        return dk.ct_eq(expected.as_slice()).into();
+    }
+
+    let mut dk = [0u8; 32];
+    pbkdf2_hmac::<Sha256>(password.as_bytes(), &salt, PBKDF2_ITERATIONS, &mut dk);
+    dk.ct_eq(expected.as_slice()).into()
+}
+
+pub fn get_app_enc_secret(env: &worker::Env) -> Result<String, AppError> {
+    let raw = env
+        .secret("BUILD_K8S_ENC_KEY")
+        .or_else(|_| env.var("BUILD_K8S_ENC_KEY"))
+        .or_else(|_| env.secret("JWT_SECRET"))
+        .or_else(|_| env.var("JWT_SECRET"))
+        .map(|s| s.to_string())
+        .unwrap_or_default();
+    let trimmed = raw.trim().to_string();
+    if trimmed.is_empty() {
+        return Err(AppError::Internal(
+            "Server misconfiguration: encryption secret is not set".to_string(),
+        ));
+    }
+    Ok(trimmed)
+}
+
+pub fn encrypt_if_plaintext(value: &str, secret: &str) -> Result<String, AppError> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() || trimmed.starts_with("v1:") {
+        return Ok(trimmed.to_string());
+    }
+    encrypt_secret(trimmed, secret)
+}
+
+pub fn decrypt_if_encrypted(value: &str, secret: &str) -> Result<String, AppError> {
+    let trimmed = value.trim();
+    if trimmed.starts_with("v1:") {
+        decrypt_secret(trimmed, secret)
+    } else {
+        Ok(trimmed.to_string())
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct JwtClaims {
@@ -61,6 +224,8 @@ pub struct JwtClaims {
     pub can_upload: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tv: Option<i64>,
     pub iat: i64,
     pub exp: i64,
 }
@@ -77,6 +242,7 @@ struct JwtHeaderOwned {
     alg: Option<String>,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn sign_jwt(
     uid: &str,
     email: &str,
@@ -86,6 +252,7 @@ pub fn sign_jwt(
     display_name: Option<String>,
     secret: &str,
     ttl_seconds: Option<i64>,
+    token_version: Option<i64>,
 ) -> Result<String, AppError> {
     sign_jwt_at(
         uid,
@@ -97,6 +264,7 @@ pub fn sign_jwt(
         secret,
         now_secs(),
         ttl_seconds.unwrap_or(JWT_TTL_SECONDS),
+        token_version,
     )
 }
 
@@ -111,6 +279,7 @@ pub fn sign_jwt_at(
     secret: &str,
     now: i64,
     ttl_seconds: i64,
+    token_version: Option<i64>,
 ) -> Result<String, AppError> {
     let claims = JwtClaims {
         uid: uid.to_string(),
@@ -119,6 +288,7 @@ pub fn sign_jwt_at(
         status: status.to_string(),
         can_upload,
         display_name,
+        tv: token_version.map(|v| v.max(1)),
         iat: now,
         exp: now + ttl_seconds,
     };
@@ -307,22 +477,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn verify_password_matches_live_d1_super_admin_hash() {
-        assert!(verify_password(
-            "12345678",
-            "e9a44ac5819c17d4369b58b5b1aa47ca",
-            "8a519dd84793b10c2b7ebfbcd06caae2e330c43aeeaa4a904f4bdc570fe480ca",
-        ));
-        assert!(!verify_password(
-            "wrong-password",
-            "e9a44ac5819c17d4369b58b5b1aa47ca",
-            "8a519dd84793b10c2b7ebfbcd06caae2e330c43aeeaa4a904f4bdc570fe480ca",
-        ));
-        assert!(!verify_password(
-            "",
-            "e9a44ac5819c17d4369b58b5b1aa47ca",
-            "8a519dd84793b10c2b7ebfbcd06caae2e330c43aeeaa4a904f4bdc570fe480ca",
-        ));
+    fn verify_password_synthetic_vector_and_rejects_wrong_or_empty() {
+        let (salt_hex, hash_hex) = hash_password("synthetic-test-password-1!", Some("00112233445566778899aabbccddeeff")).unwrap();
+        assert!(verify_password("synthetic-test-password-1!", &salt_hex, &hash_hex));
+        assert!(!verify_password("wrong-password", &salt_hex, &hash_hex));
+        assert!(!verify_password("", &salt_hex, &hash_hex));
+    }
+
+    #[test]
+    fn generate_temp_password_produces_distinct_high_entropy_values() {
+        let p1 = generate_temp_password(12).unwrap();
+        let p2 = generate_temp_password(12).unwrap();
+        assert_eq!(p1.len(), 12);
+        assert_eq!(p2.len(), 12);
+        assert_ne!(p1, p2);
+        assert!(p1.chars().all(|c| c.is_ascii_alphanumeric()));
     }
 
     #[test]
@@ -348,6 +517,7 @@ mod tests {
             secret,
             now,
             3600,
+            Some(3),
         )
         .unwrap();
 
@@ -356,6 +526,7 @@ mod tests {
         assert_eq!(claims.email, "alice@example.com");
         assert_eq!(claims.can_upload, Some(false));
         assert_eq!(claims.display_name.as_deref(), Some("Alice"));
+        assert_eq!(claims.tv, Some(3));
 
         // Wrong secret
         assert!(verify_jwt_at(&token, "wrong-secret", now + 100).is_none());
@@ -379,6 +550,7 @@ mod tests {
             secret,
             now,
             -10,
+            Some(1),
         )
         .unwrap();
         assert!(verify_jwt_at(&expired, secret, now).is_none());

@@ -2,6 +2,7 @@
 setlocal
 chcp 65001 >nul
 cd /d "%~dp0"
+set "PATH=%USERPROFILE%\.cargo\bin;%PATH%"
 
 if not exist "node_modules" goto :install_root
 goto :check_api
@@ -17,7 +18,7 @@ echo [API] Using VITE_API_BASE_URL from .env.local - pass --local-api to start l
 goto :start_vite
 
 :start_local_api
-echo [API] Starting local Cloudflare Worker on http://127.0.0.1:8787 ...
+echo [API] Starting local Cloudflare Worker on http://127.0.0.1:8787 (health: /api/health) ...
 if exist "cloudflare\node_modules" goto :launch_wrangler
 echo Installing cloudflare dependencies...
 pushd cloudflare

@@ -20,10 +20,13 @@ updated: 2026-12-14
 - **Communication:** Terse status/chat prose (`caveman`), but clear, complete Markdown in `docs/`, ADRs, and design questions.
 
 ## Security & Testing Guardrails
-- **Password hashing:** PBKDF2-SHA256 with random 16-byte salt and `100000` iterations (Cloudflare Workers Web Crypto maximum).
-- **Auth & ACL:** Stateless HMAC-SHA256 JWT (`Authorization: Bearer <jwt>`). Every D1/R2/DO handler must enforce ownership, collaborator (`view` vs `edit` + immutable fields), public `isShared`, or `admin` checks server-side matching legacy [[adr-log]] rules.
+- **Password hashing & JWT revocation:** PBKDF2-SHA256 (`100000` iterations, WebCrypto `SubtleCrypto.deriveBits` preferred on Workers with Rust fallback, 8–256 char password policy). Stateless HMAC-SHA256 JWT carries `tv` (`users.token_version`) checked against `USER_CACHE` (`10s` TTL); logout, password change/reset, and non-approved status changes bump `token_version` and kick open DO sockets via `/kick-all`.
+- **HTML/File/Header safety:** Every `dangerouslySetInnerHTML` sink must pass through `src/shared/utils/sanitizeHtml.ts` (`DOMPurify` allowlist). `/api/files/*` serves only safe raster images & PDF inline (`image/svg+xml` forced `attachment`), sets `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and `sandbox` CSP. Pages (`public/_headers`) and Tauri (`src-tauri/tauri.conf.json`) enforce CSP without `'unsafe-inline'` scripts.
+- **CORS, Body Caps & Error Redaction:** Worker uses an explicit origin allowlist (`ALLOWED_ORIGINS` env extends defaults), caps JSON bodies at `2 MB`, enforces `Cache-Control: no-store` on sensitive routes, and logs raw HTTP 500 errors internally while returning generic messages to clients.
+- **Auth & ACL:** Every D1/R2/DO handler must enforce ownership, collaborator (`view` vs `edit` + immutable fields), public `isShared` (with PII/history stripped via `strip_note_for_public_share`), or `admin` checks server-side. Cross-tenant file keys in `chat.rs`/`notes.rs` must pass `verify_file_key_ownership()`. All WebSocket upgrades must build clean internal headers via `build_internal_ws_headers()`.
+- **Local Build Agent (`public/tool-build-agent.mjs` v2.2.0):** Enforce `Host` loopback check, pinned allowed origins (no retired Firebase or wildcard localhost ports), strict `isValidCloudApiBase()`, `DANGEROUS_ENV_KEYS` filtering, and reject cloud kubeconfigs with `exec`/`auth-provider` plugins.
 - **Path sanitization (Skills export):** Reject `..`, backslashes, drive letters, and leading `/` via `sanitizeRelativePathPure` when naming flat `.agents/skills/<slug>/` files or writing via `showDirectoryPicker()`.
-- **Testing:** Add 1 focused test for each risky logic path (PBKDF2/JWT & ACL checks, skill tree/path sanitizer, routing conflict enforcement).
+- **Testing:** Add 1 focused test for each risky logic path (PBKDF2/JWT & ACL checks, sanitizer/CSP/header guards, build-agent origin/env guards, skill tree/path sanitizer, routing conflict enforcement).
 
 ## Skills Vault Structure & Update Rules
 - **Source of truth:** Edit `scripts/sync-static-skills.mjs` (catalog + `HEAVY_SKILL_CORES`), `scripts/route-skill.mjs`, and `src/tools/skills/vaultGenerator.ts`; never hand-edit `public/skills/` or `src/tools/skills/staticSkillsManifest.generated.ts`.

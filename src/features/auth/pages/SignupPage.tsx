@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import AuthShell from '@/features/auth/components/AuthShell'
 import { signUp } from '@/shared/services/authService'
-import { signUpSchema, firstError, passwordStrength } from '@/shared/utils/validators'
+import { validateSignUp, passwordStrength } from '@/shared/utils/validators'
 import { cn } from '@/shared/utils/cn'
 import { useAuth } from '@/shared/hooks/useAuth'
 
@@ -27,7 +27,7 @@ export default function SignupPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    const err = firstError(signUpSchema.safeParse({ displayName, email, password, confirm }))
+    const err = validateSignUp({ displayName, email, password, confirm })
     if (err) return toast.error(err)
     setLoading(true)
     try {

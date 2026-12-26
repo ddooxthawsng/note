@@ -1,5 +1,5 @@
 import { Edit3, Eye, Paperclip, Pin, Star, Trash2, Users } from 'lucide-react'
-import { formatDistanceToNow } from 'date-fns'
+import { formatRelativeTime } from '@/shared/utils/format'
 import toast from 'react-hot-toast'
 import type { Note } from '@/tools/notes/types/note'
 import { cn } from '@/shared/utils/cn'
@@ -204,7 +204,7 @@ export default memo(function NoteCard({
           <div className="flex items-center justify-between text-xs text-ink-muted/80 dark:text-gray-500">
             <span>
               {note.updatedAt
-                ? formatDistanceToNow(note.updatedAt, { addSuffix: true })
+                ? formatRelativeTime(note.updatedAt)
                 : 'just now'}
             </span>
             <span className="flex items-center gap-2">

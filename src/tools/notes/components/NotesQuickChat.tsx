@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
+import { escapeHtml } from '@/shared/utils/format'
 import {
   Check,
   Clock,
@@ -52,15 +53,6 @@ import type {
   UploadProgressItem,
 } from '@/tools/chat/types'
 import { createNote } from '@/tools/notes/services/noteService'
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
-}
 
 function buildNoteFromMessage(msg: ChatMessage): { title: string; content: string } {
   const trimmed = msg.text.trim()

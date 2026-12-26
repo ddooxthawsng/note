@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import toast from 'react-hot-toast'
+import { formatDateTime } from '@/shared/utils/format'
 import {
   ArrowLeftRight,
   CheckCircle2,
@@ -91,21 +92,6 @@ interface StorageSettingsTabProps {
   winProgress: WinSyncProgress | null
   syncHistoryRefreshNonce: number
   onDriveUpdated: () => Promise<void>
-}
-
-function formatDateTime(ts: number): string {
-  if (!ts) return '—'
-  try {
-    return new Date(ts).toLocaleString('vi-VN', {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    })
-  } catch {
-    return '—'
-  }
 }
 
 function base64ToBlob(base64: string, mimeType: string): Blob {

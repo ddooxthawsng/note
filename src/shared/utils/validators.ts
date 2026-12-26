@@ -1,35 +1,34 @@
-import { z } from 'zod'
-import { rustPasswordStrength } from '@/shared/wasm/rustCore'
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
-export const emailSchema = z.string().email('Enter a valid email')
+function validateEmail(email: string): string | null {
+  return EMAIL_RE.test(email.trim()) ? null : 'Enter a valid email'
+}
 
-export const signUpSchema = z
-  .object({
-    displayName: z.string().min(2, 'Name must be at least 2 characters'),
-    email: emailSchema,
-    password: z.string().min(6, 'Password must be at least 6 characters'),
-    confirm: z.string(),
-  })
-  .refine((d) => d.password === d.confirm, {
-    message: 'Passwords do not match',
-    path: ['confirm'],
-  })
+export function validateSignIn(input: { email: string; password: string }): string | null {
+  const emailErr = validateEmail(input.email)
+  if (emailErr) return emailErr
+  if (input.password.length < 1) return 'Password is required'
+  if (input.password.length > 256) return 'Password must be at most 256 characters'
+  return null
+}
 
-export const signInSchema = z.object({
-  email: emailSchema,
-  password: z.string().min(1, 'Password is required'),
-})
-
-/** Returns the first error message from a ZodError, or null. */
-export function firstError(result: z.SafeParseReturnType<unknown, unknown>): string | null {
-  if (result.success) return null
-  return result.error.issues[0]?.message ?? 'Invalid input'
+export function validateSignUp(input: {
+  displayName: string
+  email: string
+  password: string
+  confirm: string
+}): string | null {
+  if (input.displayName.trim().length < 2) return 'Name must be at least 2 characters'
+  const emailErr = validateEmail(input.email)
+  if (emailErr) return emailErr
+  if (input.password.length < 8) return 'Password must be at least 8 characters'
+  if (input.password.length > 256) return 'Password must be at most 256 characters'
+  if (input.password !== input.confirm) return 'Passwords do not match'
+  return null
 }
 
 /** Rough password strength score 0–4 for the meter. */
 export function passwordStrength(pw: string): number {
-  const wasmScore = rustPasswordStrength(pw)
-  if (wasmScore !== null) return wasmScore
   let score = 0
   if (pw.length >= 6) score++
   if (pw.length >= 10) score++

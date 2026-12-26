@@ -6,14 +6,11 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "typecheck": "tsc --noEmit",
-    "test": "node --test test/backend.test.mjs",
+    "test": "cargo test --lib",
     "db:migrate:local": "wrangler d1 migrations apply tool-note-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply tool-note-db --remote"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261201.1",
-    "typescript": "^5.8.3",
     "wrangler": "^4.12.0"
   }
 }

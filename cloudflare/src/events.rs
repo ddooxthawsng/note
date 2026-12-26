@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use futures_util::future::join_all;
 use serde::Deserialize;
 use serde_json::Value;
-use worker::{D1Database, Env, Headers, Method, Request, RequestInit, Response};
+use worker::{D1Database, Env, Method, Request, RequestInit, Response};
 
 use crate::auth::authenticate;
 use crate::domain::normalize_email;
@@ -164,8 +164,6 @@ pub async fn handle_events_routes(
         let ns = env.durable_object("CHAT_ROOM")?;
         let room_key = format!("user-events:{}", user.uid);
         let stub = ns.get_by_name(&room_key)?;
-        let headers: Headers = req.headers().clone();
-        headers.set("X-User-Id", &user.uid)?;
         let user_name = user
             .display_name
             .clone()
@@ -178,7 +176,14 @@ pub async fn handle_events_routes(
                     .unwrap_or("User")
                     .to_string()
             });
-        headers.set("X-User-Name", &user_name)?;
+        let headers = crate::http::build_internal_ws_headers(
+            req,
+            &[
+                ("X-Room-Kind", "user-events"),
+                ("X-User-Id", &user.uid),
+                ("X-User-Name", &user_name),
+            ],
+        )?;
 
         let mut init = RequestInit::new();
         init.with_method(Method::Get);

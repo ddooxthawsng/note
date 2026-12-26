@@ -175,8 +175,18 @@ export default function LocalAgentTab({
               Mở Terminal Local chỉ với 1 click
             </h2>
             <p className="max-w-2xl text-xs leading-relaxed text-ink-muted">
-              Cài file <code className="rounded bg-primary/10 px-1 text-primary">.bat</code> <strong>1 lần duy nhất</strong> (không cần quyền Admin) để đăng ký giao thức <code className="rounded bg-primary/10 px-1 text-primary">toolnote-agent://</code>. Từ sau chỉ cần bấm <strong>Mở &amp; Kết nối Terminal</strong> là web tự bật terminal nền và tự ghép nối.
+              Cài file <code className="rounded bg-primary/10 px-1 text-primary">.bat</code> <strong>1 lần duy nhất</strong> (không cần quyền Admin) để đăng ký giao thức <code className="rounded bg-primary/10 px-1 text-primary">toolnote-agent://</code> và tự chạy ẩn cùng Windows. Khi PC đã kết nối, hệ thống <strong>tự động ghép nối Cloud</strong> để điện thoại đăng nhập cùng account thao tác ngay.
             </p>
+            {agentHealth && !/^([2-9]|\d{2,})\./.test((agentHealth.version || '').trim()) && (
+              <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs font-medium text-amber-800 dark:text-amber-200">
+                Agent hiện tại là <strong>v{agentHealth.version || '?'}</strong> (cũ). Hãy tải và chạy lại <strong>Cài 1-click Windows (.bat)</strong> / <strong>macOS-Linux (.sh)</strong> để lên <strong>v2.1.0</strong> và bật điều khiển từ điện thoại.
+              </p>
+            )}
+            {agentHealth?.cloudError && (
+              <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs font-medium text-amber-800 dark:text-amber-200">
+                Cloud Relay: {agentHealth.cloudError}
+              </p>
+            )}
             {agentError && !agentHealth && (
               <p className="text-xs font-medium text-error">{agentError}</p>
             )}

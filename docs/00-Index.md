@@ -23,12 +23,14 @@ updated: 2026-12-07
 - `src/features/auth/` — Email/password login, signup, password reset & change-password flows.
 - `src/shared/` — `apiClient`, `localCache` (IndexedDB offline cache & queue), Zustand stores, hooks, shared UI, Rust WASM core (`tool_core`).
 - `src/tools/notes/` — Notes, folders, tasks, sharing, 30-version history.
-- `src/tools/telegram/` — Telegram Drive chunked storage (retained as large-file fallback).
-- `src/tools/skills/` — 2-Tier Tree Menu Static Skills Vault & Exporter (`public/skills/`, `.zip` & local directory).
-- `src/tools/chat/` — *(Planned)* Realtime Chat & Quick File Drop (R2 primary + Telegram fallback).
-- `cloudflare/` — *(Planned)* Cloudflare Workers API, D1 SQLite migrations, R2 file handlers, Durable Objects WebSocket (`ChatRoomDO`).
-- `scripts/` — Deterministic local scripts (`telegram-core-selfcheck.mjs`, planned `export-firestore-to-d1.mjs`).
-- `docs/` — Obsidian knowledge base (`wiki/`, `plans/`, `architecture/`, `Task-Board.base`).
+- `src/tools/storage/` — Cloudflare Drive UI, Squoosh image compression, Windows Folder Sync, and Telegram large-file fallback.
+- `src/tools/skills/` — 2-Tier Tree Menu Static Skills Vault & Exporter (`public/skills/`, pure-TS `.zip` & local directory).
+- `src/tools/chat/` — Realtime Chat & Quick File Drop (R2 primary + D1/Telegram fallback over `ChatRoomDO` WebSockets).
+- `src/tools/build/` — Standalone Build Tool v2 (multi-machine profiles, K8s configs, Shell/API `curl`, remote agent relay).
+- `src/tools/logs/` — K8s Pod Log & Stack Trace Analyzer AI (live pod explorer/tail, error clustering, secret redactor).
+- `cloudflare/` — Pure Rust Cloudflare Worker (`tool-note-api`), D1 SQLite migrations, R2/D1 file handlers, Durable Objects WebSocket (`ChatRoomDO`).
+- `scripts/` — Deterministic local scripts & Node tests (`sync-static-skills.mjs`, `deploy-production.mjs`, `build-jira-extensions.mjs`, `*.test.mjs`).
+- `docs/` — Obsidian knowledge base (`wiki/`, `plans/`, `plans/archive/`, `changes/`, `architecture/`, `Task-Board.base`).
 
 ## 4. Wiki Map
 - [[conventions]] — Naming, layering, code style, security & testing guardrails, and Ponytail boundaries.

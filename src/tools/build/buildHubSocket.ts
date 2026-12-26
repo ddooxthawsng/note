@@ -15,9 +15,29 @@ export interface RelayedBuildEvent {
   event: AgentStreamEvent & { timedOut?: boolean; error?: string }
 }
 
+export interface RelayedK8sLogEvent {
+  originClientId?: string
+  profileId?: string
+  event: {
+    type: 'log_start' | 'log_chunk' | 'log_end' | 'log_error'
+    streamId: string
+    data?: string
+    ok?: boolean
+    reason?: string
+    error?: string
+    namespace?: string
+    pod?: string
+    container?: string
+    follow?: boolean
+    previous?: boolean
+    transport?: string
+  }
+}
+
 export interface BuildHubHandlers {
   onAgentsOnline?: (agents: OnlinePcAgent[]) => void
   onBuildEvent?: (payload: RelayedBuildEvent) => void
+  onK8sLogEvent?: (payload: RelayedK8sLogEvent) => void
   onAgentStatus?: (payload: { profileId?: string; activeRuns?: number; hostname?: string; platform?: string }) => void
   onSharedEnvChanged?: (envKey?: string) => void
   onConnectionChange?: (connected: boolean) => void
@@ -197,6 +217,15 @@ function openHubSocket(): void {
         event: data.event as RelayedBuildEvent['event'],
       }
       for (const sub of hubSubs.values()) sub.handlers.onBuildEvent?.(payload)
+      return
+    }
+    if (type === 'k8s_log_event' && data.event) {
+      const payload: RelayedK8sLogEvent = {
+        originClientId: typeof data.originClientId === 'string' ? data.originClientId : undefined,
+        profileId: typeof data.profileId === 'string' ? data.profileId : undefined,
+        event: data.event as RelayedK8sLogEvent['event'],
+      }
+      for (const sub of hubSubs.values()) sub.handlers.onK8sLogEvent?.(payload)
       return
     }
     if (type === 'agent_status') {
@@ -384,8 +413,48 @@ export function sendBuildRpc<T = unknown>(
   })
 }
 
-export function sendRunAttach<T = unknown>(targetProfileId: string, runId: string): Promise<T> {
+export interface RemoteRunSummary {
+  runId: string
+  title: string
+  cwd: string
+  shell: string
+  isExec: boolean
+  status: 'running' | 'success' | 'error' | 'aborted'
+  active: boolean
+  startedAt: number
+  durationMs: number | null
+  lineCount: number
+  updatedAt: number
+}
+
+export interface RemoteRunAttachPayload {
+  runId: string
+  title?: string
+  cwd?: string
+  shell?: string
+  status?: 'running' | 'success' | 'error' | 'aborted'
+  active?: boolean
+  startedAt?: number
+  durationMs?: number | null
+  lines: Array<{ stream: 'stdout' | 'stderr'; data: string }>
+  pendingCompletion: (AgentStreamEvent & { timedOut?: boolean; error?: string }) | null
+}
+
+export function sendRunAttach<T = RemoteRunAttachPayload>(
+  targetProfileId: string,
+  runId: string,
+): Promise<T> {
   return sendBuildRpc<T>(targetProfileId, { type: 'run_attach', runId }, 10_000)
+}
+
+export function sendListRuns(
+  targetProfileId: string,
+): Promise<{ runs: RemoteRunSummary[]; activeRuns: number }> {
+  return sendBuildRpc<{ runs: RemoteRunSummary[]; activeRuns: number }>(
+    targetProfileId,
+    { type: 'list_runs' },
+    10_000,
+  )
 }
 
 // ============================================================================

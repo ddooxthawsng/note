@@ -12,10 +12,9 @@ import {
   onDataChanged,
   setSnapshot,
 } from '@/shared/lib/localCache'
-import { rustCountWords } from '@/shared/wasm/rustCore'
 import { waitForActiveBootstrap } from '@/shared/services/authService'
 import { useNoteStore } from '@/tools/notes/store/noteStore'
-import { normalizeSharePayload } from '@/tools/notes/utils/noteCore'
+import { countWords, normalizeSharePayload } from '@/tools/notes/utils/noteCore'
 import { appendCoalescedNoteHistory } from '@/tools/notes/utils/noteHistory'
 import type { Note, NoteDoc, NewNoteInput, NoteHistoryEntry, NoteUpdateOptions } from '@/tools/notes/types/note'
 
@@ -96,13 +95,7 @@ function historyEntry(d: Note): NoteHistoryEntry {
   }
 }
 
-export function countWords(html: string): number {
-  const wasmCount = rustCountWords(html)
-  if (wasmCount !== null) return wasmCount
-  const text = html.replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').trim()
-  if (!text) return 0
-  return text.split(/\s+/).length
-}
+export { countWords }
 
 /** Live subscription to a user's own non-deleted notes + notes shared with them. */
 export function subscribeToNotes(

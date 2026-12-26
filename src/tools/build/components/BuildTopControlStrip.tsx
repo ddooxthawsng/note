@@ -39,6 +39,7 @@ interface BuildTopControlStripProps {
   checkingPaths: boolean
   aiDetectingPaths?: boolean
   autoDeployK8s: boolean
+  k8sScanning?: boolean
   k8sDiffCount: number
   hasUnpinnedK8sEnv: boolean
   setupCount: number
@@ -230,9 +231,13 @@ function BuildTopControlStripInner(props: BuildTopControlStripProps) {
           type="button"
           onClick={props.onOpenK8sDrawer}
           className="inline-flex h-8 items-center gap-1 rounded-lg border border-hairline bg-canvas-soft px-2.5 text-[11px] font-semibold text-ink-body transition hover:border-primary/50 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
-          title="Mở Drawer cấu hình & đối chiếu K8s / YAML"
+          title={props.k8sScanning ? 'Đang tự động quét lại K8s...' : 'Mở Drawer cấu hình & đối chiếu K8s / YAML'}
         >
-          <ScanSearch size={12} />
+          {props.k8sScanning ? (
+            <Loader2 size={12} className="animate-spin text-primary" />
+          ) : (
+            <ScanSearch size={12} />
+          )}
           <span>K8s</span>
           {props.k8sDiffCount > 0 ? (
             <span className="rounded-full bg-amber-500/25 px-1.5 text-[9px] font-bold text-amber-800 dark:text-amber-200">

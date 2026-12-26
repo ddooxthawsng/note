@@ -4,30 +4,20 @@ chcp 65001 >nul
 cd /d "%~dp0"
 set "PATH=%USERPROFILE%\.cargo\bin;%PATH%"
 
-echo [1/4] Building frontend (tsc + vite)...
-call npm.cmd run build
+echo [1/5] Verifying code (Rust tests + WASM check + Node tests + frontend build)...
+call node scripts\deploy-production.mjs --verify-only
 if errorlevel 1 goto :fail
 
 echo.
-choice /C YN /N /M "[2/4] Deploy Cloudflare Worker + Pages luon khong? [Y/N]: "
+choice /C YN /N /M "[2/5] Deploy Production theo thu tu Zero-Downtime (D1 -> Secret -> Worker -> Pages -> Health)? [Y/N]: "
 if errorlevel 2 goto :git_step
 
-echo Deploying Cloudflare Worker API...
-pushd cloudflare
-call .\node_modules\.bin\wrangler.cmd deploy
-if errorlevel 1 (
-    popd
-    goto :fail
-)
-popd
-
-echo Deploying Cloudflare Pages (dist)...
-call .\cloudflare\node_modules\.bin\wrangler.cmd pages deploy dist --project-name thangdo-note --branch main
+call node scripts\deploy-production.mjs --skip-verify --yes
 if errorlevel 1 goto :fail
 
 :git_step
 echo.
-echo [3/4] Checking Git status...
+echo [3/5] Checking Git status...
 git status -s
 
 set "HAS_CHANGES="
@@ -37,6 +27,8 @@ if not defined HAS_CHANGES (
     goto :push_step
 )
 
+echo.
+echo [4/5] Committing changes...
 set "COMMIT_MSG=%~1"
 if not defined COMMIT_MSG set /p "COMMIT_MSG=Nhap commit message (Enter = chore: build and sync): "
 if not defined COMMIT_MSG set "COMMIT_MSG=chore: build and sync"
@@ -49,7 +41,7 @@ if errorlevel 1 goto :fail
 
 :push_step
 echo.
-echo [4/4] Pushing to origin...
+echo [5/5] Pushing to origin...
 set "BRANCH="
 for /f "delims=" %%b in ('git branch --show-current') do set "BRANCH=%%b"
 if not defined BRANCH set "BRANCH=main"

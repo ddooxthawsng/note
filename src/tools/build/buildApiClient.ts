@@ -47,6 +47,7 @@ export interface CloudSharedEnvItem {
   envKey: string
   envValue: string
   isSecret: boolean
+  hasValue?: boolean
   hasDecryptError?: boolean
   description: string
   updatedBy?: string | null

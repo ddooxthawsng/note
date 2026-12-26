@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, FileText, RotateCcw, Search, Trash2 } from 'lucide-react'
-import { format, formatDistanceToNow } from 'date-fns'
+import { formatDateLong, formatRelativeTime } from '@/shared/utils/format'
 import toast from 'react-hot-toast'
 import { useAuth } from '@/shared/hooks/useAuth'
 import {
@@ -209,8 +209,8 @@ export default function TrashPage() {
                 </div>
                 <div className="mt-auto flex flex-wrap items-end justify-between gap-3 pt-4">
                   <div className="text-xs text-ink-muted">
-                    <p>{note.deletedAt ? `Deleted ${formatDistanceToNow(note.deletedAt, { addSuffix: true })}` : 'Deletion time unavailable'}</p>
-                    {note.deletedAt && <p className="mt-0.5 opacity-70">{format(note.deletedAt, 'PPp')}</p>}
+                    <p>{note.deletedAt ? `Deleted ${formatRelativeTime(note.deletedAt)}` : 'Deletion time unavailable'}</p>
+                    {note.deletedAt && <p className="mt-0.5 opacity-70">{formatDateLong(note.deletedAt)}</p>}
                   </div>
                   <div className="flex gap-1">
                     <button type="button" title="Restore note" disabled={busy} onClick={() => restore([note.id])} className="rounded-lg p-2 text-primary transition hover:bg-primary/10 disabled:opacity-50"><RotateCcw size={16} /></button>

@@ -1,22 +1,15 @@
-use serde::Deserialize;
 use serde_json::Value;
 use worker::{Env, Method, Request, Response};
 
 use crate::auth::authenticate;
 use crate::domain::{
     map_folder_row, map_note_row, map_task_row, normalize_email, resolve_access_role,
-    safe_json_parse, AccessRole, FolderDto, FolderRow, NoteDto, NoteRow, TaskDto, TaskRow,
+    AccessRole, FolderDto, FolderRow, NoteDto, NoteRow, TaskDto, TaskRow,
 };
 use crate::error::AppError;
 use crate::folders::FOLDERS_ACCESSIBLE_SQL;
 use crate::http::{d1_str, json_response};
 use crate::notes::notes_accessible_sql;
-
-#[derive(Deserialize)]
-struct ConfigDataJsonRow {
-    #[serde(default)]
-    data_json: Option<String>,
-}
 
 pub async fn handle_bootstrap_routes(
     req: &mut Request,
@@ -41,7 +34,6 @@ pub async fn handle_bootstrap_routes(
                 .bind(&[d1_str(&user.uid), d1_str(&email_like)])?,
             db.prepare("SELECT * FROM tasks WHERE user_id = ? ORDER BY created_at DESC")
                 .bind(&[d1_str(&user.uid)])?,
-            db.prepare("SELECT data_json FROM app_config WHERE doc_id = 'gemini' LIMIT 1"),
         ])
         .await?;
 
@@ -95,32 +87,13 @@ pub async fn handle_bootstrap_routes(
         Vec::new()
     };
 
-    let config_row = results[3].results::<ConfigDataJsonRow>()?.into_iter().next();
-    let config_data = safe_json_parse::<Value>(
-        config_row.as_ref().and_then(|r| r.data_json.as_deref()),
-        Value::Object(Default::default()),
-    );
-    let gemini_api_key = config_data
-        .get("apiKey")
-        .and_then(|v| v.as_str())
-        .map(|s| s.trim())
-        .filter(|s| !s.is_empty())
-        .or_else(|| {
-            config_data
-                .get("geminiApiKey")
-                .and_then(|v| v.as_str())
-                .map(|s| s.trim())
-                .filter(|s| !s.is_empty())
-        })
-        .map(|s| s.to_string());
-
     Ok(Some(json_response(
         &serde_json::json!({
             "user": user,
             "notes": notes,
             "folders": folders,
             "tasks": tasks,
-            "geminiApiKey": gemini_api_key,
+            "geminiApiKey": Value::Null,
             "storageQuota": Value::Null,
         }),
         200,

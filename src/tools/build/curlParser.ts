@@ -121,3 +121,480 @@ export function maskSecretsInText(text: string, secretValues: string[]): string 
   }
   return out
 }
+
+export interface CurlHeaderEntry {
+  key: string
+  value: string
+}
+
+export interface StructuredCurlRequest {
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD'
+  url: string
+  headers: CurlHeaderEntry[]
+  body: string
+  insecure: boolean
+  followRedirects: boolean
+  hasUnsupportedFlags: boolean
+  unsupportedFlags: string[]
+}
+
+const VALID_HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'] as const
+type SupportedHttpMethod = (typeof VALID_HTTP_METHODS)[number]
+
+const CURL_VALUE_FLAGS = new Set([
+  '-X',
+  '--request',
+  '-H',
+  '--header',
+  '-d',
+  '--data',
+  '--data-raw',
+  '--data-binary',
+  '--data-urlencode',
+  '--json',
+  '-F',
+  '--form',
+  '-u',
+  '--user',
+  '-A',
+  '--user-agent',
+  '-e',
+  '--referer',
+  '-b',
+  '--cookie',
+  '-c',
+  '--cookie-jar',
+  '-o',
+  '--output',
+  '-D',
+  '--dump-header',
+  '-w',
+  '--write-out',
+  '-m',
+  '--max-time',
+  '--connect-timeout',
+  '--resolve',
+  '-x',
+  '--proxy',
+  '--cacert',
+  '--cert',
+  '--key',
+  '--url',
+])
+
+const SAFE_IGNORED_FLAGS = new Set([
+  '-s',
+  '-S',
+  '-sS',
+  '-Ss',
+  '-i',
+  '--silent',
+  '--show-error',
+  '--include',
+  '--compressed',
+])
+
+export function extractTemplateVarKeys(command: string): string[] {
+  const seen = new Set<string>()
+  const result: string[] = []
+  const re = /\{\{([A-Za-z0-9_.-]+)\}\}/g
+  const text = String(command || '')
+  let match: RegExpExecArray | null
+  while ((match = re.exec(text)) !== null) {
+    const key = match[1]
+    if (!seen.has(key)) {
+      seen.add(key)
+      result.push(key)
+    }
+  }
+  return result
+}
+
+export function resolveCommandVariables(
+  command: string,
+  vars: Record<string, string>,
+  secretKeys: Iterable<string> = [],
+  secretValues: string[] = [],
+): { execCommand: string; previewCommand: string; missingVars: string[] } {
+  const secretKeySet = new Set(secretKeys)
+  const missingSet = new Set<string>()
+  const missingVars: string[] = []
+  const text = String(command || '')
+  const re = /\{\{([A-Za-z0-9_.-]+)\}\}/g
+
+  const execCommand = text.replace(re, (full, key: string) => {
+    if (Object.prototype.hasOwnProperty.call(vars, key)) {
+      return vars[key]
+    }
+    if (!missingSet.has(key)) {
+      missingSet.add(key)
+      missingVars.push(key)
+    }
+    return full
+  })
+
+  const previewRaw = text.replace(re, (full, key: string) => {
+    if (Object.prototype.hasOwnProperty.call(vars, key)) {
+      return secretKeySet.has(key) ? '••••••' : vars[key]
+    }
+    return full
+  })
+
+  return {
+    execCommand,
+    previewCommand: maskSecretsInText(previewRaw, secretValues),
+    missingVars,
+  }
+}
+
+function tokenizeCurlCommand(command: string): { tokens: string[]; hasShellOperator: boolean } {
+  const input = String(command || '').replace(/\r\n/g, '\n')
+  const tokens: string[] = []
+  let hasShellOperator = false
+  let i = 0
+  const len = input.length
+
+  while (i < len) {
+    // Skip whitespace & line continuations outside quotes
+    while (i < len) {
+      const ch = input[i]
+      if (ch === ' ' || ch === '\t' || ch === '\n') {
+        i += 1
+        continue
+      }
+      if ((ch === '\\' || ch === '^') && input[i + 1] === '\n') {
+        i += 2
+        continue
+      }
+      break
+    }
+    if (i >= len) break
+
+    let current = ''
+    let hasToken = false
+
+    while (i < len) {
+      const ch = input[i]
+      if (ch === ' ' || ch === '\t' || ch === '\n') break
+      if ((ch === '\\' || ch === '^') && input[i + 1] === '\n') {
+        i += 2
+        continue
+      }
+
+      if (ch === "'") {
+        hasToken = true
+        i += 1
+        while (i < len && input[i] !== "'") {
+          current += input[i]
+          i += 1
+        }
+        if (i < len && input[i] === "'") i += 1
+        continue
+      }
+
+      if (ch === '"') {
+        hasToken = true
+        i += 1
+        while (i < len && input[i] !== '"') {
+          if (input[i] === '\\' && i + 1 < len) {
+            const next = input[i + 1]
+            if (next === '"' || next === '\\') {
+              current += next
+              i += 2
+              continue
+            }
+            if (next === '\n') {
+              i += 2
+              continue
+            }
+          }
+          if (input[i] === '`' || (input[i] === '$' && input[i + 1] === '(')) {
+            hasShellOperator = true
+          }
+          current += input[i]
+          i += 1
+        }
+        if (i < len && input[i] === '"') i += 1
+        continue
+      }
+
+      if (
+        ch === '|' ||
+        ch === ';' ||
+        ch === '>' ||
+        ch === '<' ||
+        ch === '`' ||
+        (ch === '&' && input[i + 1] === '&') ||
+        (ch === '$' && input[i + 1] === '(')
+      ) {
+        hasShellOperator = true
+        if (ch === '&' || ch === '$') {
+          current += ch + input[i + 1]
+          i += 2
+        } else if (ch === '|' && input[i + 1] === '|') {
+          current += '||'
+          i += 2
+        } else {
+          current += ch
+          i += 1
+        }
+        hasToken = true
+        break
+      }
+
+      if (ch === '\\' && i + 1 < len) {
+        hasToken = true
+        current += input[i + 1]
+        i += 2
+        continue
+      }
+
+      hasToken = true
+      current += ch
+      i += 1
+    }
+
+    if (hasToken) {
+      tokens.push(current)
+    }
+  }
+
+  return { tokens, hasShellOperator }
+}
+
+function normalizeMethod(raw: string): SupportedHttpMethod | null {
+  const upper = raw.trim().toUpperCase()
+  return (VALID_HTTP_METHODS as readonly string[]).includes(upper)
+    ? (upper as SupportedHttpMethod)
+    : null
+}
+
+export function extractCurlUrl(command: string): string | null {
+  const normalized = normalizeMultilineForExec(command)
+  if (!/^curl(?:\.exe)?(?:\s|$)/i.test(normalized)) return null
+  const { tokens } = tokenizeCurlCommand(normalized)
+  for (let i = 1; i < tokens.length; i += 1) {
+    const tok = tokens[i]
+    if (tok === '--url') {
+      return tokens[i + 1] || null
+    }
+    if (tok.startsWith('--url=')) {
+      return tok.slice('--url='.length) || null
+    }
+    if (CURL_VALUE_FLAGS.has(tok)) {
+      i += 1
+      continue
+    }
+    if (tok.startsWith('-')) {
+      continue
+    }
+    return tok
+  }
+  return null
+}
+
+export function parseCurlToStructured(command: string): StructuredCurlRequest {
+  const result: StructuredCurlRequest = {
+    method: 'GET',
+    url: '',
+    headers: [],
+    body: '',
+    insecure: false,
+    followRedirects: false,
+    hasUnsupportedFlags: false,
+    unsupportedFlags: [],
+  }
+
+  const trimmed = String(command || '').trim()
+  if (!trimmed) return result
+
+  const { tokens, hasShellOperator } = tokenizeCurlCommand(trimmed)
+  if (hasShellOperator) {
+    result.hasUnsupportedFlags = true
+    result.unsupportedFlags.push('shell-operator')
+  }
+
+  const unsupportedSet = new Set<string>(result.unsupportedFlags)
+  const addUnsupported = (flag: string) => {
+    result.hasUnsupportedFlags = true
+    if (!unsupportedSet.has(flag)) {
+      unsupportedSet.add(flag)
+      result.unsupportedFlags.push(flag)
+    }
+  }
+
+  if (tokens.length === 0 || !/^curl(?:\.exe)?$/i.test(tokens[0])) {
+    addUnsupported(tokens[0] || 'command')
+    return result
+  }
+
+  let explicitMethod = false
+  let hasBody = false
+  const bodyParts: string[] = []
+  let usedJsonFlag = false
+
+  for (let i = 1; i < tokens.length; i += 1) {
+    const tok = tokens[i]
+
+    if (tok === '-X' || tok === '--request') {
+      const next = tokens[++i] || ''
+      const m = normalizeMethod(next)
+      if (m) {
+        result.method = m
+        explicitMethod = true
+      } else if (next) {
+        addUnsupported(`-X ${next}`)
+      }
+      continue
+    }
+    if (tok.startsWith('--request=')) {
+      const val = tok.slice('--request='.length)
+      const m = normalizeMethod(val)
+      if (m) {
+        result.method = m
+        explicitMethod = true
+      } else {
+        addUnsupported(tok)
+      }
+      continue
+    }
+    if (tok === '--url') {
+      result.url = tokens[++i] || ''
+      continue
+    }
+    if (tok.startsWith('--url=')) {
+      result.url = tok.slice('--url='.length)
+      continue
+    }
+    if (tok === '-H' || tok === '--header') {
+      const rawHeader = tokens[++i] || ''
+      const colonIdx = rawHeader.indexOf(':')
+      if (colonIdx > 0) {
+        result.headers.push({
+          key: rawHeader.slice(0, colonIdx).trim(),
+          value: rawHeader.slice(colonIdx + 1).trim(),
+        })
+      } else if (rawHeader.trim()) {
+        addUnsupported(`-H ${rawHeader}`)
+      }
+      continue
+    }
+    if (tok.startsWith('--header=')) {
+      const rawHeader = tok.slice('--header='.length)
+      const colonIdx = rawHeader.indexOf(':')
+      if (colonIdx > 0) {
+        result.headers.push({
+          key: rawHeader.slice(0, colonIdx).trim(),
+          value: rawHeader.slice(colonIdx + 1).trim(),
+        })
+      } else if (rawHeader.trim()) {
+        addUnsupported(tok)
+      }
+      continue
+    }
+    if (
+      tok === '-d' ||
+      tok === '--data' ||
+      tok === '--data-raw' ||
+      tok === '--data-binary' ||
+      tok === '--json'
+    ) {
+      const next = tokens[++i] ?? ''
+      bodyParts.push(next)
+      hasBody = true
+      if (tok === '--json') usedJsonFlag = true
+      continue
+    }
+    if (
+      tok.startsWith('--data=') ||
+      tok.startsWith('--data-raw=') ||
+      tok.startsWith('--data-binary=') ||
+      tok.startsWith('--json=')
+    ) {
+      const eq = tok.indexOf('=')
+      bodyParts.push(tok.slice(eq + 1))
+      hasBody = true
+      if (tok.startsWith('--json=')) usedJsonFlag = true
+      continue
+    }
+    if (tok === '-k' || tok === '--insecure') {
+      result.insecure = true
+      continue
+    }
+    if (tok === '-L' || tok === '--location') {
+      result.followRedirects = true
+      continue
+    }
+    if (tok === '-I' || tok === '--head') {
+      result.method = 'HEAD'
+      explicitMethod = true
+      continue
+    }
+    if (SAFE_IGNORED_FLAGS.has(tok) || /^-[sSi]+$/.test(tok)) {
+      continue
+    }
+    if (tok.startsWith('-') && tok !== '-') {
+      addUnsupported(tok)
+      if (CURL_VALUE_FLAGS.has(tok) && i + 1 < tokens.length) {
+        i += 1
+      }
+      continue
+    }
+    if (!result.url) {
+      result.url = tok
+    } else {
+      addUnsupported(tok)
+    }
+  }
+
+  result.body = bodyParts.join('&')
+  if (usedJsonFlag) {
+    if (!explicitMethod) result.method = 'POST'
+    const hasContentType = result.headers.some((h) => h.key.toLowerCase() === 'content-type')
+    if (!hasContentType) {
+      result.headers.push({ key: 'Content-Type', value: 'application/json' })
+    }
+  } else if (hasBody && !explicitMethod) {
+    result.method = 'POST'
+  }
+
+  return result
+}
+
+function escapeDoubleQuoted(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+}
+
+function escapeSingleQuoted(value: string): string {
+  return value.replace(/'/g, `'\\''`)
+}
+
+export function buildCurlFromStructured(
+  req: Omit<StructuredCurlRequest, 'hasUnsupportedFlags' | 'unsupportedFlags'>,
+): string {
+  const parts: string[] = []
+  let head = 'curl'
+  if (req.insecure) head += ' -k'
+  if (req.followRedirects) head += ' -L'
+  if (req.method && req.method !== 'GET') {
+    head += ` -X ${req.method}`
+  }
+  const cleanUrl = (req.url || '').trim()
+  if (cleanUrl) {
+    head += ` "${escapeDoubleQuoted(cleanUrl)}"`
+  }
+  parts.push(head)
+
+  for (const h of req.headers || []) {
+    const k = h.key.trim()
+    if (!k) continue
+    parts.push(`-H "${escapeDoubleQuoted(`${k}: ${h.value}`)}"`)
+  }
+
+  const body = req.body || ''
+  if (body.trim()) {
+    parts.push(`-d '${escapeSingleQuoted(body)}'`)
+  }
+
+  return parts.join(' \\\n  ')
+}

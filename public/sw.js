@@ -49,7 +49,10 @@ self.addEventListener('fetch', (event) => {
   if (
     url.pathname.startsWith('/api/') ||
     url.pathname === '/sw.js' ||
-    url.pathname === '/offline-manifest.json'
+    url.pathname === '/offline-manifest.json' ||
+    url.pathname === '/tool-build-agent.mjs' ||
+    url.pathname.startsWith('/extensions/') ||
+    url.pathname.startsWith('/skills/')
   ) {
     return
   }

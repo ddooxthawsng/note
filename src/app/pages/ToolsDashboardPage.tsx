@@ -6,6 +6,7 @@ import {
   Cpu,
   Database,
   FileCode2,
+  FileSearch,
   Flame,
   HardDrive,
   MessageSquareText,
@@ -26,6 +27,7 @@ interface DashboardToolDef {
   icon: typeof NotebookPen
   label: string
   feature?: FeaturePermissionKey
+  anyFeature?: FeaturePermissionKey[]
 }
 
 const TOOLS: DashboardToolDef[] = [
@@ -101,6 +103,14 @@ const TOOLS: DashboardToolDef[] = [
     feature: 'buildTool',
   },
   {
+    title: 'K8s Log & Trace AI',
+    description: 'Đọc live kubectl logs / dán stack trace Java & Oracle, ẩn secret tự động, gom cụm lỗi trùng & chẩn đoán AI.',
+    href: '/tools/logs',
+    icon: FileSearch,
+    label: 'Mở Log AI',
+    anyFeature: ['ai', 'buildTool'],
+  },
+  {
     title: 'Android App',
     description: 'Tải file cài đặt Android APK phiên bản mới nhất với đầy đủ tính năng đồng bộ.',
     href: '/download',
@@ -120,7 +130,11 @@ const STAGGER_CLASSES = [
 
 export default function ToolsDashboardPage() {
   const { user } = useAuth()
-  const visibleTools = TOOLS.filter((tool) => !tool.feature || hasFeaturePermission(user, tool.feature))
+  const visibleTools = TOOLS.filter(
+    (tool) =>
+      (!tool.feature || hasFeaturePermission(user, tool.feature)) &&
+      (!tool.anyFeature || tool.anyFeature.some((f) => hasFeaturePermission(user, f))),
+  )
 
   return (
     <div className="w-full flex-1 overflow-y-auto p-4 sm:p-6 animate-fade-in-up">

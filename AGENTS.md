@@ -37,3 +37,19 @@ node --test scripts/skills-vault.test.mjs
 node public/skills/_scripts/route-skill.mjs --list-scripts
 npm.cmd run build
 ```
+
+## 3. Production Zero-Downtime Deployment Rule
+- **Canonical entrypoint:** `node scripts/deploy-production.mjs` (skill: `.agents/skills/production-deploy/SKILL.md`, Windows wrapper: `build-commit-push.bat`).
+- **Mandatory 6-step order (never reorder):**
+  1. `verify` — `cargo test --lib --quiet`, `cargo check --target wasm32-unknown-unknown --quiet`, `node --test scripts/*.test.mjs`, `npm.cmd run build`.
+  2. `d1` — Probe remote `tool-note-db` and apply pending DDL migrations via explicit `wrangler d1 execute --remote --file=migrations/<file>.sql` **before** deploying Worker.
+  3. `secrets` — Check `wrangler secret list --format json` (names only): `JWT_SECRET` required; `BUILD_K8S_ENC_KEY` advisory warning.
+  4. `worker` — Deploy Pure Rust Cloudflare Worker (`tool-note-api`).
+  5. `pages` — Verify `dist/index.html` + `dist/_headers` and deploy Cloudflare Pages (`thangdo-note`, branch `main`).
+  6. `health` — Verify `GET https://tool-note-api.thangdo-note.workers.dev/api/health` (`ok: true`, `service: "tool-note-api"`) and complete the post-deploy checklist (update Local Build Agent to current `AGENT_VERSION`, rotate default Super Admin password, optional R2 `FILES_BUCKET`).
+- **Hard guardrails:**
+  - **NEVER** deploy the Worker before pending D1 schema migrations are applied.
+  - **NEVER** run `wrangler d1 migrations apply --remote` blindly on `tool-note-db` (legacy DB has no full `d1_migrations` ledger).
+  - **NEVER** apply `cloudflare/migrations/0003_*.sql` (gitignored historical Firestore dump).
+  - **NEVER** rotate `JWT_SECRET` while `BUILD_K8S_ENC_KEY` is unset if `v1:` encrypted secrets exist in D1.
+  - **NEVER** execute a live remote production deploy without explicit user confirmation; default to `--dry-run` or `--verify-only` when validating changes.

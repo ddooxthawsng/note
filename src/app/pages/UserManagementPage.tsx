@@ -113,20 +113,37 @@ export default function UserManagementPage() {
   async function handleResetPassword(uid: string, email: string | null) {
     const confirm = await confirmDialog(
       'Reset Password',
-      `Reset password for ${email || 'this user'} to default 12345678? They will be prompted to change it in Settings.`,
+      `Generate a new random temporary password for ${email || 'this user'} and revoke their active sessions?`,
       'Reset PW',
     )
     if (!confirm) return
 
     try {
-      const res = await apiRequest<{ user: UserProfileDoc }>(`/api/admin/users/${encodeURIComponent(uid)}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ resetPassword: true }),
-      })
+      const res = await apiRequest<{ user: UserProfileDoc; temporaryPassword?: string }>(
+        `/api/admin/users/${encodeURIComponent(uid)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ resetPassword: true }),
+        },
+      )
       if (res.user) {
         setUsers((prev) => prev.map((u) => (u.uid === uid ? res.user : u)))
       }
-      toast.success(`Password reset to 12345678 for ${email || uid}`)
+      if (res.temporaryPassword) {
+        try {
+          await navigator.clipboard.writeText(res.temporaryPassword)
+          toast.success(
+            `Mật khẩu tạm của ${email || uid}: ${res.temporaryPassword} (đã copy vào clipboard)`,
+            { duration: 15000 },
+          )
+        } catch {
+          toast.success(`Mật khẩu tạm của ${email || uid}: ${res.temporaryPassword}`, {
+            duration: 15000,
+          })
+        }
+      } else {
+        toast.success(`Password reset for ${email || uid}`)
+      }
     } catch (e) {
       toast.error((e as Error).message)
     }
@@ -402,14 +419,16 @@ export default function UserManagementPage() {
                                 Quyền
                               </button>
                             )}
-                            <button
-                              onClick={() => void handleResetPassword(u.uid, u.email)}
-                              title="Reset password to 12345678"
-                              className="inline-flex items-center gap-1 rounded border border-hairline px-2 py-1 text-xs font-medium text-ink-body transition hover:border-amber-500/50 hover:bg-amber-500/10 hover:text-amber-600 dark:border-gray-800 dark:text-gray-300 dark:hover:text-amber-400"
-                            >
-                              <KeyRound size={13} />
-                              Reset PW
-                            </button>
+                            {!isPrimaryAdmin && (
+                              <button
+                                onClick={() => void handleResetPassword(u.uid, u.email)}
+                                title="Reset password (random temporary password)"
+                                className="inline-flex items-center gap-1 rounded border border-hairline px-2 py-1 text-xs font-medium text-ink-body transition hover:border-amber-500/50 hover:bg-amber-500/10 hover:text-amber-600 dark:border-gray-800 dark:text-gray-300 dark:hover:text-amber-400"
+                              >
+                                <KeyRound size={13} />
+                                Reset PW
+                              </button>
+                            )}
                             {!isPrimaryAdmin && (
                               <>
                                 <span className="h-4 w-px bg-hairline dark:bg-gray-800" />

@@ -5,6 +5,7 @@ use serde_json::Value;
 use worker::{D1Database, Env, Fetch, Headers, Method, Request, RequestInit, Response};
 
 use crate::auth::authenticate;
+use crate::crypto::{decrypt_if_encrypted, encrypt_if_plaintext, get_app_enc_secret};
 use crate::domain::{safe_json_parse, AppConfigRow, AI_DAILY_NEURONS_LIMIT};
 use crate::error::AppError;
 use crate::http::{d1_i64, d1_str, json_response, now_ms, read_json_body};
@@ -275,6 +276,11 @@ async fn load_cf_config(env: &Env, db: &D1Database) -> (CfAnalyticsDbConfig, &'s
         .and_then(|r| r.data_json)
         .map(|raw| safe_json_parse::<CfAnalyticsDbConfig>(Some(&raw), CfAnalyticsDbConfig::default()))
         .unwrap_or_default();
+    if cfg.api_token.starts_with("v1:") {
+        if let Ok(enc_secret) = get_app_enc_secret(env) {
+            cfg.api_token = decrypt_if_encrypted(&cfg.api_token, &enc_secret).unwrap_or_default();
+        }
+    }
 
     if cfg.script_name.trim().is_empty() {
         cfg.script_name = DEFAULT_SCRIPT_NAME.to_string();
@@ -392,7 +398,16 @@ pub async fn handle_analytics_routes(
                 .unwrap_or(existing.zone_id),
         };
 
-        let data_json = serde_json::to_string(&next_cfg)?;
+        let enc_secret = get_app_enc_secret(env)?;
+        let stored_cfg = CfAnalyticsDbConfig {
+            api_token: if next_cfg.api_token.trim().is_empty() {
+                String::new()
+            } else {
+                encrypt_if_plaintext(&next_cfg.api_token, &enc_secret)?
+            },
+            ..next_cfg.clone()
+        };
+        let data_json = serde_json::to_string(&stored_cfg)?;
         let now = now_ms();
         let updated_by = if !admin.email.is_empty() {
             admin.email.clone()

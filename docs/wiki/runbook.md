@@ -1,7 +1,7 @@
 ---
 status: active
 tags: [runbook, ops, cloudflare, rust]
-updated: 2026-12-23
+updated: 2026-12-26
 ---
 
 # Runbook, Reusable Scripts & Gotchas
@@ -24,6 +24,15 @@ updated: 2026-12-23
 - **Apply NotebookLM migration (`0008`):** `cd cloudflare && .\node_modules\.bin\wrangler.cmd d1 execute tool-note-db --remote --file=migrations/0008_notebooklm_kb.sql`
 - **Apply DM 7-day retention & perf indexes (`0011`):** `Push-Location cloudflare; .\node_modules\.bin\wrangler.cmd d1 execute tool-note-db --remote --file=migrations/0011_chat_dm_retention_and_perf_indexes.sql; Pop-Location`
 - **Apply Build Tool v2 accounts/env/K8s/shell (`0012`):** `Push-Location cloudflare; .\node_modules\.bin\wrangler.cmd d1 execute tool-note-db --remote --file=migrations/0012_build_tool_accounts_env_shell.sql; Pop-Location`
+- **Apply Security Hardening (`0013` — `users.token_version` & file/chunk indexes):** `Push-Location cloudflare; .\node_modules\.bin\wrangler.cmd d1 execute tool-note-db --remote --file=migrations/0013_security_token_version_and_indexes.sql; Pop-Location`
+- **Dedicated At-Rest Encryption Key (`BUILD_K8S_ENC_KEY`) & Extra CORS (`ALLOWED_ORIGINS`):**
+  - `Push-Location cloudflare; .\node_modules\.bin\wrangler.cmd secret put BUILD_K8S_ENC_KEY; Pop-Location` *(set before re-saving encrypted secrets; existing `v1:` data encrypted under `JWT_SECRET` should be migrated before rotating `JWT_SECRET`)*
+  - Optional: add `ALLOWED_ORIGINS = "https://custom.domain"` in `cloudflare/wrangler.toml` `[vars]` if serving extra domains.
+- **Zero-Downtime Security Deploy Order (automated via `scripts/deploy-production.mjs`, skill `.agents/skills/production-deploy/SKILL.md`, and `build-commit-push.bat`):**
+  `1) verify (Rust tests + WASM check + Node tests + frontend build)` → `2) d1 execute pending DDL --remote (explicit --file, never 0003_*)` → `3) secret list audit (JWT_SECRET required, BUILD_K8S_ENC_KEY advisory)` → `4) wrangler deploy` (Worker) → `5) wrangler pages deploy dist` (Pages) → `6) GET /api/health` + Local Build Agent update checklist.
+  - Preview safely: `node scripts/deploy-production.mjs --dry-run` (or `npm.cmd run deploy:dry-run`)
+  - Local verify gate only: `node scripts/deploy-production.mjs --verify-only` (or `npm.cmd run deploy:verify`)
+  - Live deploy (with confirmation): `node scripts/deploy-production.mjs` (or `npm.cmd run deploy:prod`, or `build-commit-push.bat`)
 - **Telegram Fallback >X MB Secrets (Worker hoặc Admin UI):**
   - Nhập trực tiếp tại **Settings → Kho, Nén ảnh & Telegram** (Admin) hoặc set secret CLI ưu tiên cao hơn:
   - `cd cloudflare && .\node_modules\.bin\wrangler.cmd secret put TELEGRAM_BOT_TOKEN`
@@ -38,6 +47,8 @@ updated: 2026-12-23
 - Để tắt hoàn toàn Firebase Hosting nếu cần: `npx.cmd firebase-tools hosting:disable --project random-note-6c0e3`
 
 ## Reusable Scripts (`scripts/` & `public/skills/_scripts/`)
+- **Zero-downtime Production deploy CLI (6-step Verify -> D1 -> Secrets -> Worker -> Pages -> Health):** `node scripts/deploy-production.mjs [--dry-run|--verify-only|--skip-verify|--migrations 0013|--yes]` (also wrapped by `.agents/skills/production-deploy/SKILL.md` and `build-commit-push.bat`).
+- **Verify deploy CLI, rules, skill & `.bat` contract:** `node --test scripts/deploy-production.test.mjs`
 - **Sync static coding skills vault (flat `agentskills.io` `<slug>/` + 2-tier tree: Root `manifest.json <= 2.5KB` + 5 `branches/*.json <= 3KB` + 30 static skills + 3 bundled `scripts/` -> `public/skills/`):** `node scripts/sync-static-skills.mjs`
 - **Route skills or list scripts:** `node public/skills/_scripts/route-skill.mjs --query "<task>" --json` | `node public/skills/_scripts/route-skill.mjs --list-scripts`
 - **Scaffold a new flat custom skill + non-interactive script:** `node public/skills/_scripts/scaffold-skill.mjs --slug <kebab> --scope custom --with-script node`
@@ -46,6 +57,7 @@ updated: 2026-12-23
 - **Build & pack Jira/Workhub extensions (Chrome/Edge + Firefox MV3):** `node scripts/build-jira-extensions.mjs` (builds `extensions/jira-bulk-updater`, packs 4 `.zip` files into `public/extensions/`, updates `src/tools/jira/extensionsMeta.generated.ts`)
 - **Verify Jira extension archives:** `node scripts/jira-extensions.test.mjs` (verifies POSIX ZIP paths, Chrome/Edge + Firefox MV3 manifests, and guarded `sidePanel` / `showDirectoryPicker` usage)
 - **Verify Build Tool v2 (Agent, Sync Engine, Shell/API Parser, Socket Lifecycle, Realtime):** `node --test scripts/build-tool-v2-agent.test.mjs scripts/build-tool-v2-sync.test.mjs scripts/build-profiles.test.mjs scripts/build-template-schema.test.mjs scripts/build-tool-parser.test.mjs scripts/k8s-version-check.test.mjs scripts/realtime-events.test.mjs`
+- **Verify K8s Log & Stack Trace Analyzer AI (Parser, Redactor, Prompt Builder, Agent K8s Pod/Log Helpers):** `node --test scripts/log-analyzer.test.mjs scripts/build-tool-v2-agent.test.mjs scripts/build-tool-v2-sync.test.mjs scripts/k8s-version-check.test.mjs`
 
 ## Rust Android APK (`src-tauri/`, Tauri v2)
 - **Prerequisite:** `rustup target add aarch64-linux-android` + `ANDROID_HOME`, `NDK_HOME`, `JAVA_HOME`.

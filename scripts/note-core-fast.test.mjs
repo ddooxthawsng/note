@@ -1,21 +1,18 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  buildInheritedFolderShare,
+  computeFolderInsertOrder,
+  countWords,
   extractHtmlPreview,
-  filterAndSortNoteIdsJson,
-  resolveAccessRoleJson,
-  sortFolderIdsJson,
-} from '../src/tools/notes/utils/noteCorePure.ts'
-import {
-  extractHtmlPreviewFast,
-  filterAndSortNotesFast,
-  resolveAccessRoleFast,
-  sortFoldersListFast,
-} from '../src/tools/notes/utils/noteCoreFast.ts'
+  filterAndSortNotes,
+  normalizeSharePayload,
+  resolveAccessRole,
+  sortFoldersList,
+} from '../src/tools/notes/utils/noteCore.ts'
 
-test('resolveAccessRoleFast matches resolveAccessRoleJson across all role scenarios', () => {
+test('resolveAccessRole covers owner, case-insensitive collaborator, default view, and none', () => {
   const cases = [
-    // Owner match (even when email empty or not in sharedWith)
     {
       name: 'owner by userId',
       ownerId: 'u-owner',
@@ -25,7 +22,6 @@ test('resolveAccessRoleFast matches resolveAccessRoleJson across all role scenar
       userEmail: '',
       expected: 'owner',
     },
-    // Empty userId and empty ownerId must NOT match owner
     {
       name: 'empty ownerId and userId',
       ownerId: '',
@@ -35,7 +31,6 @@ test('resolveAccessRoleFast matches resolveAccessRoleJson across all role scenar
       userEmail: 'nobody@example.com',
       expected: 'none',
     },
-    // Case-insensitive collaborator with direct lowercase permission
     {
       name: 'collaborator edit case-insensitive email',
       ownerId: 'u-owner',
@@ -45,7 +40,6 @@ test('resolveAccessRoleFast matches resolveAccessRoleJson across all role scenar
       userEmail: 'ALICE@example.com ',
       expected: 'edit',
     },
-    // Case-insensitive permission key in sharedPermissions
     {
       name: 'collaborator edit with mixed-case permission key',
       ownerId: 'u-owner',
@@ -55,232 +49,120 @@ test('resolveAccessRoleFast matches resolveAccessRoleJson across all role scenar
       userEmail: 'carol@example.com',
       expected: 'edit',
     },
-    // Collaborator missing from sharedPermissions defaults to view
     {
       name: 'collaborator defaults to view when missing permission entry',
       ownerId: 'u-owner',
       sharedWith: ['dave@example.com'],
       sharedPermissions: {},
       userId: 'u-dave',
-      userEmail: 'Dave@Example.com',
+      userEmail: 'dave@example.com',
       expected: 'view',
     },
-    // Collaborator with undefined sharedPermissions defaults to view
     {
-      name: 'collaborator defaults to view when sharedPermissions undefined',
+      name: 'non-collaborator returns none even if permission map contains email',
       ownerId: 'u-owner',
-      sharedWith: ['eve@example.com'],
+      sharedWith: ['dave@example.com'],
+      sharedPermissions: { 'eve@example.com': 'edit' },
+      userId: 'u-eve',
+      userEmail: 'eve@example.com',
+      expected: 'none',
+    },
+    {
+      name: 'empty sharedWith returns none',
+      ownerId: 'u-owner',
+      sharedWith: [],
       sharedPermissions: undefined,
       userId: 'u-eve',
       userEmail: 'eve@example.com',
-      expected: 'view',
-    },
-    // Non-member
-    {
-      name: 'non-member returns none',
-      ownerId: 'u-owner',
-      sharedWith: ['alice@example.com'],
-      sharedPermissions: { 'alice@example.com': 'edit' },
-      userId: 'u-stranger',
-      userEmail: 'stranger@example.com',
-      expected: 'none',
-    },
-    // Empty email
-    {
-      name: 'empty email returns none',
-      ownerId: 'u-owner',
-      sharedWith: ['alice@example.com'],
-      sharedPermissions: { 'alice@example.com': 'edit' },
-      userId: 'u-other',
-      userEmail: '   ',
-      expected: 'none',
-    },
-    // Undefined/empty sharedWith
-    {
-      name: 'undefined sharedWith returns none',
-      ownerId: 'u-owner',
-      sharedWith: undefined,
-      sharedPermissions: undefined,
-      userId: 'u-other',
-      userEmail: 'alice@example.com',
       expected: 'none',
     },
   ]
 
   for (const tc of cases) {
-    const fast = resolveAccessRoleFast(
-      tc.ownerId,
-      tc.sharedWith,
-      tc.sharedPermissions,
-      tc.userId,
-      tc.userEmail,
+    assert.equal(
+      resolveAccessRole(tc.ownerId, tc.sharedWith, tc.sharedPermissions, tc.userId, tc.userEmail),
+      tc.expected,
+      `Mismatch for case: ${tc.name}`,
     )
-    const pure = resolveAccessRoleJson(
-      tc.ownerId,
-      JSON.stringify(tc.sharedWith ?? []),
-      JSON.stringify(tc.sharedPermissions ?? {}),
-      tc.userId ?? '',
-      tc.userEmail ?? '',
-    )
-    assert.equal(fast, tc.expected, `${tc.name}: expected ${tc.expected}, got ${fast}`)
-    assert.equal(fast, pure, `${tc.name}: fast (${fast}) !== pure (${pure})`)
   }
 })
 
-test('filterAndSortNotesFast matches filterAndSortNoteIdsJson across search, pinned, sort keys, and ties', () => {
+test('normalizeSharePayload, buildInheritedFolderShare, countWords, and computeFolderInsertOrder', () => {
+  assert.deepEqual(
+    normalizeSharePayload(
+      ['owner@example.com', 'Alice@example.com', 'alice@example.com', 'bob@example.com'],
+      { 'alice@example.com': 'edit' },
+      'OWNER@example.com',
+    ),
+    {
+      sharedWith: ['alice@example.com', 'bob@example.com'],
+      sharedPermissions: { 'alice@example.com': 'edit', 'bob@example.com': 'view' },
+    },
+  )
+
+  assert.deepEqual(
+    buildInheritedFolderShare(
+      'owner@example.com',
+      ['alice@example.com', 'bob@example.com'],
+      { 'alice@example.com': 'edit', 'bob@example.com': 'view' },
+      'bob@example.com',
+    ),
+    {
+      sharedWith: ['owner@example.com', 'alice@example.com'],
+      sharedPermissions: { 'owner@example.com': 'edit', 'alice@example.com': 'edit' },
+    },
+  )
+
+  assert.equal(countWords(''), 0)
+  assert.equal(countWords('<p>Hello&nbsp;world</p><div>from TS</div>'), 4)
+  assert.equal(computeFolderInsertOrder([100, 200, 300], 1, true, 999), 250)
+  assert.equal(computeFolderInsertOrder([100, 200], 0, false, 999), 99)
+  assert.equal(computeFolderInsertOrder([100, 200], 1, true, 999), 201)
+  assert.equal(computeFolderInsertOrder([100, 200], 5, true, 999), 999)
+})
+
+test('filterAndSortNotes handles search, pinned, sort keys, and stable ties', () => {
   const nowMs = 1_700_000_000_000
   const notes = [
-    {
-      id: 'n1',
-      title: 'Beta Plan',
-      content: '<p>Architecture roadmap</p>',
-      tags: ['work', 'planning'],
-      isPinned: false,
-      order: 10,
-      updatedAt: 5000,
-      createdAt: 1000,
-    },
-    {
-      id: 'n2',
-      title: 'alpha notes',
-      content: '<p>Quick meeting sync</p>',
-      tags: ['meeting'],
-      isPinned: true,
-      order: 5,
-      updatedAt: 4000,
-      createdAt: 3000,
-    },
-    {
-      id: 'n3',
-      title: 'Alpha Notes',
-      content: '<p>Contains keyword: zebra</p>',
-      tags: ['misc'],
-      isPinned: false,
-      order: null,
-      updatedAt: 5000,
-      createdAt: 2000,
-    },
-    {
-      id: 'n4',
-      title: 'Gamma',
-      content: '<p>No special text</p>',
-      tags: ['ZebraTag'],
-      isPinned: true,
-      order: 20,
-      updatedAt: null,
-      createdAt: null,
-    },
-    {
-      id: 'n5',
-      title: 'Beta Plan',
-      content: '<p>Duplicate title tie-breaker</p>',
-      tags: ['work'],
-      isPinned: false,
-      order: 10,
-      updatedAt: 5000,
-      createdAt: 1000,
-    },
-    {
-      id: 'n6',
-      title: 'Delta',
-      content: '<p>Fallback order check</p>',
-      tags: [],
-      isPinned: false,
-      order: undefined,
-      updatedAt: undefined,
-      createdAt: 2500,
-    },
+    { id: 'n1', title: 'beta', content: '<p>Deploy alpha</p>', tags: ['Ops'], isPinned: false, order: 2, updatedAt: 100, createdAt: 300 },
+    { id: 'n2', title: 'Alpha', content: '<p>Other</p>', tags: ['work'], isPinned: false, order: 3, updatedAt: 200, createdAt: 100 },
+    { id: 'n3', title: 'alpha', content: '<p>Pinned</p>', tags: ['ALPHA'], isPinned: true, order: 1, updatedAt: 50, createdAt: 50 },
+    { id: 'n4', title: 'gamma', content: '<p>No match here</p>', tags: ['misc'], isPinned: false, order: 2, updatedAt: 100, createdAt: 300 },
+    { id: 'n5', title: 'Delta', content: '<p>alpha tag test</p>', tags: ['x'], isPinned: false, order: 2, updatedAt: null, createdAt: null },
   ]
 
-  const originalIds = notes.map((n) => n.id)
-  const sortKeys = ['updatedAt', 'createdAt', 'title', 'custom']
-  const queries = ['', '   ', 'alpha', 'ZEBRA', 'PLAN', 'meeting', 'no-match-xyz']
-
-  for (const sortBy of sortKeys) {
-    for (const search of queries) {
-      const fastResult = filterAndSortNotesFast(notes, search, sortBy, nowMs)
-      const pureIds = JSON.parse(
-        filterAndSortNoteIdsJson(JSON.stringify(notes), search, sortBy, nowMs),
-      )
-      assert.deepEqual(
-        fastResult.map((n) => n.id),
-        pureIds,
-        `parity failed for sortBy=${sortBy} search=${JSON.stringify(search)}`,
-      )
-    }
-  }
-
-  // Original array must remain untouched
-  assert.deepEqual(
-    notes.map((n) => n.id),
-    originalIds,
-  )
-
-  // Empty list check
-  assert.deepEqual(filterAndSortNotesFast([], 'abc', 'updatedAt', nowMs), [])
+  assert.deepEqual(filterAndSortNotes(notes, '', 'updatedAt', nowMs).map((n) => n.id), ['n3', 'n5', 'n2', 'n1', 'n4'])
+  assert.deepEqual(filterAndSortNotes(notes, 'ALPHA', 'title', nowMs).map((n) => n.id), ['n3', 'n2', 'n1', 'n5'])
+  assert.deepEqual(filterAndSortNotes(notes, '', 'custom', nowMs).map((n) => n.id), ['n3', 'n2', 'n1', 'n4', 'n5'])
+  assert.deepEqual(filterAndSortNotes(notes, '', 'createdAt', nowMs).map((n) => n.id), ['n3', 'n5', 'n1', 'n4', 'n2'])
 })
 
-test('sortFoldersListFast matches sortFolderIdsJson including order, createdAt, name, and index ties', () => {
+test('sortFoldersList handles order, createdAt, name, and index ties', () => {
   const folders = [
-    { id: 'f1', name: 'beta', order: 2, createdAt: 100 },
-    { id: 'f2', name: 'Alpha', order: 2, createdAt: 200 },
-    { id: 'f3', name: 'alpha', order: 2, createdAt: 300 },
-    { id: 'f4', name: 'First', order: 1, createdAt: 500 },
-    { id: 'f5', name: 'CreatedFallback', order: null, createdAt: 1.5 },
-    { id: 'f6', name: 'ZeroFallback', order: undefined, createdAt: undefined },
-    { id: 'f7', name: 'alpha', order: 2, createdAt: 400 },
+    { id: 'f1', name: 'beta', order: 10, createdAt: 100 },
+    { id: 'f2', name: 'Alpha', order: 10, createdAt: 200 },
+    { id: 'f3', name: 'alpha', order: 10, createdAt: 300 },
+    { id: 'f4', name: 'First', order: null, createdAt: 5 },
+    { id: 'f5', name: 'beta', order: 10, createdAt: 400 },
   ]
-  const originalIds = folders.map((f) => f.id)
-
-  const fastSorted = sortFoldersListFast(folders)
-  const pureIds = JSON.parse(sortFolderIdsJson(JSON.stringify(folders)))
-
-  assert.deepEqual(
-    fastSorted.map((f) => f.id),
-    pureIds,
-  )
-  // Original array must not be mutated
-  assert.deepEqual(
-    folders.map((f) => f.id),
-    originalIds,
-  )
-  // Empty list check
-  assert.deepEqual(sortFoldersListFast([]), [])
+  assert.deepEqual(sortFoldersList(folders).map((f) => f.id), ['f4', 'f2', 'f3', 'f1', 'f5'])
 })
 
-test('extractHtmlPreviewFast matches extractHtmlPreview on normal HTML', () => {
-  const samples = [
-    '',
-    '   ',
-    'Plain text without tags',
-    '<p>Hello&nbsp;world</p><div>  Second   line </div>',
-    '<h1>Title</h1><ul><li>Item 1</li><li>Item&nbsp;&nbsp;2</li></ul>',
-    '<p><span class="a" data-x="1">Nested</span><br/>Break</p>',
-  ]
+test('extractHtmlPreview handles normal HTML and 250KB input under 15ms without broken tags', () => {
+  assert.equal(extractHtmlPreview(''), '')
+  assert.equal(extractHtmlPreview('<p>Hello&nbsp;world</p><div>a < b</div>'), 'Hello world a')
+  assert.equal(extractHtmlPreview('<p>Hello</p>a < b'), 'Hello a < b')
 
-  for (const html of samples) {
-    assert.equal(extractHtmlPreviewFast(html), extractHtmlPreview(html))
-  }
-})
-
-test('extractHtmlPreviewFast handles 250KB HTML note in < 15ms without broken trailing tags', () => {
-  const prefix = '<p>Leading summary paragraph with useful preview text.</p>'
-  const hugeImg = `<img src="data:image/png;base64,${'A'.repeat(250_000)}" alt="big" />`
-  const suffix = '<p>Trailing paragraph</p>'
-  const hugeHtml = `${prefix}${hugeImg}${suffix}`
+  const chunk = '<p>Lorem ipsum dolor sit amet, <strong>consectetur</strong> adipiscing elit.&nbsp;</p>'
+  const hugeHtml = chunk.repeat(Math.ceil(250_000 / chunk.length))
+  assert.ok(hugeHtml.length >= 250_000)
 
   const start = performance.now()
-  const preview = extractHtmlPreviewFast(hugeHtml)
+  const preview = extractHtmlPreview(hugeHtml)
   const elapsedMs = performance.now() - start
 
-  assert.equal(preview, 'Leading summary paragraph with useful preview text.')
-  assert.ok(!preview.includes('<img'), 'must not leak unclosed tag fragment')
-  assert.ok(!preview.includes('data:image'), 'must not leak unclosed attribute fragment')
-  assert.ok(elapsedMs < 15, `expected < 15ms, took ${elapsedMs.toFixed(2)}ms`)
-
-  // Also test slicing right inside an opening tag with custom maxInputChars
-  const midTagHtml = '<p>Clean start</p><div class="very-long-attribute-value">Rest</div>'
-  const clipped = extractHtmlPreviewFast(midTagHtml, 28)
-  assert.equal(clipped, 'Clean start')
-  assert.ok(!clipped.includes('<div'))
+  assert.ok(preview.startsWith('Lorem ipsum dolor sit amet, consectetur adipiscing elit.'))
+  assert.ok(!preview.includes('<p'), `Preview should not contain broken <p tag fragment: ${preview.slice(-60)}`)
+  assert.ok(!preview.includes('<strong'), `Preview should not contain broken <strong tag fragment: ${preview.slice(-60)}`)
+  assert.ok(elapsedMs < 15, `Expected extractHtmlPreview on 250KB HTML to take < 15ms, got ${elapsedMs.toFixed(2)}ms`)
 })

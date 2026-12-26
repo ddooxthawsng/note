@@ -3,6 +3,7 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
+  FileSearch,
   FolderCheck,
   FolderX,
   Loader2,
@@ -55,6 +56,7 @@ interface BuildTargetCardProps {
   k8sDriftByEnv?: Record<string, K8sDriftItem>
   deployingK8sKeys?: Set<string>
   onDeployK8sImage?: (item: K8sDriftItem) => void
+  onViewPodLogs?: (params: { envId: string; namespace?: string; workload?: string }) => void
   onRevertPendingBuild?: (project: TemplateProject, envId: string, varKey: string) => void
   onChangeVarOverride: (key: string, nextValue: string) => void
   onSavePathOverride: (projectId: string, nextPath: string) => void
@@ -82,6 +84,7 @@ function BuildTargetCardInner({
   k8sDriftByEnv,
   deployingK8sKeys,
   onDeployK8sImage,
+  onViewPodLogs,
   onRevertPendingBuild,
   onChangeVarOverride,
   onSavePathOverride,
@@ -391,7 +394,7 @@ function BuildTargetCardInner({
               disabled={!agentConnected || isRunning || isQueued || pe.commands.length === 0}
               onClick={() => onRunEnv(project, pe.envId)}
               className={cn(
-                'inline-flex flex-1 min-w-[92px] items-center justify-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-45',
+                'inline-flex min-h-[36px] flex-1 min-w-[92px] items-center justify-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-0',
                 styles.button,
               )}
             >
@@ -412,7 +415,7 @@ function BuildTargetCardInner({
             type="button"
             disabled={!agentConnected || isRunning || isQueued}
             onClick={() => onRunCombo(project, combo)}
-            className="inline-flex flex-1 min-w-[108px] items-center justify-center gap-1 rounded-lg bg-primary px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-sm transition hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-45"
+            className="inline-flex min-h-[36px] flex-1 min-w-[108px] items-center justify-center gap-1 rounded-lg bg-primary px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-sm transition hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-0"
           >
             <Play size={11} />
             <span className="truncate">{combo.label}</span>
@@ -445,11 +448,33 @@ function BuildTargetCardInner({
                   type="button"
                   disabled={busy}
                   onClick={() => onDeployK8sImage(drift)}
-                  className="inline-flex items-center gap-1 rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                  className="inline-flex min-h-[30px] items-center gap-1 rounded bg-emerald-600 px-2 py-1 text-[10px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 sm:min-h-0 sm:px-1.5 sm:py-0.5"
                   title={`Cập nhật ${drift.workload} → ${drift.targetImage}`}
                 >
                   {busy ? <Loader2 size={9} className="animate-spin" /> : <Rocket size={9} />}
                   <span>Update K8s {drift.envLabel}</span>
+                </button>
+              )
+            })}
+          {onViewPodLogs &&
+            project.envs.map((pe) => {
+              const drift = k8sDriftByEnv?.[pe.envId]
+              if (!drift || !drift.workload) return null
+              return (
+                <button
+                  key={`logs-${pe.envId}`}
+                  type="button"
+                  onClick={() =>
+                    onViewPodLogs({
+                      envId: pe.envId,
+                      namespace: drift.namespace,
+                      workload: drift.workload,
+                    })
+                  }
+                  className="inline-flex items-center gap-1 rounded border border-sky-500/35 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-medium text-sky-700 hover:bg-sky-500/20 dark:text-sky-300"
+                  title={`Xem live log pod của ${drift.workload}`}
+                >
+                  <FileSearch size={9} /> Log {drift.envLabel}
                 </button>
               )
             })}

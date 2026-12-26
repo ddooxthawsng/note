@@ -33,6 +33,7 @@ const AiChatToolPage = lazy(() => import('@/tools/ai/AiChatToolPage'))
 const DocumentToMarkdownPage = lazy(() => import('@/tools/markdown/DocumentToMarkdownPage'))
 const JiraToolsPage = lazy(() => import('@/tools/jira/JiraToolsPage'))
 const BuildToolPage = lazy(() => import('@/tools/build/BuildToolPage'))
+const LogAnalyzerPage = lazy(() => import('@/tools/logs/LogAnalyzerPage'))
 
 function RouteFallback() {
   return (
@@ -52,15 +53,41 @@ function PublicOnly({ children }: { children: React.ReactNode }) {
 
 function FeatureGuard({
   feature,
+  anyOf,
+  label,
   children,
 }: {
-  feature: FeaturePermissionKey
+  feature?: FeaturePermissionKey
+  anyOf?: FeaturePermissionKey[]
+  label?: string
   children: React.ReactNode
 }) {
   const { user, loading } = useAuth()
   if (loading) return null
-  if (!hasFeaturePermission(user, feature)) {
-    const meta = FEATURE_PERMISSION_META.find((item) => item.key === feature)
+  const allowed = anyOf
+    ? anyOf.some((key) => hasFeaturePermission(user, key))
+    : feature
+      ? hasFeaturePermission(user, feature)
+      : true
+  if (!allowed) {
+    const metaLabel = (key: FeaturePermissionKey) =>
+      FEATURE_PERMISSION_META.find((item) => item.key === key)?.label ?? key
+    const description = anyOf ? (
+      <>
+        Chức năng <strong>{label ?? anyOf.map(metaLabel).join(' / ')}</strong> yêu cầu một trong các quyền:{' '}
+        {anyOf.map((key, idx) => (
+          <span key={key}>
+            {idx > 0 ? ' hoặc ' : ''}
+            <strong>{metaLabel(key)}</strong>
+          </span>
+        ))}
+        . Vui lòng liên hệ Admin để được cấp quyền.
+      </>
+    ) : (
+      <>
+        Chức năng <strong>{label ?? (feature ? metaLabel(feature) : '')}</strong> hiện đang bị khóa đối với tài khoản của bạn. Vui lòng liên hệ Admin để được cấp quyền.
+      </>
+    )
     return (
       <div className="flex flex-1 items-center justify-center p-6">
         <div className="w-full max-w-md rounded-2xl border border-hairline bg-canvas-card p-6 text-center shadow-sm dark:border-gray-800 dark:bg-dark-elevated">
@@ -70,9 +97,7 @@ function FeatureGuard({
           <h2 className="font-serif text-xl font-medium text-ink dark:text-gray-100">
             Bạn chưa được Admin cấp quyền sử dụng chức năng này
           </h2>
-          <p className="mt-2 text-sm text-ink-muted">
-            Chức năng <strong>{meta?.label ?? feature}</strong> hiện đang bị khóa đối với tài khoản của bạn. Vui lòng liên hệ Admin để được cấp quyền.
-          </p>
+          <p className="mt-2 text-sm text-ink-muted">{description}</p>
           <Link
             to="/"
             className="mt-5 inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-medium text-white transition hover:bg-primary-hover"
@@ -191,6 +216,14 @@ export default function App() {
             element={
               <FeatureGuard feature="buildTool">
                 <BuildToolPage />
+              </FeatureGuard>
+            }
+          />
+          <Route
+            path="/tools/logs"
+            element={
+              <FeatureGuard anyOf={['ai', 'buildTool']} label="K8s Log & Trace AI">
+                <LogAnalyzerPage />
               </FeatureGuard>
             }
           />

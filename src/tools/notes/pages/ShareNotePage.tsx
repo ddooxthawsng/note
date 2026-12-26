@@ -5,6 +5,7 @@ import type { Note } from '@/tools/notes/types/note'
 import { NotebookPen, Loader2, FileWarning } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { cn } from '@/shared/utils/cn'
+import { sanitizeRichHtml } from '@/shared/utils/sanitizeHtml'
 
 const cardColors: Record<string, string> = {
   red: 'bg-[#fdf2f0] border-[#fad2cf] text-[#c5221f] dark:bg-[#291615] dark:border-[#5f2e2a] dark:text-[#f28b82]',
@@ -166,7 +167,9 @@ export default function ShareNotePage() {
             ref={contentRef}
             onClick={handleSharedContentClick}
             className="shared-note-content prose dark:prose-invert max-w-none text-base leading-relaxed break-words outline-none"
-            dangerouslySetInnerHTML={{ __html: note.content || '<p class="italic text-ink-muted">No content yet…</p>' }}
+            dangerouslySetInnerHTML={{
+              __html: sanitizeRichHtml(note.content || '<p class="italic text-ink-muted">No content yet…</p>'),
+            }}
           />
         </div>
       </main>

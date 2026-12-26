@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type MouseEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
+import { escapeHtml } from '@/shared/utils/format'
 import {
   AlertTriangle,
   BookmarkCheck,
@@ -125,15 +126,6 @@ function formatShortDate(iso: string | undefined): string | null {
   } catch {
     return null
   }
-}
-
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
 }
 
 function buildRepoNoteHtml(repo: TrendingRepo, since: TrendingSince): string {

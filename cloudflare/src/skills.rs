@@ -109,12 +109,18 @@ pub struct GithubCandidates {
 
 pub fn build_github_candidate_urls(input_url: &str) -> Option<GithubCandidates> {
     let parsed = Url::parse(input_url.trim()).ok()?;
+    if parsed.scheme() != "https" || parsed.port().is_some() {
+        return None;
+    }
     let host = parsed.host_str()?;
     let parts: Vec<&str> = parsed
         .path()
         .split('/')
         .filter(|s| !s.is_empty())
         .collect();
+    if parts.iter().any(|s| *s == "." || *s == "..") {
+        return None;
+    }
 
     if host == "raw.githubusercontent.com" {
         if parts.len() < 4 {
@@ -710,6 +716,9 @@ mod tests {
         assert!(parsed.candidates.iter().any(|u| u.ends_with("/main/AGENTS.md")));
         assert!(parsed.candidates.iter().any(|u| u.ends_with("/main/README.md")));
         assert!(parsed.candidates.iter().any(|u| u.ends_with("/master/README.md")));
+        assert!(build_github_candidate_urls("http://github.com/obra/superpowers").is_none());
+        assert!(build_github_candidate_urls("https://github.com:8443/obra/superpowers").is_none());
+        assert!(build_github_candidate_urls("https://github.com/obra/../secret").is_none());
     }
 
     #[test]

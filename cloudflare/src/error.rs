@@ -52,10 +52,18 @@ impl AppError {
         struct ErrorBody<'a> {
             error: &'a str,
         }
-        let body = serde_json::to_string(&ErrorBody {
-            error: self.message(),
-        })
-        .unwrap_or_else(|_| r#"{"error":"Internal server error"}"#.to_string());
+        let public_msg = match self {
+            Self::Internal(raw) => {
+                #[cfg(target_arch = "wasm32")]
+                worker::console_error!("[tool-note-api 500] {raw}");
+                #[cfg(not(target_arch = "wasm32"))]
+                let _ = raw;
+                "Internal server error"
+            }
+            _ => self.message(),
+        };
+        let body = serde_json::to_string(&ErrorBody { error: public_msg })
+            .unwrap_or_else(|_| r#"{"error":"Internal server error"}"#.to_string());
         let headers = Headers::new();
         headers.set("Content-Type", "application/json; charset=utf-8")?;
         apply_cors(&headers)?;

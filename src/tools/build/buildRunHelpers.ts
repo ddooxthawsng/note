@@ -1,0 +1,71 @@
+import type { BuildCommandStep } from './buildNoteParser'
+import type { BuildMachineProfile } from './localBuildAgentClient'
+import { MAX_TERMINAL_LINES, type TerminalRunSession } from './components/AnsiTerminalPanel'
+import type { BuildCardDensity, BuildLayoutMode } from './components/BuildTopControlStrip'
+
+export const UI_PREFS_STORAGE_KEY = 'tool_build_ui_prefs_v2'
+
+export function loadUiPrefsLocal(): { layoutMode: BuildLayoutMode; cardDensity: BuildCardDensity } {
+  try {
+    const raw = localStorage.getItem(UI_PREFS_STORAGE_KEY)
+    if (!raw) return { layoutMode: 'vertical', cardDensity: 'full' }
+    const p = JSON.parse(raw) as Partial<{ layoutMode: BuildLayoutMode; cardDensity: BuildCardDensity }>
+    return {
+      layoutMode: p.layoutMode === 'horizontal' ? 'horizontal' : 'vertical',
+      cardDensity: p.cardDensity === 'compact' ? 'compact' : 'full',
+    }
+  } catch {
+    return { layoutMode: 'vertical', cardDensity: 'full' }
+  }
+}
+
+export function appendLinesWithCap(
+  existing: TerminalRunSession['lines'],
+  next: TerminalRunSession['lines'],
+): TerminalRunSession['lines'] {
+  const combined = [...existing, ...next]
+  if (combined.length <= MAX_TERMINAL_LINES) return combined
+  return combined.slice(combined.length - MAX_TERMINAL_LINES)
+}
+
+export interface QueuedRunJob {
+  sessionId: string
+  kind: 'steps' | 'exec'
+  title: string
+  cwd: string
+  allowHomeFallback?: boolean
+  steps?: BuildCommandStep[]
+  command?: string
+  waitedInQueue: boolean
+  projectId?: string
+  envId?: string
+  versionValue?: string
+  machineName?: string
+  profileSnapshot: BuildMachineProfile
+  onCompletedEnvs?: (envs: string[]) => Promise<string | null>
+}
+
+export interface RunRetryMeta {
+  baseTitle: string
+  cwd: string
+  allowHomeFallback?: boolean
+  steps: BuildCommandStep[]
+  projectId?: string
+  envId?: string
+  versionValue?: string
+  onCompletedEnvs?: (envs: string[]) => Promise<string | null>
+}
+
+export function appendSessionWithCap(
+  existing: TerminalRunSession[],
+  next: TerminalRunSession,
+  onDrop?: (droppedIds: string[]) => void,
+): TerminalRunSession[] {
+  const maxFinished = 10
+  const finished = existing.filter((r) => r.status !== 'running' && r.status !== 'queued')
+  const dropCount = Math.max(0, finished.length - maxFinished + 1)
+  const dropped = finished.slice(0, dropCount).map((r) => r.id)
+  if (dropped.length > 0 && onDrop) onDrop(dropped)
+  const dropIds = new Set(dropped)
+  return [...existing.filter((r) => !dropIds.has(r.id)), next]
+}

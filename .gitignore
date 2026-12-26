@@ -9,6 +9,8 @@ dist-ssr
 *.local
 *.apk
 *.tsbuildinfo
+vite.config.js
+vite.config.d.ts
 rust-core/target/
 src-tauri/target/
 src-tauri/gen/android/build/

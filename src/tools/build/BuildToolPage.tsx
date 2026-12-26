@@ -1,12 +1,10 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  Copy,
   FileEdit,
   Layers,
   Link2,
   Loader2,
-  Play,
   Plus,
   Power,
   RefreshCw,
@@ -104,6 +102,7 @@ import {
 import {
   createCloudProfile,
   deleteCloudK8sConfig,
+  deleteCloudProfile,
   deleteSharedEnv,
   fetchBuildBootstrap,
   fetchCloudK8sMaterialFallback,
@@ -114,6 +113,8 @@ import {
   revokeProfileToken,
   upsertCloudK8sConfig,
   upsertSharedEnv,
+  type CloudBuildProfile,
+  type CloudBuildUiPrefs,
   type CloudK8sConfigMeta,
   type CloudSharedEnvItem,
   type CloudShellCommand,
@@ -125,14 +126,21 @@ import {
   isBuildHubConnected,
   sendBuildRpc,
   sendHubMessage,
+  sendListRuns,
   sendRunAttach,
   sendTemplateLiveMessage,
   type ActiveBuildPresence,
+  type RemoteRunAttachPayload,
 } from './buildHubSocket'
 import {
+  buildCloudProfilePayload,
   evaluatePendingDeployGuard,
+  isAgentVersionAtLeast,
   mapLegacyLocalStoreToCloudPayload,
+  mergeCloudProfilesIntoStore,
+  planPostBuildK8sActions,
   reconcilePreBuildVersions,
+  resolveAutoCloudPairProfileId,
   resolveTargetedK8sFastPath,
   shouldOwnRunSideEffects,
   sliceStepsForRetry,
@@ -157,9 +165,19 @@ import {
   type RecentBuildRecord,
 } from './k8sVersionCheck'
 import AnsiTerminalPanel, {
-  MAX_TERMINAL_LINES,
   type TerminalRunSession,
 } from './components/AnsiTerminalPanel'
+import BuildSetupDrawer from './components/BuildSetupDrawer'
+import BuildPendingGuardModal, { type PendingGuardState } from './components/BuildPendingGuardModal'
+import MobileLiveRunBar from './components/MobileLiveRunBar'
+import {
+  UI_PREFS_STORAGE_KEY,
+  appendLinesWithCap,
+  appendSessionWithCap,
+  loadUiPrefsLocal,
+  type QueuedRunJob,
+  type RunRetryMeta,
+} from './buildRunHelpers'
 import BuildEnvTab from './components/BuildEnvTab'
 import BuildTargetCard, { type PlannedVarInfo } from './components/BuildTargetCard'
 import BuildTopControlStrip, {
@@ -182,75 +200,9 @@ const LocalAgentTab = lazy(() => import('./components/LocalAgentTab'))
 
 type BuildSubTab = 'deploy' | 'shell' | 'editor' | 'env' | 'agent'
 
-const UI_PREFS_STORAGE_KEY = 'tool_build_ui_prefs_v2'
-
-function loadUiPrefsLocal(): { layoutMode: BuildLayoutMode; cardDensity: BuildCardDensity } {
-  try {
-    const raw = localStorage.getItem(UI_PREFS_STORAGE_KEY)
-    if (!raw) return { layoutMode: 'vertical', cardDensity: 'full' }
-    const p = JSON.parse(raw) as Partial<{ layoutMode: BuildLayoutMode; cardDensity: BuildCardDensity }>
-    return {
-      layoutMode: p.layoutMode === 'horizontal' ? 'horizontal' : 'vertical',
-      cardDensity: p.cardDensity === 'compact' ? 'compact' : 'full',
-    }
-  } catch {
-    return { layoutMode: 'vertical', cardDensity: 'full' }
-  }
-}
-
-function appendLinesWithCap(
-  existing: TerminalRunSession['lines'],
-  next: TerminalRunSession['lines'],
-): TerminalRunSession['lines'] {
-  const combined = [...existing, ...next]
-  if (combined.length <= MAX_TERMINAL_LINES) return combined
-  return combined.slice(combined.length - MAX_TERMINAL_LINES)
-}
-
-interface QueuedRunJob {
-  sessionId: string
-  kind: 'steps' | 'exec'
-  title: string
-  cwd: string
-  allowHomeFallback?: boolean
-  steps?: BuildCommandStep[]
-  command?: string
-  waitedInQueue: boolean
-  projectId?: string
-  envId?: string
-  versionValue?: string
-  machineName?: string
-  profileSnapshot: BuildMachineProfile
-  onCompletedEnvs?: (envs: string[]) => Promise<string | null>
-}
-
-interface RunRetryMeta {
-  baseTitle: string
-  cwd: string
-  allowHomeFallback?: boolean
-  steps: BuildCommandStep[]
-  projectId?: string
-  envId?: string
-  versionValue?: string
-  onCompletedEnvs?: (envs: string[]) => Promise<string | null>
-}
-
-function appendSessionWithCap(
-  existing: TerminalRunSession[],
-  next: TerminalRunSession,
-  onDrop?: (droppedIds: string[]) => void,
-): TerminalRunSession[] {
-  const maxFinished = 10
-  const finished = existing.filter((r) => r.status !== 'running' && r.status !== 'queued')
-  const dropCount = Math.max(0, finished.length - maxFinished + 1)
-  const dropped = finished.slice(0, dropCount).map((r) => r.id)
-  if (dropped.length > 0 && onDrop) onDrop(dropped)
-  const dropIds = new Set(dropped)
-  return [...existing.filter((r) => !dropIds.has(r.id)), next]
-}
-
 export default function BuildToolPage() {
   const { user } = useAuth()
+  const navigate = useNavigate()
   const isAdmin = user?.role === 'admin'
   const [searchParams, setSearchParams] = useSearchParams()
   const storeNotes = useNoteStore((s) => s.notes)
@@ -299,6 +251,18 @@ export default function BuildToolPage() {
   const activeProfile = useMemo(() => getActiveProfile(storeState), [storeState])
   const queryNoteId = extractNoteIdFromInput(searchParams.get('note') || '')
   const activeNoteId = queryNoteId || storeState.noteId || DEFAULT_BUILD_NOTE_ID
+
+  const handleViewPodLogs = useCallback(
+    (params: { envId: string; namespace?: string; workload?: string }) => {
+      const qs = new URLSearchParams()
+      if (activeNoteId) qs.set('configId', activeNoteId)
+      if (params.envId) qs.set('envId', params.envId)
+      if (params.namespace) qs.set('ns', params.namespace)
+      if (params.workload) qs.set('workload', params.workload)
+      navigate(`/tools/logs?${qs.toString()}`)
+    },
+    [activeNoteId, navigate],
+  )
   const effectiveProfile = useMemo(
     () => getEffectiveProfileForConfig(activeProfile, activeNoteId),
     [activeProfile, activeNoteId],
@@ -347,6 +311,9 @@ export default function BuildToolPage() {
   const [pcPickerOpen, setPcPickerOpen] = useState(false)
   const [shellDraftCommand, setShellDraftCommand] = useState<string | null>(null)
 
+  const [cloudProfiles, setCloudProfiles] = useState<CloudBuildProfile[]>([])
+  const [cloudBootstrapLoaded, setCloudBootstrapLoaded] = useState(false)
+  const [refreshingAgents, setRefreshingAgents] = useState(false)
   const [cloudSharedEnv, setCloudSharedEnv] = useState<CloudSharedEnvItem[]>([])
   const [cloudK8sConfigs, setCloudK8sConfigs] = useState<CloudK8sConfigMeta[]>([])
   const [cloudShellCommands, setCloudShellCommands] = useState<CloudShellCommand[]>([])
@@ -354,18 +321,43 @@ export default function BuildToolPage() {
   const [selectedRemoteProfileId, setSelectedRemoteProfileId] = useState<string | null>(null)
   const [pairedProfileIds, setPairedProfileIds] = useState<Set<string>>(() => new Set())
   const [activeBuilds, setActiveBuilds] = useState<ActiveBuildPresence[]>([])
-  const [pendingGuard, setPendingGuard] = useState<{
-    project: TemplateProject
-    envId: string
-    varKey: string
-    previousValue?: string
-    builtValue: string
-    k8sTag?: string
-  } | null>(null)
+  const cloudProfilesRef = useRef<CloudBuildProfile[]>([])
+  cloudProfilesRef.current = cloudProfiles
+  const syncedCloudProfileIdsRef = useRef<Set<string>>(new Set())
+  const cloudSyncTimersRef = useRef<Map<string, number>>(new Map())
+  const hydratingFromCloudRef = useRef(false)
+  const manualCloudRevokedRef = useRef(false)
+  const autoCloudPairAttemptedRef = useRef<string | null>(null)
+  const autoAttachInFlightRef = useRef<Set<string>>(new Set())
+  const selectedRemoteProfileIdRef = useRef<string | null>(null)
+  selectedRemoteProfileIdRef.current = selectedRemoteProfileId
+  const runsRef = useRef<TerminalRunSession[]>([])
+  const [pendingGuard, setPendingGuard] = useState<PendingGuardState | null>(null)
   const versionsEtagRef = useRef<string | null>(null)
   const onlineAgentsRef = useRef<OnlinePcAgent[]>([])
   onlineAgentsRef.current = onlineAgents
-  const handleScanK8sRef = useRef<(envId: string, opts?: { openModal?: boolean; silent?: boolean }) => Promise<void>>(async () => {})
+  const k8sScanSeqRef = useRef<Record<string, number>>({})
+  const handleScanK8sRef = useRef<
+    (
+      onlyEnvIds?: string | string[],
+      opts?: { openModal?: boolean; silent?: boolean; showLoading?: boolean },
+    ) => Promise<Record<string, K8sDiscoveredImage[]>>
+  >(async () => ({}))
+  const autoDeployCompletedEnvRef = useRef<
+    (
+      project: TemplateProject,
+      envId: string,
+      builtFullTag: string,
+      updatedVars?: Record<string, string>,
+    ) => Promise<void>
+  >(async () => {})
+  const syncCompletedProjectEnvsRef = useRef<
+    (
+      project: TemplateProject,
+      completedEnvIds: string[],
+      plannedOverride?: Record<string, PlannedVarInfo>,
+    ) => Promise<string | null>
+  >(async () => null)
   const handleApplyStreamEventRef = useRef<(sessionId: string, evt: AgentStreamEvent) => void>(() => {})
   const activeRemoteRunsRef = useRef<Map<string, string>>(new Map()) // runId -> profileId
   const runRetryMetaRef = useRef<Map<string, RunRetryMeta>>(new Map())
@@ -374,6 +366,7 @@ export default function BuildToolPage() {
       string,
       {
         onCompletedEnvs?: (envs: string[]) => Promise<string | null>
+        onOutputChunk?: (chunk: string) => void
         onOutputComplete?: (raw: string, exitCode: number, durationMs: number, machineName: string) => void
         projectId?: string
         envId?: string
@@ -404,6 +397,7 @@ export default function BuildToolPage() {
   const [savingEnv, setSavingEnv] = useState(false)
 
   const [runs, setRuns] = useState<TerminalRunSession[]>([])
+  runsRef.current = runs
   const [activeRunId, setActiveRunId] = useState<string | null>(null)
   const [terminalOpen, setTerminalOpen] = useState(false)
   const [terminalCollapsed, setTerminalCollapsed] = useState(false)
@@ -428,17 +422,60 @@ export default function BuildToolPage() {
   const drainRunQueueRef = useRef<() => void>(() => {})
 
   useEffect(() => {
+    const syncTimers = cloudSyncTimersRef.current
     return () => {
       if (flushRafRef.current !== null) {
         window.cancelAnimationFrame(flushRafRef.current)
         flushRafRef.current = null
       }
+      for (const timer of syncTimers.values()) {
+        window.clearTimeout(timer)
+      }
+      syncTimers.clear()
     }
   }, [])
 
   useEffect(() => {
     setRecentBuilds(loadRecentBuilds(activeNoteId))
   }, [activeNoteId])
+
+  const scheduleCloudProfileSync = useCallback(
+    (
+      profile: BuildMachineProfile,
+      extra?: { autoDeployK8s?: boolean; uiPrefs?: CloudBuildUiPrefs },
+    ) => {
+      if (!userId || hydratingFromCloudRef.current) return
+      const existingTimer = cloudSyncTimersRef.current.get(profile.id)
+      if (existingTimer !== undefined) {
+        window.clearTimeout(existingTimer)
+      }
+      const timer = window.setTimeout(() => {
+        cloudSyncTimersRef.current.delete(profile.id)
+        const payload = buildCloudProfilePayload(profile, {
+          activeNoteId,
+          ...(extra?.autoDeployK8s !== undefined ? { autoDeployK8s: extra.autoDeployK8s } : {}),
+          ...(extra?.uiPrefs?.layoutMode ? { layoutMode: extra.uiPrefs.layoutMode } : {}),
+          ...(extra?.uiPrefs?.cardDensity ? { cardDensity: extra.uiPrefs.cardDensity } : {}),
+        })
+        const op = syncedCloudProfileIdsRef.current.has(profile.id)
+          ? patchCloudProfile(profile.id, payload)
+          : createCloudProfile(payload)
+        void op
+          .then((saved) => {
+            syncedCloudProfileIdsRef.current.add(saved.id)
+            setCloudProfiles((prev) => [
+              ...prev.filter((p) => p.id !== saved.id),
+              saved,
+            ])
+          })
+          .catch(() => {
+            // Keep local state working when offline
+          })
+      }, 600)
+      cloudSyncTimersRef.current.set(profile.id, timer)
+    },
+    [activeNoteId, userId],
+  )
 
   const updateStore = useCallback(
     (updater: (prev: BuildToolStoreState) => BuildToolStoreState) => {
@@ -463,18 +500,47 @@ export default function BuildToolPage() {
 
   const updateActiveProfile = useCallback(
     (patch: Partial<Omit<BuildMachineProfile, 'id'>>) => {
-      updateStore((prev) => updateProfile(prev, getActiveProfile(prev).id, patch))
+      updateStore((prev) => {
+        const next = updateProfile(prev, getActiveProfile(prev).id, patch)
+        const updated = getActiveProfile(next)
+        const hasCloudFields =
+          patch.agentUrl !== undefined ||
+          patch.shell !== undefined ||
+          patch.buildkitPlain !== undefined ||
+          patch.maxConcurrentRuns !== undefined ||
+          patch.workspaceRoot !== undefined ||
+          patch.pathOverrides !== undefined ||
+          patch.k8sConfigs !== undefined ||
+          patch.configBindings !== undefined ||
+          patch.defaultTemplateId !== undefined ||
+          patch.name !== undefined ||
+          patch.hostname !== undefined ||
+          patch.platform !== undefined
+        if (hasCloudFields) {
+          scheduleCloudProfileSync(updated)
+        }
+        return next
+      })
     },
-    [updateStore],
+    [scheduleCloudProfileSync, updateStore],
   )
 
   const updateActiveConfigBinding = useCallback(
     (patch: Partial<ProfileConfigBinding>) => {
-      updateStore((prev) =>
-        updateProfileConfigBinding(prev, getActiveProfile(prev).id, activeNoteId, patch),
-      )
+      updateStore((prev) => {
+        const next = updateProfileConfigBinding(prev, getActiveProfile(prev).id, activeNoteId, patch)
+        const updated = getActiveProfile(next)
+        const hasCloudFields =
+          patch.workspaceRoot !== undefined ||
+          patch.pathOverrides !== undefined ||
+          patch.k8sConfigs !== undefined
+        if (hasCloudFields) {
+          scheduleCloudProfileSync(updated)
+        }
+        return next
+      })
     },
-    [activeNoteId, updateStore],
+    [activeNoteId, scheduleCloudProfileSync, updateStore],
   )
 
   useEffect(() => {
@@ -594,36 +660,158 @@ export default function BuildToolPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isMobileMode])
 
+  const attachRemoteRunsForProfile = useCallback(async (profileId: string) => {
+    if (!profileId || !isBuildHubConnected()) return
+    if (autoAttachInFlightRef.current.has(profileId)) return
+    autoAttachInFlightRef.current.add(profileId)
+    try {
+      const res = await sendListRuns(profileId)
+      const remoteRuns = Array.isArray(res?.runs) ? res.runs : []
+      const candidates = remoteRuns.filter((r) => r.active).slice(0, 3)
+      if (candidates.length === 0 && runsRef.current.length === 0 && remoteRuns.length > 0) {
+        candidates.push(remoteRuns[0])
+      }
+      for (const summary of candidates) {
+        if (!summary?.runId) continue
+        const existing = runsRef.current.find((r) => r.id === summary.runId)
+        if (existing && existing.status === 'running' && existing.lines.length > 0 && !summary.active) {
+          // fall through to refresh final state
+        } else if (existing && existing.status === summary.status && existing.lines.length > 0) {
+          continue
+        }
+        const buf = await sendRunAttach<RemoteRunAttachPayload>(profileId, summary.runId).catch(() => null)
+        if (!buf) continue
+        const lines = Array.isArray(buf.lines)
+          ? buf.lines.map((l) => ({
+              id: lineSeqRef.current++,
+              stream: l.stream,
+              text: l.data,
+            }))
+          : []
+        const machineName =
+          onlineAgentsRef.current.find((a) => a.profileId === profileId)?.machineName || 'PC Remote'
+        if (buf.active !== false && !buf.pendingCompletion) {
+          activeRemoteRunsRef.current.set(summary.runId, profileId)
+        }
+        const finalStatus = buf.pendingCompletion?.type === 'run_end'
+          ? buf.pendingCompletion.aborted
+            ? 'aborted'
+            : buf.pendingCompletion.ok
+              ? 'success'
+              : 'error'
+          : (buf.status || summary.status || 'running')
+        setRuns((prev) => {
+          const idx = prev.findIndex((r) => r.id === summary.runId)
+          if (idx >= 0) {
+            return prev.map((r) =>
+              r.id === summary.runId
+                ? {
+                    ...r,
+                    status: finalStatus,
+                    durationMs: buf.durationMs ?? r.durationMs,
+                    lines: lines.length > 0 ? appendLinesWithCap([], lines) : r.lines,
+                  }
+                : r,
+            )
+          }
+          return appendSessionWithCap(prev, {
+            id: summary.runId,
+            agentRunId: summary.runId,
+            title: buf.title || summary.title || `Remote · ${machineName}`,
+            cwd: buf.cwd || summary.cwd || '',
+            status: finalStatus,
+            startedAt: buf.startedAt || summary.startedAt || Date.now(),
+            durationMs: buf.durationMs ?? summary.durationMs ?? undefined,
+            lines: appendLinesWithCap([], lines),
+            steps: [],
+            isObserver: true,
+            remoteLabel: machineName,
+          })
+        })
+        if (summary.active) {
+          setActiveRunId((prev) => prev || summary.runId)
+        }
+      }
+    } catch {
+      // Agent may be < v2.1.0 without list_runs support
+    } finally {
+      autoAttachInFlightRef.current.delete(profileId)
+    }
+  }, [])
+
   // Build Tool v2: Cloud Bootstrap (SWR IndexedDB first) + Hub WS + One-time legacy migration
   useEffect(() => {
     if (!userId) return
     let cancelled = false
 
-    const applyBootstrap = (data: Awaited<ReturnType<typeof fetchBuildBootstrap>>) => {
+    const applyBootstrap = (
+      data: Awaited<ReturnType<typeof fetchBuildBootstrap>>,
+      isFresh = false,
+    ) => {
       if (cancelled) return
+      const profiles = data.profiles || []
+      setCloudProfiles(profiles)
+      for (const p of profiles) syncedCloudProfileIdsRef.current.add(p.id)
       setCloudSharedEnv(data.sharedEnv || [])
       setCloudK8sConfigs(data.k8sConfigs || [])
       setCloudShellCommands(data.shellCommands || [])
       setOnlineAgents(data.onlineAgents || [])
-      setPairedProfileIds(new Set(data.profiles.filter((p) => p.hasMachineToken).map((p) => p.id)))
-      const defProf = data.profiles.find((p) => p.isDefault) ?? data.profiles[0]
-      if (defProf) {
-        setAutoDeployK8s(Boolean(defProf.autoDeployK8s))
-        if (defProf.uiPrefs?.layoutMode) setLayoutMode(defProf.uiPrefs.layoutMode)
-        if (defProf.uiPrefs?.cardDensity) setCardDensity(defProf.uiPrefs.cardDensity)
+      setPairedProfileIds(new Set(profiles.filter((p) => p.hasMachineToken).map((p) => p.id)))
+
+      const autoTargetId =
+        isMobileMode && !selectedRemoteProfileIdRef.current && data.onlineAgents?.length === 1
+          ? data.onlineAgents[0].profileId
+          : selectedRemoteProfileIdRef.current
+
+      if (profiles.length > 0) {
+        hydratingFromCloudRef.current = true
+        setStoreState((prev) => {
+          const merged = mergeCloudProfilesIntoStore(prev, profiles, {
+            preferredActiveId: autoTargetId,
+            isMobileMode,
+          })
+          if (isMobileMode && !queryNoteId) {
+            const chosenCloud =
+              profiles.find((p) => p.id === merged.activeProfileId) ??
+              profiles.find((p) => p.isDefault) ??
+              profiles[0]
+            const cloudNoteId = chosenCloud?.defaultTemplateId || chosenCloud?.uiPrefs?.activeNoteId
+            if (cloudNoteId && cloudNoteId !== merged.noteId) {
+              merged.noteId = cloudNoteId
+            }
+          }
+          saveBuildToolStore(merged, userId)
+          return merged
+        })
+        window.setTimeout(() => {
+          hydratingFromCloudRef.current = false
+        }, 0)
       }
-      if (isMobileMode && data.onlineAgents.length === 1) {
+
+      const activeCloudProf =
+        profiles.find((p) => p.id === autoTargetId) ??
+        profiles.find((p) => p.isDefault) ??
+        profiles[0]
+      if (activeCloudProf) {
+        setAutoDeployK8s(Boolean(activeCloudProf.autoDeployK8s))
+        if (activeCloudProf.uiPrefs?.layoutMode) setLayoutMode(activeCloudProf.uiPrefs.layoutMode)
+        if (activeCloudProf.uiPrefs?.cardDensity) setCardDensity(activeCloudProf.uiPrefs.cardDensity)
+      }
+      if (isMobileMode && data.onlineAgents?.length === 1) {
         setSelectedRemoteProfileId((prev) => prev || data.onlineAgents[0].profileId)
+      }
+      if (isFresh) {
+        setCloudBootstrapLoaded(true)
       }
     }
 
     void getCachedBuildBootstrap(userId).then((cached) => {
-      if (cached && !cancelled) applyBootstrap(cached)
+      if (cached && !cancelled) applyBootstrap(cached, false)
     })
     void fetchBuildBootstrap(userId)
       .then(async (fresh) => {
         if (cancelled) return
-        applyBootstrap(fresh)
+        applyBootstrap(fresh, true)
         // One-time silent migration of legacy localStorage profiles (strips loopback token)
         const migKey = `tool_build_cloud_migrated_v2:${userId}`
         if (fresh.profiles.length === 0 && !localStorage.getItem(migKey)) {
@@ -633,22 +821,24 @@ export default function BuildToolPage() {
           }
           localStorage.setItem(migKey, '1')
           const refreshed = await fetchBuildBootstrap(userId).catch(() => null)
-          if (refreshed) applyBootstrap(refreshed)
+          if (refreshed) applyBootstrap(refreshed, true)
         }
       })
       .catch(() => {
         // Offline or unmigrated D1 — local fallback stays functional
+        if (!cancelled) setCloudBootstrapLoaded(true)
       })
 
     const unsubHub = connectBuildHub(userId, {
       onConnectionChange: (connected) => {
-        if (!connected || activeRemoteRunsRef.current.size === 0) return
+        if (!connected) return
+        const targetId = selectedRemoteProfileIdRef.current
+        if (targetId) {
+          void attachRemoteRunsForProfile(targetId)
+        }
+        if (activeRemoteRunsRef.current.size === 0) return
         for (const [rId, profId] of activeRemoteRunsRef.current.entries()) {
-          void sendRunAttach<{
-            runId: string
-            lines: Array<{ stream: 'stdout' | 'stderr'; data: string }>
-            pendingCompletion: (AgentStreamEvent & { timedOut?: boolean; error?: string }) | null
-          }>(profId, rId)
+          void sendRunAttach<RemoteRunAttachPayload>(profId, rId)
             .then((buf) => {
               if (!buf || !Array.isArray(buf.lines)) return
               setRuns((prev) =>
@@ -669,8 +859,34 @@ export default function BuildToolPage() {
                 ),
               )
               if (buf.pendingCompletion) {
-                handleApplyStreamEventRef.current(rId, buf.pendingCompletion)
+                const pendingEvt = buf.pendingCompletion
+                const cb = remoteRunCallbacksRef.current.get(rId)
+                if (cb?.timeoutTimer !== undefined) {
+                  window.clearTimeout(cb.timeoutTimer)
+                }
+                remoteRunCallbacksRef.current.delete(rId)
+                handleApplyStreamEventRef.current(rId, pendingEvt)
                 activeRemoteRunsRef.current.delete(rId)
+                if (pendingEvt.type === 'run_end') {
+                  if (pendingEvt.completedEnvs?.length && cb?.onCompletedEnvs) {
+                    void cb.onCompletedEnvs(pendingEvt.completedEnvs).then((syncNote) => {
+                      if (syncNote) {
+                        setRuns((prev) =>
+                          prev.map((r) => (r.id === rId ? { ...r, noteSyncStatus: syncNote } : r)),
+                        )
+                      }
+                    })
+                  }
+                  if (cb?.projectId && cb?.envId) {
+                    sendTemplateLiveMessage({
+                      type: 'build_finished',
+                      projectId: cb.projectId,
+                      envId: cb.envId,
+                      status: pendingEvt.ok ? 'success' : 'error',
+                    })
+                  }
+                  cb?.resolveExec?.()
+                }
               }
             })
             .catch(() => {
@@ -682,12 +898,21 @@ export default function BuildToolPage() {
         setOnlineAgents(agents)
         setSelectedRemoteProfileId((prev) => {
           if (prev && agents.some((a) => a.profileId === prev)) return prev
-          if (isMobileMode && agents.length === 1) return agents[0].profileId
+          if (isMobileMode && agents.length === 1) {
+            const nextId = agents[0].profileId
+            void attachRemoteRunsForProfile(nextId)
+            setStoreState((s) =>
+              s.profiles.some((p) => p.id === nextId) && s.activeProfileId !== nextId
+                ? { ...s, activeProfileId: nextId }
+                : s,
+            )
+            return nextId
+          }
           return prev && !agents.some((a) => a.profileId === prev) ? null : prev
         })
       },
       onSharedEnvChanged: () => {
-        void fetchBuildBootstrap(userId).then(applyBootstrap).catch(() => {})
+        void fetchBuildBootstrap(userId).then((fresh) => applyBootstrap(fresh, true)).catch(() => {})
       },
       onBuildEvent: (payload) => {
         const evt = payload.event
@@ -720,6 +945,7 @@ export default function BuildToolPage() {
           if (cb.rawOutput.length < MAX_RAW_OUTPUT) {
             cb.rawOutput += evt.data.slice(0, MAX_RAW_OUTPUT - cb.rawOutput.length)
           }
+          cb.onOutputChunk?.(evt.data)
         }
         if (!cb?.isExec) {
           handleApplyStreamEventRef.current(runId, evt)
@@ -798,6 +1024,169 @@ export default function BuildToolPage() {
     return () => unsubTpl()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeNoteId, userId])
+
+  const handleRefreshOnlineAgents = useCallback(async () => {
+    if (!userId) return
+    setRefreshingAgents(true)
+    try {
+      const fresh = await fetchBuildBootstrap(userId)
+      const profiles = fresh.profiles || []
+      setCloudProfiles(profiles)
+      for (const p of profiles) syncedCloudProfileIdsRef.current.add(p.id)
+      setOnlineAgents(fresh.onlineAgents || [])
+      setPairedProfileIds(new Set(profiles.filter((p) => p.hasMachineToken).map((p) => p.id)))
+      if (profiles.length > 0) {
+        hydratingFromCloudRef.current = true
+        setStoreState((prev) => {
+          const merged = mergeCloudProfilesIntoStore(prev, profiles, {
+            preferredActiveId: selectedRemoteProfileIdRef.current,
+            isMobileMode,
+          })
+          saveBuildToolStore(merged, userId)
+          return merged
+        })
+        window.setTimeout(() => {
+          hydratingFromCloudRef.current = false
+        }, 0)
+      }
+      if (fresh.onlineAgents?.length > 0) {
+        toast.success(`Có ${fresh.onlineAgents.length} PC đang Online`)
+      } else {
+        toast('Chưa có PC nào đang Online', { icon: '💻' })
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Không làm mới được danh sách PC')
+    } finally {
+      setRefreshingAgents(false)
+    }
+  }, [isMobileMode, userId])
+
+  const selectRemotePc = useCallback(
+    (agent: OnlinePcAgent) => {
+      setSelectedRemoteProfileId(agent.profileId)
+      const matchedCloud = cloudProfilesRef.current.find((p) => p.id === agent.profileId)
+      if (matchedCloud) {
+        setAutoDeployK8s(Boolean(matchedCloud.autoDeployK8s))
+      }
+      setStoreState((prev) => {
+        if (!prev.profiles.some((p) => p.id === agent.profileId) || prev.activeProfileId === agent.profileId) {
+          return prev
+        }
+        const next = { ...prev, activeProfileId: agent.profileId }
+        saveBuildToolStore(next, userId)
+        return next
+      })
+      void attachRemoteRunsForProfile(agent.profileId)
+    },
+    [attachRemoteRunsForProfile, userId],
+  )
+
+  // Auto Cloud-Pair on PC: whenever Local Agent v2.0+ is connected & logged in,
+  // pair automatically with a unique per-PC profile so mobile immediately sees it Online!
+  useEffect(() => {
+    if (!userId || isMobileMode || !agentHealth || !cloudBootstrapLoaded) return
+    if (manualCloudRevokedRef.current) return
+    if (!isAgentVersionAtLeast(agentHealth.version, '2.0.0')) return
+
+    const attemptKey = `${userId}:${agentHealth.hostname || ''}:${agentHealth.platform || ''}:${activeProfile.id}`
+    if (autoCloudPairAttemptedRef.current === attemptKey) return
+
+    const healthCloudId = agentHealth.cloudProfileId?.trim()
+    const alreadyPairedToThisAccount = Boolean(
+      agentHealth.cloudConnected &&
+        healthCloudId &&
+        cloudProfiles.some((p) => p.id === healthCloudId),
+    )
+    if (alreadyPairedToThisAccount) {
+      autoCloudPairAttemptedRef.current = attemptKey
+      return
+    }
+
+    autoCloudPairAttemptedRef.current = attemptKey
+    let cancelled = false
+    void (async () => {
+      try {
+        const resolved = resolveAutoCloudPairProfileId({
+          activeProfile,
+          cloudProfiles,
+          health: agentHealth,
+        })
+        const nextName =
+          resolved.shouldAdoptId && activeProfile.name === 'Mặc định' && agentHealth.hostname
+            ? agentHealth.hostname
+            : activeProfile.name
+        const profileToSync: BuildMachineProfile = {
+          ...activeProfile,
+          id: resolved.targetProfileId,
+          name: nextName,
+          hostname: agentHealth.hostname || activeProfile.hostname,
+          platform: agentHealth.platform || activeProfile.platform,
+        }
+        const payload = buildCloudProfilePayload(profileToSync, {
+          activeNoteId,
+          autoDeployK8s,
+          layoutMode,
+          cardDensity,
+          isDefault: cloudProfiles.length === 0,
+        })
+        const savedProfile = resolved.needsCreate
+          ? await createCloudProfile(payload)
+          : await patchCloudProfile(resolved.targetProfileId, payload)
+        syncedCloudProfileIdsRef.current.add(savedProfile.id)
+        if (cancelled) return
+
+        setCloudProfiles((prev) => [
+          ...prev.filter((p) => p.id !== savedProfile.id),
+          savedProfile,
+        ])
+
+        const issued = await issueProfilePairToken(resolved.targetProfileId)
+        await cloudPairLocalAgent(activeProfile, {
+          apiBaseUrl: getApiBaseUrl(),
+          machineToken: issued.machineToken,
+          profileId: issued.profileId,
+          profileName: issued.profileName,
+        })
+        if (cancelled) return
+
+        setPairedProfileIds((prev) => new Set(prev).add(resolved.targetProfileId))
+        if (resolved.shouldAdoptId) {
+          hydratingFromCloudRef.current = true
+          setStoreState((prev) => {
+            const exists = prev.profiles.some((p) => p.id === resolved.targetProfileId)
+            const nextProfiles = exists
+              ? prev.profiles.map((p) =>
+                  p.id === resolved.targetProfileId ? { ...p, ...profileToSync } : p,
+                )
+              : prev.profiles.map((p) =>
+                  p.id === activeProfile.id ? { ...p, ...profileToSync } : p,
+                )
+            const next = {
+              ...prev,
+              activeProfileId: resolved.targetProfileId,
+              profiles: nextProfiles,
+            }
+            saveBuildToolStore(next, userId)
+            return next
+          })
+          window.setTimeout(() => {
+            hydratingFromCloudRef.current = false
+          }, 0)
+        }
+
+        // Refresh agent health silently so cloudConnected reflects true immediately
+        void probeAgent(true, { ...activeProfile, id: resolved.targetProfileId })
+        toast.success('PC đã tự kết nối Cloud — điện thoại cùng account có thể thao tác ngay!')
+      } catch {
+        // Non-blocking: user can still pair manually in Agent tab
+      }
+    })()
+
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeNoteId, activeProfile, agentHealth, autoDeployK8s, cardDensity, cloudBootstrapLoaded, cloudProfiles, isMobileMode, layoutMode, userId])
 
   const handleDisconnectAgent = useCallback(() => {
     connectSeqRef.current += 1
@@ -997,6 +1386,7 @@ export default function BuildToolPage() {
   const sharedEnvMap = useMemo(() => {
     const map: Record<string, string> = {}
     for (const item of cloudSharedEnv) {
+      if (item.isSecret && !item.envValue) continue
       map[item.envKey] = item.envValue
     }
     return map
@@ -1133,11 +1523,20 @@ export default function BuildToolPage() {
   )
 
   const handleScanK8s = useCallback(
-    async (onlyEnvId?: string, opts?: { openModal?: boolean; silent?: boolean }) => {
+    async (
+      onlyEnvIds?: string | string[],
+      opts?: { openModal?: boolean; silent?: boolean; showLoading?: boolean },
+    ): Promise<Record<string, K8sDiscoveredImage[]>> => {
       const openModal = opts?.openModal !== false
       const silent = Boolean(opts?.silent)
-      const targetEnvs = onlyEnvId
-        ? schema.environments.filter((e) => e.id === onlyEnvId)
+      const showLoading = opts?.showLoading ?? !silent
+      const requestedEnvIdList =
+        onlyEnvIds === undefined
+          ? null
+          : Array.from(new Set((Array.isArray(onlyEnvIds) ? onlyEnvIds : [onlyEnvIds]).filter(Boolean)))
+      const requestedEnvIdSet = requestedEnvIdList ? new Set(requestedEnvIdList) : null
+      const targetEnvs = requestedEnvIdSet
+        ? schema.environments.filter((e) => requestedEnvIdSet.has(e.id))
         : schema.environments
       const configured = targetEnvs.filter((e) => {
         const cfg = effectiveProfile.k8sConfigs?.[e.id]
@@ -1151,35 +1550,85 @@ export default function BuildToolPage() {
             icon: '📌',
           })
         }
-        return
+        return {}
       }
 
       if (openModal) {
         setK8sDrawerOpen(true)
-        setK8sModalTab(onlyEnvId ? onlyEnvId : 'all')
+        setK8sModalTab(
+          requestedEnvIdList && requestedEnvIdList.length === 1 ? requestedEnvIdList[0] : 'all',
+        )
         setK8sModalOpen(true)
       }
 
-      if (!silent) {
+      const seqByEnv: Record<string, number> = {}
+      for (const env of configured) {
+        const nextSeq = (k8sScanSeqRef.current[env.id] ?? 0) + 1
+        k8sScanSeqRef.current[env.id] = nextSeq
+        seqByEnv[env.id] = nextSeq
+      }
+
+      if (showLoading) {
         setK8sScanStatuses((prev) => {
           const next = { ...prev }
           for (const env of configured) {
-            next[env.id] = { ...(prev[env.id] ?? {}), loading: true, error: undefined }
+            next[env.id] = {
+              ...(prev[env.id] ?? {}),
+              loading: true,
+              ...(!silent ? { error: undefined } : {}),
+            }
           }
           return next
         })
       }
 
+      const markEnvFailed = (envId: string, envSeq: number, msg: string) => {
+        if (k8sScanSeqRef.current[envId] !== envSeq) return
+        if (!silent) {
+          setK8sScanStatuses((prev) => ({
+            ...prev,
+            [envId]: { ...(prev[envId] ?? {}), loading: false, error: msg },
+          }))
+        } else if (showLoading) {
+          setK8sScanStatuses((prev) => ({
+            ...prev,
+            [envId]: { ...(prev[envId] ?? {}), loading: false },
+          }))
+        }
+      }
+
+      const collectedByEnv: Record<string, K8sDiscoveredImage[]> = {}
       let okEnvs = 0
       await Promise.all(
         configured.map(async (env) => {
+          const envSeq = seqByEnv[env.id]
           const cfg: K8sEnvConfig = effectiveProfile.k8sConfigs?.[env.id] ?? { path: '', sourceType: 'auto' }
           const cloudMeta = cloudK8sByEnv[env.id]
           const hasLocalFile = Boolean((cfg.fileContent || '').trim())
           const hasLocalPath = Boolean((cfg.path || '').trim())
+          const isCfgLocalManifestFile =
+            hasLocalFile &&
+            cfg.sourceType !== 'kubeconfig' &&
+            cfg.sourceType !== 'web-api' &&
+            !isLikelyKubeconfigContent(cfg.fileContent || '')
 
-          // Remote PC Online direct-pull path (raw kubeconfig bypasses browser/Android!)
-          if (selectedRemoteProfileId && isBuildHubConnected() && !hasLocalFile && !hasLocalPath && cloudMeta?.hasContent) {
+          // Remote PC Online direct-pull path (cloud kubeconfig or remote local kubeconfig/path)
+          const shouldUseRemoteCloud = Boolean(
+            selectedRemoteProfileId &&
+              isBuildHubConnected() &&
+              !hasLocalFile &&
+              !hasLocalPath &&
+              cloudMeta?.hasContent,
+          )
+          const shouldUseRemoteLocal = Boolean(
+            selectedRemoteProfileId &&
+              isBuildHubConnected() &&
+              !agentHealth &&
+              (hasLocalFile || hasLocalPath) &&
+              !isCfgLocalManifestFile &&
+              cfg.sourceType !== 'web-api',
+          )
+          if (shouldUseRemoteCloud || shouldUseRemoteLocal) {
             try {
               const res = await sendBuildRpc<{
                 detectedSourceType: 'kubeconfig' | 'manifest' | 'web-api'
@@ -1187,35 +1636,34 @@ export default function BuildToolPage() {
                 resolvedPath: string
                 contexts?: string[]
                 images: K8sDiscoveredImage[]
-              }>(selectedRemoteProfileId, {
+              }>(selectedRemoteProfileId!, {
                 type: 'k8s_collect',
                 ...cfg,
                 envCfg: cfg,
-                cloudK8sRef: { configId: activeNoteId, envId: env.id },
+                ...(shouldUseRemoteCloud ? { cloudK8sRef: { configId: activeNoteId, envId: env.id } } : {}),
               })
+              const images = res.images || []
               okEnvs += 1
-              setK8sImagesByEnv((prev) => ({ ...prev, [env.id]: res.images || [] }))
-              setK8sScanStatuses((prev) => ({
-                ...prev,
-                [env.id]: {
-                  loading: false,
-                  detectedSourceType: res.detectedSourceType,
-                  transport: res.transport,
-                  resolvedPath: res.resolvedPath,
-                  imageCount: (res.images || []).length,
-                  contexts: res.contexts,
-                  scannedAt: Date.now(),
-                },
-              }))
+              collectedByEnv[env.id] = images
+              if (k8sScanSeqRef.current[env.id] === envSeq) {
+                setK8sImagesByEnv((prev) => ({ ...prev, [env.id]: images }))
+                setK8sScanStatuses((prev) => ({
+                  ...prev,
+                  [env.id]: {
+                    loading: false,
+                    detectedSourceType: res.detectedSourceType,
+                    transport: res.transport,
+                    resolvedPath: res.resolvedPath,
+                    imageCount: images.length,
+                    contexts: res.contexts,
+                    scannedAt: Date.now(),
+                  },
+                }))
+              }
               return
             } catch (err) {
               const msg = err instanceof Error ? err.message : 'Lỗi quét K8s từ xa'
-              if (!silent) {
-                setK8sScanStatuses((prev) => ({
-                  ...prev,
-                  [env.id]: { ...(prev[env.id] ?? {}), loading: false, error: msg },
-                }))
-              }
+              markEnvFailed(env.id, envSeq, msg)
               return
             }
           }
@@ -1233,16 +1681,11 @@ export default function BuildToolPage() {
                 context: mat.context || undefined,
               }
             } catch (err) {
-              if (!silent) {
-                setK8sScanStatuses((prev) => ({
-                  ...prev,
-                  [env.id]: {
-                    ...(prev[env.id] ?? {}),
-                    loading: false,
-                    error: err instanceof Error ? err.message : 'Không tải được kubeconfig cloud',
-                  },
-                }))
-              }
+              markEnvFailed(
+                env.id,
+                envSeq,
+                err instanceof Error ? err.message : 'Không tải được kubeconfig cloud',
+              )
               return
             }
           }
@@ -1258,41 +1701,34 @@ export default function BuildToolPage() {
             try {
               const images = parseYamlImagesFromText(effectiveCfg.fileContent || '', effectiveCfg.fileName || 'saved.yml')
               okEnvs += 1
-              setK8sImagesByEnv((prev) => ({ ...prev, [env.id]: images }))
-              setK8sScanStatuses((prev) => ({
-                ...prev,
-                [env.id]: {
-                  loading: false,
-                  detectedSourceType: 'web-file',
-                  transport: 'saved-file',
-                  resolvedPath: effectiveCfg.fileName || 'saved.yml',
-                  imageCount: images.length,
-                  scannedAt: Date.now(),
-                },
-              }))
-            } catch (err) {
-              const msg = err instanceof Error ? err.message : 'Không đọc được file YAML đã lưu'
-              if (!silent) {
+              collectedByEnv[env.id] = images
+              if (k8sScanSeqRef.current[env.id] === envSeq) {
+                setK8sImagesByEnv((prev) => ({ ...prev, [env.id]: images }))
                 setK8sScanStatuses((prev) => ({
                   ...prev,
-                  [env.id]: { ...(prev[env.id] ?? {}), loading: false, error: msg },
+                  [env.id]: {
+                    loading: false,
+                    detectedSourceType: 'web-file',
+                    transport: 'saved-file',
+                    resolvedPath: effectiveCfg.fileName || 'saved.yml',
+                    imageCount: images.length,
+                    scannedAt: Date.now(),
+                  },
                 }))
               }
+            } catch (err) {
+              const msg = err instanceof Error ? err.message : 'Không đọc được file YAML đã lưu'
+              markEnvFailed(env.id, envSeq, msg)
             }
             return
           }
 
           if (effectiveCfg.sourceType !== 'web-api' && !agentHealth) {
-            if (!silent) {
-              setK8sScanStatuses((prev) => ({
-                ...prev,
-                [env.id]: {
-                  ...(prev[env.id] ?? {}),
-                  loading: false,
-                  error: 'Local Agent đang Offline. Hãy bấm "Mở Terminal" hoặc chọn PC Online để quét kubeconfig nội bộ.',
-                },
-              }))
-            }
+            markEnvFailed(
+              env.id,
+              envSeq,
+              'Local Agent đang Offline. Hãy bấm "Mở Terminal" hoặc chọn PC Online để quét kubeconfig nội bộ.',
+            )
             return
           }
 
@@ -1301,32 +1737,27 @@ export default function BuildToolPage() {
               effectiveCfg.sourceType === 'web-api'
                 ? await collectK8sImagesFromWebApi(effectiveCfg)
                 : await collectK8sImages(effectiveProfile, effectiveCfg)
+            const images = res.images || []
             okEnvs += 1
-            setK8sImagesByEnv((prev) => ({ ...prev, [env.id]: res.images || [] }))
-            setK8sScanStatuses((prev) => ({
-              ...prev,
-              [env.id]: {
-                loading: false,
-                detectedSourceType: res.detectedSourceType,
-                transport: res.transport,
-                resolvedPath: res.resolvedPath,
-                imageCount: (res.images || []).length,
-                contexts: res.contexts,
-                scannedAt: Date.now(),
-              },
-            }))
-          } catch (err) {
-            const msg = err instanceof Error ? err.message : 'Lỗi quét K8s'
-            if (!silent) {
+            collectedByEnv[env.id] = images
+            if (k8sScanSeqRef.current[env.id] === envSeq) {
+              setK8sImagesByEnv((prev) => ({ ...prev, [env.id]: images }))
               setK8sScanStatuses((prev) => ({
                 ...prev,
                 [env.id]: {
-                  ...(prev[env.id] ?? {}),
                   loading: false,
-                  error: msg,
+                  detectedSourceType: res.detectedSourceType,
+                  transport: res.transport,
+                  resolvedPath: res.resolvedPath,
+                  imageCount: images.length,
+                  contexts: res.contexts,
+                  scannedAt: Date.now(),
                 },
               }))
             }
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : 'Lỗi quét K8s'
+            markEnvFailed(env.id, envSeq, msg)
           }
         }),
       )
@@ -1338,6 +1769,7 @@ export default function BuildToolPage() {
           toast.error('Không quét được môi trường K8s nào — xem chi tiết lỗi trong modal.')
         }
       }
+      return collectedByEnv
     },
     [activeNoteId, agentHealth, cloudK8sByEnv, effectiveProfile, schema.environments, selectedRemoteProfileId],
   )
@@ -1675,6 +2107,10 @@ export default function BuildToolPage() {
         activeProfileId: profileId,
         ...(nextTemplateId ? { noteId: nextTemplateId } : {}),
       }))
+      const matchedCloud = cloudProfilesRef.current.find((p) => p.id === profileId)
+      if (matchedCloud) {
+        setAutoDeployK8s(Boolean(matchedCloud.autoDeployK8s))
+      }
       if (nextTemplateId && nextTemplateId !== activeNoteId) {
         setSearchParams({ note: nextTemplateId })
         setVarOverrides({})
@@ -1686,34 +2122,63 @@ export default function BuildToolPage() {
       setK8sImagesByEnv({})
       setK8sScanStatuses({})
       setAgentError(null)
-      void probeAgent(true, target)
+      if (isMobileMode && onlineAgentsRef.current.some((a) => a.profileId === profileId)) {
+        setSelectedRemoteProfileId(profileId)
+        void attachRemoteRunsForProfile(profileId)
+      } else {
+        void probeAgent(true, target)
+      }
       toast.success(`Đã chuyển sang profile: ${target.name}`)
     },
-    [activeNoteId, probeAgent, setSearchParams, storeState.activeProfileId, storeState.profiles, updateStore],
+    [activeNoteId, attachRemoteRunsForProfile, isMobileMode, probeAgent, setSearchParams, storeState.activeProfileId, storeState.profiles, updateStore],
   )
 
   const handleCreateProfile = useCallback(
     (name: string, cloneFromActive: boolean) => {
-      updateStore((prev) =>
-        createProfile(prev, {
+      let created: BuildMachineProfile | null = null
+      updateStore((prev) => {
+        const next = createProfile(prev, {
           name,
           cloneFromId: cloneFromActive ? prev.activeProfileId : undefined,
           includeToken: false,
-        }),
-      )
+        })
+        created = getActiveProfile(next)
+        return next
+      })
+      if (created && userId) {
+        const payload = buildCloudProfilePayload(created, {
+          activeNoteId,
+          autoDeployK8s,
+          layoutMode,
+          cardDensity,
+        })
+        void createCloudProfile(payload)
+          .then((saved) => {
+            syncedCloudProfileIdsRef.current.add(saved.id)
+            setCloudProfiles((prev) => [...prev.filter((p) => p.id !== saved.id), saved])
+          })
+          .catch(() => {})
+      }
       setPathStatuses({})
       setAgentError(null)
       toast.success(`Đã tạo profile "${name}"`)
     },
-    [updateStore],
+    [activeNoteId, autoDeployK8s, cardDensity, layoutMode, updateStore, userId],
   )
 
   const handleRenameProfile = useCallback(
     (profileId: string, nextName: string) => {
       updateStore((prev) => renameProfile(prev, profileId, nextName))
+      if (userId && syncedCloudProfileIdsRef.current.has(profileId)) {
+        void patchCloudProfile(profileId, { name: nextName.trim() })
+          .then((saved) => {
+            setCloudProfiles((prev) => [...prev.filter((p) => p.id !== saved.id), saved])
+          })
+          .catch(() => {})
+      }
       toast.success(`Đã đổi tên profile thành "${nextName}"`)
     },
-    [updateStore],
+    [updateStore, userId],
   )
 
   const handleDeleteProfile = useCallback(
@@ -1724,13 +2189,24 @@ export default function BuildToolPage() {
       }
       const ok = await confirmDialog(
         'Xoá profile máy?',
-        `Xoá profile "${profile.name}"? Các đường dẫn lưu riêng trong profile này sẽ bị gỡ khỏi trình duyệt.`,
+        `Xoá profile "${profile.name}"? Các đường dẫn lưu riêng trong profile này sẽ bị gỡ khỏi tài khoản.`,
         'Xoá profile',
       )
       if (!ok) return
       const remaining = storeState.profiles.filter((p) => p.id !== profile.id)
       const deletingActive = storeState.activeProfileId === profile.id
       updateStore((prev) => deleteProfile(prev, profile.id))
+      if (userId && syncedCloudProfileIdsRef.current.has(profile.id)) {
+        void deleteCloudProfile(profile.id)
+          .then(() => {
+            syncedCloudProfileIdsRef.current.delete(profile.id)
+            setCloudProfiles((prev) => prev.filter((p) => p.id !== profile.id))
+          })
+          .catch(() => {})
+      }
+      if (selectedRemoteProfileId === profile.id) {
+        setSelectedRemoteProfileId(null)
+      }
       if (deletingActive && remaining[0]) {
         setPathStatuses({})
         setAgentError(null)
@@ -1738,7 +2214,7 @@ export default function BuildToolPage() {
       }
       toast.success(`Đã xoá profile "${profile.name}"`)
     },
-    [probeAgent, storeState.activeProfileId, storeState.profiles, updateStore],
+    [probeAgent, selectedRemoteProfileId, storeState.activeProfileId, storeState.profiles, updateStore, userId],
   )
 
   const handleExportProfiles = useCallback(() => {
@@ -2081,7 +2557,7 @@ export default function BuildToolPage() {
         if (job.kind === 'steps') {
           await startBuildRun(
             job.profileSnapshot,
-            { cwd: job.cwd, allowHomeFallback: job.allowHomeFallback, steps: job.steps || [] },
+            { title: job.title, cwd: job.cwd, allowHomeFallback: job.allowHomeFallback, steps: job.steps || [] },
             (evt) => {
               if (evt.type === 'run_end') {
                 completedEnvs = evt.completedEnvs || []
@@ -2251,6 +2727,7 @@ export default function BuildToolPage() {
           type: 'build_run',
           targetProfileId: selectedRemoteProfileId,
           runId: sessionId,
+          title: opts.title,
           cwd: opts.cwd,
           shell: effectiveProfile.shell || 'auto',
           allowHomeFallback: Boolean(opts.allowHomeFallback),
@@ -2330,13 +2807,41 @@ export default function BuildToolPage() {
   )
 
   const autoDeployCompletedEnv = useCallback(
-    async (project: TemplateProject, envId: string, builtFullTag: string) => {
+    async (
+      project: TemplateProject,
+      envId: string,
+      builtFullTag: string,
+      updatedVars?: Record<string, string>,
+    ) => {
       if (!autoDeployK8s) return
-      const drift = k8sDriftByProject[project.id]?.[envId]
-      const fastPath = resolveTargetedK8sFastPath(drift)
+      let drift: K8sDriftItem | undefined = k8sDriftByProject[project.id]?.[envId]
+      let fastPath = resolveTargetedK8sFastPath(drift)
+      let scannedThisCall = false
       if (!fastPath.canSkipScan || !fastPath.workload) {
-        toast(`Tự đẩy K8s: chưa rõ workload cho ${project.name} (${envId.toUpperCase()}) — mở Drawer K8s để quét.`, { icon: '⚠️' })
-        return
+        const scannedByEnv = await handleScanK8sRef.current(envId, {
+          openModal: false,
+          silent: true,
+          showLoading: true,
+        })
+        scannedThisCall = true
+        if (scannedByEnv[envId]?.length) {
+          const mergedVars = { ...templateCurrentVars, ...(updatedVars ?? {}) }
+          const freshDrifts = compareSchemaWithK8sImages(
+            schema,
+            mergedVars,
+            { [envId]: scannedByEnv[envId] },
+            { recentBuilds: loadRecentBuilds(activeNoteId) },
+          )
+          drift = freshDrifts.find((d) => d.projectId === project.id && d.envId === envId)
+          fastPath = resolveTargetedK8sFastPath(drift)
+        }
+        if (!fastPath.canSkipScan || !fastPath.workload) {
+          toast(
+            `Tự đẩy K8s: đã quét ${envId.toUpperCase()} nhưng chưa tìm thấy workload khớp với ${project.name}.`,
+            { icon: '⚠️' },
+          )
+          return
+        }
       }
       const envCfg = effectiveProfile.k8sConfigs?.[envId] ?? { path: '', sourceType: 'auto' as const }
       const cloudMeta = cloudK8sByEnv[envId]
@@ -2398,13 +2903,26 @@ export default function BuildToolPage() {
           syncState: state,
           machineName: effectiveProfile.name,
         })
-        void handleScanK8s(envId, { openModal: false, silent: true })
+        setK8sImagesByEnv((prev) => ({
+          ...prev,
+          [envId]: applyOptimisticK8sImageUpdate(prev[envId] ?? [], {
+            workload: fastPath.workload!,
+            namespace: fastPath.namespace || envCfg.namespace,
+            container: fastPath.container,
+            image: res.image || targetImage,
+          }),
+        }))
+        void handleScanK8sRef.current(envId, { openModal: false, silent: true })
       } catch (err) {
         toast.error(`Tự đẩy K8s lỗi: ${err instanceof Error ? err.message : 'không rõ lỗi'}`)
+        if (!scannedThisCall) {
+          void handleScanK8sRef.current(envId, { openModal: false, silent: true, showLoading: true })
+        }
       }
     },
-    [activeNoteId, autoDeployK8s, cloudK8sByEnv, effectiveProfile, handleScanK8s, k8sDriftByProject, selectedRemoteProfileId],
+    [activeNoteId, autoDeployK8s, cloudK8sByEnv, effectiveProfile, k8sDriftByProject, schema, selectedRemoteProfileId, templateCurrentVars],
   )
+  autoDeployCompletedEnvRef.current = autoDeployCompletedEnv
 
   const syncCompletedProjectEnvs = useCallback(
     async (
@@ -2438,9 +2956,43 @@ export default function BuildToolPage() {
         })
         parts.push(`${envMap.get(envId)?.label || envId}→${info.prefix}${info.savedValue}`)
       }
-      if (Object.keys(updates).length === 0) return null
+      const configuredEnvIds = schema.environments
+        .filter((e) => {
+          const cfg = effectiveProfile.k8sConfigs?.[e.id]
+          const cloud = cloudK8sByEnv[e.id]
+          return Boolean((cfg?.fileContent || '').trim() || (cfg?.path || '').trim() || cloud?.hasContent)
+        })
+        .map((e) => e.id)
+      const k8sPlan = planPostBuildK8sActions({
+        completedEnvIds,
+        autoDeployK8s,
+        autoDeployQueue,
+        configuredEnvIds,
+      })
+      const triggerPostBuildK8s = (allowAutoDeploy: boolean, savedUpdates?: Record<string, string>) => {
+        if (allowAutoDeploy && k8sPlan.autoDeployItems.length > 0) {
+          for (const item of k8sPlan.autoDeployItems) {
+            void autoDeployCompletedEnvRef.current(project, item.envId, item.fullTag, savedUpdates)
+          }
+        }
+        const scanTargets = allowAutoDeploy
+          ? k8sPlan.envsToScan
+          : Array.from(new Set([...k8sPlan.envsToScan, ...k8sPlan.autoDeployItems.map((i) => i.envId)]))
+        if (scanTargets.length > 0) {
+          void handleScanK8sRef.current(scanTargets, {
+            openModal: false,
+            silent: true,
+            showLoading: true,
+          })
+        }
+      }
+      if (Object.keys(updates).length === 0) {
+        triggerPostBuildK8s(false)
+        return null
+      }
       if (!canEditNote) {
         toast('Build thành công nhưng bạn chỉ có quyền xem nên không tự lưu.')
+        triggerPostBuildK8s(false)
         return 'Chưa lưu (chỉ xem)'
       }
       try {
@@ -2464,18 +3016,18 @@ export default function BuildToolPage() {
             : ''
         const label = `Đã cập nhật: ${parts.join(', ')}${skippedMsg}${res.linkedSynced ? ' (+ đồng bộ Note gốc)' : ''}`
         toast.success(label)
-        for (const item of autoDeployQueue) {
-          void autoDeployCompletedEnv(project, item.envId, item.fullTag)
-        }
+        triggerPostBuildK8s(true, updates)
         return label
       } catch (err) {
         const errMsg = err instanceof Error ? err.message : 'Lỗi lưu version'
         toast.error(`Build xong nhưng lưu lỗi: ${errMsg}`)
+        triggerPostBuildK8s(false)
         return `Lưu lỗi: ${errMsg}`
       }
     },
-    [activeNoteId, autoDeployCompletedEnv, canEditNote, loadNote, plannedVarsMap, schema.environments, user?.displayName, user?.email],
+    [activeNoteId, autoDeployK8s, canEditNote, cloudK8sByEnv, effectiveProfile.k8sConfigs, loadNote, plannedVarsMap, schema.environments, user?.displayName, user?.email],
   )
+  syncCompletedProjectEnvsRef.current = syncCompletedProjectEnvs
 
   const executeRunProjectEnvDirect = useCallback(
     async (
@@ -2570,10 +3122,10 @@ export default function BuildToolPage() {
         projectId: project.id,
         envId,
         versionValue: versionInfo ? `${versionInfo.prefix}${versionInfo.buildValue}` : undefined,
-        onCompletedEnvs: (envs) => syncCompletedProjectEnvs(project, envs, freshPlannedMap),
+        onCompletedEnvs: (envs) => syncCompletedProjectEnvsRef.current(project, envs, freshPlannedMap),
       })
     },
-    [activeNoteId, effectiveProfile.envVars, effectiveProfile.pathOverrides, effectiveProfile.workspaceRoot, launchRun, loadNote, plannedVarsMap, resolvedBuildVars, schema, storeState.versionStrategy, syncCompletedProjectEnvs, templateCurrentVars, varOverrides],
+    [activeNoteId, effectiveProfile.envVars, effectiveProfile.pathOverrides, effectiveProfile.workspaceRoot, launchRun, loadNote, plannedVarsMap, resolvedBuildVars, schema, storeState.versionStrategy, templateCurrentVars, varOverrides],
   )
 
   const handleRunProjectEnv = useCallback(
@@ -2743,10 +3295,10 @@ export default function BuildToolPage() {
         steps,
         projectId: project.id,
         envId: combo.envIds.join('+'),
-        onCompletedEnvs: (envs) => syncCompletedProjectEnvs(project, envs, freshPlannedMap),
+        onCompletedEnvs: (envs) => syncCompletedProjectEnvsRef.current(project, envs, freshPlannedMap),
       })
     },
-    [activeNoteId, effectiveProfile.envVars, effectiveProfile.pathOverrides, effectiveProfile.workspaceRoot, launchRun, loadNote, plannedVarsMap, resolvedBuildVars, schema, storeState.versionStrategy, syncCompletedProjectEnvs, templateCurrentVars, varOverrides],
+    [activeNoteId, effectiveProfile.envVars, effectiveProfile.pathOverrides, effectiveProfile.workspaceRoot, launchRun, loadNote, plannedVarsMap, resolvedBuildVars, schema, storeState.versionStrategy, templateCurrentVars, varOverrides],
   )
 
   const handleRetryRunStep = useCallback(
@@ -2789,16 +3341,78 @@ export default function BuildToolPage() {
 
   const handleRunQuickCommand = useCallback(
     async (command: string, cwd: string) => {
-      if (!agentHealth) {
+      const useRemote = Boolean(selectedRemoteProfileId && isBuildHubConnected())
+      if (!useRemote && !agentHealth) {
+        if (isMobileMode || onlineAgents.length > 0) {
+          pendingBuildActionRef.current = () => {
+            void handleRunQuickCommand(command, cwd)
+          }
+          setPcPickerOpen(true)
+          return
+        }
         void handleOpenLocalAgent()
         return
       }
+
       const sessionId = crypto.randomUUID()
+      const title = command.slice(0, 24)
+      const secretValues = cloudSharedEnv
+        .filter((e) => e.isSecret && e.envValue.length >= 3)
+        .map((e) => e.envValue)
+
+      if (useRemote && selectedRemoteProfileId) {
+        const machineName =
+          onlineAgents.find((a) => a.profileId === selectedRemoteProfileId)?.machineName || 'PC Remote'
+        const session: TerminalRunSession = {
+          id: sessionId,
+          agentRunId: sessionId,
+          title,
+          cwd,
+          status: 'running',
+          startedAt: Date.now(),
+          remoteLabel: machineName,
+          lines: [
+            {
+              id: lineSeqRef.current++,
+              stream: 'meta',
+              text: `→ Gửi lệnh nhanh tới PC (${machineName})...\n`,
+            },
+          ],
+          steps: [{ id: 'exec', label: command.slice(0, 36), status: 'running' }],
+        }
+        remoteRunCallbacksRef.current.set(sessionId, {
+          isExec: false,
+          rawOutput: '',
+        })
+        activeRemoteRunsRef.current.set(sessionId, selectedRemoteProfileId)
+        setRuns((prev) => appendSessionWithCap(prev, session))
+        setTerminalOpen(true)
+        setTerminalCollapsed(false)
+        setActiveRunId(sessionId)
+        const sent = sendHubMessage({
+          type: 'build_exec',
+          targetProfileId: selectedRemoteProfileId,
+          runId: sessionId,
+          title,
+          cwd,
+          shell: effectiveProfile.shell || 'auto',
+          command,
+          maskedValues: secretValues,
+          env: effectiveTerminalEnvVars,
+        })
+        if (!sent) {
+          remoteRunCallbacksRef.current.delete(sessionId)
+          activeRemoteRunsRef.current.delete(sessionId)
+          toast.error('Mất kết nối Build Hub WebSocket.')
+        }
+        return
+      }
+
       const willQueue = activeRunningIdsRef.current.size >= maxConcurrentRunsRef.current
       const session: TerminalRunSession = {
         id: sessionId,
         agentRunId: null,
-        title: command.slice(0, 24),
+        title,
         cwd,
         status: willQueue ? 'queued' : 'running',
         startedAt: Date.now(),
@@ -2833,7 +3447,7 @@ export default function BuildToolPage() {
       }
       drainRunQueue()
     },
-    [agentHealth, drainRunQueue, effectiveProfile, effectiveTerminalEnvVars, handleOpenLocalAgent],
+    [agentHealth, cloudSharedEnv, drainRunQueue, effectiveProfile, effectiveTerminalEnvVars, handleOpenLocalAgent, isMobileMode, onlineAgents, selectedRemoteProfileId],
   )
 
   const handleStopRun = useCallback(
@@ -3275,35 +3889,66 @@ export default function BuildToolPage() {
       toast.error('Kết nối Local Agent trước khi ghép nối Cloud.')
       return
     }
+    manualCloudRevokedRef.current = false
     try {
-      const issued = await issueProfilePairToken(activeProfile.id).catch(async () => {
-        // Ensure profile exists on D1 first
-        await createCloudProfile({
-          id: activeProfile.id,
-          name: activeProfile.name,
-          agentUrl: activeProfile.agentUrl,
-          shell: activeProfile.shell,
-          buildkitPlain: activeProfile.buildkitPlain,
-          maxConcurrentRuns: activeProfile.maxConcurrentRuns,
-          hostname: agentHealth.hostname,
-          platform: agentHealth.platform,
-        })
-        return issueProfilePairToken(activeProfile.id)
+      const resolved = resolveAutoCloudPairProfileId({
+        activeProfile,
+        cloudProfiles: cloudProfilesRef.current,
+        health: agentHealth,
       })
+      const profileToSync: BuildMachineProfile = {
+        ...activeProfile,
+        id: resolved.targetProfileId,
+        hostname: agentHealth.hostname || activeProfile.hostname,
+        platform: agentHealth.platform || activeProfile.platform,
+      }
+      const payload = buildCloudProfilePayload(profileToSync, {
+        activeNoteId,
+        autoDeployK8s,
+        layoutMode,
+        cardDensity,
+        isDefault: cloudProfilesRef.current.length === 0,
+      })
+      const saved = resolved.needsCreate
+        ? await createCloudProfile(payload)
+        : await patchCloudProfile(resolved.targetProfileId, payload)
+      syncedCloudProfileIdsRef.current.add(saved.id)
+      setCloudProfiles((prev) => [...prev.filter((p) => p.id !== saved.id), saved])
+
+      const issued = await issueProfilePairToken(resolved.targetProfileId)
       await cloudPairLocalAgent(activeProfile, {
         apiBaseUrl: getApiBaseUrl(),
         machineToken: issued.machineToken,
         profileId: issued.profileId,
         profileName: issued.profileName,
       })
-      setPairedProfileIds((prev) => new Set(prev).add(activeProfile.id))
+      setPairedProfileIds((prev) => new Set(prev).add(resolved.targetProfileId))
+      if (resolved.shouldAdoptId) {
+        hydratingFromCloudRef.current = true
+        setStoreState((prev) => {
+          const next = {
+            ...prev,
+            activeProfileId: resolved.targetProfileId,
+            profiles: prev.profiles.map((p) =>
+              p.id === activeProfile.id ? { ...p, ...profileToSync } : p,
+            ),
+          }
+          saveBuildToolStore(next, userId)
+          return next
+        })
+        window.setTimeout(() => {
+          hydratingFromCloudRef.current = false
+        }, 0)
+      }
+      void probeAgent(true, { ...activeProfile, id: resolved.targetProfileId })
       toast.success('Đã ghép nối PC lên Cloud Relay! Giờ có thể Build từ Android.')
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Lỗi ghép nối Cloud Relay')
     }
-  }, [activeProfile, agentHealth])
+  }, [activeNoteId, activeProfile, agentHealth, autoDeployK8s, cardDensity, layoutMode, probeAgent, userId])
 
   const handleCloudRevoke = useCallback(async () => {
+    manualCloudRevokedRef.current = true
     try {
       await revokeProfileToken(activeProfile.id)
       await cloudUnpairLocalAgent(activeProfile).catch(() => {})
@@ -3312,11 +3957,12 @@ export default function BuildToolPage() {
         next.delete(activeProfile.id)
         return next
       })
+      void probeAgent(true)
       toast.success('Đã thu hồi machine token & ngắt Cloud Relay.')
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Không thu hồi được token')
     }
-  }, [activeProfile])
+  }, [activeProfile, probeAgent])
 
   const handleRunShellApiCommand = useCallback(
     async (opts: {
@@ -3324,38 +3970,77 @@ export default function BuildToolPage() {
       cwd: string
       parseHttpMeta: boolean
       maskedValues: string[]
+      signal?: AbortSignal
+      onOutputChunk?: (chunk: string) => void
       onOutputComplete: (rawOutput: string, exitCode: number, durationMs: number, machineName: string) => void
     }) => {
-      const useRemote = Boolean(selectedRemoteProfileId && isBuildHubConnected())
+      const activeRemoteAgent = selectedRemoteProfileId
+        ? onlineAgents.find((a) => a.profileId === selectedRemoteProfileId) ?? null
+        : null
+      const useRemote = Boolean(activeRemoteAgent && isBuildHubConnected())
       if (!useRemote && !agentHealth) {
         if (isMobileMode || onlineAgents.length > 0) {
           setPcPickerOpen(true)
-          throw new Error('Hãy chọn một PC đang Online trước.')
+          return
         }
-        throw new Error('Local Agent đang Offline — kết nối Agent hoặc ghép nối Cloud.')
+        throw new Error('Local Agent đang Offline — kết nối Local Agent hoặc ghép nối Cloud.')
       }
 
-      if (useRemote && selectedRemoteProfileId) {
+      if (useRemote && activeRemoteAgent) {
         const runId = crypto.randomUUID()
         return new Promise<void>((resolve, reject) => {
+          let settled = false
+          const cleanup = () => {
+            window.clearTimeout(timeoutTimer)
+            opts.signal?.removeEventListener('abort', onAbort)
+          }
+          const settleResolve = () => {
+            if (settled) return
+            settled = true
+            cleanup()
+            resolve()
+          }
+          const settleReject = (err: Error) => {
+            if (settled) return
+            settled = true
+            cleanup()
+            reject(err)
+          }
+          const onAbort = () => {
+            remoteRunCallbacksRef.current.delete(runId)
+            sendHubMessage({
+              type: 'build_stop',
+              targetProfileId: activeRemoteAgent.profileId,
+              runId,
+            })
+            settleReject(new DOMException('Đã dừng lệnh', 'AbortError'))
+          }
           const timeoutTimer = window.setTimeout(() => {
             const pending = remoteRunCallbacksRef.current.get(runId)
             if (pending) {
               remoteRunCallbacksRef.current.delete(runId)
-              reject(new Error('PC Agent phản hồi quá thời gian (2.5 phút).'))
+              settleReject(new Error('PC Agent phản hồi quá thời gian (2.5 phút).'))
             }
           }, 150_000)
+
+          if (opts.signal?.aborted) {
+            settleReject(new DOMException('Đã dừng lệnh', 'AbortError'))
+            return
+          }
+          opts.signal?.addEventListener('abort', onAbort, { once: true })
+
           remoteRunCallbacksRef.current.set(runId, {
+            onOutputChunk: opts.onOutputChunk,
             onOutputComplete: opts.onOutputComplete,
             isExec: true,
             rawOutput: '',
-            resolveExec: resolve,
-            rejectExec: reject,
+            resolveExec: settleResolve,
+            rejectExec: settleReject,
             timeoutTimer,
           })
           const sent = sendHubMessage({
             type: 'build_exec',
-            targetProfileId: selectedRemoteProfileId,
+            targetProfileId: activeRemoteAgent.profileId,
             runId,
             cwd: opts.cwd,
             shell: effectiveProfile.shell || 'auto',
@@ -3365,9 +4050,8 @@ export default function BuildToolPage() {
             env: effectiveTerminalEnvVars,
           })
           if (!sent) {
-            window.clearTimeout(timeoutTimer)
             remoteRunCallbacksRef.current.delete(runId)
-            reject(new Error('Mất kết nối Build Hub WebSocket.'))
+            settleReject(new Error('Mất kết nối Build Hub WebSocket.'))
           }
         })
       }
@@ -3375,21 +4059,47 @@ export default function BuildToolPage() {
       let rawOutput = ''
       let exitCode = 0
       let durationMs = 0
-      await execLocalCommand(
-        { ...effectiveProfile, envVars: effectiveTerminalEnvVars },
-        { cwd: opts.cwd, command: opts.command, maskedValues: opts.maskedValues },
-        (evt) => {
-          if (evt.type === 'output') rawOutput += evt.data
-          if (evt.type === 'step_end') exitCode = evt.exitCode
-          if (evt.type === 'run_end') {
-            durationMs = evt.durationMs
-            exitCode = evt.exitCode
-          }
-        },
-      )
-      opts.onOutputComplete(rawOutput, exitCode, durationMs, effectiveProfile.name)
+      let localRunId: string | null = null
+      const MAX_RAW_OUTPUT = 256 * 1024
+      const onAbort = () => {
+        if (localRunId) {
+          void stopBuildRun(effectiveProfile, localRunId).catch(() => {})
+        }
+      }
+      opts.signal?.addEventListener('abort', onAbort, { once: true })
+      try {
+        await execLocalCommand(
+          { ...effectiveProfile, envVars: effectiveTerminalEnvVars },
+          { cwd: opts.cwd, command: opts.command, maskedValues: opts.maskedValues },
+          (evt) => {
+            if (evt.type === 'run_start') {
+              localRunId = evt.runId
+              if (opts.signal?.aborted && localRunId) {
+                void stopBuildRun(effectiveProfile, localRunId).catch(() => {})
+              }
+            }
+            if (evt.type === 'output') {
+              if (rawOutput.length < MAX_RAW_OUTPUT) {
+                rawOutput += evt.data.slice(0, MAX_RAW_OUTPUT - rawOutput.length)
+              }
+              opts.onOutputChunk?.(evt.data)
+            }
+            if (evt.type === 'step_end') exitCode = evt.exitCode
+            if (evt.type === 'run_end') {
+              durationMs = evt.durationMs
+              exitCode = evt.exitCode
+            }
+          },
+          opts.signal,
+        )
+        if (!opts.signal?.aborted) {
+          opts.onOutputComplete(rawOutput, exitCode, durationMs, effectiveProfile.name)
+        }
+      } finally {
+        opts.signal?.removeEventListener('abort', onAbort)
+      }
     },
-    [agentHealth, effectiveProfile, effectiveTerminalEnvVars, isMobileMode, onlineAgents.length, selectedRemoteProfileId],
+    [agentHealth, effectiveProfile, effectiveTerminalEnvVars, isMobileMode, onlineAgents, selectedRemoteProfileId],
   )
 
   const liveBuildersByProject = useMemo(() => {
@@ -3423,12 +4133,82 @@ export default function BuildToolPage() {
               <h1 className="font-sans text-base font-semibold text-ink dark:text-gray-100 whitespace-nowrap">
                 Build Tool
               </h1>
-              {agentHealth ? (
+              {isMobileMode ? (
+                <div className="inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setPcPickerOpen(true)}
+                    className={cn(
+                      'inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-semibold transition',
+                      hasRemoteTarget
+                        ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                        : onlineAgents.length > 0
+                          ? 'border-sky-500/40 bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                          : 'border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-200',
+                    )}
+                    title="Chọn PC đang Online để thao tác từ xa"
+                  >
+                    <span
+                      className={cn(
+                        'h-1.5 w-1.5 rounded-full',
+                        hasRemoteTarget
+                          ? 'bg-emerald-500'
+                          : onlineAgents.length > 0
+                            ? 'bg-sky-500'
+                            : 'bg-amber-500',
+                      )}
+                    />
+                    <span className="max-w-[130px] truncate">
+                      {hasRemoteTarget
+                        ? onlineAgents.find((a) => a.profileId === selectedRemoteProfileId)?.machineName || 'PC Online'
+                        : onlineAgents.length > 0
+                          ? `Chọn PC (${onlineAgents.length} online)`
+                          : '0 PC online'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={refreshingAgents}
+                    onClick={() => void handleRefreshOnlineAgents()}
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-hairline bg-canvas-soft text-ink-muted hover:text-primary disabled:opacity-50 dark:border-gray-700 dark:bg-dark"
+                    title="Làm mới danh sách PC Online"
+                    aria-label="Làm mới danh sách PC Online"
+                  >
+                    <RefreshCw size={11} className={cn(refreshingAgents && 'animate-spin')} />
+                  </button>
+                </div>
+              ) : agentHealth ? (
                 <div className="inline-flex items-center overflow-hidden rounded-full border border-emerald-500/35 bg-emerald-500/15">
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
                     <Wifi size={11} />
                     {agentHealth.defaultShell}
                   </span>
+                  {agentHealth.cloudConnected || onlineAgents.some((a) => a.profileId === activeProfile.id) ? (
+                    <span
+                      className="inline-flex items-center gap-1 border-l border-emerald-500/30 bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800 dark:text-emerald-200"
+                      title="PC đang Online trên Cloud — điện thoại cùng account thao tác được ngay"
+                    >
+                      Cloud ✓
+                    </span>
+                  ) : !isAgentVersionAtLeast(agentHealth.version, '2.0.0') ? (
+                    <button
+                      type="button"
+                      onClick={() => setSubTab('agent')}
+                      className="inline-flex items-center gap-0.5 border-l border-amber-500/40 bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-200"
+                      title="Agent cũ — cài lại file .bat để bật điều khiển từ điện thoại"
+                    >
+                      Cập nhật Agent
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setSubTab('agent')}
+                      className="inline-flex items-center gap-0.5 border-l border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-200"
+                      title={agentHealth.cloudError || 'Chưa kết nối Cloud Relay'}
+                    >
+                      {agentHealth.cloudError ? 'Cloud lỗi' : 'Cloud...'}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={handleDisconnectAgent}
@@ -3473,7 +4253,7 @@ export default function BuildToolPage() {
 
               <div className="hidden h-4 w-px bg-hairline/70 sm:block dark:bg-gray-700" />
 
-              <div className="inline-flex flex-wrap rounded-lg border border-hairline bg-canvas/80 p-0.5 dark:border-gray-800 dark:bg-dark/80">
+              <div className="inline-flex max-w-full flex-nowrap overflow-x-auto rounded-lg border border-hairline bg-canvas/80 p-0.5 [scrollbar-width:none] sm:flex-wrap dark:border-gray-800 dark:bg-dark/80">
                 {(
                   [
                     { id: 'deploy', label: `Build (${homeProjects.length})`, icon: Layers },
@@ -3488,7 +4268,7 @@ export default function BuildToolPage() {
                     type="button"
                     onClick={() => setSubTab(id)}
                     className={cn(
-                      'inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition',
+                      'inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-1.5 text-[11px] font-semibold transition sm:py-1',
                       subTab === id
                         ? 'bg-primary text-white shadow-sm'
                         : 'text-ink-body hover:text-ink dark:text-gray-300 dark:hover:text-white',
@@ -3673,6 +4453,7 @@ export default function BuildToolPage() {
               checkingPaths={checkingPaths}
               aiDetectingPaths={aiDetectingPaths}
               autoDeployK8s={autoDeployK8s}
+              k8sScanning={Object.values(k8sScanStatuses).some((s) => s.loading)}
               k8sDiffCount={k8sDiffCount}
               hasUnpinnedK8sEnv={hasUnpinnedK8sEnv}
               setupCount={visibleSetupItems.length}
@@ -3895,6 +4676,7 @@ export default function BuildToolPage() {
                           k8sDriftByEnv={k8sDriftByProject[project.id]}
                           deployingK8sKeys={deployingK8sKeys}
                           onDeployK8sImage={(drift) => void handleDeployK8sImage(drift)}
+                          onViewPodLogs={handleViewPodLogs}
                           onRevertPendingBuild={(p, envId, varKey) =>
                             void handleRevertPendingBuild(p, envId, varKey)
                           }
@@ -3912,51 +4694,63 @@ export default function BuildToolPage() {
                 )}
               </div>
 
-              {/* Terminal Pane */}
+              {/* Terminal Pane (Desktop inline/sticky; Mobile bottom-sheet overlay) */}
               {(terminalOpen || runs.length > 0) && (
-                <div
-                  className={cn(
-                    layoutMode === 'horizontal'
-                      ? 'min-w-0 lg:col-span-5 lg:sticky lg:top-2'
-                      : 'min-w-0',
+                <>
+                  {terminalOpen && !terminalCollapsed && (
+                    <div
+                      className="fixed inset-0 z-30 bg-black/50 backdrop-blur-[1px] lg:hidden"
+                      onClick={() => setTerminalCollapsed(true)}
+                    />
                   )}
-                >
-                  <AnsiTerminalPanel
-                    runs={runs}
-                    activeRunId={activeRunId}
-                    onSelectRun={(id) => {
-                      setActiveRunId(id)
-                      setTerminalCollapsed(false)
-                    }}
-                    onCloseRun={(id) => {
-                      queuedJobsRef.current = queuedJobsRef.current.filter((j) => j.sessionId !== id)
-                      runRetryMetaRef.current.delete(id)
-                      setRuns((prev) => prev.filter((r) => r.id !== id))
-                      if (activeRunId === id) setActiveRunId(null)
-                    }}
-                    onStopRun={(run) => void handleStopRun(run)}
-                    onRetryRunStep={(run, idx, mode) => void handleRetryRunStep(run, idx, mode)}
-                    onClearRun={(id) =>
-                      setRuns((prev) => prev.map((r) => (r.id === id ? { ...r, lines: [] } : r)))
-                    }
-                    cwdOptions={cwdOptions}
-                    defaultCwd={effectiveProfile.workspaceRoot.trim()}
-                    agentConnected={isTargetConnected}
-                    agentEnabled={agentEnabled}
-                    onConnectAgent={() =>
-                      isMobileMode ? setPcPickerOpen(true) : void handleOpenLocalAgent()
-                    }
-                    onDisconnectAgent={handleDisconnectAgent}
-                    onRunQuickCommand={(cmd, cwd) => void handleRunQuickCommand(cmd, cwd)}
-                    onSaveQuickCommand={(cmd) => {
-                      setShellDraftCommand(cmd)
-                      setSubTab('shell')
-                    }}
-                    collapsed={terminalCollapsed}
-                    onToggleCollapsed={() => setTerminalCollapsed((v) => !v)}
-                    maxConcurrentRuns={activeProfile.maxConcurrentRuns}
-                  />
-                </div>
+                  <div
+                    className={cn(
+                      layoutMode === 'horizontal'
+                        ? 'min-w-0 lg:col-span-5 lg:sticky lg:top-2'
+                        : 'min-w-0',
+                      terminalOpen && !terminalCollapsed
+                        ? 'fixed inset-x-0 bottom-0 z-40 max-h-[82vh] px-1 pb-1 lg:static lg:z-auto lg:max-h-none lg:px-0 lg:pb-0'
+                        : 'hidden lg:block',
+                    )}
+                  >
+                    <AnsiTerminalPanel
+                      runs={runs}
+                      activeRunId={activeRunId}
+                      onSelectRun={(id) => {
+                        setActiveRunId(id)
+                        setTerminalCollapsed(false)
+                      }}
+                      onCloseRun={(id) => {
+                        queuedJobsRef.current = queuedJobsRef.current.filter((j) => j.sessionId !== id)
+                        runRetryMetaRef.current.delete(id)
+                        setRuns((prev) => prev.filter((r) => r.id !== id))
+                        if (activeRunId === id) setActiveRunId(null)
+                      }}
+                      onStopRun={(run) => void handleStopRun(run)}
+                      onRetryRunStep={(run, idx, mode) => void handleRetryRunStep(run, idx, mode)}
+                      onClearRun={(id) =>
+                        setRuns((prev) => prev.map((r) => (r.id === id ? { ...r, lines: [] } : r)))
+                      }
+                      cwdOptions={cwdOptions}
+                      defaultCwd={effectiveProfile.workspaceRoot.trim()}
+                      agentConnected={isTargetConnected}
+                      agentEnabled={agentEnabled}
+                      onConnectAgent={() =>
+                        isMobileMode ? setPcPickerOpen(true) : void handleOpenLocalAgent()
+                      }
+                      onDisconnectAgent={handleDisconnectAgent}
+                      onRunQuickCommand={(cmd, cwd) => void handleRunQuickCommand(cmd, cwd)}
+                      onSaveQuickCommand={(cmd) => {
+                        setShellDraftCommand(cmd)
+                        setSubTab('shell')
+                      }}
+                      collapsed={terminalCollapsed}
+                      onToggleCollapsed={() => setTerminalCollapsed((v) => !v)}
+                      maxConcurrentRuns={activeProfile.maxConcurrentRuns}
+                      className="max-h-[80vh] lg:max-h-none"
+                    />
+                  </div>
+                </>
               )}
             </div>
           </div>
@@ -3976,14 +4770,22 @@ export default function BuildToolPage() {
               currentUserId={user.uid}
               isAdmin={isAdmin}
               sharedEnv={cloudSharedEnv}
+              templateVars={templateCurrentVars}
+              profileEnvVars={effectiveProfile.envVars ?? {}}
               pathEnvMap={profilePathEnvMap}
               cwdOptions={cwdOptions}
               defaultCwd={effectiveProfile.workspaceRoot.trim()}
+              activeProfileName={effectiveProfile.name}
+              localAgentShell={agentHealth?.defaultShell ?? null}
               onlineAgents={onlineAgents}
               selectedRemoteProfileId={selectedRemoteProfileId}
               localAgentConnected={Boolean(agentHealth)}
+              isMobileMode={isMobileMode}
               initialDraftCommand={shellDraftCommand}
               onConsumeInitialDraft={() => setShellDraftCommand(null)}
+              onOpenPcPicker={() => setPcPickerOpen(true)}
+              onConnectLocalAgent={() => void handleOpenLocalAgent()}
+              onGoToEnvTab={() => setSubTab('env')}
               onCommandsChange={setCloudShellCommands}
               onRunCommand={handleRunShellApiCommand}
             />
@@ -4049,9 +4851,9 @@ export default function BuildToolPage() {
             isAdmin={isAdmin}
             sharedEnv={cloudSharedEnv}
             legacyEnvVarsCount={legacyEnvVarsCount}
-            onMigrateLegacyEnv={() => void handleMigrateLegacyEnv()}
-            onUpsertSharedEnv={handleUpsertSharedEnv}
-            onDeleteSharedEnv={handleDeleteSharedEnv}
+            onMigrateLegacyEnv={isAdmin ? () => void handleMigrateLegacyEnv() : undefined}
+            onUpsertSharedEnv={isAdmin ? handleUpsertSharedEnv : undefined}
+            onDeleteSharedEnv={isAdmin ? handleDeleteSharedEnv : undefined}
             profiles={storeState.profiles}
             activeProfile={effectiveProfile}
             configTitle={note.title}
@@ -4099,13 +4901,31 @@ export default function BuildToolPage() {
               onSelectProfile={handleSelectProfile}
               onCreateProfile={handleCreateProfile}
               onCloneProfile={(p) => {
-                updateStore((prev) =>
-                  createProfile(prev, {
+                let cloned: BuildMachineProfile | null = null
+                updateStore((prev) => {
+                  const next = createProfile(prev, {
                     name: `${p.name} (bản sao)`,
                     cloneFromId: p.id,
                     includeToken: false,
-                  }),
-                )
+                  })
+                  cloned = getActiveProfile(next)
+                  return next
+                })
+                if (cloned && userId) {
+                  void createCloudProfile(
+                    buildCloudProfilePayload(cloned, {
+                      activeNoteId,
+                      autoDeployK8s,
+                      layoutMode,
+                      cardDensity,
+                    }),
+                  )
+                    .then((saved) => {
+                      syncedCloudProfileIdsRef.current.add(saved.id)
+                      setCloudProfiles((prev) => [...prev.filter((item) => item.id !== saved.id), saved])
+                    })
+                    .catch(() => {})
+                }
                 toast.success(`Đã nhân bản "${p.name}"`)
               }}
               onRenameProfile={handleRenameProfile}
@@ -4176,6 +4996,13 @@ export default function BuildToolPage() {
                 onOverwriteItems={handleOverwriteFromK8s}
                 onDeployK8sImage={handleDeployK8sImage}
                 onCopyKubectlCommand={handleCopyKubectlCommand}
+                onViewPodLogs={(item) =>
+                  handleViewPodLogs({
+                    envId: item.envId,
+                    namespace: item.namespace,
+                    workload: item.workload,
+                  })
+                }
                 onRestoreLog={handleRestoreK8sLog}
                 onClearLogs={handleClearK8sLogs}
               />
@@ -4185,204 +5012,89 @@ export default function BuildToolPage() {
       )}
 
       {/* Slide-over / Bottom-sheet Setup Drawer */}
-      {setupDrawerOpen && (
-        <div
-          className="fixed inset-0 z-40 flex items-end justify-end bg-black/50 backdrop-blur-sm sm:items-stretch"
-          onClick={() => setSetupDrawerOpen(false)}
-        >
-          <div
-            className="flex max-h-[85vh] w-full flex-col overflow-hidden rounded-t-2xl border-l border-hairline bg-canvas-card shadow-2xl sm:max-h-full sm:w-[420px] sm:rounded-none dark:border-gray-800 dark:bg-dark-elevated"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-hairline px-4 py-3 dark:border-gray-800">
-              <span className="inline-flex items-center gap-2 text-sm font-semibold text-ink dark:text-gray-100">
-                <ShieldCheck size={16} className="text-amber-500" />
-                Lệnh chuẩn bị / Setup ({visibleSetupItems.length})
-              </span>
-              <button
-                type="button"
-                onClick={() => setSetupDrawerOpen(false)}
-                className="rounded-lg p-1 text-ink-muted hover:bg-canvas-soft hover:text-ink dark:hover:bg-dark"
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <div className="flex-1 space-y-2.5 overflow-y-auto p-3">
-              {visibleSetupItems.map((item) => {
-                const candidates = item.cwdMode === 'pick-fe' ? feProjects : schema.projects
-                const selectedProj = candidates.find((p) => p.id === selectedSetupProjectId) ?? candidates[0]
-                const cwd =
-                  item.cwdMode !== 'root' && selectedProj
-                    ? resolveTargetCwd(
-                        effectiveProfile.workspaceRoot,
-                        selectedProj.relativePath,
-                        effectiveProfile.pathOverrides[selectedProj.id],
-                        effectiveProfile.envVars,
-                      )
-                    : effectiveProfile.workspaceRoot.trim()
-                const rawText = item.commands.map((c) => interpolateCommandVars(c, resolvedBuildVars)).join('\n')
-                return (
-                  <div
-                    key={item.id}
-                    className="space-y-2 rounded-xl border border-hairline bg-canvas p-3 dark:border-gray-800 dark:bg-dark"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="truncate text-xs font-semibold text-ink dark:text-gray-100">
-                        {item.name}
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyText(rawText, item.name)}
-                        className="inline-flex items-center gap-1 rounded border border-hairline px-2 py-0.5 text-[10px] font-medium text-ink-muted hover:text-primary dark:border-gray-700"
-                      >
-                        <Copy size={10} /> Copy
-                      </button>
-                    </div>
-                    <pre className="max-h-32 overflow-auto rounded bg-canvas-soft p-2 font-mono text-[10px] text-ink-body dark:bg-dark-elevated dark:text-gray-300">
-                      {item.maskSecrets ? maskSecretCommand(rawText) : rawText}
-                    </pre>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSetupDrawerOpen(false)
-                        void handleRunSetup(item.name, item.commands, cwd, item.cwdMode === 'root')
-                      }}
-                      className="inline-flex w-full items-center justify-center gap-1 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700"
-                    >
-                      <Play size={12} /> Chạy lệnh
-                    </button>
-                  </div>
-                )
-              })}
-            </div>
-          </div>
-        </div>
-      )}
+      <BuildSetupDrawer
+        open={setupDrawerOpen}
+        onClose={() => setSetupDrawerOpen(false)}
+        setupItems={visibleSetupItems}
+        allProjects={schema.projects}
+        feProjects={feProjects}
+        selectedSetupProjectId={selectedSetupProjectId}
+        profile={effectiveProfile}
+        resolvedBuildVars={resolvedBuildVars}
+        onCopyText={(text, label) => void handleCopyText(text, label)}
+        onRunSetup={(name, commands, cwd, allowHomeFallback) =>
+          void handleRunSetup(name, commands, cwd, allowHomeFallback)
+        }
+      />
 
       {/* 3-Option Pre-Build Pending-Deploy Guard Modal */}
-      {pendingGuard && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
-          onClick={() => setPendingGuard(null)}
-        >
-          <div
-            className="w-full max-w-md space-y-4 rounded-2xl border border-amber-500/40 bg-canvas-card p-5 shadow-2xl dark:bg-dark-elevated"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div>
-              <h3 className="font-sans text-base font-semibold text-ink dark:text-gray-100">
-                Bản vừa build chưa được đẩy lên K8s!
-              </h3>
-              <p className="mt-1 text-xs text-ink-muted">
-                <strong>{pendingGuard.project.name}</strong> ({pendingGuard.envId.toUpperCase()}) đang có version{' '}
-                <code className="rounded bg-primary/10 px-1 font-bold text-primary">
-                  {pendingGuard.builtValue}
-                </code>{' '}
-                chưa deploy (K8s hiện ở <code>{pendingGuard.k8sTag || '?'}</code>). Bạn muốn xử lý thế nào?
-              </p>
-            </div>
-            <div className="flex flex-col gap-2">
-              {k8sDriftByProject[pendingGuard.project.id]?.[pendingGuard.envId]?.workload && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const drift = k8sDriftByProject[pendingGuard.project.id]?.[pendingGuard.envId]
-                    setPendingGuard(null)
-                    if (drift) void handleDeployK8sImage(drift)
-                  }}
-                  className="w-full rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700"
-                >
-                  1. Đẩy K8s bản đã build ({pendingGuard.builtValue})
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  const g = pendingGuard
-                  setPendingGuard(null)
-                  void executeRunProjectEnvDirect(g.project, g.envId)
-                }}
-                className="w-full rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-white hover:bg-primary-hover"
-              >
-                2. Vẫn build version mới tiếp theo
-              </button>
-              {pendingGuard.previousValue && (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    if (!canEditNote) {
-                      toast.error('Bạn chỉ có quyền xem cấu hình này.')
-                      return
-                    }
-                    const g = pendingGuard
-                    setPendingGuard(null)
-                    try {
-                      const envLabel = schema.environments.find((e) => e.id === g.envId)?.label || g.envId
-                      setK8sLogs(
-                        appendK8sVersionLog(
-                          buildPreOverwriteLogEntry({
-                            action: 'build-cancel-revert',
-                            profileId: effectiveProfile.id,
-                            profileName: effectiveProfile.name,
-                            noteId: activeNoteId,
-                            sources: ['pending-guard-rebuild'],
-                            changes: [
-                              {
-                                varKey: g.varKey,
-                                projectName: g.project.name,
-                                envId: g.envId,
-                                envLabel,
-                                previousValue: templateCurrentVars[g.varKey] ?? g.builtValue,
-                                nextValue: g.previousValue!,
-                                wasRevertRisk: false,
-                              },
-                            ],
-                          }),
-                        ),
-                      )
-                      await revertNoteEnvVarSafely(
-                        activeNoteId,
-                        g.varKey,
-                        g.previousValue!,
-                        user?.email ?? user?.displayName ?? null,
-                      )
-                      clearRecentBuild(activeNoteId, g.varKey)
-                      setRecentBuilds(loadRecentBuilds(activeNoteId))
-                      sendTemplateLiveMessage({
-                        type: 'template_version_updated',
-                        noteId: activeNoteId,
-                        reason: 'revert',
-                        varKey: g.varKey,
-                        previousValue: g.builtValue,
-                        nextValue: g.previousValue,
-                      })
-                      await loadNote(activeNoteId, true, true)
-                      await executeRunProjectEnvDirect(
-                        g.project,
-                        g.envId,
-                        { [g.varKey]: g.builtValue },
-                        { [g.varKey]: g.builtValue },
-                      )
-                    } catch (err) {
-                      toast.error(err instanceof Error ? err.message : 'Lỗi hoàn tác & build lại')
-                    }
-                  }}
-                  className="w-full rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs font-semibold text-amber-800 hover:bg-amber-500/20 dark:text-amber-200"
-                >
-                  3. Hoàn tác về {pendingGuard.previousValue} rồi build lại {pendingGuard.builtValue}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setPendingGuard(null)}
-                className="w-full rounded-xl border border-hairline px-4 py-2 text-xs text-ink-muted hover:text-ink dark:border-gray-700"
-              >
-                Huỷ
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <BuildPendingGuardModal
+        pendingGuard={pendingGuard}
+        drift={
+          pendingGuard
+            ? k8sDriftByProject[pendingGuard.project.id]?.[pendingGuard.envId]
+            : undefined
+        }
+        onClose={() => setPendingGuard(null)}
+        onDeployBuilt={(drift) => void handleDeployK8sImage(drift)}
+        onBuildNext={(g) => void executeRunProjectEnvDirect(g.project, g.envId)}
+        onRevertAndRebuild={async (g) => {
+          if (!canEditNote) {
+            toast.error('Bạn chỉ có quyền xem cấu hình này.')
+            return
+          }
+          try {
+            const envLabel = schema.environments.find((e) => e.id === g.envId)?.label || g.envId
+            setK8sLogs(
+              appendK8sVersionLog(
+                buildPreOverwriteLogEntry({
+                  action: 'build-cancel-revert',
+                  profileId: effectiveProfile.id,
+                  profileName: effectiveProfile.name,
+                  noteId: activeNoteId,
+                  sources: ['pending-guard-rebuild'],
+                  changes: [
+                    {
+                      varKey: g.varKey,
+                      projectName: g.project.name,
+                      envId: g.envId,
+                      envLabel,
+                      previousValue: templateCurrentVars[g.varKey] ?? g.builtValue,
+                      nextValue: g.previousValue!,
+                      wasRevertRisk: false,
+                    },
+                  ],
+                }),
+              ),
+            )
+            await revertNoteEnvVarSafely(
+              activeNoteId,
+              g.varKey,
+              g.previousValue!,
+              user?.email ?? user?.displayName ?? null,
+            )
+            clearRecentBuild(activeNoteId, g.varKey)
+            setRecentBuilds(loadRecentBuilds(activeNoteId))
+            sendTemplateLiveMessage({
+              type: 'template_version_updated',
+              noteId: activeNoteId,
+              reason: 'revert',
+              varKey: g.varKey,
+              previousValue: g.builtValue,
+              nextValue: g.previousValue,
+            })
+            await loadNote(activeNoteId, true, true)
+            await executeRunProjectEnvDirect(
+              g.project,
+              g.envId,
+              { [g.varKey]: g.builtValue },
+              { [g.varKey]: g.builtValue },
+            )
+          } catch (err) {
+            toast.error(err instanceof Error ? err.message : 'Lỗi hoàn tác & build lại')
+          }
+        }}
+      />
 
       {/* Online PC Picker Modal (for Android & Remote Build) */}
       {aiPathModal && (
@@ -4404,9 +5116,27 @@ export default function BuildToolPage() {
           onClose={() => setAiPathModal(null)}
         />
       )}
+      {/* Mobile Sticky Floating Live Bar (shown when terminal sheet is minimized) */}
+      <MobileLiveRunBar
+        visible={subTab === 'deploy' && (!terminalOpen || terminalCollapsed)}
+        runs={runs}
+        activeRunId={activeRunId}
+        runningCount={runningCount}
+        queuedCount={queuedCount}
+        onOpenRun={(runId) => {
+          setActiveRunId(runId)
+          setTerminalOpen(true)
+          setTerminalCollapsed(false)
+        }}
+        onStopRun={(run) => void handleStopRun(run)}
+      />
+
       <OnlinePcPickerModal
         open={pcPickerOpen}
         onlineAgents={onlineAgents}
+        allProfiles={cloudProfiles}
+        refreshing={refreshingAgents}
+        onRefresh={() => void handleRefreshOnlineAgents()}
         selectedProfileId={selectedRemoteProfileId}
         localAgentAvailable={Boolean(agentHealth) && !isMobileMode}
         onSelectLocal={() => {
@@ -4416,7 +5146,7 @@ export default function BuildToolPage() {
           pending?.()
         }}
         onSelectRemote={(agent) => {
-          setSelectedRemoteProfileId(agent.profileId)
+          selectRemotePc(agent)
           toast.success(`Đã chọn PC: ${agent.machineName}`)
           const pending = pendingBuildActionRef.current
           pendingBuildActionRef.current = null

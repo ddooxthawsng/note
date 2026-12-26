@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import toast from 'react-hot-toast'
+import { escapeHtml } from '@/shared/utils/format'
 import {
   AlertCircle,
   Check,
@@ -17,6 +18,7 @@ import {
   UploadCloud,
 } from 'lucide-react'
 import { cn } from '@/shared/utils/cn'
+import { sanitizeRichHtml } from '@/shared/utils/sanitizeHtml'
 import { formatStorageBytes, saveStorageBlob } from '@/tools/storage/storageService'
 import {
   MAX_MARKDOWN_CONCURRENCY,
@@ -38,14 +40,6 @@ interface MarkdownQueueItem {
   progress: number
   error?: string
   result?: MarkdownConversionResult
-}
-
-function escapeHtml(raw: string): string {
-  return raw
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
 }
 
 /** Lightweight safe Markdown-to-HTML preview for UI inspection only. */
@@ -520,7 +514,7 @@ export default function DocumentToMarkdownPage() {
                 <div
                   className="prose prose-sm max-w-none dark:prose-invert"
                   dangerouslySetInnerHTML={{
-                    __html: renderSimpleMarkdownPreview(selectedItem.result?.markdown || ''),
+                    __html: sanitizeRichHtml(renderSimpleMarkdownPreview(selectedItem.result?.markdown || '')),
                   }}
                 />
               )}

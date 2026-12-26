@@ -22,6 +22,7 @@ import { canDeleteRole, canEditRole, resolveAccessRole } from '@/tools/notes/uti
 import { mergeHtmlThreeWay, mergeTitleThreeWay } from '@/tools/notes/utils/noteBlockMerge'
 import { appendCoalescedNoteHistory } from '@/tools/notes/utils/noteHistory'
 import { NoteSaveCoordinator, type SaveCallResult } from '@/tools/notes/utils/noteSaveCoordinator'
+import { sanitizeRichHtml } from '@/shared/utils/sanitizeHtml'
 import type { Note, NoteAttachment, NoteDoc, NoteHistoryEntry, SharePermission } from '@/tools/notes/types/note'
 import { cn } from '@/shared/utils/cn'
 import { confirmDialog } from '@/shared/utils/dialog'
@@ -1524,7 +1525,7 @@ function EditorModalSession({ noteId }: { noteId: string }) {
                       <div
                         className="prose dark:prose-invert max-w-none flex-1 overflow-y-auto rounded-xl border border-hairline bg-canvas-soft/40 p-4 text-sm dark:border-gray-800 dark:bg-dark/30"
                         dangerouslySetInnerHTML={{
-                          __html: history[selectedHistoryIdx].content || '<p class="italic text-ink-muted">Trống</p>',
+                          __html: sanitizeRichHtml(history[selectedHistoryIdx].content || '<p class="italic text-ink-muted">Trống</p>'),
                         }}
                       />
                     </>
@@ -1607,7 +1608,7 @@ function EditorModalSession({ noteId }: { noteId: string }) {
                       <div
                         className="prose prose-sm dark:prose-invert max-h-48 overflow-y-auto max-w-none"
                         dangerouslySetInnerHTML={{
-                          __html: conflictNote.content || '<p class="italic text-ink-muted">Trống</p>',
+                          __html: sanitizeRichHtml(conflictNote.content || '<p class="italic text-ink-muted">Trống</p>'),
                         }}
                       />
                     </div>

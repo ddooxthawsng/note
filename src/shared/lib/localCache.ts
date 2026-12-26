@@ -489,3 +489,27 @@ export async function evictCachedFileBlob(cacheKey: string): Promise<void> {
     // Ignore
   }
 }
+
+export async function clearAllLocalCache(): Promise<void> {
+  memorySnapshots.clear()
+  memoryOps = []
+  const db = await openCacheDb()
+  if (db) {
+    try {
+      const tx = db.transaction([SNAPSHOTS_STORE, PENDING_OPS_STORE], 'readwrite')
+      await Promise.all([
+        idbReq(tx.objectStore(SNAPSHOTS_STORE).clear()),
+        idbReq(tx.objectStore(PENDING_OPS_STORE).clear()),
+      ])
+    } catch {
+      // Ignore IDB clear errors
+    }
+  }
+  if (typeof caches !== 'undefined') {
+    try {
+      await caches.delete(FILE_BLOB_CACHE_NAME)
+    } catch {
+      // Ignore cache delete errors
+    }
+  }
+}

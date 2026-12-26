@@ -5,6 +5,7 @@ use serde_json::Value;
 use worker::{Env, Fetch, Headers, Method, Request, RequestInit, Response};
 
 use crate::auth::authenticate;
+use crate::crypto::{decrypt_if_encrypted, encrypt_if_plaintext, get_app_enc_secret};
 use crate::domain::{safe_json_parse, AppConfigRow};
 use crate::error::AppError;
 use crate::http::{d1_i64, d1_str, json_response, now_ms, read_json_body};
@@ -54,6 +55,19 @@ struct TestTelegramConfigBody {
     bot_token: Option<String>,
     #[serde(default)]
     chat_id: Option<String>,
+}
+
+pub fn is_valid_telegram_bot_token(token: &str) -> bool {
+    let trimmed = token.trim();
+    let Some((digits, secret)) = trimmed.split_once(':') else {
+        return false;
+    };
+    !digits.is_empty()
+        && digits.chars().all(|c| c.is_ascii_digit())
+        && secret.len() >= 20
+        && secret
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
 pub fn mask_secret(raw: &str) -> String {
@@ -106,10 +120,15 @@ async fn load_db_telegram_config(env: &Env) -> TelegramDbConfig {
         .await
         .ok()
         .flatten();
-    let cfg = row
+    let mut cfg = row
         .and_then(|r| r.data_json)
         .map(|raw| safe_json_parse::<TelegramDbConfig>(Some(&raw), TelegramDbConfig::default()))
         .unwrap_or_default();
+    if cfg.bot_token.starts_with("v1:") {
+        if let Ok(enc_secret) = get_app_enc_secret(env) {
+            cfg.bot_token = decrypt_if_encrypted(&cfg.bot_token, &enc_secret).unwrap_or_default();
+        }
+    }
     TG_CFG_CACHE.with(|c| {
         *c.borrow_mut() = Some((cfg.clone(), now + TELEGRAM_CFG_CACHE_TTL_MS));
     });
@@ -194,8 +213,20 @@ pub async fn handle_telegram_admin_routes(
             ));
         }
 
+        if !next_token.is_empty() && !is_valid_telegram_bot_token(&next_token) {
+            return Err(AppError::BadRequest(
+                "Telegram Bot Token không đúng định dạng.".to_string(),
+            ));
+        }
+
+        let enc_secret = get_app_enc_secret(env)?;
+        let stored_token = if next_token.is_empty() {
+            String::new()
+        } else {
+            encrypt_if_plaintext(&next_token, &enc_secret)?
+        };
         let next_cfg = TelegramDbConfig {
-            bot_token: next_token.clone(),
+            bot_token: stored_token,
             chat_id: next_chat_id.clone(),
             enabled: next_enabled,
         };
@@ -263,6 +294,11 @@ pub async fn handle_telegram_admin_routes(
             .ok_or_else(|| {
                 AppError::BadRequest("Chưa có Telegram Bot Token để kiểm tra.".to_string())
             })?;
+        if !is_valid_telegram_bot_token(&token) {
+            return Err(AppError::BadRequest(
+                "Telegram Bot Token không đúng định dạng.".to_string(),
+            ));
+        }
 
         let chat_id = body
             .chat_id
@@ -421,18 +457,22 @@ fn build_multipart_document_body(
         .as_bytes(),
     );
     if let Some(cap) = caption.filter(|c| !c.trim().is_empty()) {
+        let clean_cap = cap.replace(['\r', '\n'], " ");
         body.extend_from_slice(
             format!(
-                "--{boundary}\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\n{cap}\r\n"
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\n{clean_cap}\r\n"
             )
             .as_bytes(),
         );
     }
     let clean_name = file_name.replace(['"', '\r', '\n'], "_");
-    let clean_mime = if mime_type.trim().is_empty() {
-        "application/octet-stream"
-    } else {
-        mime_type.trim()
+    let clean_mime = {
+        let stripped = mime_type.trim().replace(['\r', '\n'], "");
+        if stripped.is_empty() {
+            "application/octet-stream".to_string()
+        } else {
+            stripped
+        }
     };
     body.extend_from_slice(
         format!(

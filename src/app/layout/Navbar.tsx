@@ -4,6 +4,7 @@ import {
   Blocks,
   Check,
   FileCode2,
+  FileSearch,
   Flame,
   HardDrive,
   LayoutDashboard,
@@ -36,6 +37,7 @@ interface NavItem {
   icon: typeof LayoutDashboard
   end: boolean
   feature?: FeaturePermissionKey
+  anyFeature?: FeaturePermissionKey[]
 }
 
 const links: NavItem[] = [
@@ -49,6 +51,7 @@ const links: NavItem[] = [
   { to: '/tools/trending', label: 'Trending', desktopLabel: 'GitHub Trending', icon: Flame, end: false, feature: 'githubTrending' },
   { to: '/tools/jira', label: 'Jira', desktopLabel: 'Jira Tools', icon: Puzzle, end: false },
   { to: '/tools/build', label: 'Build', desktopLabel: 'Build Tool', icon: Terminal, end: false, feature: 'buildTool' },
+  { to: '/tools/logs', label: 'Logs', desktopLabel: 'Log AI', icon: FileSearch, end: false, anyFeature: ['ai', 'buildTool'] },
   { to: '/download', label: 'APK', desktopLabel: 'Android', icon: Smartphone, end: false },
   { to: '/settings', label: 'Settings', desktopLabel: 'Settings', icon: Settings, end: false },
 ]
@@ -61,7 +64,11 @@ export default function Navbar() {
   const syncStatus = useNetworkStore((s) => s.syncStatus)
   const hasPendingWrites = useNetworkStore((s) => s.hasPendingWrites)
   const syncNow = useNetworkStore((s) => s.syncNow)
-  const visibleLinks = links.filter((item) => !item.feature || hasFeaturePermission(user, item.feature))
+  const visibleLinks = links.filter(
+    (item) =>
+      (!item.feature || hasFeaturePermission(user, item.feature)) &&
+      (!item.anyFeature || item.anyFeature.some((f) => hasFeaturePermission(user, f))),
+  )
 
   async function handleLogout() {
     try {
@@ -183,7 +190,11 @@ export default function Navbar() {
 
 export function MobileBottomNav() {
   const { user } = useAuth()
-  const visibleLinks = links.filter((item) => !item.feature || hasFeaturePermission(user, item.feature))
+  const visibleLinks = links.filter(
+    (item) =>
+      (!item.feature || hasFeaturePermission(user, item.feature)) &&
+      (!item.anyFeature || item.anyFeature.some((f) => hasFeaturePermission(user, f))),
+  )
 
   return (
     <nav className="md:hidden shrink-0 border-t border-hairline/80 bg-canvas/90 backdrop-blur-xl pb-[env(safe-area-inset-bottom)] dark:border-gray-800/80 dark:bg-dark/90">

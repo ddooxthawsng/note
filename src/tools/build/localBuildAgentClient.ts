@@ -1001,6 +1001,7 @@ export async function startBuildRun(
     envVars?: Record<string, string>
   },
   payload: {
+    title?: string
     cwd: string
     allowHomeFallback?: boolean
     steps: BuildCommandStep[]
@@ -1017,6 +1018,7 @@ export async function startBuildRun(
     `${normalizeAgentUrl(config.agentUrl)}/api/runs`,
     config.token,
     {
+      ...(payload.title ? { title: payload.title } : {}),
       cwd: payload.cwd,
       shell: config.shell || 'auto',
       allowHomeFallback: Boolean(payload.allowHomeFallback),
@@ -1033,7 +1035,7 @@ export async function execLocalCommand(
   config: Pick<BuildAgentConfig, 'agentUrl' | 'token' | 'shell' | 'buildkitPlain'> & {
     envVars?: Record<string, string>
   },
-  payload: { cwd: string; command: string; maskedValues?: string[] },
+  payload: { title?: string; cwd: string; command: string; maskedValues?: string[] },
   onEvent: (event: AgentStreamEvent) => void,
   signal?: AbortSignal,
 ): Promise<void> {
@@ -1045,6 +1047,7 @@ export async function execLocalCommand(
     `${normalizeAgentUrl(config.agentUrl)}/api/exec`,
     config.token,
     {
+      ...(payload.title ? { title: payload.title } : {}),
       cwd: payload.cwd,
       shell: config.shell || 'auto',
       env,

@@ -1,6 +1,5 @@
 import {
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -8,6 +7,10 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { formatDateTime } from '@/shared/utils/format'
+import DriveDetailsDrawer from './DriveDetailsDrawer'
+import DriveModals from './DriveModals'
+import FileActionDropdown from './FileActionDropdown'
 import {
   ArrowDown,
   ArrowUp,
@@ -25,7 +28,6 @@ import {
   Film,
   Folder,
   FolderInput,
-  FolderOpen,
   FolderPlus,
   Info,
   LayoutGrid,
@@ -118,21 +120,6 @@ interface StorageDriveViewProps {
   onEmptyTrash: () => Promise<void>
   externalCreateFolderModalSignal?: { parentId: string | null; nonce: number } | null
   externalRenameFolderModal?: { folder: StorageFolder; nonce: number } | null
-}
-
-function formatDateTime(ts?: number | null): string {
-  if (!ts) return '—'
-  try {
-    return new Date(ts).toLocaleString('vi-VN', {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    })
-  } catch {
-    return '—'
-  }
 }
 
 function getFileMimeIcon(file: StorageFile, size = 18) {
@@ -2096,404 +2083,44 @@ export default function StorageDriveView({
         </div>
 
         {/* Right-hand File Details Drawer */}
-        {detailsFile && (
-          <aside className="fixed inset-y-0 right-0 z-30 w-80 max-w-[90vw] overflow-y-auto border-l border-hairline bg-canvas p-4 shadow-2xl dark:border-gray-800 dark:bg-dark-elevated xl:static xl:z-auto xl:w-80 xl:shrink-0 xl:rounded-2xl xl:border xl:shadow-sm">
-            <div className="flex items-center justify-between gap-2 border-b border-hairline pb-3 dark:border-gray-800">
-              <span className="font-serif text-base text-ink dark:text-gray-100">
-                Chi tiết tệp
-              </span>
-              <button
-                type="button"
-                aria-label="Đóng chi tiết"
-                onClick={() => setDetailsFile(null)}
-                className="rounded-lg p-1 text-ink-muted hover:bg-canvas-card dark:hover:bg-dark"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            <div className="mt-4 space-y-4">
-              {/* Thumbnail */}
-              <div className="flex h-40 w-full items-center justify-center overflow-hidden rounded-xl border border-hairline bg-canvas-soft dark:border-gray-800 dark:bg-dark">
-                {isPreviewableStorageFile(detailsFile) === 'image' &&
-                !failedThumbs.has(detailsFile.id) &&
-                detailsFile.fileKey ? (
-                  <img
-                    src={getFileDownloadUrl(detailsFile.fileKey)}
-                    alt={detailsFile.fileName}
-                    onError={() =>
-                      setFailedThumbs((prev) => new Set(prev).add(detailsFile.id))
-                    }
-                    className="h-full w-full object-contain"
-                  />
-                ) : (
-                  getFileMimeIcon(detailsFile, 44)
-                )}
-              </div>
-
-              <div>
-                <div className="break-words text-sm font-semibold text-ink dark:text-gray-100">
-                  {detailsFile.fileName}
-                </div>
-                <div className="mt-1 text-xs text-ink-muted">
-                  {getFolderPathLabel(detailsFile.folderId)}
-                </div>
-              </div>
-
-              {/* Squoosh Compression Savings */}
-              {detailsFile.compressedFromBytes &&
-                detailsFile.compressedFromBytes > detailsFile.sizeBytes && (
-                  <div className="rounded-xl border border-success/30 bg-success/10 p-3 text-xs">
-                    <div className="flex items-center gap-1.5 font-semibold text-success">
-                      <Sparkles size={13} />
-                      <span>Đã tối ưu bởi Rust Squoosh</span>
-                    </div>
-                    <div className="mt-1 text-ink-body dark:text-gray-200">
-                      {formatStorageBytes(detailsFile.compressedFromBytes)} →{' '}
-                      <strong>{formatStorageBytes(detailsFile.sizeBytes)}</strong> (Tiết kiệm{' '}
-                      {formatStorageBytes(detailsFile.compressedFromBytes - detailsFile.sizeBytes)} ·{' '}
-                      {Math.round(
-                        ((detailsFile.compressedFromBytes - detailsFile.sizeBytes) /
-                          detailsFile.compressedFromBytes) *
-                          100,
-                      )}
-                      %)
-                    </div>
-                  </div>
-                )}
-
-              <dl className="space-y-2 rounded-xl border border-hairline bg-canvas-soft/70 p-3 text-xs dark:border-gray-800 dark:bg-dark/60">
-                <div className="flex justify-between gap-2">
-                  <dt className="text-ink-muted">Dung lượng</dt>
-                  <dd className="font-mono font-medium text-ink dark:text-gray-100">
-                    {formatStorageBytes(detailsFile.sizeBytes)}
-                  </dd>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <dt className="text-ink-muted">Định dạng MIME</dt>
-                  <dd className="truncate font-mono text-ink dark:text-gray-200">
-                    {detailsFile.mimeType}
-                  </dd>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <dt className="text-ink-muted">Lưu trữ / Nguồn</dt>
-                  <dd className="text-ink dark:text-gray-200">
-                    {(detailsFile.storageProvider || 'd1').toUpperCase()} · {detailsFile.uploadScope === 'sync' ? `Sync (${detailsFile.machineName || 'PC'})` : detailsFile.sourceType}
-                  </dd>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <dt className="text-ink-muted">Tạo lúc</dt>
-                  <dd className="text-ink dark:text-gray-200">
-                    {formatDateTime(detailsFile.createdAt)}
-                  </dd>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <dt className="text-ink-muted">Cập nhật</dt>
-                  <dd className="text-ink dark:text-gray-200">
-                    {formatDateTime(detailsFile.updatedAt)}
-                  </dd>
-                </div>
-              </dl>
-
-              {/* Quick Actions */}
-              <div className="grid grid-cols-2 gap-2">
-                {isPreviewableStorageFile(detailsFile) && (
-                  <button
-                    type="button"
-                    onClick={() => onPreviewFile(detailsFile)}
-                    className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-hairline bg-canvas-soft px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-canvas-card dark:border-gray-700 dark:bg-dark dark:text-gray-200"
-                  >
-                    <Eye size={14} />
-                    <span>Xem trước</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => onDownloadFile(detailsFile)}
-                  className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl bg-primary px-3 py-1.5 text-xs font-medium text-white hover:bg-primary-hover"
-                >
-                  <Download size={14} />
-                  <span>Tải xuống</span>
-                </button>
-                {canUpload && !detailsFile.isDeleted && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => onToggleStarFile(detailsFile)}
-                      className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-hairline bg-canvas-soft px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-canvas-card dark:border-gray-700 dark:bg-dark dark:text-gray-200"
-                    >
-                      <Star
-                        size={14}
-                        className={detailsFile.isStarred ? 'text-warning' : ''}
-                        fill={detailsFile.isStarred ? 'currentColor' : 'none'}
-                      />
-                      <span>{detailsFile.isStarred ? 'Bỏ sao' : 'Gắn sao'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setMoveModal({
-                          ids: [detailsFile.id],
-                          title: `Di chuyển "${detailsFile.fileName}"`,
-                          targetFolderId: detailsFile.folderId,
-                          submitting: false,
-                        })
-                      }
-                      className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-hairline bg-canvas-soft px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-canvas-card dark:border-gray-700 dark:bg-dark dark:text-gray-200"
-                    >
-                      <FolderInput size={14} />
-                      <span>Di chuyển</span>
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-          </aside>
-        )}
+        <DriveDetailsDrawer
+          file={detailsFile}
+          canUpload={canUpload}
+          failedThumbs={failedThumbs}
+          folderPathLabel={detailsFile ? getFolderPathLabel(detailsFile.folderId) : ''}
+          renderMimeIcon={getFileMimeIcon}
+          onThumbError={(fileId) => setFailedThumbs((prev) => new Set(prev).add(fileId))}
+          onClose={() => setDetailsFile(null)}
+          onPreview={onPreviewFile}
+          onDownload={onDownloadFile}
+          onToggleStar={onToggleStarFile}
+          onMove={(file) =>
+            setMoveModal({
+              ids: [file.id],
+              title: `Di chuyển "${file.fileName}"`,
+              targetFolderId: file.folderId,
+              submitting: false,
+            })
+          }
+        />
       </div>
 
-      {/* Create Folder Modal */}
-      {createFolderModal.open && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs animate-fade-in"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget && !createFolderModal.submitting) {
-              setCreateFolderModal({ open: false, parentId: null, name: '', submitting: false })
-            }
-          }}
-        >
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              void submitCreateFolder()
-            }}
-            className="w-full max-w-md rounded-2xl border border-hairline bg-canvas p-5 shadow-2xl dark:border-gray-800 dark:bg-dark-elevated animate-scale-in"
-          >
-            <h3 className="font-serif text-xl text-ink dark:text-gray-100">Tạo thư mục mới</h3>
-            <p className="mt-1 text-xs text-ink-muted">
-              Vị trí: {getFolderPathLabel(createFolderModal.parentId)}
-            </p>
-            <input
-              type="text"
-              autoFocus
-              value={createFolderModal.name}
-              onChange={(e) =>
-                setCreateFolderModal((s) => ({ ...s, name: e.target.value }))
-              }
-              placeholder="Ví dụ: Tài liệu 2026"
-              className="mt-4 min-h-[44px] w-full rounded-xl border border-hairline bg-canvas-soft px-3.5 py-2 text-sm text-ink outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
-            />
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                type="button"
-                disabled={createFolderModal.submitting}
-                onClick={() =>
-                  setCreateFolderModal({ open: false, parentId: null, name: '', submitting: false })
-                }
-                className="min-h-[40px] rounded-xl border border-hairline px-4 py-2 text-sm font-medium text-ink-body hover:bg-canvas-card dark:border-gray-700 dark:text-gray-300"
-              >
-                Hủy
-              </button>
-              <button
-                type="submit"
-                disabled={!createFolderModal.name.trim() || createFolderModal.submitting}
-                className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary-hover disabled:opacity-50"
-              >
-                {createFolderModal.submitting && <Loader2 size={14} className="animate-spin" />}
-                <span>Tạo thư mục</span>
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Rename Folder Modal */}
-      {renameFolderModal.folder && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs animate-fade-in"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget && !renameFolderModal.submitting) {
-              setRenameFolderModal({ folder: null, name: '', submitting: false })
-            }
-          }}
-        >
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              void submitRenameFolder()
-            }}
-            className="w-full max-w-md rounded-2xl border border-hairline bg-canvas p-5 shadow-2xl dark:border-gray-800 dark:bg-dark-elevated animate-scale-in"
-          >
-            <h3 className="font-serif text-xl text-ink dark:text-gray-100">Đổi tên thư mục</h3>
-            <input
-              type="text"
-              autoFocus
-              value={renameFolderModal.name}
-              onChange={(e) =>
-                setRenameFolderModal((s) => ({ ...s, name: e.target.value }))
-              }
-              className="mt-4 min-h-[44px] w-full rounded-xl border border-hairline bg-canvas-soft px-3.5 py-2 text-sm text-ink outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
-            />
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                type="button"
-                disabled={renameFolderModal.submitting}
-                onClick={() =>
-                  setRenameFolderModal({ folder: null, name: '', submitting: false })
-                }
-                className="min-h-[40px] rounded-xl border border-hairline px-4 py-2 text-sm font-medium text-ink-body hover:bg-canvas-card dark:border-gray-700 dark:text-gray-300"
-              >
-                Hủy
-              </button>
-              <button
-                type="submit"
-                disabled={!renameFolderModal.name.trim() || renameFolderModal.submitting}
-                className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary-hover disabled:opacity-50"
-              >
-                {renameFolderModal.submitting && <Loader2 size={14} className="animate-spin" />}
-                <span>Lưu tên mới</span>
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Rename File Modal */}
-      {renameFileModal.file && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs animate-fade-in"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget && !renameFileModal.submitting) {
-              setRenameFileModal({ file: null, name: '', submitting: false })
-            }
-          }}
-        >
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              void submitRenameFile()
-            }}
-            className="w-full max-w-md rounded-2xl border border-hairline bg-canvas p-5 shadow-2xl dark:border-gray-800 dark:bg-dark-elevated animate-scale-in"
-          >
-            <h3 className="font-serif text-xl text-ink dark:text-gray-100">Đổi tên tệp</h3>
-            <input
-              type="text"
-              autoFocus
-              value={renameFileModal.name}
-              onChange={(e) =>
-                setRenameFileModal((s) => ({ ...s, name: e.target.value }))
-              }
-              className="mt-4 min-h-[44px] w-full rounded-xl border border-hairline bg-canvas-soft px-3.5 py-2 text-sm text-ink outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
-            />
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                type="button"
-                disabled={renameFileModal.submitting}
-                onClick={() =>
-                  setRenameFileModal({ file: null, name: '', submitting: false })
-                }
-                className="min-h-[40px] rounded-xl border border-hairline px-4 py-2 text-sm font-medium text-ink-body hover:bg-canvas-card dark:border-gray-700 dark:text-gray-300"
-              >
-                Hủy
-              </button>
-              <button
-                type="submit"
-                disabled={!renameFileModal.name.trim() || renameFileModal.submitting}
-                className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary-hover disabled:opacity-50"
-              >
-                {renameFileModal.submitting && <Loader2 size={14} className="animate-spin" />}
-                <span>Lưu</span>
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Move Files Modal */}
-      {moveModal.ids.length > 0 && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs animate-fade-in"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget && !moveModal.submitting) {
-              setMoveModal({ ids: [], title: '', targetFolderId: null, submitting: false })
-            }
-          }}
-        >
-          <div className="w-full max-w-md rounded-2xl border border-hairline bg-canvas p-5 shadow-2xl dark:border-gray-800 dark:bg-dark-elevated animate-scale-in">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="font-serif text-xl text-ink dark:text-gray-100">Di chuyển tệp</h3>
-              <button
-                type="button"
-                aria-label="Đóng"
-                disabled={moveModal.submitting}
-                onClick={() =>
-                  setMoveModal({ ids: [], title: '', targetFolderId: null, submitting: false })
-                }
-                className="rounded-lg p-1.5 text-ink-muted hover:bg-canvas-card dark:hover:bg-dark"
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <p className="mt-1 truncate text-xs text-ink-muted">{moveModal.title}</p>
-
-            <div className="mt-4 max-h-64 space-y-1 overflow-y-auto rounded-xl border border-hairline bg-canvas-soft p-2 dark:border-gray-800 dark:bg-dark">
-              <button
-                type="button"
-                onClick={() => setMoveModal((s) => ({ ...s, targetFolderId: null }))}
-                className={cn(
-                  'flex min-h-[40px] w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition',
-                  moveModal.targetFolderId === null
-                    ? 'bg-primary/15 font-semibold text-primary'
-                    : 'text-ink-body hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark-elevated',
-                )}
-              >
-                <FolderOpen size={15} />
-                <span>Kho của tôi (Thư mục gốc)</span>
-              </button>
-
-              {allFlatFolders.map(({ folder, depth }) => (
-                <button
-                  key={folder.id}
-                  type="button"
-                  onClick={() => setMoveModal((s) => ({ ...s, targetFolderId: folder.id }))}
-                  className={cn(
-                    'flex min-h-[40px] w-full items-center gap-2 rounded-lg py-2 pr-3 text-left text-sm transition',
-                    moveModal.targetFolderId === folder.id
-                      ? 'bg-primary/15 font-semibold text-primary'
-                      : 'text-ink-body hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark-elevated',
-                  )}
-                  style={{ paddingLeft: `${Math.min(depth, 5) * 14 + 12}px` }}
-                >
-                  <Folder size={15} className="shrink-0" />
-                  <span className="truncate">{folder.name}</span>
-                </button>
-              ))}
-            </div>
-
-            <div className="mt-4 flex items-center justify-end gap-2">
-              <button
-                type="button"
-                disabled={moveModal.submitting}
-                onClick={() =>
-                  setMoveModal({ ids: [], title: '', targetFolderId: null, submitting: false })
-                }
-                className="min-h-[40px] rounded-xl border border-hairline px-4 py-2 text-sm font-medium text-ink-body hover:bg-canvas-card dark:border-gray-700 dark:text-gray-300 dark:hover:bg-dark"
-              >
-                Hủy
-              </button>
-              <button
-                type="button"
-                disabled={moveModal.submitting}
-                onClick={() => void submitMoveFiles()}
-                className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary-hover disabled:opacity-50"
-              >
-                {moveModal.submitting && <Loader2 size={14} className="animate-spin" />}
-                <span>Di chuyển</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <DriveModals
+        createFolderModal={createFolderModal}
+        renameFolderModal={renameFolderModal}
+        renameFileModal={renameFileModal}
+        moveModal={moveModal}
+        allFlatFolders={allFlatFolders}
+        getFolderPathLabel={getFolderPathLabel}
+        onChangeCreateFolder={setCreateFolderModal}
+        onSubmitCreateFolder={() => void submitCreateFolder()}
+        onChangeRenameFolder={setRenameFolderModal}
+        onSubmitRenameFolder={() => void submitRenameFolder()}
+        onChangeRenameFile={setRenameFileModal}
+        onSubmitRenameFile={() => void submitRenameFile()}
+        onChangeMoveModal={setMoveModal}
+        onSubmitMoveFiles={() => void submitMoveFiles()}
+      />
 
       {marqueeRect &&
         typeof document !== 'undefined' &&
@@ -2511,210 +2138,5 @@ export default function StorageDriveView({
           document.body,
         )}
     </div>
-  )
-}
-
-function FileActionDropdown({
-  file,
-  anchorEl,
-  inTrash,
-  canUpload,
-  previewable,
-  onClose,
-  onPreview,
-  onDownload,
-  onDetails,
-  onToggleStar,
-  onRename,
-  onMove,
-  onTrashOrDelete,
-  onRestore,
-}: {
-  file: StorageFile
-  anchorEl: HTMLElement
-  inTrash: boolean
-  canUpload: boolean
-  previewable: boolean
-  onClose: () => void
-  onPreview: () => void
-  onDownload: () => void
-  onDetails: () => void
-  onToggleStar: () => void
-  onRename: () => void
-  onMove: () => void
-  onTrashOrDelete: (permanent: boolean) => void
-  onRestore: () => void
-}) {
-  const menuRef = useRef<HTMLDivElement>(null)
-  const computePos = (menuHeight = 260) => {
-    const rect = anchorEl.getBoundingClientRect()
-    const menuWidth = 192
-    const left = Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8))
-    const spaceBelow = window.innerHeight - rect.bottom - 12
-    const spaceAbove = rect.top - 12
-    const openUp = spaceBelow < menuHeight && spaceAbove > spaceBelow
-    return {
-      left,
-      openUp,
-      top: rect.bottom + 4,
-      bottom: window.innerHeight - rect.top + 4,
-    }
-  }
-  const [pos, setPos] = useState(() => computePos())
-
-  useLayoutEffect(() => {
-    const measuredH = menuRef.current?.offsetHeight || 260
-    setPos(computePos(measuredH))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [anchorEl])
-
-  useEffect(() => {
-    const handleMouseDown = (e: MouseEvent) => {
-      const target = e.target as Node | null
-      if (!target) return
-      if (menuRef.current?.contains(target) || anchorEl.contains(target)) return
-      onClose()
-    }
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    const handleViewportChange = () => onClose()
-
-    document.addEventListener('mousedown', handleMouseDown)
-    document.addEventListener('keydown', handleKeyDown)
-    window.addEventListener('resize', handleViewportChange)
-    window.addEventListener('scroll', handleViewportChange, true)
-    return () => {
-      document.removeEventListener('mousedown', handleMouseDown)
-      document.removeEventListener('keydown', handleKeyDown)
-      window.removeEventListener('resize', handleViewportChange)
-      window.removeEventListener('scroll', handleViewportChange, true)
-    }
-  }, [anchorEl, onClose])
-
-  return createPortal(
-    <div
-      ref={menuRef}
-      style={{
-        left: pos.left,
-        ...(pos.openUp ? { bottom: pos.bottom } : { top: pos.top }),
-      }}
-      className="fixed z-[80] w-48 max-h-[min(340px,calc(100dvh-24px))] overflow-y-auto rounded-xl border border-hairline bg-canvas p-1 shadow-xl dark:border-gray-700 dark:bg-dark-elevated animate-scale-in"
-    >
-        {previewable && (
-          <button
-            type="button"
-            onClick={() => {
-              onClose()
-              onPreview()
-            }}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-ink hover:bg-canvas-card dark:text-gray-100 dark:hover:bg-dark"
-          >
-            <Eye size={14} className="text-primary" />
-            <span>Xem trước</span>
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={() => {
-            onClose()
-            onDownload()
-          }}
-          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-ink hover:bg-canvas-card dark:text-gray-100 dark:hover:bg-dark"
-        >
-          <Download size={14} className="text-accent-teal" />
-          <span>Tải xuống</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            onClose()
-            onDetails()
-          }}
-          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-ink hover:bg-canvas-card dark:text-gray-100 dark:hover:bg-dark"
-        >
-          <Info size={14} />
-          <span>Chi tiết tệp</span>
-        </button>
-
-        {canUpload && !inTrash && (
-          <>
-            <button
-              type="button"
-              onClick={() => {
-                onClose()
-                onToggleStar()
-              }}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-ink hover:bg-canvas-card dark:text-gray-100 dark:hover:bg-dark"
-            >
-              <Star size={14} className="text-warning" />
-              <span>{file.isStarred ? 'Bỏ gắn sao' : 'Gắn sao'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onClose()
-                onRename()
-              }}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-ink hover:bg-canvas-card dark:text-gray-100 dark:hover:bg-dark"
-            >
-              <Edit3 size={14} />
-              <span>Đổi tên</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onClose()
-                onMove()
-              }}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-ink hover:bg-canvas-card dark:text-gray-100 dark:hover:bg-dark"
-            >
-              <FolderInput size={14} />
-              <span>Di chuyển</span>
-            </button>
-            <div className="my-1 border-t border-hairline dark:border-gray-800" />
-            <button
-              type="button"
-              onClick={() => {
-                onClose()
-                onTrashOrDelete(false)
-              }}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-error hover:bg-error/10"
-            >
-              <Trash2 size={14} />
-              <span>Chuyển vào thùng rác</span>
-            </button>
-          </>
-        )}
-
-        {canUpload && inTrash && (
-          <>
-            <div className="my-1 border-t border-hairline dark:border-gray-800" />
-            <button
-              type="button"
-              onClick={() => {
-                onClose()
-                onRestore()
-              }}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-accent-teal hover:bg-accent-teal/10"
-            >
-              <RotateCcw size={14} />
-              <span>Khôi phục</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onClose()
-                onTrashOrDelete(true)
-              }}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-error hover:bg-error/10"
-            >
-              <Trash2 size={14} />
-              <span>Xóa vĩnh viễn</span>
-            </button>
-          </>
-        )}
-      </div>,
-    document.body,
   )
 }

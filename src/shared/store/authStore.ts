@@ -35,9 +35,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         set({ user: null, loading: false })
         return
       }
-      if (authUser.geminiApiKey) {
-        localStorage.setItem('gemini_api_key', authUser.geminiApiKey)
-      }
+      localStorage.removeItem('gemini_api_key')
       set({ user: authUser, loading: false })
     })
 

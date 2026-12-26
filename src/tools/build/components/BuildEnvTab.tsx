@@ -346,7 +346,7 @@ function BuildEnvTabInner({
           )}
         </div>
 
-        {onUpsertSharedEnv && (
+        {isAdmin && onUpsertSharedEnv && (
           <form onSubmit={(e) => void handleAddSharedEnv(e)} className="mb-3 flex flex-wrap items-center gap-2">
             <input
               type="text"
@@ -419,22 +419,30 @@ function BuildEnvTabInner({
                       Lỗi giải mã
                     </span>
                   )}
-                  <input
-                    type={item.isSecret && !revealed ? 'password' : 'text'}
-                    defaultValue={item.envValue}
-                    placeholder={item.hasDecryptError ? 'Không giải mã được — nhập lại để ghi đè' : undefined}
-                    onBlur={(e) => {
-                      if (item.hasDecryptError && !e.target.value.trim()) return
-                      if (e.target.value !== item.envValue && onUpsertSharedEnv) {
-                        void onUpsertSharedEnv(item.envKey, {
-                          value: e.target.value,
-                          isSecret: item.isSecret,
-                          description: item.description,
-                        })
-                      }
-                    }}
-                    className="min-w-[160px] flex-1 rounded-lg border border-hairline bg-canvas-soft px-2.5 py-1 font-mono text-xs text-ink outline-none focus:border-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
-                  />
+                  {item.isSecret && !isAdmin ? (
+                    <span className="min-w-[160px] flex-1 rounded-lg border border-hairline bg-canvas-soft px-2.5 py-1 font-mono text-xs text-ink-muted dark:border-gray-700 dark:bg-dark-elevated">
+                      {item.hasValue === false ? '(Chưa đặt giá trị)' : '•••••• (Bí mật — chỉ Admin)'}
+                    </span>
+                  ) : (
+                    <input
+                      type={item.isSecret && !revealed ? 'password' : 'text'}
+                      defaultValue={item.envValue}
+                      readOnly={!isAdmin || !onUpsertSharedEnv}
+                      placeholder={item.hasDecryptError ? 'Không giải mã được — nhập lại để ghi đè' : undefined}
+                      onBlur={(e) => {
+                        if (!isAdmin || !onUpsertSharedEnv) return
+                        if (item.hasDecryptError && !e.target.value.trim()) return
+                        if (e.target.value !== item.envValue) {
+                          void onUpsertSharedEnv(item.envKey, {
+                            value: e.target.value,
+                            isSecret: item.isSecret,
+                            description: item.description,
+                          })
+                        }
+                      }}
+                      className="min-w-[160px] flex-1 rounded-lg border border-hairline bg-canvas-soft px-2.5 py-1 font-mono text-xs text-ink outline-none focus:border-primary read-only:opacity-80 dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+                    />
+                  )}
                   {item.description && (
                     <span className="hidden max-w-[160px] truncate text-[11px] text-ink-muted xl:inline" title={item.description}>
                       {item.description}
@@ -448,7 +456,7 @@ function BuildEnvTabInner({
                   >
                     <Copy size={12} />
                   </button>
-                  {item.isSecret && (
+                  {isAdmin && item.isSecret && (
                     <button
                       type="button"
                       onClick={() =>

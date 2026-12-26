@@ -3,6 +3,8 @@ import { Mark, Node, mergeAttributes } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import Placeholder from '@tiptap/extension-placeholder'
 import { useEffect, useRef, useState } from 'react'
+import { escapeHtml } from '@/shared/utils/format'
+import { sanitizeRichHtml } from '@/shared/utils/sanitizeHtml'
 import {
   Bold,
   Italic,
@@ -90,15 +92,6 @@ const ChecklistItem = Node.create({
     ]
   },
 })
-
-function escapeHtml(text: string) {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;')
-}
 
 export function toChecklistHtml(lines: string[]) {
   return lines
@@ -1199,7 +1192,9 @@ export default function TiptapEditor({
                   ) : (
                     <div
                       className="prose dark:prose-invert max-w-none text-xs text-ink-body dark:text-gray-300 pr-1 break-words"
-                      dangerouslySetInnerHTML={{ __html: comparisonData.oldText || '<p class="italic text-ink-muted/50">Empty document</p>' }}
+                      dangerouslySetInnerHTML={{
+                        __html: sanitizeRichHtml(comparisonData.oldText || '<p class="italic text-ink-muted/50">Empty document</p>'),
+                      }}
                     />
                   )}
                 </div>
@@ -1216,7 +1211,7 @@ export default function TiptapEditor({
                   ) : (
                     <div
                       className="prose dark:prose-invert max-w-none text-xs text-ink-body dark:text-gray-300 pr-1 break-words font-semibold"
-                      dangerouslySetInnerHTML={{ __html: comparisonData.newText }}
+                      dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(comparisonData.newText) }}
                     />
                   )}
                 </div>

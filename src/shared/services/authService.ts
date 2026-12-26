@@ -1,5 +1,5 @@
 import { AUTH_EXPIRED_EVENT, apiRequest, getAuthToken, setAuthToken } from '@/shared/lib/apiClient'
-import { getFreshSnapshot, getSnapshot, notifyDataChanged, onDataChanged, setSnapshot } from '@/shared/lib/localCache'
+import { clearAllLocalCache, getFreshSnapshot, getSnapshot, notifyDataChanged, onDataChanged, setSnapshot } from '@/shared/lib/localCache'
 import type { AppUser } from '@/shared/types/user'
 import type { Note } from '@/tools/notes/types/note'
 import type { Folder } from '@/tools/notes/types/folder'
@@ -108,11 +108,36 @@ export async function signIn(email: string, password: string): Promise<AppUser> 
 }
 
 export async function logOut(): Promise<void> {
+  const token = getAuthToken()
+  if (token && (typeof navigator === 'undefined' || navigator.onLine)) {
+    try {
+      await apiRequest('/api/auth/logout', { method: 'POST' })
+    } catch {
+      // Best-effort server token_version revocation
+    }
+  }
   setAuthToken(null)
   try {
     localStorage.removeItem('gemini_api_key')
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith('tool_build_agent_config_v1')) {
+        try {
+          const parsed = JSON.parse(localStorage.getItem(key) || 'null') as { profiles?: Array<Record<string, unknown>> } | null
+          if (parsed && Array.isArray(parsed.profiles)) {
+            const scrubbed = parsed.profiles.map((p) => ({ ...p, token: '' }))
+            localStorage.setItem(key, JSON.stringify({ ...parsed, profiles: scrubbed }))
+          }
+        } catch {
+          localStorage.removeItem(key)
+        }
+      }
+    }
   } catch {
     // Ignore
+  }
+  await clearAllLocalCache()
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT))
   }
   notifyAuthListeners(null)
 }
@@ -136,9 +161,6 @@ export async function updateGeminiApiKey(geminiApiKey: string): Promise<void> {
 
 export async function saveSharedGeminiConfig(geminiApiKey: string, updatedBy?: string | null): Promise<void> {
   const cleanKey = geminiApiKey.trim()
-  if (cleanKey) localStorage.setItem('gemini_api_key', cleanKey)
-  else localStorage.removeItem('gemini_api_key')
-
   await apiRequest('/api/config/gemini', {
     method: 'PUT',
     body: JSON.stringify({
@@ -150,41 +172,11 @@ export async function saveSharedGeminiConfig(geminiApiKey: string, updatedBy?: s
 }
 
 export function subscribeToSharedGeminiConfig(
-  cb?: (apiKey: string) => void,
-  options?: { skipInitial?: boolean },
+  _cb?: (apiKey: string) => void,
+  _options?: { skipInitial?: boolean },
 ): () => void {
-  let stopped = false
-
-  const load = async () => {
-    if (stopped || !getAuthToken()) return
-    if (typeof navigator !== 'undefined' && !navigator.onLine) return
-    try {
-      const res = await apiRequest<{ data?: { apiKey?: string | null } | null }>('/api/config/gemini')
-      if (stopped || !res.data) return
-      const key = typeof res.data.apiKey === 'string' ? res.data.apiKey : ''
-      if (key) localStorage.setItem('gemini_api_key', key)
-      else localStorage.removeItem('gemini_api_key')
-      cb?.(key)
-    } catch {
-      // Ignore permission or network errors before approval / offline
-    }
-  }
-
-  if (!options?.skipInitial) {
-    void load()
-  }
-  const unsubEvent = onDataChanged('config:gemini', () => void load())
-  const timer = setInterval(() => {
-    if (typeof document === 'undefined' || document.visibilityState === 'visible') {
-      void load()
-    }
-  }, POLL_INTERVAL_MS)
-
-  return () => {
-    stopped = true
-    unsubEvent()
-    clearInterval(timer)
-  }
+  // Shared API keys are no longer distributed to browsers; AI runs server-side.
+  return () => {}
 }
 
 export async function bootstrapWorkspace(): Promise<BootstrapResponse | null> {
@@ -218,18 +210,8 @@ export async function bootstrapWorkspace(): Promise<BootstrapResponse | null> {
         writes.push(setSnapshot('storageQuota', quota))
       }
 
-      const geminiKey =
-        typeof res.geminiApiKey === 'string'
-          ? res.geminiApiKey
-          : typeof res.geminiConfig?.apiKey === 'string'
-            ? res.geminiConfig.apiKey
-            : null
       try {
-        if (geminiKey) {
-          localStorage.setItem('gemini_api_key', geminiKey)
-        } else if (res.geminiApiKey === null || res.geminiConfig?.apiKey === null) {
-          localStorage.removeItem('gemini_api_key')
-        }
+        localStorage.removeItem('gemini_api_key')
       } catch {
         // Ignore storage errors
       }
@@ -376,10 +358,13 @@ export function getAuthProviderInfo(): {
 }
 
 export async function changeEmailPassword(currentPassword: string, newPassword: string): Promise<void> {
-  const res = await apiRequest<{ ok: boolean; user: AppUser }>('/api/auth/change-password', {
+  const res = await apiRequest<{ ok: boolean; token?: string; user: AppUser }>('/api/auth/change-password', {
     method: 'POST',
     body: JSON.stringify({ currentPassword, newPassword }),
   })
+  if (res.token) {
+    setAuthToken(res.token)
+  }
   if (res.user) {
     notifyAuthListeners(res.user)
   }

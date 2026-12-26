@@ -1,7 +1,7 @@
 {
   "name": "tool-core",
   "type": "module",
-  "description": "Rust/WASM core logic migrated with rust-anything parity checks for Tool Web & Android",
+  "description": "Rust/WASM binary engines (image compression, Office preview, document-to-Markdown) for Tool Web & Android",
   "version": "0.1.0",
   "files": [
     "tool_core_bg.wasm",

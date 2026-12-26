@@ -5,34 +5,14 @@ import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import { Check, ClipboardCopy, CopyPlus, Download, FileArchive, Hash, Image as ImageIcon, Loader2, Plus, Trash2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { getAuthToken, getFileDownloadUrl } from '@/shared/lib/apiClient'
-import { rustFormatBytes } from '@/shared/wasm/rustCore'
+import { saveBlob } from '@/shared/utils/download'
+import { formatBytes } from '@/shared/utils/format'
 import { getAttachmentPreviewUrl } from '@/tools/notes/components/Editor/NoteAttachments'
 import {
   COPY_NUMBER_MANUAL_TOGGLE_META,
   createCopyNumberAutoMarkPlugin,
 } from '@/tools/notes/utils/copyNumberAutoMark'
 import type { NoteAttachment } from '@/tools/notes/types/note'
-
-function formatBytes(bytes: number): string {
-  const wasm = rustFormatBytes(bytes)
-  if (wasm !== null) return wasm
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`
-}
-
-function saveBlob(blob: Blob, fileName: string) {
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = fileName
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  window.setTimeout(() => URL.revokeObjectURL(url), 1500)
-}
 
 function resolveNodeFileKey(attachmentId: string, fileKey?: string, manifestJson?: string): string {
   if (fileKey) return fileKey

@@ -137,12 +137,7 @@ pub async fn handle_folders_routes(
             .get("order")
             .and_then(|v| v.as_f64())
             .unwrap_or(now as f64);
-        let owner_email = body
-            .get("ownerEmail")
-            .and_then(|v| v.as_str())
-            .map(|s| normalize_email(Some(s)))
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| user.email.clone());
+        let owner_email = user.email.clone();
 
         let (shared_with, shared_permissions) = normalize_share_payload(
             body.get("sharedWith"),

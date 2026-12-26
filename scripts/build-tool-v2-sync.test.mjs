@@ -2,11 +2,16 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
+  buildCloudProfileBindings,
   computeMonotonicVersionPatch,
   evaluatePendingDeployGuard,
   findRetryStartIndex,
+  isAgentVersionAtLeast,
   mapLegacyLocalStoreToCloudPayload,
+  mergeCloudProfilesIntoStore,
+  planPostBuildK8sActions,
   reconcilePreBuildVersions,
+  resolveAutoCloudPairProfileId,
   resolveTargetedK8sFastPath,
   shouldOwnRunSideEffects,
   sliceStepsForRetry,
@@ -17,12 +22,17 @@ import {
   parseAiPathMatchResponse,
 } from '../src/tools/build/workspacePathAi.ts'
 import {
+  buildCurlFromStructured,
   detectCommandKind,
   extractCurlMethod,
+  extractCurlUrl,
+  extractTemplateVarKeys,
   maskSecretsInText,
   normalizeMultilineForExec,
   parseCurlOutput,
+  parseCurlToStructured,
   prepareCurlForMetadataCapture,
+  resolveCommandVariables,
 } from '../src/tools/build/curlParser.ts'
 
 test('TC-CONC-01/02/08/09: reconcilePreBuildVersions handles fresh server updates, manual overrides, and non-numeric tags', () => {
@@ -240,6 +250,81 @@ test('TC-PERF-05 & TC-SEC-09: curlParser detects method, normalizes multiline, c
   assert.equal(parsed.prettyBody, '{\n  "ok": true\n}')
   assert.equal(parsed.durationMs, 42)
   assert.equal(maskSecretsInText('token=my_secret_123', ['my_secret_123']), 'token=••••••')
+})
+
+test('curlParser resolves variables, extracts URL, detects shell operators/flags, and round-trips structured curl', () => {
+  assert.deepEqual(
+    extractTemplateVarKeys('curl "{{API_URL}}/users/{{USER_ID}}?r={{API_URL}}" -H "Authorization: Bearer {{TOKEN}}"'),
+    ['API_URL', 'USER_ID', 'TOKEN'],
+  )
+
+  const resolved = resolveCommandVariables(
+    'curl "{{API_URL}}/me" -H "Authorization: Bearer {{API_TOKEN}}" -H "X-Miss: {{MISSING_VAR}}"',
+    { API_URL: 'https://sit.internal', API_TOKEN: 'super_secret_tok' },
+    ['API_TOKEN'],
+    ['super_secret_tok'],
+  )
+  assert.equal(
+    resolved.execCommand,
+    'curl "https://sit.internal/me" -H "Authorization: Bearer super_secret_tok" -H "X-Miss: {{MISSING_VAR}}"',
+  )
+  assert.equal(
+    resolved.previewCommand,
+    'curl "https://sit.internal/me" -H "Authorization: Bearer ••••••" -H "X-Miss: {{MISSING_VAR}}"',
+  )
+  assert.deepEqual(resolved.missingVars, ['MISSING_VAR'])
+
+  assert.equal(
+    extractCurlUrl('curl -X POST -H "Content-Type: application/json" -d \'{"a":1}\' "{{API_URL}}/login"'),
+    '{{API_URL}}/login',
+  )
+  assert.equal(
+    extractCurlUrl('curl --url "https://api.example.com/health" -sS'),
+    'https://api.example.com/health',
+  )
+  assert.equal(extractCurlUrl('docker ps'), null)
+
+  // Round-trip structured curl with quotes, headers, flags, and apostrophe in body
+  const built = buildCurlFromStructured({
+    method: 'POST',
+    url: '{{API_URL}}/items',
+    headers: [
+      { key: 'Content-Type', value: 'application/json' },
+      { key: 'Authorization', value: 'Bearer {{API_TOKEN}}' },
+    ],
+    body: '{"note":"O\'Brien"}',
+    insecure: true,
+    followRedirects: true,
+  })
+  const parsed = parseCurlToStructured(built)
+  assert.equal(parsed.hasUnsupportedFlags, false)
+  assert.equal(parsed.method, 'POST')
+  assert.equal(parsed.url, '{{API_URL}}/items')
+  assert.equal(parsed.insecure, true)
+  assert.equal(parsed.followRedirects, true)
+  assert.deepEqual(parsed.headers, [
+    { key: 'Content-Type', value: 'application/json' },
+    { key: 'Authorization', value: 'Bearer {{API_TOKEN}}' },
+  ])
+  assert.equal(parsed.body, '{"note":"O\'Brien"}')
+
+  // --json implies POST and adds Content-Type: application/json
+  const jsonParsed = parseCurlToStructured('curl --json \'{"ok":true}\' https://api.local/ping')
+  assert.equal(jsonParsed.hasUnsupportedFlags, false)
+  assert.equal(jsonParsed.method, 'POST')
+  assert.equal(jsonParsed.url, 'https://api.local/ping')
+  assert.deepEqual(jsonParsed.headers, [{ key: 'Content-Type', value: 'application/json' }])
+  assert.equal(jsonParsed.body, '{"ok":true}')
+
+  // Pipe / shell operator detection
+  const piped = parseCurlToStructured('curl https://api.local/items | jq .data')
+  assert.equal(piped.hasUnsupportedFlags, true)
+  assert.ok(piped.unsupportedFlags.includes('shell-operator'))
+
+  // Unsupported flag detection (-F multipart upload)
+  const multipart = parseCurlToStructured('curl -F "file=@a.png" https://api.local/upload')
+  assert.equal(multipart.hasUnsupportedFlags, true)
+  assert.ok(multipart.unsupportedFlags.includes('-F'))
 })
 
 test('TC-LEAK-07: buildHubSocket ref-counts grace disconnect, rejects pending RPCs on close/timeout, and cleans up template socket listeners', async () => {
@@ -467,4 +552,277 @@ test('workspacePathAi parses fenced JSON, rejects hallucinated paths, scores heu
   assert.equal(fallback.aiError, '403 AI disabled')
   assert.equal(fallback.suggestions.length, 2)
   assert.equal(fallback.suggestions.find((s) => s.projectId === 'proj-fe')?.relPath, 'apps/web-admin')
+})
+
+test('planPostBuildK8sActions schedules automatic K8s rescan without duplicates or unconfigured envs', () => {
+  // autoDeployK8s = false: scan all unique configured completed envs, never auto-deploy
+  assert.deepEqual(
+    planPostBuildK8sActions({
+      completedEnvIds: ['sit', 'uat', 'sit', 'prod'],
+      autoDeployK8s: false,
+      autoDeployQueue: [
+        { envId: 'sit', fullTag: '1.0.10' },
+        { envId: 'prod', fullTag: '1.0.2' },
+      ],
+      configuredEnvIds: ['sit', 'uat'],
+    }),
+    {
+      envsToScan: ['sit', 'uat'],
+      autoDeployItems: [],
+    },
+  )
+
+  // autoDeployK8s = true: auto-deploy configured queued items (deduped), scan remaining configured envs only
+  assert.deepEqual(
+    planPostBuildK8sActions({
+      completedEnvIds: ['sit', 'uat', 'default', 'prod'],
+      autoDeployK8s: true,
+      autoDeployQueue: [
+        { envId: 'sit', fullTag: '1.0.10' },
+        { envId: 'sit', fullTag: '1.0.11' },
+        { envId: 'prod', fullTag: '1.0.2' },
+      ],
+      configuredEnvIds: ['sit', 'uat'],
+    }),
+    {
+      envsToScan: ['uat'],
+      autoDeployItems: [{ envId: 'sit', fullTag: '1.0.10' }],
+    },
+  )
+
+  // Empty completed or configured sets produce empty plans
+  assert.deepEqual(
+    planPostBuildK8sActions({
+      completedEnvIds: [],
+      autoDeployK8s: true,
+      autoDeployQueue: [{ envId: 'sit', fullTag: '1.0.10' }],
+      configuredEnvIds: ['sit'],
+    }),
+    { envsToScan: [], autoDeployItems: [] },
+  )
+  assert.deepEqual(
+    planPostBuildK8sActions({
+      completedEnvIds: ['sit'],
+      autoDeployK8s: false,
+      autoDeployQueue: [],
+      configuredEnvIds: [],
+    }),
+    { envsToScan: [], autoDeployItems: [] },
+  )
+})
+
+test('buildCloudProfileBindings strips secrets, fileContent, and envVars', () => {
+  const bindings = buildCloudProfileBindings(
+    {
+      id: 'prof_pc1',
+      name: 'PC Cty',
+      agentUrl: 'http://127.0.0.1:17420',
+      token: 'local-loopback-secret',
+      workspaceRoot: 'C:\\Work',
+      shell: 'git-bash',
+      buildkitPlain: true,
+      maxConcurrentRuns: 2,
+      pathOverrides: { fe: 'apps/fe' },
+      envVars: { SECRET_KEY: 'must-not-sync' },
+      k8sConfigs: {
+        sit: {
+          path: 'C:\\kube\\sit.conf',
+          sourceType: 'kubeconfig',
+          namespace: 'app-sit',
+          context: 'ctx-sit',
+          token: 'k8s-bearer-secret',
+          fileName: 'sit.conf',
+          fileContent: 'apiVersion: v1\nclusters: []',
+        },
+      },
+      configBindings: {},
+      defaultTemplateId: 'tpl_1',
+      updatedAt: 1000,
+    },
+    'tpl_1',
+  )
+  assert.equal(bindings.tpl_1.workspaceRoot, 'C:\\Work')
+  assert.deepEqual(bindings.tpl_1.pathOverrides, { fe: 'apps/fe' })
+  assert.deepEqual(bindings.tpl_1.localK8sOverrides, {
+    sit: {
+      path: 'C:\\kube\\sit.conf',
+      sourceType: 'kubeconfig',
+      namespace: 'app-sit',
+      context: 'ctx-sit',
+    },
+  })
+  const serialized = JSON.stringify(bindings)
+  assert.ok(!serialized.includes('k8s-bearer-secret'))
+  assert.ok(!serialized.includes('apiVersion: v1'))
+  assert.ok(!serialized.includes('must-not-sync'))
+  assert.ok(!serialized.includes('local-loopback-secret'))
+})
+
+test('mergeCloudProfilesIntoStore discards blank default on mobile and preserves local secrets on desktop', () => {
+  const cloud = [
+    {
+      id: 'prof_work',
+      name: 'PC Cty',
+      agentUrl: 'http://127.0.0.1:17420',
+      shell: 'git-bash',
+      buildkitPlain: true,
+      maxConcurrentRuns: 3,
+      defaultTemplateId: 'tpl_1',
+      hostname: 'DESKTOP-ABC',
+      platform: 'win32',
+      isDefault: true,
+      configBindings: {
+        tpl_1: {
+          workspaceRoot: 'C:\\Work\\a1',
+          pathOverrides: { be: 'services/be' },
+          localK8sOverrides: { sit: { path: 'C:\\kube\\sit.conf', namespace: 'sit' } },
+        },
+      },
+      updatedAt: 2000,
+    },
+  ]
+
+  // Fresh mobile state with blank 'default' placeholder
+  const mobileMerged = mergeCloudProfilesIntoStore(
+    {
+      noteId: 'default-note',
+      versionStrategy: 'bump-then-build',
+      activeProfileId: 'default',
+      profiles: [
+        {
+          id: 'default',
+          name: 'Mặc định',
+          agentUrl: 'http://127.0.0.1:17420',
+          token: '',
+          workspaceRoot: '',
+          shell: 'auto',
+          buildkitPlain: true,
+          maxConcurrentRuns: 2,
+          pathOverrides: {},
+          envVars: {},
+          k8sConfigs: {},
+          configBindings: {},
+          updatedAt: 1,
+        },
+      ],
+    },
+    cloud,
+    { isMobileMode: true },
+  )
+  assert.equal(mobileMerged.profiles.length, 1)
+  assert.equal(mobileMerged.activeProfileId, 'prof_work')
+  assert.equal(mobileMerged.profiles[0].workspaceRoot, 'C:\\Work\\a1')
+  assert.deepEqual(mobileMerged.profiles[0].pathOverrides, { be: 'services/be' })
+
+  // Desktop preserves local token, envVars, and fileContent
+  const desktopMerged = mergeCloudProfilesIntoStore(
+    {
+      noteId: 'tpl_1',
+      versionStrategy: 'bump-then-build',
+      activeProfileId: 'prof_work',
+      profiles: [
+        {
+          id: 'prof_work',
+          name: 'Old Name',
+          agentUrl: 'http://127.0.0.1:17420',
+          token: 'loopback-tok',
+          workspaceRoot: 'C:\\Old',
+          shell: 'auto',
+          buildkitPlain: true,
+          maxConcurrentRuns: 2,
+          pathOverrides: {},
+          envVars: { LOCAL_ONLY: '123' },
+          k8sConfigs: {
+            sit: {
+              path: 'C:\\Old\\sit.conf',
+              sourceType: 'kubeconfig',
+              token: 'local-k8s-tok',
+              fileName: 'sit.conf',
+              fileContent: 'secret-yaml',
+            },
+          },
+          configBindings: {
+            tpl_1: {
+              workspaceRoot: 'C:\\Old',
+              pathOverrides: {},
+              k8sConfigs: {
+                sit: {
+                  path: 'C:\\Old\\sit.conf',
+                  sourceType: 'kubeconfig',
+                  token: 'local-k8s-tok',
+                  fileName: 'sit.conf',
+                  fileContent: 'secret-yaml',
+                },
+              },
+            },
+          },
+          updatedAt: 1000,
+        },
+      ],
+    },
+    cloud,
+    { isMobileMode: false },
+  )
+  assert.equal(desktopMerged.profiles[0].token, 'loopback-tok')
+  assert.deepEqual(desktopMerged.profiles[0].envVars, { LOCAL_ONLY: '123' })
+  assert.equal(desktopMerged.profiles[0].k8sConfigs.sit.path, 'C:\\kube\\sit.conf')
+  assert.equal(desktopMerged.profiles[0].k8sConfigs.sit.fileContent, 'secret-yaml')
+  assert.equal(desktopMerged.profiles[0].k8sConfigs.sit.token, 'local-k8s-tok')
+  assert.equal(desktopMerged.profiles[0].configBindings.tpl_1.k8sConfigs.sit.fileContent, 'secret-yaml')
+})
+
+test('resolveAutoCloudPairProfileId prevents default ID collisions across PCs', () => {
+  const baseProfile = {
+    id: 'default',
+    name: 'Mặc định',
+    agentUrl: 'http://127.0.0.1:17420',
+    token: '',
+    workspaceRoot: '',
+    shell: 'auto',
+    buildkitPlain: true,
+    maxConcurrentRuns: 2,
+    pathOverrides: {},
+    envVars: {},
+    k8sConfigs: {},
+    configBindings: {},
+    updatedAt: 1,
+  }
+  const cloud = [{ id: 'prof_pcA', hostname: 'PC-A', platform: 'win32' }]
+
+  // Same hostname+platform reuses existing cloud profile
+  assert.deepEqual(
+    resolveAutoCloudPairProfileId({
+      activeProfile: baseProfile,
+      cloudProfiles: cloud,
+      health: { hostname: 'pc-a', platform: 'win32' },
+    }),
+    { targetProfileId: 'prof_pcA', needsCreate: false, shouldAdoptId: true },
+  )
+
+  // Different PC on 'default' generates unique prof_* ID
+  const rNew = resolveAutoCloudPairProfileId({
+    activeProfile: baseProfile,
+    cloudProfiles: cloud,
+    health: { hostname: 'PC-B', platform: 'win32' },
+    generateId: () => 'prof_pcB',
+  })
+  assert.deepEqual(rNew, { targetProfileId: 'prof_pcB', needsCreate: true, shouldAdoptId: true })
+
+  // Existing cloudProfileId wins directly
+  assert.deepEqual(
+    resolveAutoCloudPairProfileId({
+      activeProfile: baseProfile,
+      cloudProfiles: cloud,
+      health: { hostname: 'PC-X', platform: 'linux', cloudProfileId: 'prof_pcA' },
+    }),
+    { targetProfileId: 'prof_pcA', needsCreate: false, shouldAdoptId: true },
+  )
+})
+
+test('isAgentVersionAtLeast compares semver accurately', () => {
+  assert.equal(isAgentVersionAtLeast('2.1.0', '2.0.0'), true)
+  assert.equal(isAgentVersionAtLeast('2.0.0', '2.0.0'), true)
+  assert.equal(isAgentVersionAtLeast('v2.1.0', '2.0.0'), true)
+  assert.equal(isAgentVersionAtLeast('1.9.9', '2.0.0'), false)
+  assert.equal(isAgentVersionAtLeast(undefined, '2.0.0'), false)
 })

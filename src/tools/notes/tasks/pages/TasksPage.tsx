@@ -16,7 +16,7 @@ import {
   Wand2,
   X,
 } from 'lucide-react'
-import { format, isPast, isToday, parseISO } from 'date-fns'
+import { formatTaskDueDate, isDatePast, isDateToday, parseIsoDate } from '@/shared/utils/format'
 import toast from 'react-hot-toast'
 import { useAuth } from '@/shared/hooks/useAuth'
 import { useTaskStore, selectFilteredTasks, type TaskFilter } from '@/tools/notes/tasks/store/taskStore'
@@ -64,7 +64,7 @@ export default function TasksPage() {
     const total = allTasks.length
     const completed = allTasks.filter((t) => t.isCompleted).length
     const active = total - completed
-    const overdue = allTasks.filter((t) => !t.isCompleted && t.dueDate && isPast(parseISO(t.dueDate))).length
+    const overdue = allTasks.filter((t) => !t.isCompleted && t.dueDate && isDatePast(parseIsoDate(t.dueDate))).length
     const pct = total ? Math.round((completed / total) * 100) : 0
     return { total, completed, active, overdue, pct }
   }, [allTasks])
@@ -220,12 +220,12 @@ export default function TasksPage() {
 
   function getDueDateBadge(dateStr: string | null, isCompleted: boolean) {
     if (!dateStr) return null
-    const date = parseISO(dateStr)
-    const isOverdue = isPast(date) && !isCompleted
+    const date = parseIsoDate(dateStr)
+    const isOverdue = isDatePast(date) && !isCompleted
 
     let label = ''
     try {
-      label = dateStr.includes('T') ? format(date, 'MMM d, yyyy h:mm a') : format(date, 'MMM d, yyyy')
+      label = formatTaskDueDate(date, dateStr.includes('T'))
     } catch {
       label = dateStr
     }
@@ -239,7 +239,7 @@ export default function TasksPage() {
       )
     }
 
-    if (isToday(date) && !isCompleted) {
+    if (isDateToday(date) && !isCompleted) {
       return (
         <span className="inline-flex items-center gap-1 rounded-full bg-warning/20 text-warning px-2.5 py-0.5 text-[11px] font-semibold border border-warning/30">
           <Calendar size={11} />

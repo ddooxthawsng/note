@@ -2,7 +2,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use worker::{D1Database, D1PreparedStatement, Env, Headers, Method, Request, RequestInit, Response};
+use worker::{D1Database, D1PreparedStatement, Env, Method, Request, RequestInit, Response};
 
 use crate::auth::authenticate;
 use crate::domain::{
@@ -27,7 +27,11 @@ pub fn dm_retention_cutoff_ms(now_ms: i64) -> i64 {
 }
 
 pub fn is_valid_chat_room_id(room_id: &str) -> bool {
-    !room_id.is_empty() && !room_id.starts_with("user-events:")
+    !room_id.is_empty()
+        && !room_id.starts_with("user-events:")
+        && !room_id.starts_with("note-live:")
+        && !room_id.starts_with("build-hub:")
+        && !room_id.starts_with("build-template:")
 }
 
 pub fn can_create_chat_room(user: &AuthUser, room_type: &str) -> Result<(), AppError> {
@@ -438,43 +442,51 @@ async fn build_room_payload(
     if room_ids.is_empty() {
         return Ok(Vec::new());
     }
-    let placeholders = vec!["?"; room_ids.len()].join(",");
-    let binds: Vec<_> = room_ids.iter().map(|s| d1_str(s)).collect();
     let cutoff_ms = dm_retention_cutoff_ms(now_ms());
-    let mut last_msg_binds: Vec<_> = room_ids.iter().map(|s| d1_str(s)).collect();
-    last_msg_binds.push(d1_i64(cutoff_ms));
+    let mut rooms: Vec<ChatRoomRow> = Vec::new();
+    let mut members: Vec<MemberJoinRow> = Vec::new();
+    let mut last_msgs: Vec<ChatMessageRow> = Vec::new();
 
-    let res = db
-        .batch(vec![
-            db.prepare(format!(
-                "SELECT * FROM chat_rooms WHERE id IN ({placeholders}) ORDER BY updated_at DESC"
-            ))
-            .bind(&binds)?,
-            db.prepare(format!(
-                "SELECT m.room_id, m.user_id, m.role, m.joined_at, u.email, u.display_name, u.photo_url
-                 FROM chat_members m
-                 JOIN users u ON u.uid = m.user_id
-                 WHERE m.room_id IN ({placeholders})"
-            ))
-            .bind(&binds)?,
-            db.prepare(format!(
-                "SELECT cm.* FROM chat_messages cm
-                 INNER JOIN (
-                   SELECT cm2.room_id, MAX(cm2.created_at) AS max_ts
-                   FROM chat_messages cm2
-                   JOIN chat_rooms cr2 ON cr2.id = cm2.room_id
-                   WHERE cm2.room_id IN ({placeholders})
-                     AND (cr2.type != 'dm' OR cm2.created_at >= ?)
-                   GROUP BY cm2.room_id
-                 ) latest ON cm.room_id = latest.room_id AND cm.created_at = latest.max_ts"
-            ))
-            .bind(&last_msg_binds)?,
-        ])
-        .await?;
+    for chunk in room_ids.chunks(80) {
+        let placeholders = vec!["?"; chunk.len()].join(",");
+        let binds: Vec<_> = chunk.iter().map(|s| d1_str(s)).collect();
+        let mut last_msg_binds: Vec<_> = chunk.iter().map(|s| d1_str(s)).collect();
+        last_msg_binds.push(d1_i64(cutoff_ms));
 
-    let rooms = res[0].results::<ChatRoomRow>()?;
-    let members = res[1].results::<MemberJoinRow>()?;
-    let last_msgs = res[2].results::<ChatMessageRow>()?;
+        let res = db
+            .batch(vec![
+                db.prepare(format!(
+                    "SELECT * FROM chat_rooms WHERE id IN ({placeholders}) ORDER BY updated_at DESC"
+                ))
+                .bind(&binds)?,
+                db.prepare(format!(
+                    "SELECT m.room_id, m.user_id, m.role, m.joined_at, u.email, u.display_name, u.photo_url
+                     FROM chat_members m
+                     JOIN users u ON u.uid = m.user_id
+                     WHERE m.room_id IN ({placeholders})"
+                ))
+                .bind(&binds)?,
+                db.prepare(format!(
+                    "SELECT cm.* FROM chat_messages cm
+                     INNER JOIN (
+                       SELECT cm2.room_id, MAX(cm2.created_at) AS max_ts
+                       FROM chat_messages cm2
+                       JOIN chat_rooms cr2 ON cr2.id = cm2.room_id
+                       WHERE cm2.room_id IN ({placeholders})
+                         AND (cr2.type != 'dm' OR cm2.created_at >= ?)
+                       GROUP BY cm2.room_id
+                     ) latest ON cm.room_id = latest.room_id AND cm.created_at = latest.max_ts"
+                ))
+                .bind(&last_msg_binds)?,
+            ])
+            .await?;
+
+        rooms.extend(res[0].results::<ChatRoomRow>()?);
+        members.extend(res[1].results::<MemberJoinRow>()?);
+        last_msgs.extend(res[2].results::<ChatMessageRow>()?);
+    }
+
+    rooms.sort_by(|a, b| b.updated_at.unwrap_or(0).cmp(&a.updated_at.unwrap_or(0)));
 
     let mut members_by_room: HashMap<String, Vec<ChatMemberDto>> = HashMap::new();
     for m in members {
@@ -1041,20 +1053,22 @@ pub async fn handle_chat_routes(
                     let msg_ids: Vec<String> = rows.iter().map(|m| m.id.clone()).collect();
                     let mut att_map: HashMap<String, Vec<ChatAttachmentDto>> = HashMap::new();
                     if !msg_ids.is_empty() {
-                        let placeholders = vec!["?"; msg_ids.len()].join(",");
-                        let binds: Vec<_> = msg_ids.iter().map(|s| d1_str(s)).collect();
-                        let att_res = db
-                            .prepare(format!(
-                                "SELECT * FROM chat_attachments WHERE message_id IN ({placeholders}) ORDER BY created_at ASC"
-                            ))
-                            .bind(&binds)?
-                            .all()
-                            .await?;
-                        for att in att_res.results::<ChatAttachmentRow>()? {
-                            att_map
-                                .entry(att.message_id.clone())
-                                .or_default()
-                                .push(map_chat_attachment_row(att));
+                        for chunk in msg_ids.chunks(80) {
+                            let placeholders = vec!["?"; chunk.len()].join(",");
+                            let binds: Vec<_> = chunk.iter().map(|s| d1_str(s)).collect();
+                            let att_res = db
+                                .prepare(format!(
+                                    "SELECT * FROM chat_attachments WHERE message_id IN ({placeholders}) ORDER BY created_at ASC"
+                                ))
+                                .bind(&binds)?
+                                .all()
+                                .await?;
+                            for att in att_res.results::<ChatAttachmentRow>()? {
+                                att_map
+                                    .entry(att.message_id.clone())
+                                    .or_default()
+                                    .push(map_chat_attachment_row(att));
+                            }
                         }
                     }
 
@@ -1098,6 +1112,40 @@ pub async fn handle_chat_routes(
                         return Err(AppError::BadRequest(
                             "Message text or attachment is required".to_string(),
                         ));
+                    }
+                    if text.len() > 32_768 {
+                        return Err(AppError::BadRequest(
+                            "Message text exceeds 32 KB limit".to_string(),
+                        ));
+                    }
+                    if attachments_input.len() > 20 {
+                        return Err(AppError::BadRequest(
+                            "Maximum 20 attachments per message".to_string(),
+                        ));
+                    }
+                    for att in &attachments_input {
+                        let storage_type =
+                            if att.get("storageType").and_then(|v| v.as_str()) == Some("telegram") {
+                                "telegram"
+                            } else {
+                                "r2"
+                            };
+                        if storage_type == "r2" {
+                            if let Some(rk) = att
+                                .get("r2Key")
+                                .and_then(|v| v.as_str())
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                            {
+                                crate::storage::verify_file_key_ownership(
+                                    &db,
+                                    &user.uid,
+                                    user.role == "admin",
+                                    rk,
+                                )
+                                .await?;
+                            }
+                        }
                     }
 
                     let message_id = generate_id();
@@ -1295,10 +1343,15 @@ pub async fn handle_chat_routes(
 
                 let ns = env.durable_object("CHAT_ROOM")?;
                 let stub = ns.get_by_name(&room_id)?;
-                let headers: Headers = req.headers().clone();
-                headers.set("X-User-Id", &user.uid)?;
                 let user_name = resolve_sender_name(&user);
-                headers.set("X-User-Name", &user_name)?;
+                let headers = crate::http::build_internal_ws_headers(
+                    req,
+                    &[
+                        ("X-Room-Kind", "chat"),
+                        ("X-User-Id", &user.uid),
+                        ("X-User-Name", &user_name),
+                    ],
+                )?;
 
                 let mut init = RequestInit::new();
                 init.with_method(Method::Get);
@@ -1401,6 +1454,7 @@ mod tests {
             permissions: UserPermissions::all_true(),
             gemini_api_key: None,
             must_change_password: false,
+            token_version: 1,
             created_at: 0,
             updated_at: 0,
         }
@@ -1488,10 +1542,13 @@ mod tests {
     }
 
     #[test]
-    fn is_valid_chat_room_id_blocks_user_events_namespace() {
+    fn is_valid_chat_room_id_blocks_internal_do_namespaces() {
         assert!(!is_valid_chat_room_id(""));
         assert!(!is_valid_chat_room_id("user-events:u1"));
         assert!(!is_valid_chat_room_id("user-events:"));
+        assert!(!is_valid_chat_room_id("note-live:n1"));
+        assert!(!is_valid_chat_room_id("build-hub:u1"));
+        assert!(!is_valid_chat_room_id("build-template:t1"));
         assert!(is_valid_chat_room_id("qd-u1"));
         assert!(is_valid_chat_room_id("room-abc-123"));
     }

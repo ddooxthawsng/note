@@ -3,10 +3,11 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use worker::{D1Database, Env, Method, Request, Response};
+use worker::{D1Database, Env, Method, Request, RequestInit, Response};
 
 use crate::crypto::{
-    hash_password, sign_jwt, verify_jwt, verify_password, PRIMARY_ADMIN_EMAIL,
+    decrypt_if_encrypted, encrypt_if_plaintext, generate_temp_password, get_app_enc_secret,
+    hash_password_async, sign_jwt, verify_jwt, verify_password_async, PRIMARY_ADMIN_EMAIL,
 };
 use crate::domain::{
     apply_permissions_map, generate_id, map_user_row, normalize_email, AuthUser, CountRow,
@@ -14,11 +15,14 @@ use crate::domain::{
 };
 use crate::error::AppError;
 use crate::http::{
-    d1_i64, d1_opt_str, d1_str, decode_uri_component, json_response, now_ms, read_json_body,
+    d1_i64, d1_opt_str, d1_str, decode_uri_component, json_response, json_response_with_headers,
+    now_ms, read_json_body,
 };
 use crate::storage::compute_storage_quota;
 
-pub const USER_CACHE_TTL_MS: i64 = 60_000;
+pub const USER_CACHE_TTL_MS: i64 = 10_000;
+const MAX_PASSWORD_BYTES: usize = 256;
+const MIN_PASSWORD_CHARS: usize = 8;
 
 struct CachedUser {
     user: AuthUser,
@@ -27,6 +31,73 @@ struct CachedUser {
 
 thread_local! {
     static USER_CACHE: RefCell<HashMap<String, CachedUser>> = RefCell::new(HashMap::new());
+    static AUTH_RATE_LIMIT: RefCell<HashMap<String, Vec<i64>>> = RefCell::new(HashMap::new());
+}
+
+fn check_rate_limit(key: &str, max_attempts: usize, window_ms: i64) -> Result<(), AppError> {
+    let now = now_ms();
+    let allowed = AUTH_RATE_LIMIT.with(|rl| {
+        let mut map = rl.borrow_mut();
+        if map.len() > 2048 {
+            map.clear();
+        }
+        let entries = map.entry(key.to_string()).or_default();
+        entries.retain(|&ts| now.saturating_sub(ts) < window_ms);
+        if entries.len() >= max_attempts {
+            return false;
+        }
+        entries.push(now);
+        true
+    });
+    if !allowed {
+        return Err(AppError::TooManyRequests(
+            "Quá nhiều lần thử. Vui lòng chờ vài phút rồi thử lại.".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+fn client_ip(req: &Request) -> String {
+    req.headers()
+        .get("CF-Connecting-IP")
+        .ok()
+        .flatten()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "unknown".to_string())
+}
+
+async fn kick_user_sessions(env: &Env, uid: &str) {
+    let Ok(ns) = env.durable_object("CHAT_ROOM") else {
+        return;
+    };
+    for room in [format!("user-events:{uid}"), format!("build-hub:{uid}")] {
+        if let Ok(stub) = ns.get_by_name(&room) {
+            let mut init = RequestInit::new();
+            init.with_method(Method::Post);
+            if let Ok(do_req) = Request::new_with_init("https://do/kick-all", &init) {
+                let _ = stub.fetch_with_request(do_req).await;
+            }
+        }
+    }
+}
+
+fn sanitize_user_for_admin_list(mut user: AuthUser) -> AuthUser {
+    user.gemini_api_key = None;
+    user
+}
+
+fn decrypt_user_api_key(env: &Env, mut user: AuthUser) -> AuthUser {
+    if let Some(ref raw) = user.gemini_api_key {
+        if raw.starts_with("v1:") {
+            if let Ok(secret) = get_app_enc_secret(env) {
+                user.gemini_api_key = decrypt_if_encrypted(raw, &secret).ok();
+            } else {
+                user.gemini_api_key = None;
+            }
+        }
+    }
+    user
 }
 
 pub fn invalidate_user_cache(uid: Option<&str>) {
@@ -118,7 +189,11 @@ pub async fn authenticate(
             .ok_or_else(|| AppError::Unauthorized("User not found".to_string()))?;
         let mapped = map_user_row(row);
         USER_CACHE.with(|cache| {
-            cache.borrow_mut().insert(
+            let mut map = cache.borrow_mut();
+            if map.len() > 256 {
+                map.clear();
+            }
+            map.insert(
                 claims.uid.clone(),
                 CachedUser {
                     user: mapped.clone(),
@@ -128,6 +203,10 @@ pub async fn authenticate(
         });
         mapped
     };
+
+    if claims.tv.unwrap_or(1) != user.token_version {
+        return Err(AppError::Unauthorized("Session expired or revoked".to_string()));
+    }
 
     if require_approved && user.status != "approved" {
         return Err(AppError::Forbidden("Account is not approved".to_string()));
@@ -159,6 +238,7 @@ fn issue_token(user: &AuthUser, secret: &str) -> Result<String, AppError> {
         user.display_name.clone(),
         secret,
         None,
+        Some(user.token_version),
     )
 }
 
@@ -273,6 +353,12 @@ pub async fn handle_auth_routes(
                 "Email and password are required".to_string(),
             ));
         }
+        if password.len() > MAX_PASSWORD_BYTES {
+            return Err(AppError::BadRequest("Invalid password length".to_string()));
+        }
+        let ip = client_ip(req);
+        check_rate_limit(&format!("login-ip:{ip}"), 30, 5 * 60 * 1000)?;
+        check_rate_limit(&format!("login:{ip}:{email}"), 10, 5 * 60 * 1000)?;
 
         let db = env.d1("DB")?;
         let row = db
@@ -282,26 +368,49 @@ pub async fn handle_auth_routes(
             .await?
             .ok_or_else(|| AppError::Unauthorized("Invalid email or password".to_string()))?;
 
-        let valid = verify_password(
+        let valid = verify_password_async(
             &password,
             row.password_salt.as_deref().unwrap_or(""),
             row.password_hash.as_deref().unwrap_or(""),
-        );
+        )
+        .await;
         if !valid {
             return Err(AppError::Unauthorized(
                 "Invalid email or password".to_string(),
             ));
         }
 
-        let user = map_user_row(row);
+        let user = decrypt_user_api_key(env, map_user_row(row));
         let token = issue_token(&user, &get_jwt_secret(env)?)?;
-        return Ok(Some(json_response(
+        return Ok(Some(json_response_with_headers(
             &serde_json::json!({ "token": token, "user": user }),
             200,
+            &[("Cache-Control", "no-store")],
+        )?));
+    }
+
+    if pathname == "/api/auth/logout" && method == Method::Post {
+        let user = authenticate(req, env, false, false, false).await?;
+        let db = env.d1("DB")?;
+        let now = now_ms();
+        db.prepare(
+            "UPDATE users SET token_version = COALESCE(token_version, 1) + 1, updated_at = ? WHERE uid = ?",
+        )
+        .bind(&[d1_i64(now), d1_str(&user.uid)])?
+        .run()
+        .await?;
+        invalidate_user_cache(Some(&user.uid));
+        kick_user_sessions(env, &user.uid).await;
+        return Ok(Some(json_response_with_headers(
+            &serde_json::json!({ "ok": true }),
+            200,
+            &[("Cache-Control", "no-store")],
         )?));
     }
 
     if pathname == "/api/auth/signup" && method == Method::Post {
+        let ip = client_ip(req);
+        check_rate_limit(&format!("signup:{ip}"), 5, 10 * 60 * 1000)?;
         let body: SignupBody = read_json_body(req).await.unwrap_or(SignupBody {
             email: None,
             password: None,
@@ -313,9 +422,9 @@ pub async fn handle_auth_routes(
         if email.is_empty() || !email.contains('@') {
             return Err(AppError::BadRequest("Valid email is required".to_string()));
         }
-        if password.len() < 6 {
+        if password.len() < MIN_PASSWORD_CHARS || password.len() > MAX_PASSWORD_BYTES {
             return Err(AppError::BadRequest(
-                "Password must be at least 6 characters".to_string(),
+                "Password must be between 8 and 256 characters".to_string(),
             ));
         }
 
@@ -344,7 +453,7 @@ pub async fn handle_auth_routes(
                 .unwrap_or("User")
                 .to_string()
         };
-        let (salt_hex, hash_hex) = hash_password(&password, None)?;
+        let (salt_hex, hash_hex) = hash_password_async(&password, None).await?;
         let initial_can_upload: i64 = if is_primary { 1 } else { 0 };
         let initial_perms = if is_primary {
             UserPermissions::all_true()
@@ -354,8 +463,8 @@ pub async fn handle_auth_routes(
         let permissions_json = serde_json::to_string(&initial_perms)?;
 
         db.prepare(
-            "INSERT INTO users (uid, email, password_hash, password_salt, must_change_password, display_name, photo_url, role, status, can_upload, permissions_json, gemini_api_key, created_at, updated_at)
-             VALUES (?, ?, ?, ?, 0, ?, NULL, ?, ?, ?, ?, NULL, ?, ?)",
+            "INSERT INTO users (uid, email, password_hash, password_salt, must_change_password, display_name, photo_url, role, status, can_upload, permissions_json, gemini_api_key, token_version, created_at, updated_at)
+             VALUES (?, ?, ?, ?, 0, ?, NULL, ?, ?, ?, ?, NULL, 1, ?, ?)",
         )
         .bind(&[
             d1_str(&uid),
@@ -378,31 +487,40 @@ pub async fn handle_auth_routes(
             .ok_or_else(|| AppError::Internal("Failed to create user".to_string()))?;
         let user = map_user_row(row);
         let token = issue_token(&user, &get_jwt_secret(env)?)?;
-        return Ok(Some(json_response(
+        return Ok(Some(json_response_with_headers(
             &serde_json::json!({ "token": token, "user": user }),
             201,
+            &[("Cache-Control", "no-store")],
         )?));
     }
 
     if pathname == "/api/auth/me" && method == Method::Get {
         let user = authenticate(req, env, false, false, false).await?;
-        return Ok(Some(json_response(
-            &serde_json::json!({ "user": user }),
+        let safe_user = decrypt_user_api_key(env, user);
+        return Ok(Some(json_response_with_headers(
+            &serde_json::json!({ "user": safe_user }),
             200,
+            &[("Cache-Control", "no-store")],
         )?));
     }
 
     if pathname == "/api/auth/change-password" && method == Method::Post {
         let auth_user = authenticate(req, env, false, false, false).await?;
+        if auth_user.status == "rejected" {
+            return Err(AppError::Forbidden("Account is rejected".to_string()));
+        }
         let body: ChangePasswordBody = read_json_body(req).await.unwrap_or(ChangePasswordBody {
             current_password: None,
             new_password: None,
         });
         let current_password = body.current_password.unwrap_or_default();
         let new_password = body.new_password.unwrap_or_default();
-        if new_password.len() < 6 {
+        if current_password.len() > MAX_PASSWORD_BYTES {
+            return Err(AppError::BadRequest("Invalid password length".to_string()));
+        }
+        if new_password.len() < MIN_PASSWORD_CHARS || new_password.len() > MAX_PASSWORD_BYTES {
             return Err(AppError::BadRequest(
-                "New password must be at least 6 characters".to_string(),
+                "New password must be between 8 and 256 characters".to_string(),
             ));
         }
 
@@ -411,21 +529,22 @@ pub async fn handle_auth_routes(
             .await?
             .ok_or_else(|| AppError::NotFound("User not found".to_string()))?;
 
-        let valid = verify_password(
+        let valid = verify_password_async(
             &current_password,
             row.password_salt.as_deref().unwrap_or(""),
             row.password_hash.as_deref().unwrap_or(""),
-        );
+        )
+        .await;
         if !valid {
             return Err(AppError::Unauthorized(
                 "Current password is incorrect".to_string(),
             ));
         }
 
-        let (salt_hex, hash_hex) = hash_password(&new_password, None)?;
+        let (salt_hex, hash_hex) = hash_password_async(&new_password, None).await?;
         let now = now_ms();
         db.prepare(
-            "UPDATE users SET password_hash = ?, password_salt = ?, must_change_password = 0, updated_at = ? WHERE uid = ?",
+            "UPDATE users SET password_hash = ?, password_salt = ?, must_change_password = 0, token_version = COALESCE(token_version, 1) + 1, updated_at = ? WHERE uid = ?",
         )
         .bind(&[
             d1_str(&hash_hex),
@@ -438,15 +557,20 @@ pub async fn handle_auth_routes(
 
         invalidate_user_cache(Some(&auth_user.uid));
         let updated = fetch_user_by_uid(&db, &auth_user.uid).await?;
-        let out_user = updated.map(map_user_row).unwrap_or(auth_user);
-        return Ok(Some(json_response(
-            &serde_json::json!({ "ok": true, "user": out_user }),
+        let out_user = decrypt_user_api_key(env, updated.map(map_user_row).unwrap_or(auth_user));
+        let fresh_token = issue_token(&out_user, &get_jwt_secret(env)?)?;
+        return Ok(Some(json_response_with_headers(
+            &serde_json::json!({ "ok": true, "token": fresh_token, "user": out_user }),
             200,
+            &[("Cache-Control", "no-store")],
         )?));
     }
 
     if pathname == "/api/auth/profile" && method == Method::Patch {
         let auth_user = authenticate(req, env, false, false, false).await?;
+        if auth_user.status == "rejected" {
+            return Err(AppError::Forbidden("Account is rejected".to_string()));
+        }
         let body: Map<String, Value> = read_json_body(req).await?;
 
         let db = env.d1("DB")?;
@@ -456,7 +580,14 @@ pub async fn handle_auth_routes(
 
         let display_name = opt_trimmed_str(&body, "displayName").unwrap_or(row.display_name);
         let photo_url = opt_trimmed_str(&body, "photoURL").unwrap_or(row.photo_url);
-        let gemini_api_key = opt_trimmed_str(&body, "geminiApiKey").unwrap_or(row.gemini_api_key);
+        let gemini_api_key = match opt_trimmed_str(&body, "geminiApiKey") {
+            Some(Some(raw_k)) => {
+                let enc_secret = get_app_enc_secret(env)?;
+                Some(encrypt_if_plaintext(&raw_k, &enc_secret)?)
+            }
+            Some(None) => None,
+            None => row.gemini_api_key,
+        };
         let now = now_ms();
 
         db.prepare(
@@ -474,10 +605,11 @@ pub async fn handle_auth_routes(
 
         invalidate_user_cache(Some(&auth_user.uid));
         let updated = fetch_user_by_uid(&db, &auth_user.uid).await?;
-        let out_user = updated.map(map_user_row).unwrap_or(auth_user);
-        return Ok(Some(json_response(
+        let out_user = decrypt_user_api_key(env, updated.map(map_user_row).unwrap_or(auth_user));
+        return Ok(Some(json_response_with_headers(
             &serde_json::json!({ "user": out_user }),
             200,
+            &[("Cache-Control", "no-store")],
         )?));
     }
 
@@ -534,10 +666,15 @@ pub async fn handle_auth_routes(
             .all()
             .await?;
         let rows: Vec<UserRow> = res.results()?;
-        let users: Vec<AuthUser> = rows.into_iter().map(map_user_row).collect();
-        return Ok(Some(json_response(
+        let users: Vec<AuthUser> = rows
+            .into_iter()
+            .map(map_user_row)
+            .map(sanitize_user_for_admin_list)
+            .collect();
+        return Ok(Some(json_response_with_headers(
             &serde_json::json!({ "users": users }),
             200,
+            &[("Cache-Control", "no-store")],
         )?));
     }
 
@@ -554,6 +691,11 @@ pub async fn handle_auth_routes(
                     .ok_or_else(|| AppError::NotFound("User not found".to_string()))?;
 
                 let is_primary = normalize_email(Some(&target.email)) == PRIMARY_ADMIN_EMAIL;
+                if is_primary && admin.uid != target.uid {
+                    return Err(AppError::Forbidden(
+                        "Cannot modify primary admin account".to_string(),
+                    ));
+                }
                 let mut next_role = match body.get("role").and_then(|v| v.as_str()) {
                     Some("admin") => "admin".to_string(),
                     Some("user") => "user".to_string(),
@@ -605,10 +747,11 @@ pub async fn handle_auth_routes(
                 let now = now_ms();
 
                 if body.get("resetPassword").and_then(|v| v.as_bool()) == Some(true) {
-                    let (salt_hex, hash_hex) = hash_password("12345678", None)?;
+                    let temp_password = generate_temp_password(12)?;
+                    let (salt_hex, hash_hex) = hash_password_async(&temp_password, None).await?;
                     db.prepare(
                         "UPDATE users
-                         SET role = ?, status = ?, can_upload = ?, permissions_json = ?, display_name = ?, password_hash = ?, password_salt = ?, must_change_password = 1, updated_at = ?
+                         SET role = ?, status = ?, can_upload = ?, permissions_json = ?, display_name = ?, password_hash = ?, password_salt = ?, must_change_password = 1, token_version = COALESCE(token_version, 1) + 1, updated_at = ?
                          WHERE uid = ?",
                     )
                     .bind(&[
@@ -624,29 +767,68 @@ pub async fn handle_auth_routes(
                     ])?
                     .run()
                     .await?;
+                    invalidate_user_cache(Some(&target_uid));
+                    kick_user_sessions(env, &target_uid).await;
+                    let updated = fetch_user_by_uid(&db, &target_uid)
+                        .await?
+                        .map(map_user_row)
+                        .map(sanitize_user_for_admin_list);
+                    return Ok(Some(json_response_with_headers(
+                        &serde_json::json!({
+                            "user": updated,
+                            "temporaryPassword": temp_password,
+                        }),
+                        200,
+                        &[("Cache-Control", "no-store")],
+                    )?));
                 } else {
-                    db.prepare(
-                        "UPDATE users SET role = ?, status = ?, can_upload = ?, permissions_json = ?, display_name = ?, updated_at = ? WHERE uid = ?",
-                    )
-                    .bind(&[
-                        d1_str(&next_role),
-                        d1_str(&next_status),
-                        d1_i64(next_can_upload),
-                        d1_str(&next_permissions_json),
-                        d1_opt_str(next_display_name.as_deref()),
-                        d1_i64(now),
-                        d1_str(&target_uid),
-                    ])?
-                    .run()
-                    .await?;
-                }
+                    let status_revoked = next_status != "approved";
+                    if status_revoked {
+                        db.prepare(
+                            "UPDATE users SET role = ?, status = ?, can_upload = ?, permissions_json = ?, display_name = ?, token_version = COALESCE(token_version, 1) + 1, updated_at = ? WHERE uid = ?",
+                        )
+                        .bind(&[
+                            d1_str(&next_role),
+                            d1_str(&next_status),
+                            d1_i64(next_can_upload),
+                            d1_str(&next_permissions_json),
+                            d1_opt_str(next_display_name.as_deref()),
+                            d1_i64(now),
+                            d1_str(&target_uid),
+                        ])?
+                        .run()
+                        .await?;
+                    } else {
+                        db.prepare(
+                            "UPDATE users SET role = ?, status = ?, can_upload = ?, permissions_json = ?, display_name = ?, updated_at = ? WHERE uid = ?",
+                        )
+                        .bind(&[
+                            d1_str(&next_role),
+                            d1_str(&next_status),
+                            d1_i64(next_can_upload),
+                            d1_str(&next_permissions_json),
+                            d1_opt_str(next_display_name.as_deref()),
+                            d1_i64(now),
+                            d1_str(&target_uid),
+                        ])?
+                        .run()
+                        .await?;
+                    }
 
-                invalidate_user_cache(Some(&target_uid));
-                let updated = fetch_user_by_uid(&db, &target_uid).await?.map(map_user_row);
-                return Ok(Some(json_response(
-                    &serde_json::json!({ "user": updated }),
-                    200,
-                )?));
+                    invalidate_user_cache(Some(&target_uid));
+                    if status_revoked {
+                        kick_user_sessions(env, &target_uid).await;
+                    }
+                    let updated = fetch_user_by_uid(&db, &target_uid)
+                        .await?
+                        .map(map_user_row)
+                        .map(sanitize_user_for_admin_list);
+                    return Ok(Some(json_response_with_headers(
+                        &serde_json::json!({ "user": updated }),
+                        200,
+                        &[("Cache-Control", "no-store")],
+                    )?));
+                }
             }
 
             if method == Method::Delete {
@@ -668,6 +850,7 @@ pub async fn handle_auth_routes(
                     .run()
                     .await?;
                 invalidate_user_cache(Some(&target_uid));
+                kick_user_sessions(env, &target_uid).await;
                 return Ok(Some(json_response(
                     &serde_json::json!({ "ok": true, "uid": target_uid }),
                     200,

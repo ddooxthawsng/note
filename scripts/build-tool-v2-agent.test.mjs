@@ -19,23 +19,55 @@ import {
   createRunBufferStore,
   encodeWsClientFrame,
   isAllowedOrigin,
+  isValidCloudApiBase,
+  isValidLocalHostHeader,
   maskSecretValuesInCommand,
   normalizeMultilineCommand,
   parseCurlHttpResponse,
   parseWsFrames,
+  sanitizeSpawnExtraEnv,
   scanWorkspaceDirs,
   updateWorkloadImageDirectApi,
 } from '../public/tool-build-agent.mjs'
 
-test('TC-AGENT-VER: version is 2.0.0 and Tauri/pinned origins are allowed while wildcard Firebase origins are rejected', () => {
-  assert.equal(AGENT_VERSION, '2.0.0')
+test('TC-AGENT-VER: version is 2.2.0 and strict origins/host/cloud-api/env guards work', () => {
+  assert.equal(AGENT_VERSION, '2.2.0')
+  assert.equal(isAllowedOrigin('https://thangdo-note.pages.dev'), true)
+  assert.equal(isAllowedOrigin('https://preview-123.thangdo-note.pages.dev'), true)
   assert.equal(isAllowedOrigin('tauri://localhost'), true)
   assert.equal(isAllowedOrigin('http://tauri.localhost'), true)
   assert.equal(isAllowedOrigin('https://tauri.localhost'), true)
-  assert.equal(isAllowedOrigin('https://thangdo-note.web.app'), true)
+  assert.equal(isAllowedOrigin('http://localhost:5173'), true)
+  assert.equal(isAllowedOrigin('http://127.0.0.1:4173'), true)
+  assert.equal(isAllowedOrigin('http://localhost:9999'), false)
+  assert.equal(isAllowedOrigin('https://thangdo-note.web.app'), false)
   assert.equal(isAllowedOrigin('https://evil.web.app'), false)
   assert.equal(isAllowedOrigin('https://evil.firebaseapp.com'), false)
   assert.equal(isAllowedOrigin('https://evil.example.com'), false)
+
+  assert.equal(isValidLocalHostHeader('127.0.0.1:17420'), true)
+  assert.equal(isValidLocalHostHeader('localhost:17420'), true)
+  assert.equal(isValidLocalHostHeader('[::1]:17420'), true)
+  assert.equal(isValidLocalHostHeader('evil.rebind.com:17420'), false)
+  assert.equal(isValidLocalHostHeader(''), false)
+
+  assert.equal(isValidCloudApiBase('https://tool-note-api.thangdo-note.workers.dev'), true)
+  assert.equal(isValidCloudApiBase('http://127.0.0.1:8787'), true)
+  assert.equal(isValidCloudApiBase('https://attacker.example.com'), false)
+  assert.equal(isValidCloudApiBase('http://tool-note-api.thangdo-note.workers.dev'), false)
+
+  const sanitizedEnv = sanitizeSpawnExtraEnv({
+    REGISTRY: 'cr.example.com',
+    APP_TAG: '1.2.3',
+    BASH_ENV: '/tmp/evil.sh',
+    NODE_OPTIONS: '--require /tmp/evil.js',
+    LD_PRELOAD: '/tmp/evil.so',
+    PATH: '/tmp/hijack',
+    GIT_SSH_COMMAND: 'id',
+    'BAD-KEY': 'nope',
+    bash_env: '/tmp/lower-evil.sh',
+  })
+  assert.deepEqual(sanitizedEnv, { REGISTRY: 'cr.example.com', APP_TAG: '1.2.3' })
 })
 
 test('TC-WS-FRAME: RFC 6455 masked client frame roundtrip and fragmented reassembly', () => {
@@ -405,4 +437,29 @@ test('scanWorkspaceDirs discovers nested FE/BE markers and hintName while skippi
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }
+})
+
+test('createRunBufferStore tracks metadata via start/complete/list and prunes expired runs', () => {
+  const store = createRunBufferStore({ maxLines: 5, ttlMs: 1000, maxRuns: 10 })
+  store.start('r1', { title: 'FE Core · SIT', cwd: 'C:\\Work\\fe', shell: 'git-bash', isExec: false, startedAt: 100 }, 100)
+  store.append('r1', 'stdout', 'line 1\n', 110)
+  store.start('r2', { title: 'BE API · UAT', cwd: 'C:\\Work\\be', shell: 'git-bash', isExec: false, startedAt: 200 }, 200)
+  store.append('r2', 'stdout', 'building...\n', 210)
+  store.complete('r1', { type: 'run_end', runId: 'r1', ok: true, aborted: false, durationMs: 500 }, 600)
+
+  const list = store.list(700)
+  assert.equal(list.length, 2)
+  assert.equal(list[0].runId, 'r2')
+  assert.equal(list[0].active, true)
+  assert.equal(list[0].title, 'BE API · UAT')
+  assert.equal(list[0].status, 'running')
+  assert.equal(list[1].runId, 'r1')
+  assert.equal(list[1].active, false)
+  assert.equal(list[1].status, 'success')
+  assert.equal(list[1].durationMs, 500)
+
+  // After TTL expires, completed r1 is pruned while active r2 stays
+  const afterTtl = store.list(1700)
+  assert.equal(afterTtl.length, 1)
+  assert.equal(afterTtl[0].runId, 'r2')
 })

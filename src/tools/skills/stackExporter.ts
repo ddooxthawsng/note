@@ -1,10 +1,6 @@
 import toast from 'react-hot-toast'
-import {
-  initRustCore,
-  isRustCoreReady,
-  rustBuildZipBytes,
-  rustSanitizeRelativePath,
-} from '@/shared/wasm/rustCore'
+import { buildZipBytes } from '@/shared/utils/zipArchive'
+import { saveBlob } from '@/shared/utils/download'
 import type { GeneratedStackFile, SkillItem, StackExportOptions } from './types'
 import {
   ABSTRACT_ARCH_LAYERS,
@@ -70,16 +66,6 @@ interface WindowWithDirectoryPicker extends Window {
 export function sanitizeRelativePath(rawPath: string): string | null {
   const trimmed = rawPath.trim()
   if (!trimmed) return null
-
-  try {
-    const wasmSanitized = rustSanitizeRelativePath(trimmed)
-    if (wasmSanitized !== null) {
-      return wasmSanitized || null
-    }
-  } catch {
-    return null
-  }
-
   return sanitizeRelativePathPure(trimmed)
 }
 
@@ -108,34 +94,15 @@ export async function downloadStackZip(
     })
     .filter((f): f is GeneratedStackFile => f !== null)
 
-  if (!isRustCoreReady()) {
-    await initRustCore()
-  }
-
-  let zipBytes: Uint8Array | null = null
-  try {
-    zipBytes = rustBuildZipBytes(JSON.stringify(sanitizedFiles))
-  } catch {
-    zipBytes = null
-  }
-  if (!zipBytes) {
-    toast.error(
-      'Rust/WASM ZIP builder chưa sẵn sàng. Vui lòng tải lại trang hoặc dùng Export Folder.',
-    )
-    return false
-  }
-
+  const encoder = new TextEncoder()
+  const zipBytes = buildZipBytes(
+    sanitizedFiles.map((f) => ({ path: f.path, bytes: encoder.encode(f.content) })),
+  )
   const safeZipBase = sanitizeSlug(zipName) || 'agent-stack'
   const fileName = safeZipBase.endsWith('.zip') ? safeZipBase : `${safeZipBase}-skills-vault.zip`
   const arrayCopy = new Uint8Array(zipBytes.length)
   arrayCopy.set(zipBytes)
-  const blob = new Blob([arrayCopy], { type: 'application/zip' })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = fileName
-  link.click()
-  window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  saveBlob(new Blob([arrayCopy], { type: 'application/zip' }), fileName)
   return true
 }
 

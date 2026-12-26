@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use serde::Deserialize;
 use serde_json::{Map, Value};
-use worker::{D1PreparedStatement, Env, Headers, Method, Request, RequestInit, Response};
+use worker::{D1PreparedStatement, Env, Method, Request, RequestInit, Response};
 
 use crate::auth::{authenticate, try_authenticate};
 use crate::domain::{
@@ -141,6 +141,47 @@ pub fn can_access_build_note_without_notes_perm(
         return false;
     }
     is_shared_public || access != AccessRole::None
+}
+
+pub fn strip_note_for_public_share(mut note: NoteDto) -> NoteDto {
+    note.user_id = String::new();
+    note.shared_with.clear();
+    note.shared_permissions.clear();
+    note.last_edited_by = None;
+    note.history.clear();
+    note
+}
+
+fn collect_attachment_keys(attachments: &[Value]) -> HashSet<String> {
+    let mut keys = HashSet::new();
+    for att in attachments {
+        let Some(obj) = att.as_object() else {
+            continue;
+        };
+        for key_field in ["fileKey", "key"] {
+            if let Some(k) = obj
+                .get(key_field)
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                keys.insert(k.to_string());
+            }
+        }
+        if let Some(m) = obj.get("manifest").and_then(|v| v.as_object()) {
+            for key_field in ["fileKey", "key"] {
+                if let Some(k) = m
+                    .get(key_field)
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    keys.insert(k.to_string());
+                }
+            }
+        }
+    }
+    keys
 }
 
 pub fn build_notes_etag_seed(notes: &[NoteDto]) -> String {
@@ -309,6 +350,16 @@ pub async fn handle_notes_routes(
             .and_then(|v| v.as_array())
             .cloned()
             .unwrap_or_default();
+        let db = env.d1("DB")?;
+        for att_key in collect_attachment_keys(&attachments) {
+            crate::storage::verify_file_key_ownership(
+                &db,
+                &user.uid,
+                user.role == "admin",
+                &att_key,
+            )
+            .await?;
+        }
         let history: Vec<NoteHistoryEntry> = body
             .get("history")
             .and_then(|v| serde_json::from_value::<Vec<NoteHistoryEntry>>(v.clone()).ok())
@@ -323,8 +374,6 @@ pub async fn handle_notes_routes(
         let shared_permissions_json = serde_json::to_string(&shared_permissions)?;
         let history_json = serde_json::to_string(&history)?;
         let attachments_json = serde_json::to_string(&attachments)?;
-
-        let db = env.d1("DB")?;
         db.prepare(
             "INSERT INTO notes (
                 id, user_id, title, content, folder_id, tags_json, is_pinned, is_favorite,
@@ -432,18 +481,19 @@ pub async fn handle_notes_routes(
         }
 
         let db = env.d1("DB")?;
-        let placeholders = vec!["?"; ids.len()].join(",");
-        let bind_vals: Vec<_> = ids.iter().map(|s| d1_str(s)).collect();
-        let res = db
-            .prepare(format!("SELECT * FROM notes WHERE id IN ({placeholders})"))
-            .bind(&bind_vals)?
-            .all()
-            .await?;
-
         let mut by_id = std::collections::HashMap::new();
-        for row in res.results::<NoteRow>()? {
-            let note = map_note_row(row);
-            by_id.insert(note.id.clone(), note);
+        for chunk in ids.chunks(80) {
+            let placeholders = vec!["?"; chunk.len()].join(",");
+            let bind_vals: Vec<_> = chunk.iter().map(|s| d1_str(s)).collect();
+            let res = db
+                .prepare(format!("SELECT * FROM notes WHERE id IN ({placeholders})"))
+                .bind(&bind_vals)?
+                .all()
+                .await?;
+            for row in res.results::<NoteRow>()? {
+                let note = map_note_row(row);
+                by_id.insert(note.id.clone(), note);
+            }
         }
 
         let mut stmts: Vec<D1PreparedStatement> = Vec::new();
@@ -492,7 +542,7 @@ pub async fn handle_notes_routes(
                 .await?
                 .ok_or_else(|| AppError::NotFound("Shared note not found".to_string()))?;
             return Ok(Some(json_response(
-                &serde_json::json!({ "note": map_note_row(row) }),
+                &serde_json::json!({ "note": strip_note_for_public_share(map_note_row(row)) }),
                 200,
             )?));
         }
@@ -558,8 +608,6 @@ pub async fn handle_notes_routes(
                 let ns = env.durable_object("CHAT_ROOM")?;
                 let room_key = format!("note-live:{note_id}");
                 let stub = ns.get_by_name(&room_key)?;
-                let headers: Headers = req.headers().clone();
-                headers.set("X-User-Id", &user.uid)?;
                 let user_name = user
                     .display_name
                     .clone()
@@ -572,9 +620,16 @@ pub async fn handle_notes_routes(
                             .unwrap_or("User")
                             .to_string()
                     });
-                headers.set("X-User-Name", &user_name)?;
-                headers.set("X-User-Email", &user.email)?;
-                headers.set("X-User-Role", role_str)?;
+                let headers = crate::http::build_internal_ws_headers(
+                    req,
+                    &[
+                        ("X-Room-Kind", "note-live"),
+                        ("X-User-Id", &user.uid),
+                        ("X-User-Name", &user_name),
+                        ("X-User-Email", &user.email),
+                        ("X-User-Role", role_str),
+                    ],
+                )?;
 
                 let mut init = RequestInit::new();
                 init.with_method(Method::Get);
@@ -608,47 +663,61 @@ pub async fn handle_notes_routes(
                 note.history.len(),
                 note.attachments.len()
             );
+            if let Some(user) = try_authenticate(req, env, false).await {
+                if user.status == "approved" || user.role == "admin" {
+                    let role = resolve_access_role(
+                        &note.user_id,
+                        &note.shared_with,
+                        &note.shared_permissions,
+                        Some(&user.uid),
+                        Some(&user.email),
+                    );
+                    let has_perm = if note.note_type == "build" {
+                        user.role == "admin"
+                            || user.permissions.notes
+                            || can_access_build_note_without_notes_perm(
+                                &user,
+                                &note.note_type,
+                                role,
+                                note.is_shared && !note.is_deleted,
+                            )
+                    } else {
+                        user.role == "admin" || user.permissions.notes
+                    };
+                    if has_perm && (role != AccessRole::None || user.role == "admin") {
+                        return Ok(Some(etag_json_response(
+                            req,
+                            &serde_json::json!({ "note": note }),
+                            &note_etag_seed,
+                            200,
+                        )?));
+                    }
+                    if !(note.is_shared && !note.is_deleted) {
+                        if !has_perm {
+                            return Err(AppError::Forbidden(
+                                if note.note_type == "build" {
+                                    "Bạn chưa được Admin cấp quyền sử dụng Build Tool.".to_string()
+                                } else {
+                                    "Bạn chưa được Admin cấp quyền sử dụng Notes/Tasks.".to_string()
+                                },
+                            ));
+                        }
+                        return Err(AppError::Forbidden("Forbidden".to_string()));
+                    }
+                } else if !(note.is_shared && !note.is_deleted) {
+                    return Err(AppError::Forbidden("Account is not approved".to_string()));
+                }
+            }
             if note.is_shared && !note.is_deleted {
+                let public_note = strip_note_for_public_share(note);
                 return Ok(Some(etag_json_response(
                     req,
-                    &serde_json::json!({ "note": note }),
+                    &serde_json::json!({ "note": public_note }),
                     &note_etag_seed,
                     200,
                 )?));
             }
-            let user = try_authenticate(req, env, false)
-                .await
-                .ok_or_else(|| AppError::Unauthorized("Authentication required".to_string()))?;
-            if user.status != "approved" && user.role != "admin" {
-                return Err(AppError::Forbidden("Account is not approved".to_string()));
-            }
-            let role = resolve_access_role(
-                &note.user_id,
-                &note.shared_with,
-                &note.shared_permissions,
-                Some(&user.uid),
-                Some(&user.email),
-            );
-            if note.note_type == "build" {
-                if !user.permissions.notes
-                    && !can_access_build_note_without_notes_perm(&user, &note.note_type, role, note.is_shared && !note.is_deleted)
-                {
-                    return Err(AppError::Forbidden(
-                        "Bạn chưa được Admin cấp quyền sử dụng Build Tool.".to_string(),
-                    ));
-                }
-            } else {
-                require_feature_permission(&user, FeaturePermission::Notes)?;
-            }
-            if role == AccessRole::None && user.role != "admin" {
-                return Err(AppError::Forbidden("Forbidden".to_string()));
-            }
-            return Ok(Some(etag_json_response(
-                req,
-                &serde_json::json!({ "note": note }),
-                &note_etag_seed,
-                200,
-            )?));
+            return Err(AppError::Unauthorized("Authentication required".to_string()));
         }
 
         if method == Method::Patch {
@@ -779,6 +848,20 @@ pub async fn handle_notes_routes(
                 .and_then(|v| v.as_array())
                 .cloned()
                 .unwrap_or_else(|| existing.attachments.clone());
+            if body.contains_key("attachments") {
+                let existing_keys = collect_attachment_keys(&existing.attachments);
+                for att_key in collect_attachment_keys(&next_attachments) {
+                    if !existing_keys.contains(&att_key) {
+                        crate::storage::verify_file_key_ownership(
+                            &db,
+                            &user.uid,
+                            user.role == "admin",
+                            &att_key,
+                        )
+                        .await?;
+                    }
+                }
+            }
 
             let next_deleted_at = if let Some(v) = body.get("deletedAt") {
                 v.as_i64()
@@ -818,11 +901,7 @@ pub async fn handle_notes_routes(
                 .map(js_truthy)
                 .unwrap_or(false);
             let now = now_ms().max(existing.updated_at.unwrap_or(0) + 1);
-            let next_last_edited_by = body
-                .get("lastEditedBy")
-                .and_then(|v| v.as_str())
-                .unwrap_or(&user.email)
-                .to_string();
+            let next_last_edited_by = user.email.clone();
 
             let mut next_history = existing.history.clone();
             if history_changed
@@ -1217,8 +1296,27 @@ pub async fn handle_notes_routes(
                 );
             }
 
-            let bucket = env.bucket("FILES_BUCKET").ok();
+            let mut verified_owned_keys: HashSet<String> = HashSet::new();
+            let owner_prefix = format!("{}/", row.user_id);
             for key in &candidate_keys {
+                if !key.starts_with(&owner_prefix) {
+                    continue;
+                }
+                let ok_owner = crate::storage::verify_file_key_ownership(
+                    &db,
+                    &row.user_id,
+                    false,
+                    key,
+                )
+                .await
+                .is_ok();
+                if ok_owner {
+                    verified_owned_keys.insert(key.clone());
+                }
+            }
+
+            let bucket = env.bucket("FILES_BUCKET").ok();
+            for key in &verified_owned_keys {
                 stmts.push(
                     db.prepare("DELETE FROM storage_files WHERE file_key = ? AND user_id = ?")
                         .bind(&[d1_str(key), d1_str(&row.user_id)])?,
@@ -1227,8 +1325,11 @@ pub async fn handle_notes_routes(
                     let _ = b.delete(key).await;
                 } else {
                     stmts.push(
-                        db.prepare("DELETE FROM file_blob_chunks WHERE file_key = ?")
-                            .bind(&[d1_str(key)])?,
+                        db.prepare(
+                            "DELETE FROM file_blob_chunks
+                             WHERE file_key = ? AND EXISTS (SELECT 1 FROM file_blobs WHERE key = ? AND uploaded_by = ?)",
+                        )
+                        .bind(&[d1_str(key), d1_str(key), d1_str(&row.user_id)])?,
                     );
                     stmts.push(
                         db.prepare("DELETE FROM file_blobs WHERE key = ? AND uploaded_by = ?")
@@ -1387,6 +1488,7 @@ mod tests {
             permissions: perms,
             gemini_api_key: None,
             must_change_password: false,
+            token_version: 1,
             created_at: 1,
             updated_at: 1,
         };

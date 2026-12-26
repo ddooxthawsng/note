@@ -5,7 +5,7 @@ import {
   crc32,
   deduplicateZipPath,
   sanitizeZipEntryPath,
-} from '../src/tools/storage/zipArchive.ts'
+} from '../src/shared/utils/zipArchive.ts'
 
 test('crc32 matches standard IEEE 802.3 vector', () => {
   const bytes = new TextEncoder().encode('123456789')

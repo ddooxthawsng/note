@@ -1,3 +1,4 @@
+import { escapePsSingleQuoted } from '../../shared/utils/format.ts'
 import {
   ABSTRACT_ARCH_LAYERS,
   analyzeConflictTree,
@@ -238,10 +239,6 @@ function escapeTableCell(text: string): string {
     .replace(/\r?\n+/g, ' ')
     .replace(/\|/g, '\\|')
     .trim()
-}
-
-function escapePsSingleQuoted(input: string): string {
-  return input.replace(/'/g, "''")
 }
 
 function escapeShDoubleQuoted(input: string): string {

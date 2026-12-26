@@ -1,29 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { Download, FileArchive, Image as ImageIcon, Loader2, Trash2 } from 'lucide-react'
 import toast from 'react-hot-toast'
-import { getAuthToken, getFileDownloadUrl } from '@/shared/lib/apiClient'
+import { getFileDownloadUrl } from '@/shared/lib/apiClient'
+import { fetchAuthenticatedBlob, saveBlob } from '@/shared/utils/download'
+import { formatBytes } from '@/shared/utils/format'
 import type { NoteAttachment } from '@/tools/notes/types/note'
 
 const previewCache = new Map<string, Promise<string>>()
-
-function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`
-}
-
-function saveBlob(blob: Blob, fileName: string): void {
-  const objectUrl = URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-  anchor.href = objectUrl
-  anchor.download = fileName
-  document.body.appendChild(anchor)
-  anchor.click()
-  anchor.remove()
-  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000)
-}
 
 function getAttachmentName(attachment: NoteAttachment): string {
   return attachment.fileName || attachment.manifest?.fileName || 'attachment'
@@ -52,13 +35,7 @@ async function fetchAttachmentBlob(attachment: NoteAttachment): Promise<Blob> {
   if (!targetUrl) {
     throw new Error('Tệp đính kèm cũ không còn khả dụng.')
   }
-  const token = getAuthToken()
-  const headers: HeadersInit = token ? { Authorization: `Bearer ${token}` } : {}
-  const response = await fetch(targetUrl, { headers })
-  if (!response.ok) {
-    throw new Error(`Không thể tải tệp (${response.status})`)
-  }
-  return await response.blob()
+  return await fetchAuthenticatedBlob(targetUrl)
 }
 
 export function primeNoteAttachmentPreview(attachment: NoteAttachment, file: File): void {

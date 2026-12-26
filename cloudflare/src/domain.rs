@@ -236,7 +236,7 @@ pub fn sanitize_filename(name: &str) -> String {
     }
 }
 
-pub fn encode_key_for_url(key: &str) -> String {
+fn encode_key_for_url(key: &str) -> String {
     key.split('/')
         .map(encode_uri_component)
         .collect::<Vec<_>>()
@@ -425,6 +425,10 @@ pub fn require_upload_permission(user: &AuthUser) -> Result<(), AppError> {
 // D1 Row & API DTO structs
 // ============================================================================
 
+fn default_token_version() -> i64 {
+    1
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct UserRow {
     pub uid: String,
@@ -450,6 +454,8 @@ pub struct UserRow {
     #[serde(default)]
     pub gemini_api_key: Option<String>,
     #[serde(default)]
+    pub token_version: Option<i64>,
+    #[serde(default)]
     pub created_at: Option<i64>,
     #[serde(default)]
     pub updated_at: Option<i64>,
@@ -469,6 +475,8 @@ pub struct AuthUser {
     pub permissions: UserPermissions,
     pub gemini_api_key: Option<String>,
     pub must_change_password: bool,
+    #[serde(default = "default_token_version", skip_serializing)]
+    pub token_version: i64,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -513,6 +521,7 @@ pub fn map_user_row(row: UserRow) -> AuthUser {
         permissions,
         gemini_api_key: row.gemini_api_key,
         must_change_password: row.must_change_password.unwrap_or(0) != 0,
+        token_version: row.token_version.unwrap_or(1).max(1),
         created_at: row.created_at.unwrap_or(0),
         updated_at: row.updated_at.unwrap_or(0),
     }
@@ -1274,6 +1283,7 @@ mod tests {
             can_upload: Some(can_upload),
             permissions_json: None,
             gemini_api_key: None,
+            token_version: Some(1),
             created_at: Some(1),
             updated_at: Some(1),
         }

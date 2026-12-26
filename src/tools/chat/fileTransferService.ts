@@ -1,6 +1,7 @@
 import { ApiError, apiRequest, apiUpload, getAuthToken, getFileDownloadUrl } from '@/shared/lib/apiClient'
 import { getSnapshot, notifyDataChanged, setSnapshot } from '@/shared/lib/localCache'
-import { rustFormatBytes } from '@/shared/wasm/rustCore'
+import { saveBlob } from '@/shared/utils/download'
+import { formatBytes } from '@/shared/utils/format'
 import type { ChatAttachment } from './types'
 
 export const MAX_CLOUDFLARE_BYTES = 26_214_400 // 25 MB default upper bound
@@ -14,29 +15,12 @@ export interface StorageQuota {
   backend: 'r2' | 'd1' | string
 }
 
-function saveBlob(blob: Blob, fileName: string): void {
-  const objectUrl = URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-  anchor.href = objectUrl
-  anchor.download = fileName
-  document.body.appendChild(anchor)
-  anchor.click()
-  anchor.remove()
-  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000)
-}
-
 export function routeFileTarget(_sizeBytes: number, backend?: string): 'r2' | 'd1' {
   return backend?.toLowerCase() === 'r2' ? 'r2' : 'd1'
 }
 
 export function formatChatBytes(bytes: number): string {
-  const wasmResult = rustFormatBytes(bytes)
-  if (wasmResult !== null) return wasmResult
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`
+  return formatBytes(bytes)
 }
 
 function normalizeStorageQuota(raw: unknown): StorageQuota | null {

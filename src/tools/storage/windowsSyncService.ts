@@ -1,3 +1,4 @@
+import { escapePsSingleQuoted } from '@/shared/utils/format'
 import {
   createStorageFolder,
   fetchStorageBlob,
@@ -984,8 +985,12 @@ export async function syncWithWindowsDirectory(
   return summary
 }
 
-function escapePsSingleQuoted(value: string): string {
-  return value.replace(/'/g, "''")
+export function sanitizePsComment(value: string): string {
+  return value
+    .replace(/<#/g, '< #')
+    .replace(/#>/g, '# >')
+    .replace(/[\r\n]+/g, ' ')
+    .trim()
 }
 
 export function downloadWindowsSyncScript(
@@ -1010,22 +1015,24 @@ export function downloadWindowsSyncScript(
   const safeBase = escapePsSingleQuoted(resolvedBase)
   const safeToken = escapePsSingleQuoted(token ?? '')
   const safeEmail = escapePsSingleQuoted(profile.email ?? profile.uid)
-  const safeName = escapePsSingleQuoted(profile.displayName ?? profile.email ?? profile.uid)
+  const safeEmailComment = sanitizePsComment(profile.email ?? profile.uid)
+  const safeNameComment = sanitizePsComment(profile.displayName ?? profile.email ?? profile.uid)
   const safeSyncMode = syncTarget?.mode === 'unified' ? 'unified' : 'machine'
   const safeCloudFolderId = escapePsSingleQuoted(syncTarget?.cloudFolderId ?? '')
 
   const script = `#Requires -Version 5.1
 <#
 .SYNOPSIS
-  Dong bo Kho luu tru Cloudflare voi thu muc Windows cho tai khoan ${safeName} (${safeEmail}).
+  Dong bo Kho luu tru Cloudflare voi thu muc Windows cho tai khoan ${safeNameComment} (${safeEmailComment}).
 .DESCRIPTION
   Thu muc co lap theo tung profile dang nhap:
   C:\\Users\\$env:USERNAME\\Documents\\KhoLuuTru\\${slug}
+  CANH BAO: Khong chia se file .ps1 nay vi co the chua token xac thuc ca nhan.
 #>
 param(
   [string]$SyncDir = "C:\\Users\\$env:USERNAME\\Documents\\KhoLuuTru\\${slug}",
   [string]$ApiBase = '${safeBase}',
-  [string]$Token = '${safeToken}',
+  [string]$Token = $(if ($env:TOOL_NOTE_TOKEN) { $env:TOOL_NOTE_TOKEN } else { '${safeToken}' }),
   [string]$SyncMode = '${safeSyncMode}',
   [string]$CloudFolderId = '${safeCloudFolderId}',
   [string]$MachineId = "ps_$($env:COMPUTERNAME.ToLowerInvariant() -replace '[^a-z0-9_-]','_')",
@@ -1120,7 +1127,7 @@ function Test-SyncIgnored([string]$RelPath, [bool]$IsDir) {
 if (-not (Test-Path -LiteralPath $SyncDir)) {
   New-Item -ItemType Directory -Force -Path $SyncDir | Out-Null
 }
-Write-Host "Profile: ${safeEmail} | May: $MachineName ($MachineId)" -ForegroundColor Cyan
+Write-Host ('Profile: ' + '${safeEmail}' + " | May: $MachineName ($MachineId)") -ForegroundColor Cyan
 Write-Host "Thu muc dong bo Windows: $SyncDir" -ForegroundColor Cyan
 
 $Headers = @{
