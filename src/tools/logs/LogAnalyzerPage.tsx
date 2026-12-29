@@ -285,42 +285,108 @@ export default function LogAnalyzerPage() {
   }, [hasBuildToolPerm, user])
 
   // Removed passive mount localStorage write — synced via explicit user actions below
+  const remoteAppPackagePrefix = remoteLogsPrefs?.appPackagePrefix
+  const remoteHideNoise = remoteLogsPrefs?.hideNoise
+  const remoteFoldFramework = remoteLogsPrefs?.foldFramework
+  const remoteUseRegex = remoteLogsPrefs?.useRegex
+  const remoteSelectedModelKey = remoteLogsPrefs?.selectedModelKey
+  const remoteK8sHistory = remoteLogsPrefs?.k8sHistory
 
-  // Sync log preferences from account when hydrated or updated remotely
+  const lastCommittedK8sHistoryRef = useRef<unknown>(null)
+  const lastHistoryUidRef = useRef<string>(user?.uid || 'anon')
+  const k8sHistoryRef = useRef<K8sPickerHistoryStore>(k8sHistory)
+  k8sHistoryRef.current = k8sHistory
+
+  const lastPatchedPkgRef = useRef<string | null>(null)
+  const appPackagePrefixRef = useRef(appPackagePrefix)
+  appPackagePrefixRef.current = appPackagePrefix
+
+  // Sync scalar log preferences from account (decoupled from k8sHistory & appPackagePrefix)
   useEffect(() => {
-    if (!user?.uid || prefsHydratedUid !== user.uid || !remoteLogsPrefs) return
-    if (typeof remoteLogsPrefs.appPackagePrefix === 'string') {
-      setAppPackagePrefix(remoteLogsPrefs.appPackagePrefix)
-      try {
-        if (remoteLogsPrefs.appPackagePrefix.trim()) {
-          localStorage.setItem(APP_PKG_STORAGE_KEY, remoteLogsPrefs.appPackagePrefix.trim())
-        } else {
-          localStorage.removeItem(APP_PKG_STORAGE_KEY)
+    if (!user?.uid || prefsHydratedUid !== user.uid) return
+    if (typeof remoteHideNoise === 'boolean') setHideNoise(remoteHideNoise)
+    if (typeof remoteFoldFramework === 'boolean') setFoldFramework(remoteFoldFramework)
+    if (typeof remoteUseRegex === 'boolean') setUseRegex(remoteUseRegex)
+    if (typeof remoteSelectedModelKey === 'string' && remoteSelectedModelKey.trim()) {
+      setSelectedModelKey(remoteSelectedModelKey)
+    }
+  }, [
+    prefsHydratedUid,
+    remoteFoldFramework,
+    remoteHideNoise,
+    remoteSelectedModelKey,
+    remoteUseRegex,
+    user?.uid,
+  ])
+
+  // Sync appPackagePrefix separately and skip our own trimmed patch echo mid-typing
+  useEffect(() => {
+    if (!user?.uid || prefsHydratedUid !== user.uid) return
+    if (typeof remoteAppPackagePrefix !== 'string') return
+    if (lastPatchedPkgRef.current !== null && remoteAppPackagePrefix === lastPatchedPkgRef.current) {
+      return
+    }
+    if (remoteAppPackagePrefix === appPackagePrefixRef.current.trim()) {
+      return
+    }
+    lastPatchedPkgRef.current = null
+    setAppPackagePrefix(remoteAppPackagePrefix)
+    try {
+      if (remoteAppPackagePrefix.trim()) {
+        localStorage.setItem(APP_PKG_STORAGE_KEY, remoteAppPackagePrefix.trim())
+      } else {
+        localStorage.removeItem(APP_PKG_STORAGE_KEY)
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [prefsHydratedUid, remoteAppPackagePrefix, user?.uid])
+
+  // Sync k8sHistory separately so unrelated pref changes never revert local recentTargets/lastState
+  useEffect(() => {
+    if (!user?.uid || prefsHydratedUid !== user.uid) return
+    if (!remoteK8sHistory || typeof remoteK8sHistory !== 'object') return
+    if (remoteK8sHistory === lastCommittedK8sHistoryRef.current) return
+    const sanitized = sanitizeK8sPickerHistoryObject(remoteK8sHistory)
+    if (!sanitized) return
+
+    const switchingUid = lastHistoryUidRef.current !== user.uid
+    lastHistoryUidRef.current = user.uid
+
+    let nextToApply = sanitized
+    if (!switchingUid) {
+      const local = k8sHistoryRef.current
+      const localLastTs = local.lastState?.updatedAt ?? 0
+      const remoteLastTs = sanitized.lastState?.updatedAt ?? 0
+      const localRecentTs = local.recentTargets[0]?.usedAt ?? 0
+      const remoteRecentTs = sanitized.recentTargets[0]?.usedAt ?? 0
+      if (
+        (localLastTs > remoteLastTs) ||
+        (remoteRecentTs > 0 && localRecentTs > remoteRecentTs)
+      ) {
+        nextToApply = {
+          ...sanitized,
+          lastState: localLastTs > remoteLastTs ? local.lastState : sanitized.lastState,
+          recentTargets:
+            remoteRecentTs > 0 && localRecentTs > remoteRecentTs
+              ? local.recentTargets
+              : sanitized.recentTargets,
         }
-      } catch {
-        // ignore storage errors
       }
     }
-    if (typeof remoteLogsPrefs.hideNoise === 'boolean') setHideNoise(remoteLogsPrefs.hideNoise)
-    if (typeof remoteLogsPrefs.foldFramework === 'boolean') setFoldFramework(remoteLogsPrefs.foldFramework)
-    if (typeof remoteLogsPrefs.useRegex === 'boolean') setUseRegex(remoteLogsPrefs.useRegex)
-    if (typeof remoteLogsPrefs.selectedModelKey === 'string' && remoteLogsPrefs.selectedModelKey.trim()) {
-      setSelectedModelKey(remoteLogsPrefs.selectedModelKey)
+
+    k8sHistoryRef.current = nextToApply
+    setK8sHistory(nextToApply)
+    try {
+      localStorage.setItem(`tool_logs_k8s_history_v1:${user.uid}`, JSON.stringify(nextToApply))
+    } catch {
+      // ignore storage errors
     }
-    if (remoteLogsPrefs.k8sHistory && typeof remoteLogsPrefs.k8sHistory === 'object') {
-      const sanitized = sanitizeK8sPickerHistoryObject(remoteLogsPrefs.k8sHistory)
-      if (sanitized) {
-        setK8sHistory(sanitized)
-        try {
-          localStorage.setItem(`tool_logs_k8s_history_v1:${user.uid}`, JSON.stringify(sanitized))
-        } catch {
-          // ignore storage errors
-        }
-      }
-    }
-  }, [prefsHydratedUid, remoteLogsPrefs, user?.uid])
+  }, [prefsHydratedUid, remoteK8sHistory, user?.uid])
 
   const commitK8sHistory = useCallback((next: K8sPickerHistoryStore) => {
+    k8sHistoryRef.current = next
+    lastCommittedK8sHistoryRef.current = next
     setK8sHistory(next)
     useUserPrefsStore.getState().patchPrefs('logs', {
       k8sHistory: next as unknown as Record<string, unknown>,
@@ -330,6 +396,7 @@ export default function LogAnalyzerPage() {
   const handleAppPackagePrefixChange = useCallback((value: string) => {
     setAppPackagePrefix(value)
     const trimmed = value.trim()
+    lastPatchedPkgRef.current = trimmed
     try {
       if (trimmed) localStorage.setItem(APP_PKG_STORAGE_KEY, trimmed)
       else localStorage.removeItem(APP_PKG_STORAGE_KEY)
@@ -383,7 +450,11 @@ export default function LogAnalyzerPage() {
     const nextUid = user?.uid || 'anon'
     if (didHydrateHistoryUidRef.current === nextUid) return
     didHydrateHistoryUidRef.current = nextUid
+    lastCommittedK8sHistoryRef.current = null
+    lastHistoryUidRef.current = nextUid
+    lastPatchedPkgRef.current = null
     const loaded = loadK8sPickerHistory(user?.uid)
+    k8sHistoryRef.current = loaded
     setK8sHistory(loaded)
     if (!hasUrlK8sParams && hasBuildToolPerm && loaded.lastState) {
       if (loaded.lastState.sourceMode) setSourceMode(loaded.lastState.sourceMode)
@@ -712,6 +783,7 @@ export default function LogAnalyzerPage() {
         workload: pod.ownerWorkload || '',
         container,
       })
+      k8sHistoryRef.current = next
       setK8sHistory(next)
     },
     [configLabelById, selectedConfigId, selectedContainer, selectedEnvId, selectedNamespace, user?.uid],
@@ -737,6 +809,7 @@ export default function LogAnalyzerPage() {
       sinceSeconds,
       previous,
     })
+    k8sHistoryRef.current = next
     setK8sHistory(next)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
