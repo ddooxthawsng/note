@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
 import {
-  AlertTriangle,
   BookOpen,
-  Check,
+  CheckSquare,
   ChevronDown,
   ChevronRight,
   Copy,
   Edit3,
   ExternalLink,
+  Eye,
   FileArchive,
   FileCode2,
   FileJson,
@@ -19,16 +19,40 @@ import {
   FolderOutput,
   FolderTree,
   GitBranch,
+  Info,
   Loader2,
   Lock,
+  MoreHorizontal,
   Plus,
+  RotateCcw,
   Search,
-  ShieldCheck,
   Sparkles,
+  Square,
+  Terminal,
+  Trash2,
   Wrench,
   X,
 } from 'lucide-react'
+import {
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  FloatingPopover,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/shared/ui'
+import { useAuth } from '@/shared/hooks/useAuth'
+import { useUserPrefsStore } from '@/shared/store/userPrefsStore'
 import { cn } from '@/shared/utils/cn'
+import { isSafeAnchorHref } from '@/shared/utils/sanitizeHtml'
 import { confirmDialog } from '@/shared/utils/dialog'
 import { fetchGithubTrending } from '@/tools/trending/trendingService'
 import type { TrendingRepo, TrendingSince, TrendingSort } from '@/tools/trending/types'
@@ -121,6 +145,10 @@ export default function SkillsToolPage() {
     includeScripts: true,
     embedSkillFiles: true,
   })
+  const { user } = useAuth()
+  const remoteSkillsPrefs = useUserPrefsStore((s) => s.prefs.skills)
+  const prefsHydratedUid = useUserPrefsStore((s) => s.hydratedUid)
+
   const [includeCore, setIncludeCore] = useState(true)
   const [includeCustom, setIncludeCustom] = useState(true)
   const [selectedStacks, setSelectedStacks] = useState<Set<string> | null>(null)
@@ -132,6 +160,38 @@ export default function SkillsToolPage() {
   const [allowConflictForkIds, setAllowConflictForkIds] = useState<Set<string>>(
     () => new Set(['fork-plan-exec']),
   )
+
+  useEffect(() => {
+    if (!user?.uid || prefsHydratedUid !== user.uid || !remoteSkillsPrefs) return
+    if (typeof remoteSkillsPrefs.includeCore === 'boolean') setIncludeCore(remoteSkillsPrefs.includeCore)
+    if (typeof remoteSkillsPrefs.includeCustom === 'boolean') setIncludeCustom(remoteSkillsPrefs.includeCustom)
+    if (remoteSkillsPrefs.selectedStacks === null) setSelectedStacks(null)
+    else if (Array.isArray(remoteSkillsPrefs.selectedStacks)) {
+      setSelectedStacks(new Set(remoteSkillsPrefs.selectedStacks))
+    }
+    if (
+      remoteSkillsPrefs.styleMode === 'none' ||
+      remoteSkillsPrefs.styleMode === 'caveman' ||
+      remoteSkillsPrefs.styleMode === 'all'
+    ) {
+      setStyleMode(remoteSkillsPrefs.styleMode)
+    }
+    if (typeof remoteSkillsPrefs.autoZeroConflict === 'boolean') {
+      setAutoZeroConflict(remoteSkillsPrefs.autoZeroConflict)
+    }
+    if (Array.isArray(remoteSkillsPrefs.includedSlugs)) {
+      setIncludedSlugs(new Set(remoteSkillsPrefs.includedSlugs))
+    }
+    if (Array.isArray(remoteSkillsPrefs.excludedSlugs)) {
+      setExcludedSlugs(new Set(remoteSkillsPrefs.excludedSlugs))
+    }
+    if (Array.isArray(remoteSkillsPrefs.preferredSlugs)) {
+      setPreferredSlugs(new Set(remoteSkillsPrefs.preferredSlugs))
+    }
+    if (Array.isArray(remoteSkillsPrefs.allowConflictForkIds)) {
+      setAllowConflictForkIds(new Set(remoteSkillsPrefs.allowConflictForkIds))
+    }
+  }, [prefsHydratedUid, remoteSkillsPrefs, user?.uid])
 
   const [previewPath, setPreviewPath] = useState<string>('AGENTS.md')
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(
@@ -156,6 +216,11 @@ export default function SkillsToolPage() {
   const [modalOpen, setModalOpen] = useState(false)
   const [editingSkill, setEditingSkill] = useState<SkillItem | null>(null)
   const [customModalOpen, setCustomModalOpen] = useState(false)
+  const [skillCtxMenu, setSkillCtxMenu] = useState<{
+    skill: SkillItem
+    x: number
+    y: number
+  } | null>(null)
 
   // GitHub Trending importer modal state
   const [trendingOpen, setTrendingOpen] = useState(false)
@@ -412,67 +477,109 @@ export default function SkillsToolPage() {
     if (preset.styleMode) {
       setStyleMode(preset.styleMode)
     }
+    useUserPrefsStore.getState().patchPrefs('skills', {
+      includeCore: true,
+      includeCustom: true,
+      includedSlugs: [],
+      excludedSlugs: preset.excludedSlugs ?? [],
+      preferredSlugs: [],
+      allowConflictForkIds: preset.allowConflictForkIds ?? ['fork-plan-exec'],
+      autoZeroConflict: preset.zeroConflict ?? true,
+      selectedStacks: preset.stacks === 'all' ? null : preset.stacks,
+      ...(preset.styleMode ? { styleMode: preset.styleMode } : {}),
+    })
   }
 
   function handleToggleStack(stackId: string) {
     const matchingSlugs = skills
       .filter((s) => (s.stack ?? '').toLowerCase() === stackId.toLowerCase())
       .map((s) => s.slug)
+    const nextInc = new Set(includedSlugs)
+    const nextExc = new Set(excludedSlugs)
     if (matchingSlugs.length > 0) {
-      setIncludedSlugs((prev) => {
-        const next = new Set(prev)
-        for (const sl of matchingSlugs) next.delete(sl)
-        return next
-      })
-      setExcludedSlugs((prev) => {
-        const next = new Set(prev)
-        for (const sl of matchingSlugs) next.delete(sl)
-        return next
-      })
+      for (const sl of matchingSlugs) {
+        nextInc.delete(sl)
+        nextExc.delete(sl)
+      }
+      setIncludedSlugs(nextInc)
+      setExcludedSlugs(nextExc)
     }
-    setSelectedStacks((prev) => {
-      const base = prev !== null ? new Set(prev) : new Set(availableStacks.map((s) => s.id))
-      if (base.has(stackId)) base.delete(stackId)
-      else base.add(stackId)
-      return base
+    const base = selectedStacks !== null ? new Set(selectedStacks) : new Set(availableStacks.map((s) => s.id))
+    if (base.has(stackId)) base.delete(stackId)
+    else base.add(stackId)
+    setSelectedStacks(base)
+    useUserPrefsStore.getState().patchPrefs('skills', {
+      selectedStacks: Array.from(base),
+      includedSlugs: Array.from(nextInc),
+      excludedSlugs: Array.from(nextExc),
     })
   }
 
   function handleOptimizeZeroConflict() {
     setAutoZeroConflict(true)
     setAllowConflictForkIds(new Set(['fork-plan-exec']))
+    useUserPrefsStore.getState().patchPrefs('skills', {
+      autoZeroConflict: true,
+      allowConflictForkIds: ['fork-plan-exec'],
+    })
     toast.success('Đã tối ưu kiến trúc (giữ Agent tự chọn Subagent/Inline lúc chạy)')
+  }
+
+  function handleResetSkillsSelection() {
+    setIncludeCore(true)
+    setIncludeCustom(true)
+    setSelectedStacks(null)
+    setStyleMode('none')
+    setAutoZeroConflict(true)
+    setIncludedSlugs(new Set())
+    setExcludedSlugs(new Set())
+    setPreferredSlugs(new Set())
+    setAllowConflictForkIds(new Set(['fork-plan-exec']))
+    useUserPrefsStore.getState().patchPrefs('skills', {
+      includeCore: true,
+      includeCustom: true,
+      selectedStacks: null,
+      styleMode: 'none',
+      autoZeroConflict: true,
+      includedSlugs: [],
+      excludedSlugs: [],
+      preferredSlugs: [],
+      allowConflictForkIds: ['fork-plan-exec'],
+    })
+    toast.success('Đã đặt lại lựa chọn export mặc định')
+  }
+
+  function openSkillContextMenu(e: React.MouseEvent, skill: SkillItem) {
+    e.preventDefault()
+    e.stopPropagation()
+    setSkillCtxMenu({ skill, x: e.clientX, y: e.clientY })
   }
 
   function handleSelectForkMode(fork: ConflictForkNode, targetSlugs: string[]) {
     const forkSlugs = fork.leaves.map((l) => l.skill.slug)
     const targetSet = new Set(targetSlugs)
 
-    setAllowConflictForkIds((prev) => {
-      if (!prev.has(fork.id)) return prev
-      const next = new Set(prev)
-      next.delete(fork.id)
-      return next
-    })
-    setPreferredSlugs((prev) => {
-      const next = new Set(prev)
-      for (const sl of forkSlugs) next.delete(sl)
-      for (const sl of targetSlugs) next.add(sl)
-      return next
-    })
-    setIncludedSlugs((prev) => {
-      const next = new Set(prev)
-      for (const sl of forkSlugs) next.delete(sl)
-      for (const sl of targetSlugs) next.add(sl)
-      return next
-    })
-    setExcludedSlugs((prev) => {
-      const next = new Set(prev)
-      for (const sl of forkSlugs) {
-        if (targetSet.has(sl)) next.delete(sl)
-        else next.add(sl)
-      }
-      return next
+    const nextForks = new Set(allowConflictForkIds)
+    nextForks.delete(fork.id)
+    const nextPref = new Set(preferredSlugs)
+    const nextInc = new Set(includedSlugs)
+    const nextExc = new Set(excludedSlugs)
+    for (const sl of forkSlugs) {
+      nextPref.delete(sl)
+      nextInc.delete(sl)
+      if (targetSet.has(sl)) nextExc.delete(sl)
+      else nextExc.add(sl)
+    }
+    for (const sl of targetSlugs) nextPref.add(sl)
+    setAllowConflictForkIds(nextForks)
+    setPreferredSlugs(nextPref)
+    setIncludedSlugs(nextInc)
+    setExcludedSlugs(nextExc)
+    useUserPrefsStore.getState().patchPrefs('skills', {
+      allowConflictForkIds: Array.from(nextForks),
+      preferredSlugs: Array.from(nextPref),
+      includedSlugs: Array.from(nextInc),
+      excludedSlugs: Array.from(nextExc),
     })
   }
 
@@ -481,23 +588,22 @@ export default function SkillsToolPage() {
     const currentlyAllowed = allowConflictForkIds.has(fork.id) || fork.activeEdges.length > 0
 
     if (!currentlyAllowed) {
-      setAllowConflictForkIds((prev) => new Set(prev).add(fork.id))
-      setExcludedSlugs((prev) => {
-        const next = new Set(prev)
-        for (const sl of forkSlugs) next.delete(sl)
-        return next
-      })
-      setIncludedSlugs((prev) => {
-        const next = new Set(prev)
-        for (const sl of forkSlugs) next.add(sl)
-        return next
+      const nextForks = new Set(allowConflictForkIds).add(fork.id)
+      const nextExc = new Set(excludedSlugs)
+      const nextInc = new Set(includedSlugs)
+      for (const sl of forkSlugs) {
+        nextExc.delete(sl)
+        nextInc.add(sl)
+      }
+      setAllowConflictForkIds(nextForks)
+      setExcludedSlugs(nextExc)
+      setIncludedSlugs(nextInc)
+      useUserPrefsStore.getState().patchPrefs('skills', {
+        allowConflictForkIds: Array.from(nextForks),
+        excludedSlugs: Array.from(nextExc),
+        includedSlugs: Array.from(nextInc),
       })
     } else {
-      setAllowConflictForkIds((prev) => {
-        const next = new Set(prev)
-        next.delete(fork.id)
-        return next
-      })
       handleSelectForkMode(fork, fork.recommendedSlugs)
     }
   }
@@ -505,36 +611,40 @@ export default function SkillsToolPage() {
   function handleToggleSkillLeaf(skill: SkillItem, fork?: ConflictForkNode) {
     const isCurrentlyActive = exportedSkills.some((s) => s.slug === skill.slug)
     if (isCurrentlyActive) {
-      setExcludedSlugs((prev) => new Set(prev).add(skill.slug))
-      setIncludedSlugs((prev) => {
-        const next = new Set(prev)
-        next.delete(skill.slug)
-        return next
-      })
-      setPreferredSlugs((prev) => {
-        const next = new Set(prev)
-        next.delete(skill.slug)
-        return next
+      const nextExc = new Set(excludedSlugs).add(skill.slug)
+      const nextInc = new Set(includedSlugs)
+      nextInc.delete(skill.slug)
+      const nextPref = new Set(preferredSlugs)
+      nextPref.delete(skill.slug)
+      setExcludedSlugs(nextExc)
+      setIncludedSlugs(nextInc)
+      setPreferredSlugs(nextPref)
+      useUserPrefsStore.getState().patchPrefs('skills', {
+        excludedSlugs: Array.from(nextExc),
+        includedSlugs: Array.from(nextInc),
+        preferredSlugs: Array.from(nextPref),
       })
       return
     }
 
-    setExcludedSlugs((prev) => {
-      const next = new Set(prev)
-      next.delete(skill.slug)
-      return next
-    })
-    setIncludedSlugs((prev) => new Set(prev).add(skill.slug))
-    setPreferredSlugs((prev) => {
-      const next = new Set(prev)
-      if (fork && autoZeroConflict && !allowConflictForkIds.has(fork.id)) {
-        const leafMeta = fork.leaves.find((l) => l.skill.slug === skill.slug)
-        for (const nb of leafMeta?.allConflictNeighbors ?? []) {
-          next.delete(nb)
-        }
+    const nextExc = new Set(excludedSlugs)
+    nextExc.delete(skill.slug)
+    const nextInc = new Set(includedSlugs).add(skill.slug)
+    const nextPref = new Set(preferredSlugs)
+    if (fork && autoZeroConflict && !allowConflictForkIds.has(fork.id)) {
+      const leafMeta = fork.leaves.find((l) => l.skill.slug === skill.slug)
+      for (const nb of leafMeta?.allConflictNeighbors ?? []) {
+        nextPref.delete(nb)
       }
-      next.add(skill.slug)
-      return next
+    }
+    nextPref.add(skill.slug)
+    setExcludedSlugs(nextExc)
+    setIncludedSlugs(nextInc)
+    setPreferredSlugs(nextPref)
+    useUserPrefsStore.getState().patchPrefs('skills', {
+      excludedSlugs: Array.from(nextExc),
+      includedSlugs: Array.from(nextInc),
+      preferredSlugs: Array.from(nextPref),
     })
   }
 
@@ -926,19 +1036,29 @@ export default function SkillsToolPage() {
               const isScript =
                 file.fullPath.includes('/_scripts/') || file.fullPath.includes('/scripts/')
               const isJson = file.fullPath.endsWith('.json') || file.fullPath.endsWith('.canvas')
+              const skillMatch = file.fullPath.match(
+                /^(?:(?:frontend|backend)\/)?\.agents\/skills\/(?!branches\/|_scripts\/)([^/]+)\//,
+              )
+              const matchedSkill = skillMatch
+                ? skills.find((s) => s.slug === skillMatch[1])
+                : undefined
               return (
                 <button
                   key={file.fullPath}
                   type="button"
                   onClick={() => void ensureSkillLoadedForPreview(file.fullPath)}
+                  onContextMenu={
+                    matchedSkill ? (e) => openSkillContextMenu(e, matchedSkill) : undefined
+                  }
                   style={{ paddingLeft: `${(depth + 1) * 12 + 20}px` }}
                   className={cn(
                     'flex w-full items-center gap-1.5 rounded-lg py-1 pr-2 text-left font-mono text-[11px] transition',
                     isActive
-                      ? 'bg-primary text-white'
+                      ? 'bg-canvas-strong font-semibold text-ink dark:bg-dark-soft dark:text-gray-100'
                       : 'text-ink-body hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark-elevated',
                   )}
                 >
+                  {isActive && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />}
                   {isScript ? (
                     <FileCode2 size={12} className="shrink-0" />
                   ) : isJson ? (
@@ -959,66 +1079,134 @@ export default function SkillsToolPage() {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:overflow-hidden px-2 py-2 sm:px-3 sm:py-3 animate-fade-in-up">
       <div className="flex w-full min-h-0 flex-1 flex-col gap-3">
-        {/* Header Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-hairline/80 bg-canvas-card/75 px-4 py-3 backdrop-blur-xl shadow-sm dark:border-gray-800/80 dark:bg-dark-elevated/75">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Sparkles size={15} className="text-primary" />
-              <span className="text-xs font-semibold uppercase tracking-wider text-primary">
-                Static Coding Skills Vault
-              </span>
-              <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-                {skills.length} static skills · Verbatim gốc + Progressive Disclosure
-              </span>
+        {/* Header Bar — single solid primary CTA (Tải ZIP) + secondary DropdownMenu */}
+        <div className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-hairline/80 bg-canvas-card/90 px-4 py-2.5 backdrop-blur-xl shadow-sm dark:border-gray-800/80 dark:bg-dark-elevated/90">
+          <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+            <div className="flex items-center gap-2">
+              <Sparkles size={16} className="shrink-0 text-primary" />
+              <h1 className="font-serif text-lg sm:text-xl font-normal text-ink dark:text-gray-100">
+                Skills Vault
+              </h1>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label="Thông tin Static Skills Vault"
+                    className="rounded-md p-1 text-ink-muted transition hover:bg-canvas hover:text-ink dark:hover:bg-dark"
+                  >
+                    <Info size={14} />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom" align="start" className="max-w-xs leading-relaxed">
+                  Static Coding Skills Vault &amp; Config Tree — Verbatim gốc kèm Progressive Disclosure 2 tầng (Root → Branch → Skill). Chuột phải vào skill để mở menu nhanh.
+                </TooltipContent>
+              </Tooltip>
             </div>
-            <h1 className="mt-0.5 font-serif text-xl sm:text-2xl font-normal text-ink dark:text-gray-100">
-              Static Coding Skills Vault &amp; Config Tree
-            </h1>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-canvas/80 px-2.5 py-0.5 text-[11px] font-medium text-ink-muted dark:border-gray-700 dark:bg-dark dark:text-gray-300">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              <span className="font-mono">{exportedSkills.length}/{skills.length}</span>
+              <span>skills · {generatedFiles.length} files</span>
+            </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <a
-              href="/skills/INDEX.md"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-hairline bg-canvas/80 px-3 py-2 text-xs font-medium text-ink-body transition hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-300"
-            >
-              <BookOpen size={14} />
-              <span>INDEX.md tĩnh</span>
-              <ExternalLink size={12} />
-            </a>
+          <div className="flex items-center gap-2">
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="sm" className="gap-1.5">
+                  <MoreHorizontal size={15} />
+                  <span className="hidden sm:inline">Thao tác</span>
+                  <ChevronDown size={13} className="opacity-70" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-60">
+                <DropdownMenuLabel>Tạo &amp; Export</DropdownMenuLabel>
+                <DropdownMenuItem
+                  disabled={exportingAction !== null || generatedFiles.length === 0}
+                  onSelect={() => void handleExportFolder()}
+                >
+                  <FolderOutput size={14} className="text-ink-muted" />
+                  <span>Export ra thư mục local</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={() => {
+                    setEditingSkill(null)
+                    setModalOpen(true)
+                  }}
+                >
+                  <Plus size={14} className="text-ink-muted" />
+                  <span>Thêm / Kéo Skill mới</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setTrendingOpen(true)}>
+                  <Flame size={14} className="text-ink-muted" />
+                  <span>Nhập từ GitHub Trending</span>
+                </DropdownMenuItem>
+                {(customSkills.length > 0 || hasDeletedSeededCustomSkills()) && (
+                  <DropdownMenuItem onSelect={() => setCustomModalOpen(true)}>
+                    <Wrench size={14} className="text-ink-muted" />
+                    <span>Quản lý Skill tùy chỉnh ({customSkills.length})</span>
+                  </DropdownMenuItem>
+                )}
 
-            {(customSkills.length > 0 || hasDeletedSeededCustomSkills()) && (
-              <button
-                type="button"
-                onClick={() => setCustomModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-700 transition hover:bg-amber-500/20 dark:text-amber-300"
-              >
-                <Wrench size={14} />
-                <span>Skill tùy chỉnh ({customSkills.length})</span>
-              </button>
-            )}
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel>Tiện ích &amp; CLI</DropdownMenuLabel>
+                <DropdownMenuItem
+                  onSelect={() =>
+                    setActiveTab((prev) => (prev === 'conflict-tree' ? 'files' : 'conflict-tree'))
+                  }
+                >
+                  <GitBranch size={14} className="text-ink-muted" />
+                  <span>
+                    {activeTab === 'conflict-tree' ? 'Xem cấu trúc file' : 'Mở Conflict Tree'}
+                  </span>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={() =>
+                    void handleCopyText(
+                      'node .agents/skills/_scripts/route-skill.mjs --list-scripts',
+                      'lệnh route-skill CLI',
+                    )
+                  }
+                >
+                  <Terminal size={14} className="text-ink-muted" />
+                  <span>Copy lệnh route-skill CLI</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={() =>
+                    void handleCopyText(`${originPrefix}/skills/manifest.json`, 'URL manifest.json')
+                  }
+                >
+                  <Copy size={14} className="text-ink-muted" />
+                  <span>Copy URL manifest.json</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <a href="/skills/INDEX.md" target="_blank" rel="noopener noreferrer">
+                    <BookOpen size={14} className="text-ink-muted" />
+                    <span className="flex-1">Mở INDEX.md tĩnh</span>
+                    <ExternalLink size={12} className="text-ink-muted" />
+                  </a>
+                </DropdownMenuItem>
 
-            <button
-              type="button"
-              onClick={() => setTrendingOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-accent-teal/40 bg-accent-teal/10 px-3.5 py-2 text-xs sm:text-sm font-medium text-accent-teal transition hover:bg-accent-teal/20"
-            >
-              <Flame size={15} />
-              <span>Từ GitHub Trending</span>
-            </button>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={handleResetSkillsSelection}>
+                  <RotateCcw size={14} className="text-ink-muted" />
+                  <span>Đặt lại lựa chọn export</span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
 
-            <button
-              type="button"
-              onClick={() => {
-                setEditingSkill(null)
-                setModalOpen(true)
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs sm:text-sm font-medium text-white shadow-sm transition hover:bg-primary-hover active:scale-95"
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={exportingAction !== null || generatedFiles.length === 0}
+              onClick={() => void handleDownloadZip()}
             >
-              <Plus size={16} />
-              <span>Thêm / Kéo Skill</span>
-            </button>
+              {exportingAction === 'zip' ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <FileArchive size={14} />
+              )}
+              <span>Tải ZIP</span>
+            </Button>
           </div>
         </div>
 
@@ -1048,14 +1236,24 @@ export default function SkillsToolPage() {
                     setActiveTab('wiki')
                   }}
                   className={cn(
-                    'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition',
+                    'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition',
                     activeDomain === 'All' && activeTab === 'wiki'
-                      ? 'bg-primary text-white shadow-sm'
-                      : 'border border-hairline bg-canvas/70 text-ink-muted hover:text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-400',
+                      ? 'border-ink/25 bg-canvas-strong text-ink dark:border-gray-500 dark:bg-dark-soft dark:text-gray-100'
+                      : 'border-hairline/80 bg-canvas/70 text-ink-muted hover:text-ink dark:border-gray-700/80 dark:bg-dark dark:text-gray-400',
                   )}
                 >
+                  <span
+                    className={cn(
+                      'h-1.5 w-1.5 rounded-full',
+                      activeDomain === 'All' && activeTab === 'wiki'
+                        ? 'bg-primary'
+                        : 'bg-ink-muted/35',
+                    )}
+                  />
                   <span>Tất cả</span>
-                  <span className="font-mono text-[10px] opacity-80">{exportedSkills.length}</span>
+                  <span className="rounded-full bg-canvas/80 px-1.5 font-mono text-[10px] text-ink-muted dark:bg-dark/70">
+                    {exportedSkills.length}
+                  </span>
                 </button>
                 {visibleDomains.map((cat) => {
                   const active = activeDomain === cat && activeTab === 'wiki'
@@ -1069,14 +1267,22 @@ export default function SkillsToolPage() {
                         setActiveTab('wiki')
                       }}
                       className={cn(
-                        'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition',
+                        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition',
                         active
-                          ? 'bg-primary text-white shadow-sm'
-                          : 'border border-hairline bg-canvas/70 text-ink-muted hover:text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-400',
+                          ? 'border-ink/25 bg-canvas-strong text-ink dark:border-gray-500 dark:bg-dark-soft dark:text-gray-100'
+                          : 'border-hairline/80 bg-canvas/70 text-ink-muted hover:text-ink dark:border-gray-700/80 dark:bg-dark dark:text-gray-400',
                       )}
                     >
+                      <span
+                        className={cn(
+                          'h-1.5 w-1.5 rounded-full',
+                          active ? 'bg-primary' : 'bg-ink-muted/35',
+                        )}
+                      />
                       <span>{cat}</span>
-                      <span className="font-mono text-[10px] opacity-80">{count}</span>
+                      <span className="rounded-full bg-canvas/80 px-1.5 font-mono text-[10px] text-ink-muted dark:bg-dark/70">
+                        {count}
+                      </span>
                     </button>
                   )
                 })}
@@ -1131,24 +1337,19 @@ export default function SkillsToolPage() {
                 <button
                   type="button"
                   onClick={() => setActiveTab('conflict-tree')}
-                  className={cn(
-                    'inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold transition',
-                    conflictAnalysis.activeEdges.length === 0
-                      ? 'bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/25 dark:text-emerald-300'
-                      : 'bg-amber-500/20 text-amber-800 hover:bg-amber-500/30 dark:text-amber-300',
-                  )}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-canvas/80 px-2 py-0.5 font-mono text-[10px] font-medium text-ink-body transition hover:border-ink/25 dark:border-gray-700 dark:bg-dark dark:text-gray-300"
                 >
-                  {conflictAnalysis.activeEdges.length === 0 ? (
-                    <>
-                      <ShieldCheck size={11} />
-                      <span>0 xung đột</span>
-                    </>
-                  ) : (
-                    <>
-                      <AlertTriangle size={11} />
-                      <span>{conflictAnalysis.activeEdges.length} xung đột</span>
-                    </>
-                  )}
+                  <span
+                    className={cn(
+                      'h-1.5 w-1.5 rounded-full',
+                      conflictAnalysis.activeEdges.length === 0 ? 'bg-emerald-500' : 'bg-amber-500',
+                    )}
+                  />
+                  <span>
+                    {conflictAnalysis.activeEdges.length === 0
+                      ? '0 xung đột'
+                      : `${conflictAnalysis.activeEdges.length} xung đột`}
+                  </span>
                 </button>
               </div>
 
@@ -1163,13 +1364,19 @@ export default function SkillsToolPage() {
                       title={preset.hint}
                       onClick={() => handleApplyStackPreset(preset.id)}
                       className={cn(
-                        'rounded-lg border px-2 py-1 text-[11px] font-medium transition',
+                        'inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-medium transition',
                         isMatch
-                          ? 'border-primary bg-primary text-white shadow-sm'
-                          : 'border-hairline bg-canvas/80 text-ink-body hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-300',
+                          ? 'border-ink/25 bg-canvas-strong text-ink dark:border-gray-500 dark:bg-dark-soft dark:text-gray-100'
+                          : 'border-hairline/80 bg-canvas/70 text-ink-muted hover:text-ink dark:border-gray-700/80 dark:bg-dark dark:text-gray-400',
                       )}
                     >
-                      {preset.label}
+                      <span
+                        className={cn(
+                          'h-1.5 w-1.5 rounded-full',
+                          isMatch ? 'bg-primary' : 'bg-ink-muted/35',
+                        )}
+                      />
+                      <span>{preset.label}</span>
                     </button>
                   )
                 })}
@@ -1197,15 +1404,22 @@ export default function SkillsToolPage() {
                       setIncludeCore((prev) => !prev)
                     }}
                     className={cn(
-                      'inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition',
+                      'inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-medium transition',
                       includeCore
-                        ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
-                        : 'border-hairline bg-canvas/60 text-ink-muted dark:border-gray-700 dark:bg-dark',
+                        ? 'border-ink/25 bg-canvas-strong text-ink dark:border-gray-500 dark:bg-dark-soft dark:text-gray-100'
+                        : 'border-hairline/80 bg-canvas/60 text-ink-muted hover:text-ink dark:border-gray-700/80 dark:bg-dark dark:text-gray-400',
                     )}
                   >
-                    {includeCore && <Check size={10} className="shrink-0" />}
+                    <span
+                      className={cn(
+                        'h-1.5 w-1.5 rounded-full',
+                        includeCore ? 'bg-emerald-500' : 'bg-ink-muted/35',
+                      )}
+                    />
                     <span>Core nền tảng</span>
-                    <span className="font-mono text-[10px] opacity-75">{coreSkillsCount}</span>
+                    <span className="rounded bg-canvas/80 px-1 font-mono text-[10px] text-ink-muted dark:bg-dark/70">
+                      {coreSkillsCount}
+                    </span>
                   </button>
 
                   {customSkills.length > 0 && (
@@ -1226,15 +1440,22 @@ export default function SkillsToolPage() {
                         setIncludeCustom((prev) => !prev)
                       }}
                       className={cn(
-                        'inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition',
+                        'inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-medium transition',
                         includeCustom
-                          ? 'border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-300'
-                          : 'border-hairline bg-canvas/60 text-ink-muted dark:border-gray-700 dark:bg-dark',
+                          ? 'border-ink/25 bg-canvas-strong text-ink dark:border-gray-500 dark:bg-dark-soft dark:text-gray-100'
+                          : 'border-hairline/80 bg-canvas/60 text-ink-muted hover:text-ink dark:border-gray-700/80 dark:bg-dark dark:text-gray-400',
                       )}
                     >
-                      {includeCustom && <Check size={10} className="shrink-0" />}
+                      <span
+                        className={cn(
+                          'h-1.5 w-1.5 rounded-full',
+                          includeCustom ? 'bg-amber-500' : 'bg-ink-muted/35',
+                        )}
+                      />
                       <span>Bật Custom</span>
-                      <span className="font-mono text-[10px] opacity-75">{customSkills.length}</span>
+                      <span className="rounded bg-canvas/80 px-1 font-mono text-[10px] text-ink-muted dark:bg-dark/70">
+                        {customSkills.length}
+                      </span>
                     </button>
                   )}
                 </div>
@@ -1253,15 +1474,22 @@ export default function SkillsToolPage() {
                             type="button"
                             onClick={() => handleToggleStack(st.id)}
                             className={cn(
-                              'inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition',
+                              'inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-medium transition',
                               checked
-                                ? 'border-sky-500/40 bg-sky-500/15 text-sky-800 dark:text-sky-300'
-                                : 'border-hairline bg-canvas/60 text-ink-muted hover:text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-400',
+                                ? 'border-ink/25 bg-canvas-strong text-ink dark:border-gray-500 dark:bg-dark-soft dark:text-gray-100'
+                                : 'border-hairline/80 bg-canvas/60 text-ink-muted hover:text-ink dark:border-gray-700/80 dark:bg-dark dark:text-gray-400',
                             )}
                           >
-                            {checked && <Check size={10} className="shrink-0" />}
+                            <span
+                              className={cn(
+                                'h-1.5 w-1.5 rounded-full',
+                                checked ? 'bg-sky-500' : 'bg-ink-muted/35',
+                              )}
+                            />
                             <span>{st.label}</span>
-                            <span className="font-mono text-[10px] opacity-75">{st.count}</span>
+                            <span className="rounded bg-canvas/80 px-1 font-mono text-[10px] text-ink-muted dark:bg-dark/70">
+                              {st.count}
+                            </span>
                           </button>
                         )
                       })}
@@ -1301,13 +1529,16 @@ export default function SkillsToolPage() {
                           setStyleMode(opt.id)
                         }}
                         className={cn(
-                          'rounded-md px-2 py-0.5 text-[10px] font-medium transition',
+                          'inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-medium transition',
                           styleMode === opt.id
-                            ? 'bg-amber-500/20 text-amber-800 dark:text-amber-300'
+                            ? 'bg-canvas-strong text-ink dark:bg-dark-soft dark:text-gray-100'
                             : 'text-ink-muted hover:text-ink dark:text-gray-400',
                         )}
                       >
-                        {opt.label}
+                        {styleMode === opt.id && (
+                          <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                        )}
+                        <span>{opt.label}</span>
                       </button>
                     ))}
                   </div>
@@ -1348,7 +1579,7 @@ export default function SkillsToolPage() {
                       className={cn(
                         'rounded-lg px-2 py-1 text-[11px] font-medium transition',
                         (options.exportMode ?? 'init') === m.id
-                          ? 'bg-primary/15 text-primary'
+                          ? 'bg-canvas-strong text-ink dark:bg-dark-soft dark:text-gray-100'
                           : 'text-ink-muted hover:text-ink dark:text-gray-400',
                       )}
                     >
@@ -1379,7 +1610,7 @@ export default function SkillsToolPage() {
                       className={cn(
                         'rounded-lg px-2 py-1 text-[11px] font-medium transition',
                         (options.exportLayout ?? 'single') === l.id
-                          ? 'bg-accent-teal/15 text-accent-teal'
+                          ? 'bg-canvas-strong text-ink dark:bg-dark-soft dark:text-gray-100'
                           : 'text-ink-muted hover:text-ink dark:text-gray-400',
                       )}
                     >
@@ -1437,11 +1668,12 @@ export default function SkillsToolPage() {
               </div>
 
               <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
+                <Button
+                  variant="outline"
+                  size="sm"
                   disabled={exportingAction !== null || generatedFiles.length === 0}
                   onClick={() => void handleExportFolder()}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-primary/40 bg-primary/10 px-3 py-2 text-xs font-medium text-primary transition hover:bg-primary/20 disabled:opacity-50"
+                  className="w-full"
                 >
                   {exportingAction === 'dir' ? (
                     <Loader2 size={14} className="animate-spin" />
@@ -1449,83 +1681,70 @@ export default function SkillsToolPage() {
                     <FolderOutput size={14} />
                   )}
                   <span>Export Folder</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={exportingAction !== null || generatedFiles.length === 0}
-                  onClick={() => void handleDownloadZip()}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-primary px-3 py-2 text-xs font-medium text-white shadow-sm transition hover:bg-primary-hover active:scale-95 disabled:opacity-50"
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setActiveTab('files')}
+                  className="w-full"
                 >
-                  {exportingAction === 'zip' ? (
-                    <Loader2 size={14} className="animate-spin" />
-                  ) : (
-                    <FileArchive size={14} />
-                  )}
-                  <span>Download .zip</span>
-                </button>
+                  <FolderTree size={14} />
+                  <span>Xem cấu trúc</span>
+                </Button>
               </div>
             </div>
           </aside>
 
           {/* Right Panel: Tab 1 = Abstract Conflict Tree, Tab 2 = Folder Tree & Config Viewer, Tab 3 = Wiki Router */}
           <section className="flex min-h-[460px] flex-col gap-3 rounded-2xl border border-hairline/80 bg-canvas-card/75 p-3.5 backdrop-blur-xl dark:border-gray-800/80 dark:bg-dark-elevated/75 lg:col-span-8 xl:col-span-9 lg:min-h-0">
-            {/* Top Controls: Tab Switcher + Context Action */}
+            {/* Top Controls: Radix Tabs + Context Action */}
             <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-hairline/70 pb-3 dark:border-gray-800">
-              <div className="inline-flex flex-wrap rounded-xl border border-hairline bg-canvas/80 p-1 dark:border-gray-700 dark:bg-dark">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('conflict-tree')}
-                  className={cn(
-                    'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition',
-                    activeTab === 'conflict-tree'
-                      ? 'bg-primary text-white shadow-sm'
-                      : 'text-ink-muted hover:text-ink dark:text-gray-300',
-                  )}
-                >
-                  <GitBranch size={14} />
-                  <span>Cây Kiến Trúc &amp; Conflict</span>
-                  <span
-                    className={cn(
-                      'rounded-full px-1.5 py-0.2 font-mono text-[10px] font-semibold',
-                      activeTab === 'conflict-tree'
-                        ? 'bg-white/20 text-white'
-                        : conflictAnalysis.activeEdges.length === 0
-                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                          : 'bg-amber-500/20 text-amber-800 dark:text-amber-300',
-                    )}
+              <Tabs
+                value={activeTab}
+                onValueChange={(val) => setActiveTab(val as RightTab)}
+                className="max-w-full"
+              >
+                <TabsList>
+                  <TabsTrigger
+                    value="conflict-tree"
+                    className="data-[state=active]:bg-canvas-strong data-[state=active]:text-ink data-[state=active]:shadow-none dark:data-[state=active]:bg-dark-soft dark:data-[state=active]:text-gray-100"
                   >
-                    {conflictAnalysis.activeEdges.length === 0
-                      ? '0'
-                      : `${conflictAnalysis.activeEdges.length}⚡`}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('files')}
-                  className={cn(
-                    'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition',
-                    activeTab === 'files'
-                      ? 'bg-primary text-white shadow-sm'
-                      : 'text-ink-muted hover:text-ink dark:text-gray-300',
-                  )}
-                >
-                  <FolderTree size={14} />
-                  <span>Cấu trúc tải về &amp; Config ({generatedFiles.length})</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('wiki')}
-                  className={cn(
-                    'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition',
-                    activeTab === 'wiki'
-                      ? 'bg-primary text-white shadow-sm'
-                      : 'text-ink-muted hover:text-ink dark:text-gray-300',
-                  )}
-                >
-                  <BookOpen size={14} />
-                  <span>Wiki Router ({exportedSkills.length})</span>
-                </button>
-              </div>
+                    <GitBranch size={14} />
+                    <span>Conflict Tree</span>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-canvas/80 px-1.5 font-mono text-[10px] text-ink-muted dark:bg-dark/70">
+                      <span
+                        className={cn(
+                          'h-1.5 w-1.5 rounded-full',
+                          conflictAnalysis.activeEdges.length === 0
+                            ? 'bg-emerald-500'
+                            : 'bg-amber-500',
+                        )}
+                      />
+                      {conflictAnalysis.activeEdges.length}
+                    </span>
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value="files"
+                    className="data-[state=active]:bg-canvas-strong data-[state=active]:text-ink data-[state=active]:shadow-none dark:data-[state=active]:bg-dark-soft dark:data-[state=active]:text-gray-100"
+                  >
+                    <FolderTree size={14} />
+                    <span>Cấu trúc &amp; Config</span>
+                    <span className="rounded-full bg-canvas/80 px-1.5 font-mono text-[10px] text-ink-muted dark:bg-dark/70">
+                      {generatedFiles.length}
+                    </span>
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value="wiki"
+                    className="data-[state=active]:bg-canvas-strong data-[state=active]:text-ink data-[state=active]:shadow-none dark:data-[state=active]:bg-dark-soft dark:data-[state=active]:text-gray-100"
+                  >
+                    <BookOpen size={14} />
+                    <span>Wiki Router</span>
+                    <span className="rounded-full bg-canvas/80 px-1.5 font-mono text-[10px] text-ink-muted dark:bg-dark/70">
+                      {exportedSkills.length}
+                    </span>
+                  </TabsTrigger>
+                </TabsList>
+              </Tabs>
 
               {activeTab === 'wiki' ? (
                 <div className="relative min-w-[220px] flex-1 sm:max-w-sm">
@@ -1604,13 +1823,14 @@ export default function SkillsToolPage() {
                         type="button"
                         onClick={() => void ensureSkillLoadedForPreview(q.path)}
                         className={cn(
-                          'rounded-lg border px-2 py-1 font-mono text-[11px] transition',
+                          'inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 font-mono text-[11px] transition',
                           isActive
-                            ? 'border-primary bg-primary text-white shadow-sm'
-                            : 'border-hairline bg-canvas/80 text-ink-body hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-300',
+                            ? 'border-ink/25 bg-canvas-strong font-semibold text-ink dark:border-gray-500 dark:bg-dark-soft dark:text-gray-100'
+                            : 'border-hairline bg-canvas/80 text-ink-body hover:border-ink/25 dark:border-gray-700 dark:bg-dark dark:text-gray-300',
                         )}
                       >
-                        {q.label}
+                        {isActive && <span className="h-1.5 w-1.5 rounded-full bg-primary" />}
+                        <span>{q.label}</span>
                       </button>
                     )
                   })}
@@ -1735,7 +1955,7 @@ export default function SkillsToolPage() {
                       </div>
 
                       <div className="overflow-x-auto">
-                        <table className="w-full border-collapse text-left text-xs">
+                        <table className="w-full min-w-[680px] border-collapse text-left text-xs">
                           <thead>
                             <tr className="border-b border-hairline/60 text-[11px] uppercase tracking-wider text-ink-muted dark:border-gray-800">
                               <th className="px-3.5 py-2 font-semibold">Skill</th>
@@ -1750,7 +1970,9 @@ export default function SkillsToolPage() {
                             {group.items.map((skill) => (
                               <tr
                                 key={skill.id}
-                                className="transition hover:bg-primary/5 dark:hover:bg-primary/10"
+                                onContextMenu={(e) => openSkillContextMenu(e, skill)}
+                                title="Chuột phải để mở thao tác nhanh"
+                                className="cursor-context-menu transition hover:bg-canvas-card/70 dark:hover:bg-dark-elevated/60"
                               >
                                 <td className="px-3.5 py-2.5 align-top">
                                   <div className="font-semibold text-ink dark:text-gray-100">
@@ -1761,22 +1983,24 @@ export default function SkillsToolPage() {
                                       {skill.slug}
                                     </code>
                                     {skill.profile && (
-                                      <span
-                                        className={cn(
-                                          'rounded px-1.5 py-0.5 font-mono text-[10px] font-medium',
-                                          skill.profile === 'core'
-                                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                                            : skill.profile === 'optional-style'
-                                              ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                                              : 'bg-sky-500/15 text-sky-700 dark:text-sky-300',
-                                        )}
-                                      >
+                                      <span className="inline-flex items-center gap-1 rounded border border-hairline/80 bg-canvas/80 px-1.5 py-0.5 font-mono text-[10px] font-medium text-ink-muted dark:border-gray-700 dark:bg-dark dark:text-gray-300">
+                                        <span
+                                          className={cn(
+                                            'h-1.5 w-1.5 rounded-full',
+                                            skill.profile === 'core'
+                                              ? 'bg-emerald-500'
+                                              : skill.profile === 'optional-style'
+                                                ? 'bg-amber-500'
+                                                : 'bg-sky-500',
+                                          )}
+                                        />
                                         {skill.profile}
                                         {skill.stack ? `:${skill.stack}` : ''}
                                       </span>
                                     )}
                                     {skill.source === 'custom' && (
-                                      <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
+                                      <span className="inline-flex items-center gap-1 rounded border border-hairline/80 bg-canvas/80 px-1.5 py-0.5 text-[10px] font-medium text-ink-muted dark:border-gray-700 dark:bg-dark dark:text-gray-300">
+                                        <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
                                         custom
                                       </span>
                                     )}
@@ -1805,9 +2029,9 @@ export default function SkillsToolPage() {
                                     <button
                                       type="button"
                                       onClick={() => handleInspectSkillInFiles(skill, false)}
-                                      className="inline-flex items-center gap-1 rounded-lg border border-primary/30 bg-primary/10 px-2 py-1 font-mono text-[11px] font-medium text-primary transition hover:bg-primary/20"
+                                      className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-canvas px-2 py-1 font-mono text-[11px] font-medium text-ink transition hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
                                     >
-                                      <FileText size={11} />
+                                      <FileText size={11} className="text-ink-muted" />
                                       <span>{skill.slug}/SKILL.md</span>
                                     </button>
                                     {skill.referenceStaticPath && (
@@ -1840,8 +2064,9 @@ export default function SkillsToolPage() {
                                             `.agents/skills/${skill.slug}/scripts/${first.name}`,
                                           )
                                         }}
-                                        className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-1 font-mono text-[10px] font-medium text-emerald-700 transition hover:bg-emerald-500/20 dark:text-emerald-300"
+                                        className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-canvas px-1.5 py-1 font-mono text-[10px] font-medium text-ink-muted transition hover:border-ink/25 hover:text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-300"
                                       >
+                                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                                         scripts ({skill.scripts.length})
                                       </button>
                                     )}
@@ -1875,7 +2100,7 @@ export default function SkillsToolPage() {
                                         Static
                                       </a>
                                     )}
-                                    {skill.repoUrl && (
+                                    {skill.repoUrl && isSafeAnchorHref(skill.repoUrl) && (
                                       <a
                                         href={skill.repoUrl}
                                         target="_blank"
@@ -1902,6 +2127,99 @@ export default function SkillsToolPage() {
           </section>
         </div>
       </div>
+
+      <FloatingPopover
+        open={skillCtxMenu !== null}
+        onOpenChange={(open) => {
+          if (!open) setSkillCtxMenu(null)
+        }}
+        point={skillCtxMenu ? { x: skillCtxMenu.x, y: skillCtxMenu.y } : null}
+        modal={false}
+        className="w-56"
+      >
+        {skillCtxMenu && (() => {
+          const targetSkill = skillCtxMenu.skill
+          const isExported = exportedSkills.some((s) => s.slug === targetSkill.slug)
+          return (
+            <div className="flex flex-col gap-0.5">
+              <div className="border-b border-hairline/70 px-2.5 py-1.5 dark:border-gray-800">
+                <div className="truncate text-xs font-semibold text-ink dark:text-gray-100">
+                  {targetSkill.name}
+                </div>
+                <div className="truncate font-mono text-[10px] text-ink-muted">
+                  {targetSkill.slug}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSkillCtxMenu(null)
+                  handleInspectSkillInFiles(targetSkill, false)
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+              >
+                <Eye size={13} className="text-ink-muted" />
+                <span>Xem SKILL.md</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSkillCtxMenu(null)
+                  void handleCopyText(targetSkill.slug, `slug "${targetSkill.slug}"`)
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+              >
+                <Copy size={13} className="text-ink-muted" />
+                <span>Copy slug</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSkillCtxMenu(null)
+                  handleToggleSkillLeaf(targetSkill)
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+              >
+                {isExported ? (
+                  <Square size={13} className="text-ink-muted" />
+                ) : (
+                  <CheckSquare size={13} className="text-primary" />
+                )}
+                <span>{isExported ? 'Bỏ chọn export' : 'Chọn export'}</span>
+              </button>
+              {targetSkill.source === 'custom' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSkillCtxMenu(null)
+                      setEditingSkill(targetSkill)
+                      setModalOpen(true)
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                  >
+                    <Edit3 size={13} className="text-ink-muted" />
+                    <span>Sửa skill tuỳ chỉnh</span>
+                  </button>
+                  <div className="my-1 h-px bg-hairline/80 dark:bg-gray-800/80" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      // Close context menu synchronously BEFORE confirmDialog
+                      setSkillCtxMenu(null)
+                      void handleDeleteCustomSkill(targetSkill)
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-error transition hover:bg-error/10"
+                  >
+                    <Trash2 size={13} />
+                    <span>Xoá skill tuỳ chỉnh...</span>
+                  </button>
+                </>
+              )}
+            </div>
+          )
+        })()}
+      </FloatingPopover>
 
       <SkillModal
         open={modalOpen}

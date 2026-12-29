@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   BookOpen,
   CheckCircle2,
+  ChevronDown,
   Chrome,
   Compass,
   Copy,
@@ -14,13 +15,28 @@ import {
   HelpCircle,
   Info,
   Layers,
+  MoreHorizontal,
   Puzzle,
   ShieldCheck,
-  Sparkles,
   Terminal,
   Wrench,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
+import {
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 import {
   BROWSER_SHORTCUTS,
@@ -92,68 +108,138 @@ export default function JiraToolsPage() {
   const showCli = categoryFilter !== 'extensions'
   const filteredFaqs = JIRA_FAQ.filter((item) => categoryFilter === 'all' || item.category === categoryFilter)
 
+  function jumpToSection(sectionId: string, requiredCategory?: ToolCategory) {
+    if (requiredCategory && categoryFilter !== 'all' && categoryFilter !== requiredCategory) {
+      handleSelectCategory(requiredCategory)
+    }
+    window.setTimeout(() => {
+      document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }, 30)
+  }
+
   return (
-    <div className="w-full flex-1 overflow-y-auto p-4 sm:p-6 lg:px-8 animate-fade-in-up">
-      <div className="flex w-full flex-col gap-6">
-        {/* Hero Banner */}
-        <section className="rounded-2xl border border-hairline/80 bg-canvas-card/85 p-6 sm:p-8 backdrop-blur-xl shadow-lg dark:border-gray-800/80 dark:bg-dark-elevated/85">
-          <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex items-start gap-4">
-              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-tr from-primary to-accent-teal text-white shadow-md">
-                <Puzzle size={28} />
+    <div className="w-full flex-1 overflow-y-auto p-4 pb-24 sm:p-6 md:pb-8 lg:px-8 animate-fade-in-up">
+      <div className="flex w-full flex-col gap-5">
+        {/* Compact Header Banner */}
+        <section className="rounded-2xl border border-hairline/80 bg-canvas-card/85 px-4 py-3 backdrop-blur-xl shadow-sm dark:border-gray-800/80 dark:bg-dark-elevated/85">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-hairline bg-canvas-soft text-primary dark:border-gray-700 dark:bg-dark">
+                <Puzzle size={18} />
               </div>
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-semibold text-primary">
-                    <Sparkles size={11} /> Browser Extensions (2) · Chrome / Edge / Firefox
-                  </span>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
-                    <Terminal size={11} /> Local CLI Tool (1) · Node.js / Windows .bat
-                  </span>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-accent-teal/15 px-2.5 py-0.5 text-[11px] font-semibold text-accent-teal">
-                    Jira · DPM Workhub · SonarQube
-                  </span>
-                </div>
-                <h1 className="mt-2 text-2xl sm:text-3xl font-serif font-normal text-ink dark:text-gray-100">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <h1 className="truncate font-serif text-lg sm:text-xl font-normal text-ink dark:text-gray-100">
                   Dev Toolkit — Jira, Workhub &amp; SonarQube
                 </h1>
-                <p className="mt-1 max-w-3xl text-sm text-ink-muted">
-                  Kho tiện ích nội bộ được gom nhóm rõ ràng gồm <strong>Browser Extensions</strong> cho Jira / DPM Workhub (export offline &amp; cập nhật hàng loạt) và <strong>Local CLI Tool</strong> kéo báo cáo SonarQube về Markdown + JSON kèm snippet code.
-                </p>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label="Mô tả Dev Toolkit"
+                      className="shrink-0 rounded-md p-1 text-ink-muted transition hover:bg-canvas hover:text-ink dark:hover:bg-dark"
+                    >
+                      <Info size={14} />
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom" align="start" className="max-w-xs leading-relaxed">
+                    Kho tiện ích nội bộ gồm 2 Browser Extensions cho Jira / DPM Workhub (export offline &amp; cập nhật hàng loạt) và 1 Local CLI Tool kéo báo cáo SonarQube về Markdown + JSON kèm snippet code.
+                  </TooltipContent>
+                </Tooltip>
               </div>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-canvas/80 px-2.5 py-0.5 text-[11px] font-medium text-ink-muted dark:border-gray-700 dark:bg-dark/70 dark:text-gray-300">
+                <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+                <span>2 Extensions · 1 CLI</span>
+                <span>·</span>
+                <span>Build {new Date(JIRA_EXTENSIONS_BUILT_AT).toLocaleDateString('vi-VN')}</span>
+              </span>
             </div>
 
-            {/* Category Filter */}
-            <div className="flex flex-col gap-1.5 shrink-0">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                Nhóm công cụ
-              </span>
-              <div className="inline-flex rounded-xl border border-hairline bg-canvas/80 p-1 dark:border-gray-800 dark:bg-dark/80">
-                {(
-                  [
-                    { id: 'all', label: 'Tất cả (3)' },
-                    { id: 'extensions', label: 'Browser Extensions (2)' },
-                    { id: 'cli', label: 'Local CLI (1)' },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => handleSelectCategory(opt.id)}
-                    className={cn(
-                      'rounded-lg px-3 py-1.5 text-xs font-semibold transition whitespace-nowrap',
-                      categoryFilter === opt.id
-                        ? 'bg-primary text-white shadow-sm'
-                        : 'text-ink-body hover:text-ink dark:text-gray-300 dark:hover:text-white',
-                    )}
+            <div className="flex flex-wrap items-center gap-2">
+              <Tabs
+                value={categoryFilter}
+                onValueChange={(val) => handleSelectCategory(val as ToolCategory)}
+              >
+                <TabsList>
+                  <TabsTrigger
+                    value="all"
+                    className="data-[state=active]:bg-canvas-strong data-[state=active]:text-ink data-[state=active]:shadow-none dark:data-[state=active]:bg-dark-soft dark:data-[state=active]:text-gray-100"
                   >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-              <span className="text-[11px] text-ink-muted">
-                Build gói: {new Date(JIRA_EXTENSIONS_BUILT_AT).toLocaleDateString('vi-VN')}
-              </span>
+                    Tất cả (3)
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value="extensions"
+                    className="data-[state=active]:bg-canvas-strong data-[state=active]:text-ink data-[state=active]:shadow-none dark:data-[state=active]:bg-dark-soft dark:data-[state=active]:text-gray-100"
+                  >
+                    Extensions (2)
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value="cli"
+                    className="data-[state=active]:bg-canvas-strong data-[state=active]:text-ink data-[state=active]:shadow-none dark:data-[state=active]:bg-dark-soft dark:data-[state=active]:text-gray-100"
+                  >
+                    CLI (1)
+                  </TabsTrigger>
+                </TabsList>
+              </Tabs>
+
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" size="sm" className="gap-1.5">
+                    <MoreHorizontal size={15} />
+                    <span className="hidden sm:inline">Tiện ích</span>
+                    <ChevronDown size={13} className="opacity-70" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-60">
+                  <DropdownMenuLabel>Liên kết &amp; URL nhanh</DropdownMenuLabel>
+                  <DropdownMenuItem asChild>
+                    <a href={SONAR_TOOL.tokenUrl} target="_blank" rel="noopener noreferrer">
+                      <ExternalLink size={14} className="text-ink-muted" />
+                      <span>Tạo SonarQube Token</span>
+                    </a>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onSelect={() => void copyText('chrome://extensions', 'chrome://extensions')}
+                  >
+                    <Copy size={14} className="text-ink-muted" />
+                    <span>Copy chrome://extensions</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onSelect={() => void copyText('edge://extensions', 'edge://extensions')}
+                  >
+                    <Copy size={14} className="text-ink-muted" />
+                    <span>Copy edge://extensions</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onSelect={() =>
+                      void copyText(
+                        'about:debugging#/runtime/this-firefox',
+                        'about:debugging',
+                      )
+                    }
+                  >
+                    <Copy size={14} className="text-ink-muted" />
+                    <span>Copy about:debugging</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel>Hướng dẫn nhanh</DropdownMenuLabel>
+                  <DropdownMenuItem onSelect={() => jumpToSection('jira-compat', 'extensions')}>
+                    <Layers size={14} className="text-ink-muted" />
+                    <span>Ma trận tương thích</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => jumpToSection('jira-install')}>
+                    <ShieldCheck size={14} className="text-ink-muted" />
+                    <span>Hướng dẫn cài đặt</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => jumpToSection('jira-usage')}>
+                    <BookOpen size={14} className="text-ink-muted" />
+                    <span>Hướng dẫn sử dụng</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => jumpToSection('jira-faq')}>
+                    <HelpCircle size={14} className="text-ink-muted" />
+                    <span>Xử lý sự cố (FAQ)</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           </div>
         </section>
@@ -193,13 +279,16 @@ export default function JiraToolsPage() {
                       type="button"
                       onClick={() => handleSelectBrowserFilter(opt.id)}
                       className={cn(
-                        'rounded-lg px-2.5 py-1 text-xs font-semibold transition',
+                        'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition',
                         browserFilter === opt.id
-                          ? 'bg-primary text-white shadow-sm'
-                          : 'text-ink-body hover:text-ink dark:text-gray-300 dark:hover:text-white',
+                          ? 'bg-canvas-strong text-ink dark:bg-dark-soft dark:text-gray-100'
+                          : 'text-ink-muted hover:text-ink dark:text-gray-400 dark:hover:text-white',
                       )}
                     >
-                      {opt.label}
+                      {browserFilter === opt.id && (
+                        <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+                      )}
+                      <span>{opt.label}</span>
                     </button>
                   ))}
                 </div>
@@ -219,8 +308,8 @@ export default function JiraToolsPage() {
           <section className="space-y-4">
             <div className="flex flex-col gap-2 rounded-2xl border border-hairline/75 bg-canvas-card/65 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between dark:border-gray-800/75 dark:bg-dark-elevated/65">
               <div className="flex flex-wrap items-center gap-2.5">
-                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
-                  <Terminal size={17} />
+                <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink-body dark:border-gray-700 dark:bg-dark dark:text-gray-200">
+                  <Terminal size={16} />
                 </span>
                 <div>
                   <h2 className="text-base font-semibold text-ink dark:text-gray-100">
@@ -231,8 +320,9 @@ export default function JiraToolsPage() {
                   </p>
                 </div>
               </div>
-              <span className="inline-flex w-fit items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
-                <ShieldCheck size={12} /> Đã lọc sạch token bí mật
+              <span className="inline-flex w-fit items-center gap-1.5 rounded-full border border-hairline bg-canvas/80 px-2.5 py-1 text-[11px] font-medium text-ink-muted dark:border-gray-700 dark:bg-dark dark:text-gray-300">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                Đã lọc sạch token bí mật
               </span>
             </div>
 
@@ -242,7 +332,10 @@ export default function JiraToolsPage() {
 
         {/* Browser Compatibility Matrix */}
         {showExtensions && (
-          <section className="rounded-2xl border border-hairline/80 bg-canvas-card/80 p-5 sm:p-6 backdrop-blur-xl dark:border-gray-800/80 dark:bg-dark-elevated/80">
+          <section
+            id="jira-compat"
+            className="rounded-2xl border border-hairline/80 bg-canvas-card/80 p-5 sm:p-6 backdrop-blur-xl dark:border-gray-800/80 dark:bg-dark-elevated/80"
+          >
             <h2 className="mb-4 flex items-center gap-2 font-serif text-lg font-medium text-ink dark:text-gray-100">
               <Layers size={18} className="text-primary" /> Ma trận tương thích Browser Extensions (Chrome / Edge vs Firefox)
             </h2>
@@ -284,49 +377,37 @@ export default function JiraToolsPage() {
         )}
 
         {/* Installation Guide */}
-        <section className="rounded-2xl border border-hairline/80 bg-canvas-card/80 p-5 sm:p-6 backdrop-blur-xl dark:border-gray-800/80 dark:bg-dark-elevated/80">
+        <section
+          id="jira-install"
+          className="rounded-2xl border border-hairline/80 bg-canvas-card/80 p-5 sm:p-6 backdrop-blur-xl dark:border-gray-800/80 dark:bg-dark-elevated/80"
+        >
           <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <h2 className="flex items-center gap-2 font-serif text-lg font-medium text-ink dark:text-gray-100">
               <ShieldCheck size={18} className="text-primary" /> Hướng dẫn cài đặt đầy đủ
             </h2>
-            <div className="inline-flex flex-wrap rounded-xl border border-hairline bg-canvas/80 p-1 dark:border-gray-800 dark:bg-dark/80">
-              <button
-                type="button"
-                onClick={() => setInstallTab('chrome')}
-                className={cn(
-                  'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition',
-                  installTab === 'chrome'
-                    ? 'bg-primary text-white shadow-sm'
-                    : 'text-ink-body hover:text-ink dark:text-gray-300',
-                )}
-              >
-                <Chrome size={14} /> Chrome / Edge
-              </button>
-              <button
-                type="button"
-                onClick={() => setInstallTab('firefox')}
-                className={cn(
-                  'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition',
-                  installTab === 'firefox'
-                    ? 'bg-primary text-white shadow-sm'
-                    : 'text-ink-body hover:text-ink dark:text-gray-300',
-                )}
-              >
-                <Compass size={14} /> Firefox 128+
-              </button>
-              <button
-                type="button"
-                onClick={() => setInstallTab('sonar')}
-                className={cn(
-                  'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition',
-                  installTab === 'sonar'
-                    ? 'bg-emerald-600 text-white shadow-sm'
-                    : 'text-ink-body hover:text-ink dark:text-gray-300',
-                )}
-              >
-                <Terminal size={14} /> SonarQube CLI
-              </button>
-            </div>
+            <Tabs value={installTab} onValueChange={(val) => setInstallTab(val as InstallTab)}>
+              <TabsList>
+                <TabsTrigger
+                  value="chrome"
+                  className="data-[state=active]:bg-canvas-strong data-[state=active]:text-ink data-[state=active]:shadow-none dark:data-[state=active]:bg-dark-soft dark:data-[state=active]:text-gray-100"
+                >
+                  <Chrome size={14} /> Chrome / Edge
+                </TabsTrigger>
+                <TabsTrigger
+                  value="firefox"
+                  className="data-[state=active]:bg-canvas-strong data-[state=active]:text-ink data-[state=active]:shadow-none dark:data-[state=active]:bg-dark-soft dark:data-[state=active]:text-gray-100"
+                >
+                  <Compass size={14} /> Firefox 128+
+                </TabsTrigger>
+                <TabsTrigger
+                  value="sonar"
+                  className="data-[state=active]:bg-canvas-strong data-[state=active]:text-ink data-[state=active]:shadow-none dark:data-[state=active]:bg-dark-soft dark:data-[state=active]:text-gray-100"
+                >
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                  <Terminal size={14} /> SonarQube CLI
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
           </div>
 
           {/* Quick Shortcuts */}
@@ -387,49 +468,37 @@ export default function JiraToolsPage() {
         </section>
 
         {/* Usage Guide */}
-        <section className="rounded-2xl border border-hairline/80 bg-canvas-card/80 p-5 sm:p-6 backdrop-blur-xl dark:border-gray-800/80 dark:bg-dark-elevated/80">
+        <section
+          id="jira-usage"
+          className="rounded-2xl border border-hairline/80 bg-canvas-card/80 p-5 sm:p-6 backdrop-blur-xl dark:border-gray-800/80 dark:bg-dark-elevated/80"
+        >
           <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <h2 className="flex items-center gap-2 font-serif text-lg font-medium text-ink dark:text-gray-100">
               <BookOpen size={18} className="text-primary" /> Hướng dẫn sử dụng chi tiết
             </h2>
-            <div className="inline-flex flex-wrap rounded-xl border border-hairline bg-canvas/80 p-1 dark:border-gray-800 dark:bg-dark/80">
-              <button
-                type="button"
-                onClick={() => setUsageTab('exporter')}
-                className={cn(
-                  'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition',
-                  usageTab === 'exporter'
-                    ? 'bg-primary text-white shadow-sm'
-                    : 'text-ink-body hover:text-ink dark:text-gray-300',
-                )}
-              >
-                <FileArchive size={14} /> Full Exporter
-              </button>
-              <button
-                type="button"
-                onClick={() => setUsageTab('bulkUpdater')}
-                className={cn(
-                  'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition',
-                  usageTab === 'bulkUpdater'
-                    ? 'bg-primary text-white shadow-sm'
-                    : 'text-ink-body hover:text-ink dark:text-gray-300',
-                )}
-              >
-                <Wrench size={14} /> Bulk Updater
-              </button>
-              <button
-                type="button"
-                onClick={() => setUsageTab('sonarPull')}
-                className={cn(
-                  'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition',
-                  usageTab === 'sonarPull'
-                    ? 'bg-emerald-600 text-white shadow-sm'
-                    : 'text-ink-body hover:text-ink dark:text-gray-300',
-                )}
-              >
-                <Terminal size={14} /> SonarQube Pull
-              </button>
-            </div>
+            <Tabs value={usageTab} onValueChange={(val) => setUsageTab(val as UsageToolId)}>
+              <TabsList>
+                <TabsTrigger
+                  value="exporter"
+                  className="data-[state=active]:bg-canvas-strong data-[state=active]:text-ink data-[state=active]:shadow-none dark:data-[state=active]:bg-dark-soft dark:data-[state=active]:text-gray-100"
+                >
+                  <FileArchive size={14} /> Full Exporter
+                </TabsTrigger>
+                <TabsTrigger
+                  value="bulkUpdater"
+                  className="data-[state=active]:bg-canvas-strong data-[state=active]:text-ink data-[state=active]:shadow-none dark:data-[state=active]:bg-dark-soft dark:data-[state=active]:text-gray-100"
+                >
+                  <Wrench size={14} /> Bulk Updater
+                </TabsTrigger>
+                <TabsTrigger
+                  value="sonarPull"
+                  className="data-[state=active]:bg-canvas-strong data-[state=active]:text-ink data-[state=active]:shadow-none dark:data-[state=active]:bg-dark-soft dark:data-[state=active]:text-gray-100"
+                >
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                  <Terminal size={14} /> SonarQube Pull
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
           </div>
 
           <StepList
@@ -491,7 +560,10 @@ export default function JiraToolsPage() {
         </section>
 
         {/* Troubleshooting FAQ */}
-        <section className="rounded-2xl border border-hairline/80 bg-canvas-card/80 p-5 sm:p-6 backdrop-blur-xl dark:border-gray-800/80 dark:bg-dark-elevated/80">
+        <section
+          id="jira-faq"
+          className="rounded-2xl border border-hairline/80 bg-canvas-card/80 p-5 sm:p-6 backdrop-blur-xl dark:border-gray-800/80 dark:bg-dark-elevated/80"
+        >
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 font-serif text-lg font-medium text-ink dark:text-gray-100">
               <HelpCircle size={18} className="text-primary" /> Xử lý sự cố thường gặp
@@ -506,14 +578,13 @@ export default function JiraToolsPage() {
                 key={item.question}
                 className="rounded-xl border border-hairline/80 bg-canvas/70 p-4 dark:border-gray-800 dark:bg-dark/70"
               >
-                <span
-                  className={cn(
-                    'mb-2 inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider',
-                    item.category === 'cli'
-                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                      : 'bg-primary/10 text-primary',
-                  )}
-                >
+                <span className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-hairline/80 bg-canvas-card px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-ink-muted dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-300">
+                  <span
+                    className={cn(
+                      'h-1.5 w-1.5 rounded-full',
+                      item.category === 'cli' ? 'bg-emerald-500' : 'bg-primary',
+                    )}
+                  />
                   {item.categoryLabel}
                 </span>
                 <h3 className="text-sm font-semibold text-ink dark:text-gray-100">{item.question}</h3>
@@ -535,8 +606,11 @@ function ToolDownloadCard({
   browserFilter: BrowserTarget
 }) {
   const Icon = tool.id === 'exporter' ? FileArchive : Wrench
-  const showChromePrimary = browserFilter === 'all' || browserFilter === 'chrome'
-  const showFirefoxPrimary = browserFilter === 'all' || browserFilter === 'firefox'
+  const firefoxPrimary = browserFilter === 'firefox'
+  const primaryPkg = firefoxPrimary ? tool.firefox : tool.chrome
+  const secondaryPkg = firefoxPrimary ? tool.chrome : tool.firefox
+  const primaryLabel = firefoxPrimary ? 'Firefox' : 'Chrome / Edge'
+  const secondaryLabel = firefoxPrimary ? 'Chrome / Edge' : 'Firefox'
 
   function getAbsoluteUrl(downloadPath: string): string {
     if (typeof window === 'undefined') return downloadPath
@@ -548,12 +622,13 @@ function ToolDownloadCard({
       <div className="space-y-3">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-start gap-3">
-            <span className="rounded-xl border border-primary/25 bg-primary/10 p-2.5 text-primary">
-              <Icon size={22} />
+            <span className="rounded-xl border border-hairline bg-canvas-soft p-2.5 text-primary dark:border-gray-700 dark:bg-dark">
+              <Icon size={20} />
             </span>
             <div>
               <h3 className="font-sans text-lg font-semibold text-ink dark:text-gray-100">{tool.name}</h3>
-              <span className="mt-0.5 inline-block rounded-full bg-canvas-soft px-2 py-0.5 text-[11px] font-medium text-ink-muted dark:bg-dark">
+              <span className="mt-0.5 inline-flex items-center gap-1.5 rounded-full bg-canvas-soft px-2 py-0.5 text-[11px] font-medium text-ink-muted dark:bg-dark">
+                <span className="h-1.5 w-1.5 rounded-full bg-primary" />
                 {tool.badge} · v{tool.chrome.version}
               </span>
             </div>
@@ -583,68 +658,77 @@ function ToolDownloadCard({
         </ul>
       </div>
 
-      <div className="space-y-3 border-t border-hairline/70 pt-4 dark:border-gray-800/70">
-        <div className="grid gap-2.5 sm:grid-cols-2">
-          <a
-            href={tool.chrome.downloadPath}
-            download={tool.chrome.filename}
-            className={cn(
-              'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold transition active:scale-95',
-              showChromePrimary
-                ? 'bg-primary text-white shadow-sm hover:bg-primary-hover'
-                : 'border border-hairline bg-canvas/80 text-ink-body hover:border-primary hover:text-primary dark:border-gray-700 dark:bg-dark/80 dark:text-gray-300',
-            )}
-          >
-            <Download size={15} />
-            <span>Chrome / Edge ({formatSizeKb(tool.chrome.sizeBytes)})</span>
-          </a>
+      <div className="space-y-2.5 border-t border-hairline/70 pt-4 dark:border-gray-800/70">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button asChild variant="primary" size="md" className="min-h-[40px] flex-1">
+            <a href={primaryPkg.downloadPath} download={primaryPkg.filename}>
+              <Download size={15} />
+              <span>
+                Tải {primaryLabel} ({formatSizeKb(primaryPkg.sizeBytes)})
+              </span>
+            </a>
+          </Button>
 
-          <a
-            href={tool.firefox.downloadPath}
-            download={tool.firefox.filename}
-            className={cn(
-              'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold transition active:scale-95',
-              browserFilter === 'firefox'
-                ? 'bg-primary text-white shadow-sm hover:bg-primary-hover'
-                : showFirefoxPrimary
-                  ? 'border border-amber-500/40 bg-amber-500/15 text-amber-800 hover:bg-amber-500/25 dark:text-amber-200'
-                  : 'border border-hairline bg-canvas/80 text-ink-body hover:border-primary hover:text-primary dark:border-gray-700 dark:bg-dark/80 dark:text-gray-300',
-            )}
-          >
-            <Download size={15} />
-            <span>Firefox ({formatSizeKb(tool.firefox.sizeBytes)})</span>
-          </a>
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="md" className="min-h-[40px] gap-1.5">
+                <span>Bản khác &amp; SHA</span>
+                <ChevronDown size={14} className="opacity-70" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-64">
+              <DropdownMenuLabel>Tải bản phụ</DropdownMenuLabel>
+              <DropdownMenuItem asChild>
+                <a href={secondaryPkg.downloadPath} download={secondaryPkg.filename}>
+                  <Download size={14} className="text-ink-muted" />
+                  <span>
+                    {secondaryLabel} ({formatSizeKb(secondaryPkg.sizeBytes)})
+                  </span>
+                </a>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel>Sao chép liên kết &amp; checksum</DropdownMenuLabel>
+              <DropdownMenuItem
+                onSelect={() =>
+                  void copyText(getAbsoluteUrl(tool.chrome.downloadPath), 'link bản Chrome/Edge')
+                }
+              >
+                <Copy size={14} className="text-ink-muted" />
+                <span>Copy link Chrome / Edge</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() =>
+                  void copyText(getAbsoluteUrl(tool.firefox.downloadPath), 'link bản Firefox')
+                }
+              >
+                <Copy size={14} className="text-ink-muted" />
+                <span>Copy link Firefox</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() => void copyText(tool.chrome.sha256, 'SHA-256 Chrome/Edge')}
+              >
+                <ShieldCheck size={14} className="text-ink-muted" />
+                <span>Copy SHA-256 Chrome / Edge</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() => void copyText(tool.firefox.sha256, 'SHA-256 Firefox')}
+              >
+                <ShieldCheck size={14} className="text-ink-muted" />
+                <span>Copy SHA-256 Firefox</span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-muted">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void copyText(getAbsoluteUrl(tool.chrome.downloadPath), 'link bản Chrome/Edge')}
-              className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
-            >
-              <Copy size={12} /> Copy link Chrome
-            </button>
-            <span>·</span>
-            <button
-              type="button"
-              onClick={() => void copyText(getAbsoluteUrl(tool.firefox.downloadPath), 'link bản Firefox')}
-              className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
-            >
-              <Copy size={12} /> Copy link Firefox
-            </button>
+        <details className="text-[11px] text-ink-muted">
+          <summary className="cursor-pointer select-none font-medium hover:text-ink dark:hover:text-gray-200">
+            Xem checksum SHA-256
+          </summary>
+          <div className="mt-1 space-y-1 break-all font-mono text-[10px] text-ink-body dark:text-gray-300">
+            <div>Chrome: {tool.chrome.sha256}</div>
+            <div>Firefox: {tool.firefox.sha256}</div>
           </div>
-
-          <details className="text-[11px]">
-            <summary className="cursor-pointer select-none font-medium text-ink-muted hover:text-ink dark:hover:text-gray-200">
-              SHA-256
-            </summary>
-            <div className="mt-1 space-y-1 font-mono text-[10px] text-ink-body dark:text-gray-300">
-              <div>Chrome: {tool.chrome.sha256}</div>
-              <div>Firefox: {tool.firefox.sha256}</div>
-            </div>
-          </details>
-        </div>
+        </details>
       </div>
     </article>
   )
@@ -661,12 +745,13 @@ function CliToolDownloadCard({ tool }: { tool: CliToolDef }) {
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
         <div className="space-y-3">
           <div className="flex items-start gap-3">
-            <span className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-2.5 text-emerald-700 dark:text-emerald-300">
-              <Terminal size={22} />
+            <span className="rounded-xl border border-hairline bg-canvas-soft p-2.5 text-ink-body dark:border-gray-700 dark:bg-dark dark:text-gray-200">
+              <Terminal size={20} />
             </span>
             <div>
               <h3 className="font-sans text-lg font-semibold text-ink dark:text-gray-100">{tool.name}</h3>
-              <span className="mt-0.5 inline-block rounded-full bg-canvas-soft px-2 py-0.5 text-[11px] font-medium text-ink-muted dark:bg-dark">
+              <span className="mt-0.5 inline-flex items-center gap-1.5 rounded-full bg-canvas-soft px-2 py-0.5 text-[11px] font-medium text-ink-muted dark:bg-dark">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                 {tool.badge} · v{tool.archive.version}
               </span>
             </div>
@@ -713,14 +798,13 @@ function CliToolDownloadCard({ tool }: { tool: CliToolDef }) {
                   <span className="font-mono text-xs font-semibold text-ink dark:text-gray-100">
                     {mod.module}
                   </span>
-                  <span
-                    className={cn(
-                      'rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase',
-                      mod.scope === 'new'
-                        ? 'bg-primary/10 text-primary'
-                        : 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
-                    )}
-                  >
+                  <span className="inline-flex items-center gap-1 rounded border border-hairline/70 bg-canvas px-1.5 py-0.5 text-[10px] font-medium uppercase text-ink-muted dark:border-gray-700 dark:bg-dark dark:text-gray-300">
+                    <span
+                      className={cn(
+                        'h-1.5 w-1.5 rounded-full',
+                        mod.scope === 'new' ? 'bg-primary' : 'bg-amber-500',
+                      )}
+                    />
                     {mod.scope}
                   </span>
                 </div>
@@ -739,55 +823,68 @@ function CliToolDownloadCard({ tool }: { tool: CliToolDef }) {
 
       {/* Download & File Manifest */}
       <div className="space-y-3 border-t border-hairline/70 pt-4 dark:border-gray-800/70">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <a
-            href={tool.archive.downloadPath}
-            download={tool.archive.filename}
-            className="inline-flex min-h-[44px] flex-1 sm:flex-none items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-700 active:scale-95"
-          >
-            <Download size={15} />
-            <span>Tải SonarQube Pull Tool (.zip · {formatSizeKb(tool.archive.sizeBytes)})</span>
-          </a>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button asChild variant="primary" size="md" className="min-h-[40px] flex-1 sm:flex-none">
+            <a href={tool.archive.downloadPath} download={tool.archive.filename}>
+              <Download size={15} />
+              <span>Tải SonarQube Pull Tool (.zip · {formatSizeKb(tool.archive.sizeBytes)})</span>
+            </a>
+          </Button>
 
-          <a
-            href={tool.tokenUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex min-h-[44px] flex-1 sm:flex-none items-center justify-center gap-2 rounded-xl border border-hairline bg-canvas/80 px-4 py-2.5 text-xs font-semibold text-ink-body transition hover:border-emerald-500/60 hover:text-emerald-700 dark:border-gray-700 dark:bg-dark/80 dark:text-gray-200 dark:hover:text-emerald-300"
-          >
-            <ExternalLink size={14} />
-            <span>Tạo SonarQube Token</span>
-          </a>
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="md" className="min-h-[40px] gap-1.5">
+                <span>Token &amp; Tiện ích</span>
+                <ChevronDown size={14} className="opacity-70" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-60">
+              <DropdownMenuLabel>Thao tác phụ</DropdownMenuLabel>
+              <DropdownMenuItem asChild>
+                <a href={tool.tokenUrl} target="_blank" rel="noopener noreferrer">
+                  <ExternalLink size={14} className="text-ink-muted" />
+                  <span>Tạo SonarQube Token</span>
+                </a>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() =>
+                  void copyText(
+                    getAbsoluteUrl(tool.archive.downloadPath),
+                    'link tải SonarQube Pull Tool',
+                  )
+                }
+              >
+                <Copy size={14} className="text-ink-muted" />
+                <span>Copy link tải .zip</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() => void copyText(tool.archive.sha256, 'SHA-256 SonarQube Tool')}
+              >
+                <ShieldCheck size={14} className="text-ink-muted" />
+                <span>Copy SHA-256</span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 text-[11px] text-ink-muted">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void copyText(getAbsoluteUrl(tool.archive.downloadPath), 'link tải SonarQube Pull Tool')}
-              className="inline-flex items-center gap-1 font-medium text-emerald-700 hover:underline dark:text-emerald-300"
-            >
-              <Copy size={12} /> Copy link tải
-            </button>
-            <span>·</span>
-            <span className="text-ink-muted">Tệp bên trong:</span>
-            <div className="flex flex-wrap gap-1">
-              {tool.archive.files.map((file) => (
-                <code
-                  key={file}
-                  className="rounded border border-hairline/75 bg-canvas/70 px-1.5 py-0.5 font-mono text-[10px] text-ink-body dark:border-gray-800 dark:bg-dark/70 dark:text-gray-300"
-                >
-                  {file}
-                </code>
-              ))}
-            </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span>Tệp bên trong:</span>
+            {tool.archive.files.map((file) => (
+              <code
+                key={file}
+                className="rounded border border-hairline/75 bg-canvas/70 px-1.5 py-0.5 font-mono text-[10px] text-ink-body dark:border-gray-800 dark:bg-dark/70 dark:text-gray-300"
+              >
+                {file}
+              </code>
+            ))}
           </div>
 
           <details className="text-[11px]">
             <summary className="cursor-pointer select-none font-medium text-ink-muted hover:text-ink dark:hover:text-gray-200">
               SHA-256
             </summary>
-            <div className="mt-1 font-mono text-[10px] text-ink-body dark:text-gray-300">
+            <div className="mt-1 break-all font-mono text-[10px] text-ink-body dark:text-gray-300">
               {tool.archive.sha256}
             </div>
           </details>
