@@ -155,6 +155,7 @@ export default function StorageToolPage() {
   const savedScope = useUserPrefsStore((s) => s.prefs.storage?.storageScope)
   const prefsHydratedUid = useUserPrefsStore((s) => s.hydratedUid)
   const storagePrefsHydratedRef = useRef<string | null>(null)
+  const userMutatedScopeRef = useRef(false)
   const [storageScope, setStorageScope] = useState<'all' | 'manual' | 'sync'>(() =>
     savedScope === 'manual' || savedScope === 'sync' ? savedScope : 'all',
   )
@@ -162,6 +163,7 @@ export default function StorageToolPage() {
     if (!user?.uid || prefsHydratedUid !== user.uid) return
     if (storagePrefsHydratedRef.current === user.uid) return
     storagePrefsHydratedRef.current = user.uid
+    if (userMutatedScopeRef.current) return
     if (savedScope === 'all' || savedScope === 'manual' || savedScope === 'sync') {
       setStorageScope(savedScope)
     }
@@ -890,6 +892,7 @@ export default function StorageToolPage() {
     if (!confirmed) return
     try {
       await mergeStorageMachine(machineId, null)
+      userMutatedScopeRef.current = true
       setStorageScope('all')
       useUserPrefsStore.getState().patchPrefs('storage', { storageScope: 'all' })
       setSelectedMachineId(null)
@@ -1400,6 +1403,7 @@ export default function StorageToolPage() {
             mobileOpen={mobileSidebarOpen}
             onCloseMobile={() => setMobileSidebarOpen(false)}
             onSelectScope={(nextScope, nextMid) => {
+              userMutatedScopeRef.current = true
               setStorageScope(nextScope)
               useUserPrefsStore.getState().patchPrefs('storage', { storageScope: nextScope })
               setSelectedMachineId(nextMid ?? null)
@@ -1565,7 +1569,7 @@ export default function StorageToolPage() {
                 <iframe
                   src={previewState.url}
                   title={previewState.file.fileName}
-                  sandbox=""
+                  referrerPolicy="no-referrer"
                   className="h-[75dvh] w-full rounded-lg border border-hairline bg-white dark:border-gray-800"
                 />
               ) : previewState.kind === 'video' && previewState.url ? (

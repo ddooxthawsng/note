@@ -180,6 +180,8 @@ export default function AiChatToolPage() {
   )
 
   const aiPrefsHydratedRef = useRef<string | null>(null)
+  const userMutatedSearchRef = useRef(false)
+  const userMutatedModelRef = useRef(false)
   const activeIdRef = useRef(activeId)
   activeIdRef.current = activeId
 
@@ -187,14 +189,23 @@ export default function AiChatToolPage() {
     if (!user?.uid || prefsHydratedUid !== user.uid || !remoteAiPrefs) return
     if (aiPrefsHydratedRef.current === user.uid) return
     aiPrefsHydratedRef.current = user.uid
-    if (typeof remoteAiPrefs.searchWorkspace === 'boolean') {
+    if (!userMutatedSearchRef.current && typeof remoteAiPrefs.searchWorkspace === 'boolean') {
       setSearchWorkspace(remoteAiPrefs.searchWorkspace)
     }
-    if (remoteAiPrefs.provider && remoteAiPrefs.model) {
-      setProvider(remoteAiPrefs.provider as AiProvider)
-      setModel(remoteAiPrefs.model)
+    if (!userMutatedModelRef.current && remoteAiPrefs.provider && remoteAiPrefs.model) {
+      if (enabledModels.length === 0) {
+        setProvider(remoteAiPrefs.provider as AiProvider)
+        setModel(remoteAiPrefs.model)
+      } else {
+        const matched = enabledModels.find(
+          (em) => em.provider === remoteAiPrefs.provider && em.id === remoteAiPrefs.model,
+        )
+        const fallback = matched ?? enabledModels[0]
+        setProvider(fallback.provider)
+        setModel(fallback.id)
+      }
     }
-  }, [prefsHydratedUid, remoteAiPrefs, user?.uid])
+  }, [enabledModels, prefsHydratedUid, remoteAiPrefs, user?.uid])
   const [prompt, setPrompt] = useState('')
   const [pendingImages, setPendingImages] = useState<PendingAiImage[]>([])
   const [compressingImg, setCompressingImg] = useState(false)
@@ -249,27 +260,29 @@ export default function AiChatToolPage() {
           savedAi?.model &&
           (configuredList.length === 0 ||
             configuredList.some((em) => em.provider === savedAi.provider && em.id === savedAi.model))
-        if (savedMatchesConfigured && savedAi.provider && savedAi.model) {
-          setProvider(savedAi.provider as AiProvider)
-          setModel(savedAi.model)
-        } else if (configuredList.length > 0) {
-          const matchedDefault = configuredList.find(
-            (em) => em.provider === cfgRes.provider && em.id === cfgRes.model,
-          )
-          if (matchedDefault) {
-            setProvider(matchedDefault.provider)
-            setModel(matchedDefault.id)
+        if (!userMutatedModelRef.current) {
+          if (savedMatchesConfigured && savedAi.provider && savedAi.model) {
+            setProvider(savedAi.provider as AiProvider)
+            setModel(savedAi.model)
+          } else if (configuredList.length > 0) {
+            const matchedDefault = configuredList.find(
+              (em) => em.provider === cfgRes.provider && em.id === cfgRes.model,
+            )
+            if (matchedDefault) {
+              setProvider(matchedDefault.provider)
+              setModel(matchedDefault.id)
+            } else {
+              setProvider(configuredList[0].provider)
+              setModel(configuredList[0].id)
+            }
           } else {
-            setProvider(configuredList[0].provider)
-            setModel(configuredList[0].id)
-          }
-        } else {
-          setProvider(cfgRes.provider)
-          setModel(cfgRes.model)
-          if (cfgRes.provider !== 'cloudflare' && cfgRes.hasApiKey) {
-            void fetchProviderModels(cfgRes.provider)
-              .then((list) => setProviderModels(list))
-              .catch(() => undefined)
+            setProvider(cfgRes.provider)
+            setModel(cfgRes.model)
+            if (cfgRes.provider !== 'cloudflare' && cfgRes.hasApiKey) {
+              void fetchProviderModels(cfgRes.provider)
+                .then((list) => setProviderModels(list))
+                .catch(() => undefined)
+            }
           }
         }
       }
@@ -554,16 +567,18 @@ export default function AiChatToolPage() {
   function canRegenerateAssistantMsg(msgId: string): boolean {
     if (!activeSession || sending || isFreeCfBlocked) return false
     const idx = activeSession.messages.findIndex((m) => m.id === msgId)
-    if (idx <= 0) return false
+    if (idx <= 0 || activeSession.messages[idx]?.role !== 'assistant') return false
+    const hasLaterAssistant = activeSession.messages
+      .slice(idx + 1)
+      .some((m) => m.role === 'assistant')
+    if (hasLaterAssistant) return false
     return activeSession.messages.slice(0, idx).some((m) => m.role === 'user')
   }
 
   async function handleRegenerate(assistantMsgId: string) {
-    if (!activeSession || sending || isFreeCfBlocked) return
+    if (!canRegenerateAssistantMsg(assistantMsgId) || !activeSession) return
     const idx = activeSession.messages.findIndex((m) => m.id === assistantMsgId)
-    if (idx <= 0) return
     const historyUpToUser = activeSession.messages.slice(0, idx)
-    if (!historyUpToUser.some((m) => m.role === 'user')) return
 
     setSending(true)
     try {
@@ -578,10 +593,19 @@ export default function AiChatToolPage() {
         }
       })
 
+      const hasImagesInPayload = apiMessages.some((m) => (m.images?.length ?? 0) > 0)
+      const effectiveProvider = selectedModelMeta.provider
+      const effectiveModel =
+        hasImagesInPayload &&
+        effectiveProvider === 'cloudflare' &&
+        !selectedModelMeta.modalities.includes('image')
+          ? '@cf/google/gemma-3-12b-it'
+          : model
+
       const reply = await chatWithAi({
         messages: apiMessages,
-        provider: selectedModelMeta.provider,
-        model,
+        provider: effectiveProvider,
+        model: effectiveModel,
         sessionId: activeSession.id,
         searchWorkspace,
       })
@@ -662,6 +686,7 @@ export default function AiChatToolPage() {
       if (attached.length > 0) {
         setPendingImages((prev) => [...prev, ...attached].slice(0, MAX_IMAGES_PER_MSG))
         if (!selectedModelMeta.modalities.includes('image')) {
+          userMutatedModelRef.current = true
           setProvider('cloudflare')
           setModel('@cf/google/gemma-3-12b-it')
         }
@@ -1072,6 +1097,7 @@ export default function AiChatToolPage() {
                 onChange={(val) => {
                   const found = availableModelOptions.find((o) => o.compositeKey === val)
                   if (found) {
+                    userMutatedModelRef.current = true
                     setProvider(found.provider)
                     setModel(found.value)
                     useUserPrefsStore.getState().patchPrefs('ai', {
@@ -1139,6 +1165,7 @@ export default function AiChatToolPage() {
                     checked={searchWorkspace}
                     onCheckedChange={(checked) => {
                       const next = Boolean(checked)
+                      userMutatedSearchRef.current = true
                       setSearchWorkspace(next)
                       useUserPrefsStore.getState().patchPrefs('ai', { searchWorkspace: next })
                     }}
@@ -1342,6 +1369,7 @@ export default function AiChatToolPage() {
                                 <button
                                   type="button"
                                   onClick={() => {
+                                    userMutatedModelRef.current = true
                                     setProvider(item.provider)
                                     setModel(item.id)
                                     useUserPrefsStore.getState().patchPrefs('ai', {
@@ -1621,6 +1649,7 @@ export default function AiChatToolPage() {
                   <button
                     type="button"
                     onClick={() => {
+                      userMutatedSearchRef.current = true
                       setSearchWorkspace(false)
                       useUserPrefsStore.getState().patchPrefs('ai', { searchWorkspace: false })
                     }}
@@ -1637,6 +1666,7 @@ export default function AiChatToolPage() {
                   <button
                     type="button"
                     onClick={() => {
+                      userMutatedSearchRef.current = true
                       setSearchWorkspace(true)
                       useUserPrefsStore.getState().patchPrefs('ai', { searchWorkspace: true })
                     }}

@@ -741,9 +741,12 @@ export default function AiSettingsTab() {
                                     <DropdownMenuSeparator />
                                     <DropdownMenuItem
                                       onSelect={() => {
+                                        if (info.id !== aiProvider) setLoadedModels([])
                                         setAiProvider(info.id)
                                         setAiModel(targetModel)
-                                        toast.success(`Đã chọn mặc định: ${info.title}`)
+                                        toast.success(
+                                          `Đã chọn mặc định: ${info.title} (bấm Lưu để áp dụng)`,
+                                        )
                                       }}
                                     >
                                       <Check size={13} className={selected ? 'text-primary' : 'text-ink-muted'} />
@@ -757,9 +760,14 @@ export default function AiSettingsTab() {
                                       <span>Test kết nối</span>
                                     </DropdownMenuItem>
                                     <DropdownMenuItem
-                                      onSelect={() =>
-                                        toggleEnabledModel(buildQuickModelInfo(info.id, targetModel))
-                                      }
+                                      onSelect={() => {
+                                        const modelInfo = buildQuickModelInfo(info.id, targetModel)
+                                        if (targetEnabled) {
+                                          void handleRemoveEnabledModelWithConfirm(modelInfo)
+                                        } else {
+                                          toggleEnabledModel(modelInfo)
+                                        }
+                                      }}
                                     >
                                       {targetEnabled ? (
                                         <>
@@ -1484,9 +1492,10 @@ export default function AiSettingsTab() {
                         type="button"
                         onClick={() => {
                           setProviderCtxMenu(null)
+                          if (info.id !== aiProvider) setLoadedModels([])
                           setAiProvider(info.id)
                           setAiModel(targetModel)
-                          toast.success(`Đã chọn mặc định: ${info.title}`)
+                          toast.success(`Đã chọn mặc định: ${info.title} (bấm Lưu để áp dụng)`)
                         }}
                         className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
                       >
@@ -1509,7 +1518,12 @@ export default function AiSettingsTab() {
                         type="button"
                         onClick={() => {
                           setProviderCtxMenu(null)
-                          toggleEnabledModel(buildQuickModelInfo(info.id, targetModel))
+                          const modelInfo = buildQuickModelInfo(info.id, targetModel)
+                          if (targetEnabled) {
+                            void handleRemoveEnabledModelWithConfirm(modelInfo)
+                          } else {
+                            toggleEnabledModel(modelInfo)
+                          }
                         }}
                         className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
                       >
