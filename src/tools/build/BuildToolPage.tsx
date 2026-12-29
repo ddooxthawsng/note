@@ -224,6 +224,7 @@ export default function BuildToolPage() {
   )
   const remoteBuildPrefs = useUserPrefsStore((s) => s.prefs.build)
   const prefsHydratedUid = useUserPrefsStore((s) => s.hydratedUid)
+  const appliedRemoteActiveNoteUidRef = useRef<string | null>(null)
 
   useEffect(() => {
     if (!user) return
@@ -519,6 +520,7 @@ export default function BuildToolPage() {
     (updater: (prev: BuildToolStoreState) => BuildToolStoreState) => {
       setStoreState((prev) => {
         const next = updater(prev)
+        if (next === prev) return prev
         pendingStoreStateRef.current = next
         if (storeSaveTimerRef.current !== null) {
           window.clearTimeout(storeSaveTimerRef.current)
@@ -986,8 +988,13 @@ export default function BuildToolPage() {
         profiles[0]
       if (activeCloudProf) {
         setAutoDeployK8s(Boolean(activeCloudProf.autoDeployK8s))
-        if (activeCloudProf.uiPrefs?.layoutMode) setLayoutMode(activeCloudProf.uiPrefs.layoutMode)
-        if (activeCloudProf.uiPrefs?.cardDensity) setCardDensity(activeCloudProf.uiPrefs.cardDensity)
+        const prefsBuild = useUserPrefsStore.getState().prefs.build
+        if (!prefsBuild?.layoutMode && activeCloudProf.uiPrefs?.layoutMode) {
+          setLayoutMode(activeCloudProf.uiPrefs.layoutMode)
+        }
+        if (!prefsBuild?.cardDensity && activeCloudProf.uiPrefs?.cardDensity) {
+          setCardDensity(activeCloudProf.uiPrefs.cardDensity)
+        }
       }
       if (isMobileMode && data.onlineAgents?.length === 1) {
         setSelectedRemoteProfileId((prev) => prev || data.onlineAgents[0].profileId)
@@ -4101,6 +4108,7 @@ export default function BuildToolPage() {
       ...prev,
       noteId: nextId,
     }))
+    useUserPrefsStore.getState().patchPrefs('build', { activeNoteId: nextId })
     setSearchParams({ note: nextId })
     setPathStatuses({})
     setVarOverrides({})
@@ -4366,16 +4374,18 @@ export default function BuildToolPage() {
           : { ...prev, versionStrategy: remoteBuildPrefs.versionStrategy! },
       )
     }
-    if (
-      !queryNoteId &&
-      remoteBuildPrefs.activeNoteId &&
-      buildTemplates.some((t) => t.id === remoteBuildPrefs.activeNoteId)
-    ) {
-      updateStore((prev) =>
-        prev.noteId ? prev : { ...prev, noteId: remoteBuildPrefs.activeNoteId! },
-      )
-    }
-  }, [buildTemplates, prefsHydratedUid, queryNoteId, remoteBuildPrefs, updateStore, user?.uid])
+  }, [prefsHydratedUid, remoteBuildPrefs, updateStore, user?.uid])
+
+  useEffect(() => {
+    if (!user?.uid || prefsHydratedUid !== user.uid) return
+    if (appliedRemoteActiveNoteUidRef.current === user.uid) return
+    if (queryNoteId || !remoteBuildPrefs?.activeNoteId) return
+    if (!buildTemplates.some((t) => t.id === remoteBuildPrefs.activeNoteId)) return
+    appliedRemoteActiveNoteUidRef.current = user.uid
+    updateStore((prev) =>
+      prev.noteId ? prev : { ...prev, noteId: remoteBuildPrefs.activeNoteId! },
+    )
+  }, [buildTemplates, prefsHydratedUid, queryNoteId, remoteBuildPrefs?.activeNoteId, updateStore, user?.uid])
 
   const handleToggleAutoDeployK8s = useCallback(
     (checked: boolean) => {
