@@ -294,7 +294,7 @@ function K8sCheckPanelInner({
     setUpdatingAgent(true)
     try {
       await downloadWindowsOneClickInstaller()
-      toast.success('Đã tải install-tool-build-agent.bat (v2.5.1) — chạy file để tự cập nhật & chạy ẩn!')
+      toast.success('Đã tải install-tool-build-agent.bat (v2.5.2) — chạy file để tự cập nhật & chạy ẩn!')
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Không tải được bộ cài')
     } finally {

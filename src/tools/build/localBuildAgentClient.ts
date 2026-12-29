@@ -424,7 +424,7 @@ export async function autoPairAgent(
   const userJwt = getAuthToken() || ''
   const cloudApiBase = getApiBaseUrl() || (typeof window !== 'undefined' ? window.location.origin : '')
   const controller = new AbortController()
-  const timeout = window.setTimeout(() => controller.abort(), 6500)
+  const timeout = window.setTimeout(() => controller.abort(), 15000)
   try {
     const res = await fetch(url, {
       method: 'POST',

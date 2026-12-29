@@ -22,12 +22,14 @@ import {
   createOutputBatcher,
   createRunBufferStore,
   createSleepWakeDetector,
+  derBase64LinesToPemList,
   encodeWsClientFrame,
   getDefaultInstallDir,
   hasDangerousKubeconfigPlugin,
   isAllowedOrigin,
   isBlockedPodHttpHost,
   isNoProxyMatch,
+  isTlsCertError,
   isValidCloudApiBase,
   isValidLocalHostHeader,
   maskSecretValuesInCommand,
@@ -35,6 +37,7 @@ import {
   normalizeProxyUrl,
   parseArgs,
   parseCurlHttpResponse,
+  parseNetshWinhttpProxy,
   parseNetstatListeningPid,
   parseWindowsProxyServerString,
   parseWindowsRegInternetSettings,
@@ -54,8 +57,8 @@ import {
   resolveInstallerOrigin,
 } from '../src/tools/build/agentInstallerScripts.ts'
 
-test('TC-AGENT-VER: version is 2.5.1 and strict origins/host/cloud-api/env guards work', () => {
-  assert.equal(AGENT_VERSION, '2.5.1')
+test('TC-AGENT-VER: version is 2.5.2 and strict origins/host/cloud-api/env guards work', () => {
+  assert.equal(AGENT_VERSION, '2.5.2')
   assert.equal(isAllowedOrigin('https://thangdo-note.pages.dev'), true)
   assert.equal(isAllowedOrigin('https://preview-123.thangdo-note.pages.dev'), false)
   assert.equal(isAllowedOrigin('tauri://localhost'), true)
@@ -970,11 +973,13 @@ test('TC-PROXY-02: createNodeWsClient tunnels over HTTP CONNECT proxy and classi
 
   let seenAuthority = ''
   let seenProxyAuth = ''
+  let seenProxyUa = ''
   let rejectWith403 = false
   const proxyServer = http.createServer()
   proxyServer.on('connect', (req, clientSocket, head) => {
     seenAuthority = req.url || ''
     seenProxyAuth = req.headers['proxy-authorization'] || ''
+    seenProxyUa = req.headers['user-agent'] || ''
     if (rejectWith403) {
       clientSocket.write('HTTP/1.1 403 Forbidden\r\n\r\n')
       clientSocket.end()
@@ -1013,6 +1018,7 @@ test('TC-PROXY-02: createNodeWsClient tunnels over HTTP CONNECT proxy and classi
     assert.equal(reply, 'echo:hello-proxy')
     assert.equal(seenAuthority, `127.0.0.1:${wsPort}`)
     assert.equal(seenProxyAuth, `Basic ${Buffer.from('user:pass').toString('base64')}`)
+    assert.equal(seenProxyUa, `ToolNoteBuildAgent/${AGENT_VERSION}`)
 
     rejectWith403 = true
     const errResult = await new Promise((resolve) => {
@@ -1061,4 +1067,68 @@ test('TC-PROXY-03: cloudHttpRequest sends absolute URI and Proxy-Authorization t
   } finally {
     proxyServer.close()
   }
+})
+
+test('TC-PROXY-04: cloudHttpRequest never bypasses HTTPS CONNECT tunnel, parses WinHTTP/CA helpers, and surfaces HTTP 403 in verifyPairCloudIdentity', async () => {
+  let seenConnectAuthority = ''
+  let seenConnectUa = ''
+  const blackholeProxy = http.createServer()
+  blackholeProxy.on('connect', (req, clientSocket) => {
+    seenConnectAuthority = req.url || ''
+    seenConnectUa = req.headers['user-agent'] || ''
+    // Accept CONNECT then silently stall — if https.request bypassed the proxy, this would return 200.
+    clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n')
+  })
+  await new Promise((resolve) => blackholeProxy.listen(0, '127.0.0.1', resolve))
+  const proxyPort = blackholeProxy.address().port
+  try {
+    await assert.rejects(
+      () => cloudHttpRequest('https://tool-note-api.thangdo-note.workers.dev/api/health', {
+        proxyUrl: `http://127.0.0.1:${proxyPort}`,
+        timeoutMs: 1200,
+      }),
+    )
+    assert.equal(seenConnectAuthority, 'tool-note-api.thangdo-note.workers.dev:443')
+    assert.equal(seenConnectUa, `ToolNoteBuildAgent/${AGENT_VERSION}`)
+  } finally {
+    blackholeProxy.close()
+  }
+
+  assert.equal(parseNetshWinhttpProxy('Current WinHTTP proxy settings:\r\n    Direct access (no proxy server).'), null)
+  assert.deepEqual(
+    parseNetshWinhttpProxy([
+      'Current WinHTTP proxy settings:',
+      '    Proxy Server(s) :  10.10.101.99:3128',
+      '    Bypass List     :  localhost;127.*',
+    ].join('\r\n')),
+    { proxyServer: '10.10.101.99:3128', proxyOverride: 'localhost;127.*' },
+  )
+  assert.equal(
+    parseNetshWinhttpProxy('    Proxy Server(s) :  10.10.101.99:3128\r\n    Bypass List     :  (none)')?.proxyOverride,
+    '',
+  )
+
+  assert.equal(isTlsCertError({ code: 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' }), true)
+  assert.equal(isTlsCertError({ code: 'SELF_SIGNED_CERT_IN_CHAIN' }), true)
+  assert.equal(isTlsCertError({ code: 'ECONNREFUSED', message: 'connect ECONNREFUSED' }), false)
+
+  const fakeDer = Buffer.from('A'.repeat(100)).toString('base64')
+  const pems = derBase64LinesToPemList(`\r\nnot-b64!\r\n${fakeDer}\r\n`)
+  assert.equal(pems.length, 1)
+  assert.ok(pems[0].startsWith('-----BEGIN CERTIFICATE-----\n'))
+  assert.ok(pems[0].endsWith('\n-----END CERTIFICATE-----'))
+
+  const res403 = await verifyPairCloudIdentity({
+    cloudApiBase: 'http://127.0.0.1:8787',
+    userJwt: 'hdr.payload.sig',
+    fetchImpl: async () => ({
+      ok: false,
+      status: 403,
+      text: async () => 'Blocked by corporate proxy policy',
+    }),
+  })
+  assert.equal(res403.ok, false)
+  assert.equal(res403.status, 403)
+  assert.ok(res403.error.includes('HTTP 403'))
+  assert.ok(res403.error.includes('Blocked by corporate proxy policy'))
 })

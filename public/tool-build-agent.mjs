@@ -21,7 +21,7 @@ import os from 'node:os'
 import { StringDecoder } from 'node:string_decoder'
 import { pathToFileURL } from 'node:url'
 
-export const AGENT_VERSION = '2.5.1'
+export const AGENT_VERSION = '2.5.2'
 export const DANGEROUS_ENV_KEYS = new Set([
   'BASH_ENV',
   'ENV',
@@ -506,6 +506,16 @@ async function runAgentInstall(scriptFilePath, rawArgv) {
   console.log(`  [OK] Tool Note Local Build Agent v${health.version || AGENT_VERSION}`)
   console.log('======================================================')
   console.log(`  URL:     http://${HOST}:${cliOpts.port}`)
+  console.log(`  Proxy:   ${health.cloudProxy ? `${health.cloudProxy} (${health.cloudProxySource})` : 'direct'}`)
+  try {
+    const probeRes = await cloudHttpRequest('https://tool-note-api.thangdo-note.workers.dev/api/health', {
+      timeoutMs: 6000,
+    })
+    console.log(`  Cloud:   OK (HTTP ${probeRes.status})`)
+  } catch (err) {
+    const detail = [err?.code, err?.statusCode, err?.message].filter(Boolean).join(' ')
+    console.log(`  Cloud:   LOI (${detail || 'unknown error'})`)
+  }
   console.log(`  Cai tai: ${resolvedDest}`)
   if (IS_WIN) {
     console.log('  Startup: HKCU\\...\\Run\\ToolNoteBuildAgent (node --daemon)')
@@ -594,11 +604,92 @@ export function isAllowedOrigin(origin) {
   return false
 }
 
-const WINDOWS_PROXY_CACHE_TTL_MS = 60_000
+const WINDOWS_PROXY_HIT_TTL_MS = 5 * 60 * 1000
+const WINDOWS_PROXY_MISS_TTL_MS = 30_000
 const windowsProxyCache = new Map()
+let cachedWindowsCombinedCAs = null
+let windowsCaAttempted = false
 
 export function clearWindowsProxyCache() {
   windowsProxyCache.clear()
+}
+
+export function isTlsCertError(err) {
+  const code = String(err?.code || '').toUpperCase()
+  if (
+    code === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' ||
+    code === 'SELF_SIGNED_CERT_IN_CHAIN' ||
+    code === 'DEPTH_ZERO_SELF_SIGNED_CERT' ||
+    code === 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY' ||
+    code === 'UNABLE_TO_GET_ISSUER_CERT' ||
+    code === 'CERT_UNTRUSTED'
+  ) {
+    return true
+  }
+  const msg = String(err?.message || '').toLowerCase()
+  return (
+    msg.includes('unable to verify the first certificate') ||
+    msg.includes('self-signed certificate')
+  )
+}
+
+export function derBase64LinesToPemList(output) {
+  const pems = []
+  for (const rawLine of String(output || '').split(/\r?\n/)) {
+    const b64 = rawLine.trim()
+    if (!b64 || b64.length < 32 || !/^[A-Za-z0-9+/=]+$/.test(b64)) continue
+    const wrapped = b64.match(/.{1,64}/g)?.join('\n') || b64
+    pems.push(`-----BEGIN CERTIFICATE-----\n${wrapped}\n-----END CERTIFICATE-----`)
+  }
+  return pems
+}
+
+export function parseNetshWinhttpProxy(output) {
+  const text = String(output || '')
+  if (!text || /direct access/i.test(text)) return null
+  const serverMatch = text.match(/Proxy Server\(s\)\s*:\s*(.+)/i)
+  if (!serverMatch) return null
+  const proxyServer = serverMatch[1].trim()
+  if (!proxyServer || /^\(none\)$/i.test(proxyServer)) return null
+  let proxyOverride = ''
+  const bypassMatch = text.match(/Bypass List\s*:\s*(.+)/i)
+  if (bypassMatch) {
+    const rawBypass = bypassMatch[1].trim()
+    if (rawBypass && !/^\(none\)$/i.test(rawBypass)) {
+      proxyOverride = rawBypass
+    }
+  }
+  return { proxyServer, proxyOverride }
+}
+
+function loadWindowsCombinedRootCAs() {
+  if (!IS_WIN) return null
+  if (windowsCaAttempted) return cachedWindowsCombinedCAs
+  windowsCaAttempted = true
+  try {
+    const out = execFileSync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        'Get-ChildItem Cert:\\LocalMachine\\Root,Cert:\\CurrentUser\\Root -ErrorAction SilentlyContinue | ForEach-Object { [Convert]::ToBase64String($_.RawData) }',
+      ],
+      {
+        encoding: 'utf8',
+        timeout: 4000,
+        windowsHide: true,
+        maxBuffer: 8 * 1024 * 1024,
+      },
+    )
+    const winPems = derBase64LinesToPemList(out)
+    if (winPems.length > 0) {
+      cachedWindowsCombinedCAs = [...tls.rootCertificates, ...winPems]
+    }
+  } catch {
+    // Keep default Node root certificates
+  }
+  return cachedWindowsCombinedCAs
 }
 
 export function isLoopbackHost(hostname) {
@@ -748,23 +839,46 @@ function detectWindowsSystemProxy(targetUrl) {
   }
   const cacheKey = `${parsed.protocol}//${parsed.host}`
   const cached = windowsProxyCache.get(cacheKey)
-  if (cached && Date.now() - cached.ts < WINDOWS_PROXY_CACHE_TTL_MS) {
-    return cached.value
+  if (cached) {
+    const ttl = cached.value ? WINDOWS_PROXY_HIT_TTL_MS : WINDOWS_PROXY_MISS_TTL_MS
+    if (Date.now() - cached.ts < ttl) {
+      return cached.value
+    }
   }
   let resolved = null
-  try {
-    const regOutput = execFileSync(
-      'reg',
-      ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings'],
-      { encoding: 'utf8', timeout: 2500, windowsHide: true },
-    )
-    const settings = parseWindowsRegInternetSettings(regOutput)
-    if (settings.proxyEnable && settings.proxyServer) {
-      if (!isNoProxyMatch(targetUrl, settings.proxyOverride)) {
-        const proxy = parseWindowsProxyServerString(settings.proxyServer, parsed.protocol)
-        if (proxy) resolved = { ...proxy, source: 'windows-registry' }
+
+  const regKeys = [
+    {
+      path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings',
+      source: 'windows-hkcu',
+    },
+    {
+      path: 'HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings',
+      source: 'windows-hklm',
+    },
+  ]
+  for (const regEntry of regKeys) {
+    if (resolved) break
+    try {
+      const regOutput = execFileSync(
+        'reg',
+        ['query', regEntry.path],
+        { encoding: 'utf8', timeout: 2500, windowsHide: true },
+      )
+      const settings = parseWindowsRegInternetSettings(regOutput)
+      if (settings.proxyEnable && settings.proxyServer) {
+        if (!isNoProxyMatch(targetUrl, settings.proxyOverride)) {
+          const proxy = parseWindowsProxyServerString(settings.proxyServer, parsed.protocol)
+          if (proxy) resolved = { ...proxy, source: regEntry.source }
+        }
       }
-    } else if (settings.autoConfigUrl) {
+    } catch {
+      // continue to next probe
+    }
+  }
+
+  if (!resolved) {
+    try {
       const probeScheme = parsed.protocol === 'wss:' ? 'https:' : parsed.protocol === 'ws:' ? 'http:' : parsed.protocol
       const probeUrl = `${probeScheme}//${parsed.host}${parsed.pathname || '/'}`
       const psOutput = execFileSync(
@@ -783,13 +897,41 @@ function detectWindowsSystemProxy(targetUrl) {
         },
       ).trim()
       if (psOutput && psOutput.toLowerCase() !== probeUrl.toLowerCase()) {
-        const proxy = normalizeProxyUrl(psOutput)
-        if (proxy) resolved = { ...proxy, source: 'windows-pac' }
+        let sameOrigin = false
+        try {
+          const pOut = new URL(psOutput)
+          const pProbe = new URL(probeUrl)
+          sameOrigin = pOut.origin.toLowerCase() === pProbe.origin.toLowerCase()
+        } catch {
+          sameOrigin = false
+        }
+        if (!sameOrigin) {
+          const proxy = normalizeProxyUrl(psOutput)
+          if (proxy) resolved = { ...proxy, source: 'windows-system' }
+        }
       }
+    } catch {
+      // continue to WinHTTP probe
     }
-  } catch {
-    resolved = null
   }
+
+  if (!resolved) {
+    try {
+      const winhttpOut = execFileSync(
+        'netsh',
+        ['winhttp', 'show', 'proxy'],
+        { encoding: 'utf8', timeout: 2500, windowsHide: true },
+      )
+      const parsedWinhttp = parseNetshWinhttpProxy(winhttpOut)
+      if (parsedWinhttp && !isNoProxyMatch(targetUrl, parsedWinhttp.proxyOverride)) {
+        const proxy = parseWindowsProxyServerString(parsedWinhttp.proxyServer, parsed.protocol)
+        if (proxy) resolved = { ...proxy, source: 'windows-winhttp' }
+      }
+    } catch {
+      // ignore WinHTTP probe failure
+    }
+  }
+
   windowsProxyCache.set(cacheKey, { ts: Date.now(), value: resolved })
   return resolved
 }
@@ -854,13 +996,19 @@ function formatHostForAuthority(hostname, port) {
   return `${hostPart}:${port}`
 }
 
-function openHttpProxyTunnel(proxy, targetHost, targetPort, timeoutMs = 15000) {
+function openHttpProxyTunnel(proxy, targetHost, targetPort, timeoutMs = 15000, tlsCa = null) {
   return new Promise((resolve, reject) => {
     const proxyHost = String(proxy.hostname || '').replace(/^\[|\]$/g, '')
     const isProxySecure = proxy.protocol === 'https:'
     const authority = formatHostForAuthority(targetHost, targetPort)
     const sock = isProxySecure
-      ? tls.connect({ host: proxyHost, port: proxy.port, servername: proxyHost, rejectUnauthorized: true })
+      ? tls.connect({
+          host: proxyHost,
+          port: proxy.port,
+          servername: proxyHost,
+          rejectUnauthorized: true,
+          ...(tlsCa ? { ca: tlsCa } : {}),
+        })
       : net.connect({ host: proxyHost, port: proxy.port })
 
     let settled = false
@@ -899,6 +1047,7 @@ function openHttpProxyTunnel(proxy, targetHost, targetPort, timeoutMs = 15000) {
         `CONNECT ${authority} HTTP/1.1`,
         `Host: ${authority}`,
         'Proxy-Connection: Keep-Alive',
+        `User-Agent: ToolNoteBuildAgent/${AGENT_VERSION}`,
       ]
       const authHeader = buildProxyAuthHeader(proxy)
       if (authHeader) lines.push(`Proxy-Authorization: ${authHeader}`)
@@ -947,8 +1096,18 @@ function openHttpProxyTunnel(proxy, targetHost, targetPort, timeoutMs = 15000) {
 
 export async function cloudHttpRequest(
   urlStr,
-  { method = 'GET', headers = {}, body = null, timeoutMs = 15000, proxyUrl, signal } = {},
+  options = {},
 ) {
+  const {
+    method = 'GET',
+    headers = {},
+    body = null,
+    timeoutMs = 15000,
+    proxyUrl,
+    signal,
+    _ca = null,
+    _caRetried = false,
+  } = options
   if (signal?.aborted) {
     const abortErr = new Error('The operation was aborted')
     abortErr.name = 'AbortError'
@@ -958,6 +1117,7 @@ export async function cloudHttpRequest(
   const isSecure = parsed.protocol === 'https:'
   const targetPort = Number(parsed.port || (isSecure ? 443 : 80))
   const targetHost = parsed.hostname.replace(/^\[|\]$/g, '')
+  const activeCa = _ca || cachedWindowsCombinedCAs
 
   let proxy = null
   if (proxyUrl === null || proxyUrl === false) {
@@ -968,131 +1128,181 @@ export async function cloudHttpRequest(
     proxy = resolveOutboundProxy(urlStr)
   }
 
+  let rawTunnel = null
   let tunneledTlsSocket = null
   let reqHeaders = { ...headers }
-
-  const makeReqOptions = () => {
-    if (!proxy) {
-      return {
-        transport: isSecure ? https : http,
-        reqOpts: {
-          hostname: targetHost,
-          port: targetPort,
-          path: `${parsed.pathname}${parsed.search}`,
-          method,
-          headers: reqHeaders,
-          agent: false,
-          timeout: timeoutMs,
-        },
-      }
-    }
-    if (isSecure) {
-      return {
-        transport: https,
-        reqOpts: {
-          hostname: targetHost,
-          port: targetPort,
-          path: `${parsed.pathname}${parsed.search}`,
-          method,
-          headers: reqHeaders,
-          agent: false,
-          timeout: timeoutMs,
-          createConnection: () => tunneledTlsSocket,
-        },
-      }
-    }
-    const authHeader = buildProxyAuthHeader(proxy)
-    if (authHeader && !reqHeaders['Proxy-Authorization'] && !reqHeaders['proxy-authorization']) {
-      reqHeaders['Proxy-Authorization'] = authHeader
-    }
-    if (!reqHeaders.Host && !reqHeaders.host) {
-      reqHeaders.Host = parsed.host
-    }
-    const proxyHost = String(proxy.hostname || '').replace(/^\[|\]$/g, '')
-    return {
-      transport: proxy.protocol === 'https:' ? https : http,
-      reqOpts: {
-        hostname: proxyHost,
-        port: proxy.port,
-        path: urlStr,
-        method,
-        headers: reqHeaders,
-        agent: false,
-        timeout: timeoutMs,
-      },
-    }
+  if (!reqHeaders['User-Agent'] && !reqHeaders['user-agent']) {
+    reqHeaders['User-Agent'] = `ToolNoteBuildAgent/${AGENT_VERSION}`
   }
 
-  if (proxy && isSecure) {
-    const { socket: rawTunnel, head } = await openHttpProxyTunnel(proxy, parsed.hostname, targetPort, timeoutMs)
-    if (head && head.length > 0) {
-      rawTunnel.unshift(head)
-    }
-    tunneledTlsSocket = tls.connect({
-      socket: rawTunnel,
-      servername: targetHost,
-      rejectUnauthorized: true,
-    })
-    if (signal?.aborted) {
-      tunneledTlsSocket.destroy()
-      const abortErr = new Error('The operation was aborted')
-      abortErr.name = 'AbortError'
-      throw abortErr
-    }
-  }
-
-  return new Promise((resolve, reject) => {
-    const { transport, reqOpts } = makeReqOptions()
-    let settled = false
-    let req = null
-
-    const onAbort = () => {
-      if (settled) return
-      settled = true
-      const abortErr = new Error('The operation was aborted')
-      abortErr.name = 'AbortError'
-      if (req) req.destroy(abortErr)
-      if (tunneledTlsSocket && !tunneledTlsSocket.destroyed) tunneledTlsSocket.destroy()
-      reject(abortErr)
-    }
-    if (signal) signal.addEventListener('abort', onAbort, { once: true })
-
-    const finish = (fn, val) => {
-      if (settled) return
-      settled = true
-      if (signal) signal.removeEventListener('abort', onAbort)
-      fn(val)
-    }
-
-    req = transport.request(reqOpts, (res) => {
-      const chunks = []
-      res.on('data', (chunk) => chunks.push(chunk))
-      res.on('end', () => {
-        const bodyStr = Buffer.concat(chunks).toString('utf8')
-        const status = res.statusCode || 0
-        finish(resolve, {
-          ok: status >= 200 && status < 300,
-          status,
-          statusText: res.statusMessage || '',
-          headers: res.headers,
-          text: async () => bodyStr,
-          json: async () => JSON.parse(bodyStr),
+  const performOnce = async () => {
+    let tunnelAgent = null
+    if (proxy && isSecure) {
+      const tunneled = await openHttpProxyTunnel(proxy, parsed.hostname, targetPort, timeoutMs, activeCa)
+      rawTunnel = tunneled.socket
+      const head = tunneled.head
+      if (signal?.aborted) {
+        if (!rawTunnel.destroyed) rawTunnel.destroy()
+        const abortErr = new Error('The operation was aborted')
+        abortErr.name = 'AbortError'
+        throw abortErr
+      }
+      if (!reqHeaders.Connection && !reqHeaders.connection) {
+        reqHeaders.Connection = 'close'
+      }
+      // Node's https.request ignores reqOpts.createConnection when `agent: false` is set.
+      // Use a dedicated one-shot https.Agent so TLS always routes through the CONNECT tunnel.
+      tunnelAgent = new https.Agent({ keepAlive: false })
+      tunnelAgent.createConnection = () => {
+        if (head && head.length > 0) {
+          rawTunnel.unshift(head)
+        }
+        tunneledTlsSocket = tls.connect({
+          socket: rawTunnel,
+          servername: targetHost,
+          rejectUnauthorized: true,
+          ...(activeCa ? { ca: activeCa } : {}),
         })
-      })
-      res.on('error', (err) => finish(reject, err))
-    })
-
-    req.on('timeout', () => {
-      const err = new Error(`Cloud HTTP request timeout (${Math.round(timeoutMs / 1000)}s)`)
-      req.destroy(err)
-    })
-    req.on('error', (err) => finish(reject, err))
-
-    if (body !== null && body !== undefined) {
-      req.write(body)
+        return tunneledTlsSocket
+      }
     }
-    req.end()
-  })
+
+    const makeReqOptions = () => {
+      if (!proxy) {
+        return {
+          transport: isSecure ? https : http,
+          reqOpts: {
+            hostname: targetHost,
+            port: targetPort,
+            path: `${parsed.pathname}${parsed.search}`,
+            method,
+            headers: reqHeaders,
+            agent: false,
+            timeout: timeoutMs,
+            ...(isSecure && activeCa ? { ca: activeCa } : {}),
+          },
+        }
+      }
+      if (isSecure) {
+        return {
+          transport: https,
+          reqOpts: {
+            hostname: targetHost,
+            port: targetPort,
+            path: `${parsed.pathname}${parsed.search}`,
+            method,
+            headers: reqHeaders,
+            agent: tunnelAgent,
+            timeout: timeoutMs,
+          },
+        }
+      }
+      const authHeader = buildProxyAuthHeader(proxy)
+      if (authHeader && !reqHeaders['Proxy-Authorization'] && !reqHeaders['proxy-authorization']) {
+        reqHeaders['Proxy-Authorization'] = authHeader
+      }
+      if (!reqHeaders.Host && !reqHeaders.host) {
+        reqHeaders.Host = parsed.host
+      }
+      const proxyHost = String(proxy.hostname || '').replace(/^\[|\]$/g, '')
+      return {
+        transport: proxy.protocol === 'https:' ? https : http,
+        reqOpts: {
+          hostname: proxyHost,
+          port: proxy.port,
+          path: urlStr,
+          method,
+          headers: reqHeaders,
+          agent: false,
+          timeout: timeoutMs,
+          ...(proxy.protocol === 'https:' && activeCa ? { ca: activeCa } : {}),
+        },
+      }
+    }
+
+    return new Promise((resolve, reject) => {
+      const { transport, reqOpts } = makeReqOptions()
+      let settled = false
+      let req = null
+      let overallTimer = null
+
+      const destroyAll = (err) => {
+        if (req) req.destroy(err)
+        if (tunneledTlsSocket && !tunneledTlsSocket.destroyed) tunneledTlsSocket.destroy()
+        if (rawTunnel && !rawTunnel.destroyed) rawTunnel.destroy()
+      }
+
+      const finish = (fn, val) => {
+        if (settled) return
+        settled = true
+        if (overallTimer !== null) {
+          clearTimeout(overallTimer)
+          overallTimer = null
+        }
+        if (signal) signal.removeEventListener('abort', onAbort)
+        fn(val)
+      }
+
+      const onAbort = () => {
+        const abortErr = new Error('The operation was aborted')
+        abortErr.name = 'AbortError'
+        destroyAll(abortErr)
+        finish(reject, abortErr)
+      }
+      if (signal) signal.addEventListener('abort', onAbort, { once: true })
+
+      overallTimer = setTimeout(() => {
+        const err = new Error(`Cloud HTTP request timeout (${Math.round(timeoutMs / 1000)}s)`)
+        err.code = 'ETIMEDOUT'
+        destroyAll(err)
+        finish(reject, err)
+      }, timeoutMs)
+      if (typeof overallTimer.unref === 'function') overallTimer.unref()
+
+      req = transport.request(reqOpts, (res) => {
+        const chunks = []
+        res.on('data', (chunk) => chunks.push(chunk))
+        res.on('end', () => {
+          const bodyStr = Buffer.concat(chunks).toString('utf8')
+          const status = res.statusCode || 0
+          finish(resolve, {
+            ok: status >= 200 && status < 300,
+            status,
+            statusText: res.statusMessage || '',
+            headers: res.headers,
+            text: async () => bodyStr,
+            json: async () => JSON.parse(bodyStr),
+          })
+        })
+        res.on('error', (err) => finish(reject, err))
+      })
+
+      req.on('timeout', () => {
+        const err = new Error(`Cloud HTTP request timeout (${Math.round(timeoutMs / 1000)}s)`)
+        err.code = 'ETIMEDOUT'
+        destroyAll(err)
+        finish(reject, err)
+      })
+      req.on('error', (err) => finish(reject, err))
+
+      if (body !== null && body !== undefined) {
+        req.write(body)
+      }
+      req.end()
+    })
+  }
+
+  try {
+    return await performOnce()
+  } catch (err) {
+    if (isSecure && IS_WIN && !_caRetried && isTlsCertError(err)) {
+      const combinedCa = loadWindowsCombinedRootCAs()
+      if (combinedCa && combinedCa.length > 0) {
+        return cloudHttpRequest(urlStr, { ...options, _ca: combinedCa, _caRetried: true })
+      }
+    }
+    throw err
+  }
 }
 
 const pairRateLimitTimestamps = []
@@ -1123,8 +1333,12 @@ export async function verifyPairCloudIdentity({
   if (!isValidCloudApiBase(apiBase)) {
     return { ok: false, status: 403, error: `Cloud API base không được phép: ${apiBase}` }
   }
+  const detectedProxy = resolveOutboundProxy(`${apiBase}/api/auth/me`)
+  const proxyTag = detectedProxy
+    ? `via ${detectedProxy.displayUrl} (${detectedProxy.source})`
+    : 'direct'
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), 5000)
+  const timer = setTimeout(() => controller.abort(), 12000)
   try {
     const res = await fetchImpl(`${apiBase}/api/auth/me`, {
       method: 'GET',
@@ -1132,7 +1346,17 @@ export async function verifyPairCloudIdentity({
       signal: controller.signal,
     })
     if (!res.ok) {
-      return { ok: false, status: 401, error: 'JWT không hợp lệ hoặc đã hết hạn.' }
+      if (res.status === 401) {
+        return { ok: false, status: 401, error: 'JWT không hợp lệ hoặc đã hết hạn.' }
+      }
+      const snippet = typeof res.text === 'function'
+        ? (await res.text().catch(() => '')).replace(/\s+/g, ' ').trim().slice(0, 160)
+        : ''
+      return {
+        ok: false,
+        status: res.status === 407 ? 502 : res.status,
+        error: `Cloud API trả về HTTP ${res.status} (${proxyTag})${snippet ? `: ${snippet}` : ''}`,
+      }
     }
     const data = await res.json()
     const user = data?.user
@@ -1151,7 +1375,15 @@ export async function verifyPairCloudIdentity({
     }
     return { ok: true, status: 200, user }
   } catch (err) {
-    return { ok: false, status: 502, error: `Không xác minh được JWT qua Cloud API: ${err?.message || err}` }
+    const detail = [err?.code, err?.statusCode, err?.message || err].filter(Boolean).join(' ')
+    const authHint = err?.statusCode === 407
+      ? ' — Proxy yêu cầu xác thực, hãy chạy agent với --proxy http://user:pass@host:port'
+      : ''
+    return {
+      ok: false,
+      status: 502,
+      error: `Không xác minh được JWT qua Cloud API (${proxyTag}): ${detail}${authHint}`,
+    }
   } finally {
     clearTimeout(timer)
   }
@@ -2956,6 +3188,9 @@ export function createNodeWsClient(wsUrl, extraHeaders = {}, handlers = {}) {
     socket = wsSocket
     wsSocket.on('data', processIncomingData)
     wsSocket.on('error', (err) => {
+      if (IS_WIN && isSecure && isTlsCertError(err) && !windowsCaAttempted) {
+        loadWindowsCombinedRootCAs()
+      }
       if (!closed) {
         handlers.onError?.(err)
         emitClose(1006, err.message)
@@ -2995,7 +3230,7 @@ export function createNodeWsClient(wsUrl, extraHeaders = {}, handlers = {}) {
 
   const bareTargetHost = parsed.hostname.replace(/^\[|\]$/g, '')
   if (proxy) {
-    openHttpProxyTunnel(proxy, parsed.hostname, port, handshakeTimeoutMs)
+    openHttpProxyTunnel(proxy, parsed.hostname, port, handshakeTimeoutMs, cachedWindowsCombinedCAs)
       .then(({ socket: tunneled, head }) => {
         if (closed) {
           if (!tunneled.destroyed) tunneled.destroy()
@@ -3010,6 +3245,7 @@ export function createNodeWsClient(wsUrl, extraHeaders = {}, handlers = {}) {
             socket: tunneled,
             servername: bareTargetHost,
             rejectUnauthorized: true,
+            ...(cachedWindowsCombinedCAs ? { ca: cachedWindowsCombinedCAs } : {}),
           })
           attachWsSocket(tlsSock, null, 'secureConnect')
         } else {
@@ -3017,6 +3253,9 @@ export function createNodeWsClient(wsUrl, extraHeaders = {}, handlers = {}) {
         }
       })
       .catch((err) => {
+        if (IS_WIN && isSecure && isTlsCertError(err) && !windowsCaAttempted) {
+          loadWindowsCombinedRootCAs()
+        }
         if (!closed) {
           err.isProxyError = true
           handlers.onError?.(err)
@@ -3025,7 +3264,13 @@ export function createNodeWsClient(wsUrl, extraHeaders = {}, handlers = {}) {
       })
   } else {
     const rawSocket = isSecure
-      ? tls.connect({ host: bareTargetHost, port, servername: bareTargetHost, rejectUnauthorized: true })
+      ? tls.connect({
+          host: bareTargetHost,
+          port,
+          servername: bareTargetHost,
+          rejectUnauthorized: true,
+          ...(cachedWindowsCombinedCAs ? { ca: cachedWindowsCombinedCAs } : {}),
+        })
       : net.connect({ host: bareTargetHost, port })
     attachWsSocket(rawSocket, null, isSecure ? 'secureConnect' : 'connect')
   }
@@ -5712,7 +5957,7 @@ const server = http.createServer(async (req, res) => {
       body = {}
     }
     const userJwt = req.headers['x-tool-note-user-jwt'] || body.userJwt || ''
-    const cloudApiBase = body.cloudApiBase || cloudCfg?.apiBase || 'https://tool-note-api.thangdo-note.workers.dev'
+    const cloudApiBase = body.cloudApiBase || cloudCfg?.apiBaseUrl || cloudCfg?.apiBase || 'https://tool-note-api.thangdo-note.workers.dev'
     const authCheck = await verifyPairCloudIdentity({
       userJwt,
       cloudApiBase,
