@@ -3,26 +3,34 @@ import {
   Activity,
   AlertTriangle,
   ChevronDown,
-  ChevronUp,
   Clock,
   Download,
-  Loader2,
   Pin,
   PinOff,
   Play,
   Plus,
-  RefreshCw,
   RotateCcw,
   Search,
+  SlidersHorizontal,
   Square,
-  Wifi,
+  Trash2,
   WifiOff,
   X,
 } from 'lucide-react'
 import CustomSelect, { type SelectOption } from '@/shared/components/CustomSelect'
-import { Popover, PopoverContent, PopoverTrigger, Switch } from '@/shared/ui'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  FloatingPopover,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  Switch,
+} from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
-import type { CloudK8sConfigMeta, OnlinePcAgent } from '@/tools/build/buildApiClient'
+import { confirmDialog } from '@/shared/utils/dialog'
 import {
   DEFAULT_PINNED_POD_WORKLOADS,
   doesPodMatchPin,
@@ -38,26 +46,10 @@ import type { K8sPodSummary } from '../types'
 
 interface K8sPodPickerBarProps {
   hasBuildToolPerm: boolean
-  configOptions: Array<{ label: string; value: string }>
   selectedConfigId: string
-  onSelectConfigId: (id: string) => void
-  envOptions: CloudK8sConfigMeta[]
   selectedEnvId: string
-  onSelectEnvId: (envId: string) => void
-  envCountsByConfig?: Record<string, number>
   transportMode: 'local' | 'cloud-relay' | 'none'
-  localAgentConnected: boolean
-  localAgentVersion?: string
-  onlineAgents: OnlinePcAgent[]
-  selectedRelayProfileId: string
-  onSelectRelayProfileId: (profileId: string) => void
   onConnectLocalAgent: () => void
-  onUpgradeAgent: () => void
-  needsAgentUpgrade: boolean
-  namespaces: string[]
-  selectedNamespace: string
-  resolvedNamespace?: string
-  onSelectNamespace: (ns: string) => void
   pods: K8sPodSummary[]
   selectedPodName: string
   onSelectPodName: (name: string) => void
@@ -73,14 +65,14 @@ interface K8sPodPickerBarProps {
   loadingEvents: boolean
   streaming: boolean
   podsError?: string | null
-  onRefreshPods: () => void
   onFetchSnapshot: () => void
   onStartTail: () => void
   onStopTail: () => void
   onLoadEvents: () => void
+  onTailPod?: (pod: K8sPodSummary) => void
+  onSnapshotPod?: (pod: K8sPodSummary) => void
+  onLoadEventsForPod?: (pod: K8sPodSummary) => void
   recentTargets: RecentK8sLogTarget[]
-  recentConfigIds: string[]
-  recentNamespaces: string[]
   activeRecentTargetId: string | null
   onSelectRecentTarget: (target: RecentK8sLogTarget) => void
   onRemoveRecentTarget: (id: string) => void
@@ -115,28 +107,27 @@ function podStatusDotClass(matchedPods: K8sPodSummary[]): string {
   return 'bg-emerald-500'
 }
 
+function formatSinceShort(sinceSeconds: number): string {
+  switch (sinceSeconds) {
+    case 300:
+      return '5p'
+    case 900:
+      return '15p'
+    case 3600:
+      return '1g'
+    case 21600:
+      return '6g'
+    default:
+      return 'Tất cả'
+  }
+}
+
 export default function K8sPodPickerBar({
   hasBuildToolPerm,
-  configOptions,
   selectedConfigId,
-  onSelectConfigId,
-  envOptions,
   selectedEnvId,
-  onSelectEnvId,
-  envCountsByConfig,
   transportMode,
-  localAgentConnected,
-  localAgentVersion,
-  onlineAgents,
-  selectedRelayProfileId,
-  onSelectRelayProfileId,
   onConnectLocalAgent,
-  onUpgradeAgent,
-  needsAgentUpgrade,
-  namespaces,
-  selectedNamespace,
-  resolvedNamespace,
-  onSelectNamespace,
   pods,
   selectedPodName,
   onSelectPodName,
@@ -152,14 +143,14 @@ export default function K8sPodPickerBar({
   loadingEvents,
   streaming,
   podsError,
-  onRefreshPods,
   onFetchSnapshot,
   onStartTail,
   onStopTail,
   onLoadEvents,
+  onTailPod,
+  onSnapshotPod,
+  onLoadEventsForPod,
   recentTargets,
-  recentConfigIds,
-  recentNamespaces,
   activeRecentTargetId,
   onSelectRecentTarget,
   onRemoveRecentTarget,
@@ -171,10 +162,16 @@ export default function K8sPodPickerBar({
   onResetPinnedWorkloads,
   onToggleShowOnlyPinnedPods,
 }: K8sPodPickerBarProps) {
-  const [collapsed, setCollapsed] = useState(false)
+  const [logOptsOpen, setLogOptsOpen] = useState(false)
+  const [recentOpen, setRecentOpen] = useState(false)
   const [pinManagerOpen, setPinManagerOpen] = useState(false)
   const [pinManualInput, setPinManualInput] = useState('')
   const [pinSearchQuery, setPinSearchQuery] = useState('')
+  const [pinCtxMenu, setPinCtxMenu] = useState<{
+    point: { x: number; y: number }
+    pinKey: string
+    matches: K8sPodSummary[]
+  } | null>(null)
 
   const activePod = useMemo(
     () => pods.find((p) => p.name === selectedPodName) ?? null,
@@ -191,55 +188,6 @@ export default function K8sPodPickerBar({
         : [],
     [activePod],
   )
-
-  const groupedConfigOptions: SelectOption[] = useMemo(() => {
-    if (configOptions.length === 0) {
-      return [{ label: 'Chưa có cấu hình K8s', value: '', disabled: true }]
-    }
-    const recentSet = new Set(recentConfigIds)
-    const recentItems: SelectOption[] = []
-    const otherItems: SelectOption[] = []
-    for (const cfg of configOptions) {
-      const envCount = envCountsByConfig?.[cfg.value]
-      const item: SelectOption = {
-        value: cfg.value,
-        label: cfg.label,
-        meta: typeof envCount === 'number' ? `${envCount} env` : undefined,
-        keywords: cfg.value,
-        group: recentSet.has(cfg.value) ? 'Gần đây' : 'Tất cả cấu hình',
-      }
-      if (recentSet.has(cfg.value)) recentItems.push(item)
-      else otherItems.push(item)
-    }
-    recentItems.sort((a, b) => recentConfigIds.indexOf(a.value) - recentConfigIds.indexOf(b.value))
-    return [...recentItems, ...otherItems]
-  }, [configOptions, envCountsByConfig, recentConfigIds])
-
-  const groupedNamespaceOptions: SelectOption[] = useMemo(() => {
-    const allLabel = resolvedNamespace
-      ? `Mặc định (${resolvedNamespace})`
-      : 'Tất cả Namespace'
-    const allOption: SelectOption = {
-      value: '',
-      label: allLabel,
-      keywords: resolvedNamespace ? `default mac dinh all ${resolvedNamespace}` : 'all tat ca default',
-    }
-    const uniqueNs = Array.from(new Set(namespaces))
-    const recentSet = new Set(recentNamespaces)
-    const recentItems: SelectOption[] = []
-    const otherItems: SelectOption[] = []
-    for (const ns of uniqueNs) {
-      const item: SelectOption = {
-        value: ns,
-        label: ns,
-        group: recentSet.has(ns) ? 'Gần đây' : 'Tất cả Namespace',
-      }
-      if (recentSet.has(ns)) recentItems.push(item)
-      else otherItems.push(item)
-    }
-    recentItems.sort((a, b) => recentNamespaces.indexOf(a.value) - recentNamespaces.indexOf(b.value))
-    return [allOption, ...recentItems, ...otherItems]
-  }, [namespaces, recentNamespaces, resolvedNamespace])
 
   const podByName = useMemo(() => {
     const map = new Map<string, K8sPodSummary>()
@@ -339,7 +287,17 @@ export default function K8sPodPickerBar({
       ...recentItems.map((x) => x.opt),
       ...otherItems,
     ]
-  }, [activePod, effectiveOnlyPinned, loadingPods, pinnedPods, pinnedWorkloads, pods, recentTargets, selectedConfigId, selectedEnvId])
+  }, [
+    activePod,
+    effectiveOnlyPinned,
+    loadingPods,
+    pinnedPods,
+    pinnedWorkloads,
+    pods,
+    recentTargets,
+    selectedConfigId,
+    selectedEnvId,
+  ])
 
   const pinnedChipItems = useMemo(() => {
     const items = pinnedWorkloads.map((pinKey) => {
@@ -354,6 +312,18 @@ export default function K8sPodPickerBar({
       matchedCount: matched.length,
     }
   }, [pinnedWorkloads, pods, selectedPodName])
+
+  const dedupedRecentTargets = useMemo(() => {
+    const byKey = new Map<string, RecentK8sLogTarget>()
+    for (const t of recentTargets) {
+      const key = `${t.envId}::${t.namespace}::${(t.workload || t.podName).toLowerCase()}`
+      const existing = byKey.get(key)
+      if (!existing || t.usedAt > existing.usedAt) {
+        byKey.set(key, t)
+      }
+    }
+    return Array.from(byKey.values()).sort((a, b) => b.usedAt - a.usedAt)
+  }, [recentTargets])
 
   const { filteredWorkloads, missingPinnedKeys } = useMemo(() => {
     const byKey = new Map<string, K8sPodSummary[]>()
@@ -382,9 +352,6 @@ export default function K8sPodPickerBar({
       missingPinnedKeys: filteredMissing,
     }
   }, [pinSearchQuery, pinnedWorkloads, pods])
-
-  const activePodPinKey = activePod ? extractPodPinKey(activePod) : ''
-  const isActivePodPinned = activePod ? findPinRank(activePod, pinnedWorkloads) >= 0 : false
 
   const containerOptions: SelectOption[] = useMemo(
     () =>
@@ -418,201 +385,395 @@ export default function K8sPodPickerBar({
     ]
   }, [unhealthyCount, unhealthyPodNames])
 
-  const activeRelayAgent = useMemo(
-    () => onlineAgents.find((a) => a.profileId === selectedRelayProfileId) ?? null,
-    [onlineAgents, selectedRelayProfileId],
-  )
+  const logOptionsSummary = `${tailLines}d · ${formatSinceShort(sinceSeconds)}`
 
-  const effectiveNsDisplay = activePod?.namespace || selectedNamespace || resolvedNamespace || ''
-  const useEnvPills = envOptions.length > 0 && envOptions.length <= 4
+  const resolveMenuTargetPod = (matches: K8sPodSummary[]): K8sPodSummary | null => {
+    if (matches.length === 0) return null
+    return matches.find((p) => p.name === selectedPodName) ?? matches[0]
+  }
+
+  async function handleConfirmClearRecents() {
+    setRecentOpen(false)
+    const ok = await confirmDialog(
+      'Xóa lịch sử gần đây?',
+      'Tất cả mục K8s gần đây sẽ bị xóa khỏi danh sách.',
+      'Xóa tất cả',
+    )
+    if (ok) onClearRecentTargets()
+  }
 
   if (!hasBuildToolPerm) {
     return (
-      <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-200">
-        Chế độ <strong>Live K8s Pod</strong> yêu cầu quyền <strong>Build Tool</strong>. Liên hệ Admin để được cấp quyền, hoặc sử dụng tab <strong>Dán / Thả file Log</strong>.
+      <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-800 dark:text-amber-200">
+        Chế độ <strong>Live K8s Pod</strong> yêu cầu quyền <strong>Build Tool</strong>. Liên hệ Admin để được cấp quyền, hoặc sử dụng tab <strong>Dán file</strong>.
       </div>
     )
   }
 
+  const terminationWarnings = activePod
+    ? activePod.containers.filter((c) => c.lastTerminationReason)
+    : []
+
   return (
-    <div className="flex flex-col gap-2.5 rounded-xl border border-hairline/80 bg-canvas-card/85 p-3 shadow-sm dark:border-gray-800/80 dark:bg-dark-elevated/85">
-      {/* Band 1: Connection Status & Header */}
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {transportMode === 'local' ? (
-            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
-              <Wifi size={12} /> Local Agent {localAgentVersion ? `v${localAgentVersion}` : ''}
-            </span>
-          ) : transportMode === 'cloud-relay' ? (
-            <span className="inline-flex items-center gap-1 rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-[11px] font-medium text-sky-700 dark:text-sky-300">
-              <Wifi size={12} /> Cloud Relay{activeRelayAgent ? `: ${activeRelayAgent.machineName}` : ''}
-            </span>
-          ) : (
+    <div className="flex flex-col gap-1.5 rounded-xl border border-hairline/80 bg-canvas-card/85 px-2.5 py-2 shadow-sm dark:border-gray-800/80 dark:bg-dark-elevated/85">
+      {/* Line 1: Pod selector + Container + Health summary + Log options + Split Live Tail CTA */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex min-w-[210px] flex-1 items-center gap-1 sm:max-w-[380px]">
+          <CustomSelect
+            size="sm"
+            className="w-full min-w-0"
+            value={selectedPodName}
+            onChange={onSelectPodName}
+            options={groupedPodOptions}
+            searchable
+            searchPlaceholder="Tìm pod, workload, trạng thái, node..."
+            emptyText="Không tìm thấy pod phù hợp"
+            menuMinWidth={360}
+            menuMaxWidth={560}
+            quickFilters={podQuickFilters}
+            renderOptionAction={(opt, active) => {
+              const pod = podByName.get(opt.value)
+              if (!pod) return null
+              const pinKey = extractPodPinKey(pod)
+              const isPinned = findPinRank(pod, pinnedWorkloads) >= 0
+              return (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onTogglePinWorkload(pinKey)
+                  }}
+                  title={isPinned ? `Bỏ ghim ${pinKey}` : `Ghim ${pinKey}`}
+                  aria-label={isPinned ? `Bỏ ghim ${pinKey}` : `Ghim ${pinKey}`}
+                  className={cn(
+                    'rounded-md p-1.5 transition',
+                    active
+                      ? 'text-white/80 hover:bg-white/20 hover:text-white'
+                      : isPinned
+                        ? 'text-primary hover:bg-primary/15'
+                        : 'text-ink-muted hover:bg-canvas hover:text-primary dark:hover:bg-dark-elevated',
+                  )}
+                >
+                  {isPinned ? <PinOff size={12} /> : <Pin size={12} />}
+                </button>
+              )
+            }}
+          />
+
+          {pinnedPods.length > 0 && (
             <button
               type="button"
-              onClick={onConnectLocalAgent}
-              className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/15 px-2.5 py-1 text-[11px] font-medium text-amber-700 transition hover:bg-amber-500/25 dark:text-amber-300"
+              onClick={() => onToggleShowOnlyPinnedPods(!showOnlyPinnedPods)}
+              title={
+                showOnlyPinnedPods
+                  ? 'Đang chỉ hiện pod đã ghim — bấm để hiện tất cả'
+                  : 'Bấm để chỉ hiện pod đã ghim'
+              }
+              aria-label="Lọc chỉ pod đã ghim"
+              className={cn(
+                'inline-flex h-[30px] shrink-0 items-center gap-1 rounded-lg border px-1.5 text-[10.5px] font-medium transition',
+                showOnlyPinnedPods
+                  ? 'border-primary/40 bg-primary/10 text-primary'
+                  : 'border-hairline bg-canvas text-ink-muted hover:text-ink dark:border-gray-700 dark:bg-dark',
+              )}
             >
-              <WifiOff size={12} /> Kết nối Agent
-            </button>
-          )}
-
-          {onlineAgents.length > 0 && (
-            <div className="inline-flex items-center gap-1.5">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-                Agent:
-              </span>
-              <CustomSelect
-                size="sm"
-                value={transportMode === 'local' ? '__local__' : selectedRelayProfileId}
-                onChange={(val) => {
-                  if (val === '__local__') onConnectLocalAgent()
-                  else onSelectRelayProfileId(val)
-                }}
-                options={[
-                  ...(localAgentConnected
-                    ? [{ label: `Local Agent (${localAgentVersion || 'ok'})`, value: '__local__' }]
-                    : []),
-                  ...onlineAgents.map((a) => ({
-                    label: `Relay: ${a.machineName}`,
-                    value: a.profileId,
-                  })),
-                ]}
-              />
-            </div>
-          )}
-
-          {needsAgentUpgrade && (
-            <button
-              type="button"
-              onClick={onUpgradeAgent}
-              className="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/15 px-2.5 py-1 text-[11px] font-semibold text-primary transition hover:bg-primary/25"
-            >
-              <Download size={12} /> Cập nhật Agent v2.1
+              <Pin size={11} />
+              <span className="hidden xl:inline">{showOnlyPinnedPods ? 'Ghim' : 'Tất cả'}</span>
             </button>
           )}
         </div>
 
-        {/* Collapsed breadcrumb summary + quick tail */}
-        {collapsed && (
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 px-1 text-xs">
-            {selectedEnvId && (
-              <span className="rounded bg-primary/15 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase text-primary">
-                {selectedEnvId}
-              </span>
-            )}
-            {effectiveNsDisplay && (
-              <span className="truncate font-mono text-[11px] text-ink-muted">
-                {effectiveNsDisplay} /
-              </span>
-            )}
-            <span className="truncate font-mono text-[11px] font-semibold text-ink dark:text-gray-100">
-              {activePod?.name || 'Chưa chọn pod'}
-              {selectedContainer ? ` (${selectedContainer})` : ''}
-            </span>
-            {activePod && (
+        {containerList.length > 1 && (
+          <CustomSelect
+            size="sm"
+            className="w-[148px] shrink-0"
+            value={selectedContainer}
+            onChange={onSelectContainer}
+            options={containerOptions}
+            searchable
+            searchPlaceholder="Tìm container..."
+            menuMinWidth={240}
+          />
+        )}
+
+        {/* Compact inline pod health summary */}
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-[11px] text-ink-muted">
+          {activePod ? (
+            <>
               <span
-                className={cn(
-                  'inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold',
-                  podBadgeClasses(activePod.statusReason),
-                )}
+                title={[
+                  activePod.ownerWorkload || 'Standalone Pod',
+                  `Ready ${activePod.readyCount}/${activePod.totalContainers}`,
+                  `Restarts: ${activePod.restarts}`,
+                  `Age: ${formatPodAge(activePod.ageSec)}`,
+                  activePod.nodeName ? `Node: ${activePod.nodeName}` : '',
+                  activePod.podIP ? `IP: ${activePod.podIP}` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+                className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-canvas px-2 py-1 font-medium text-ink-body dark:border-gray-700 dark:bg-dark dark:text-gray-200"
               >
-                {activePod.statusReason}
+                <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', podStatusDotClass([activePod]))} />
+                <span>{activePod.statusReason}</span>
+                <span className="font-mono text-[10.5px] text-ink-muted">
+                  {activePod.readyCount}/{activePod.totalContainers}
+                </span>
+                {activePod.restarts > 0 && (
+                  <span className="font-mono text-[10.5px] text-amber-600 dark:text-amber-400">
+                    · R:{activePod.restarts}
+                  </span>
+                )}
+                <span className="font-mono text-[10.5px] text-ink-muted">
+                  · {formatPodAge(activePod.ageSec)}
+                </span>
               </span>
-            )}
+
+              {containerList.length === 1 && selectedContainer && (
+                <span className="hidden rounded-md border border-hairline bg-canvas px-1.5 py-0.5 font-mono text-[10px] text-ink-body sm:inline dark:border-gray-700 dark:bg-dark dark:text-gray-300">
+                  {selectedContainer}
+                </span>
+              )}
+
+              {terminationWarnings.map((c) => (
+                <span
+                  key={c.name}
+                  className="inline-flex items-center gap-1 rounded-full border border-red-500/30 bg-red-500/10 px-2 py-0.5 text-[10.5px] font-medium text-red-700 dark:text-red-300"
+                >
+                  <AlertTriangle size={11} />
+                  {c.name}: {c.lastTerminationReason}
+                  {c.lastExitCode !== null ? ` (${c.lastExitCode})` : ''}
+                </span>
+              ))}
+            </>
+          ) : transportMode === 'none' ? (
+            <button
+              type="button"
+              onClick={onConnectLocalAgent}
+              className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-canvas px-2.5 py-1 text-[11px] font-medium text-ink-body transition hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+              <WifiOff size={11} className="text-amber-500" />
+              Chưa kết nối Agent
+            </button>
+          ) : null}
+
+          {unhealthyCount > 0 && (
+            <span
+              title={`${unhealthyCount} pod đang lỗi hoặc có restart`}
+              className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300"
+            >
+              <AlertTriangle size={10} /> {unhealthyCount}
+            </span>
+          )}
+        </div>
+
+        {/* Right actions: Log options popover + Split Primary Live Tail CTA */}
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          <Popover open={logOptsOpen} onOpenChange={setLogOptsOpen} modal={false}>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                title="Tuỳ chọn tải log"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-canvas px-2.5 text-xs font-medium text-ink-body transition hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+              >
+                <SlidersHorizontal size={12} className="text-ink-muted" />
+                <span className="font-mono text-[11px]">{logOptionsSummary}</span>
+                {previous && (
+                  <span className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1 py-0 text-[9.5px] font-semibold text-amber-700 dark:text-amber-300">
+                    <span className="h-1 w-1 rounded-full bg-amber-500" />
+                    prev
+                  </span>
+                )}
+                <ChevronDown size={12} className="text-ink-muted" />
+              </button>
+            </PopoverTrigger>
+            <PopoverContent align="end" sideOffset={6} className="w-64 p-3 shadow-2xl">
+              <div className="flex flex-col gap-2.5 text-xs">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                  Tuỳ chọn log
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <span className="text-[11px] font-medium text-ink-body dark:text-gray-200">
+                    Số dòng
+                  </span>
+                  <CustomSelect
+                    size="sm"
+                    className="w-full"
+                    value={String(tailLines)}
+                    onChange={(v) => onChangeTailLines(Number(v) || 500)}
+                    options={[
+                      { label: '200 dòng', value: '200' },
+                      { label: '500 dòng', value: '500' },
+                      { label: '1000 dòng', value: '1000' },
+                      { label: '2000 dòng', value: '2000' },
+                      { label: '5000 dòng', value: '5000' },
+                    ]}
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <span className="text-[11px] font-medium text-ink-body dark:text-gray-200">
+                    Từ
+                  </span>
+                  <CustomSelect
+                    size="sm"
+                    className="w-full"
+                    value={String(sinceSeconds)}
+                    onChange={(v) => onChangeSinceSeconds(Number(v) || 0)}
+                    options={[
+                      { label: 'Tất cả', value: '0' },
+                      { label: '5 phút', value: '300' },
+                      { label: '15 phút', value: '900' },
+                      { label: '1 giờ', value: '3600' },
+                      { label: '6 giờ', value: '21600' },
+                    ]}
+                  />
+                </div>
+
+                <div className="flex items-center justify-between gap-2 border-t border-hairline/70 pt-2 dark:border-gray-800">
+                  <div>
+                    <div className="font-medium text-ink dark:text-gray-100">Trước crash</div>
+                    <div className="font-mono text-[10px] text-ink-muted">--previous</div>
+                  </div>
+                  <Switch
+                    checked={previous}
+                    onCheckedChange={onTogglePrevious}
+                    aria-label="Trước crash (--previous)"
+                  />
+                </div>
+              </div>
+            </PopoverContent>
+          </Popover>
+
+          {/* Split Primary CTA: [▶ Live Tail ▾] */}
+          <div className="inline-flex h-8 shrink-0 items-stretch overflow-hidden rounded-lg shadow-sm">
             {streaming ? (
               <button
                 type="button"
                 onClick={onStopTail}
-                className="ml-auto inline-flex items-center gap-1 rounded-lg bg-red-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-red-700"
+                className="inline-flex items-center gap-1.5 bg-red-600 px-3 text-xs font-semibold text-white transition hover:bg-red-700"
               >
                 <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
-                <Square size={10} /> Dừng Tail
+                <Square size={10} />
+                Dừng Tail
               </button>
             ) : (
               <button
                 type="button"
                 onClick={onStartTail}
                 disabled={!activePod || transportMode === 'none'}
-                className="ml-auto inline-flex items-center gap-1 rounded-lg bg-primary px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-primary-hover disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 bg-primary px-3 text-xs font-semibold text-white transition hover:bg-primary-hover disabled:opacity-50"
               >
-                <Play size={10} /> Live Tail
+                <Play size={11} />
+                Live Tail
               </button>
             )}
+
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  disabled={!activePod || transportMode === 'none'}
+                  aria-label="Tuỳ chọn chạy log khác"
+                  title="Snapshot / Tải K8s Events"
+                  className={cn(
+                    'inline-flex w-7 items-center justify-center border-l border-white/25 text-white transition disabled:opacity-50',
+                    streaming
+                      ? 'bg-red-600 hover:bg-red-700'
+                      : 'bg-primary hover:bg-primary-hover',
+                  )}
+                >
+                  <ChevronDown size={13} />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" sideOffset={6} className="w-48">
+                <DropdownMenuItem
+                  disabled={!activePod || transportMode === 'none'}
+                  onSelect={onFetchSnapshot}
+                  className="text-xs sm:text-xs"
+                >
+                  <Download size={13} className="text-ink-muted" />
+                  Snapshot (1 lần)
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  disabled={!activePod || loadingEvents || transportMode === 'none'}
+                  onSelect={onLoadEvents}
+                  className="text-xs sm:text-xs"
+                >
+                  <Activity size={13} className="text-ink-muted" />
+                  Tải K8s Events
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
-        )}
-
-        <div className={cn('flex items-center gap-1.5', !collapsed && 'ml-auto')}>
-          <button
-            type="button"
-            onClick={onRefreshPods}
-            disabled={loadingPods || !selectedEnvId || transportMode === 'none'}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 text-xs font-medium text-ink transition hover:border-primary/50 disabled:opacity-50 dark:border-gray-700 dark:bg-dark dark:text-gray-200"
-          >
-            {loadingPods ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
-            <span>Tải lại Pods</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setCollapsed((c) => !c)}
-            className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-canvas px-2 py-1.5 text-xs font-medium text-ink-muted transition hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-300"
-            title={collapsed ? 'Mở rộng bộ chọn K8s' : 'Thu gọn bộ chọn K8s'}
-          >
-            {collapsed ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
-            <span className="hidden sm:inline">{collapsed ? 'Mở rộng' : 'Thu gọn'}</span>
-          </button>
         </div>
       </div>
 
-      {/* Band 2: Recent Targets Strip */}
-      {!collapsed && recentTargets.length > 0 && (
-        <div className="flex items-center gap-1.5 rounded-lg border border-hairline/60 bg-canvas/55 px-2.5 py-1.5 dark:border-gray-800/80 dark:bg-dark/45">
-          <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-            <Clock size={11} /> Gần đây:
+      {/* Line 2: Unified Pinned Pods Strip + Recent Popover + Pin Manager Popover */}
+      <div className="flex items-center gap-1.5 border-t border-hairline/50 pt-1.5 dark:border-gray-800/70">
+        <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+          <Pin size={11} className="text-primary" />
+          <span className="font-mono text-[10px]">
+            {pods.length > 0
+              ? `${pinnedChipItems.matchedCount}/${pinnedWorkloads.length}`
+              : pinnedWorkloads.length}
           </span>
-          <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:thin]">
-            {recentTargets.map((t) => {
-              const isActive = t.id === activeRecentTargetId
-              const shortLabel = (t.workload ? t.workload.split('/').pop() : '') || t.podName
-              const tooltipParts = [
-                t.configLabel,
-                t.envId.toUpperCase(),
-                t.namespace || 'default',
-                t.podName || t.workload,
-                t.container ? `(${t.container})` : '',
-                formatRelativeTimeVi(t.usedAt),
-              ].filter(Boolean)
+        </span>
+
+        <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto pb-0.5 [scrollbar-width:thin]">
+          {pinnedWorkloads.length === 0 ? (
+            <span className="text-[11px] text-ink-muted">
+              Chưa ghim pod nào — bấm <strong>+ Quản lý</strong> để thêm nhanh.
+            </span>
+          ) : pods.length > 0 && pinnedChipItems.matchedCount === 0 ? (
+            <span className="text-[11px] text-ink-muted">
+              Không khớp ns này ({pinnedWorkloads.length} ghim)
+            </span>
+          ) : (
+            pinnedChipItems.ordered.map(({ pinKey, matches, isActive }) => {
+              const hasMatches = matches.length > 0
+              const statusTooltip = hasMatches
+                ? `${pinKey} (${matches.length} pod: ${matches.map((p) => `${p.name} [${p.statusReason}]`).join(', ')}) — Chuột phải để thao tác nhanh`
+                : `${pinKey} (chưa có pod trong namespace này) — Chuột phải để bỏ ghim`
               return (
                 <div
-                  key={t.id}
-                  title={tooltipParts.join(' · ')}
+                  key={pinKey}
+                  title={statusTooltip}
+                  onContextMenu={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    setPinCtxMenu({
+                      point: { x: e.clientX, y: e.clientY },
+                      pinKey,
+                      matches,
+                    })
+                  }}
                   className={cn(
                     'group inline-flex shrink-0 items-center gap-1 rounded-full border pl-2 pr-1 py-0.5 text-[11px] transition',
                     isActive
-                      ? 'border-primary/60 bg-primary/15 text-primary dark:text-primary'
-                      : 'border-hairline bg-canvas text-ink-body hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-200',
+                      ? 'border-primary/50 bg-primary/10 font-semibold text-primary'
+                      : hasMatches
+                        ? 'border-hairline bg-canvas text-ink-body hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200'
+                        : 'border-dashed border-hairline/70 bg-canvas/40 text-ink-muted opacity-55 dark:border-gray-700/70 dark:bg-dark/40',
                   )}
                 >
                   <button
                     type="button"
-                    onClick={() => onSelectRecentTarget(t)}
-                    className="inline-flex max-w-[230px] items-center gap-1.5 truncate text-left"
+                    disabled={!hasMatches}
+                    onClick={() => {
+                      if (!hasMatches) return
+                      const curIdx = matches.findIndex((p) => p.name === selectedPodName)
+                      const nextPod = curIdx >= 0 ? matches[(curIdx + 1) % matches.length] : matches[0]
+                      onSelectPodName(nextPod.name)
+                    }}
+                    className="inline-flex items-center gap-1.5 disabled:cursor-default"
                   >
-                    <span
-                      className={cn(
-                        'rounded px-1 py-0 font-mono text-[9.5px] font-bold uppercase leading-4',
-                        isActive
-                          ? 'bg-primary text-white'
-                          : 'bg-canvas-strong text-ink-strong dark:bg-dark dark:text-gray-200',
-                      )}
-                    >
-                      {t.envId}
-                    </span>
-                    <span className="truncate font-medium">{shortLabel}</span>
-                    {t.namespace && (
-                      <span className="hidden truncate text-[10px] text-ink-muted sm:inline">
-                        · {t.namespace}
+                    <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', podStatusDotClass(matches))} />
+                    <span className="font-mono font-medium">{pinKey}</span>
+                    {matches.length > 1 && (
+                      <span className="rounded bg-canvas-strong px-1 font-mono text-[9.5px] leading-4 text-ink-muted dark:bg-dark-elevated">
+                        ×{matches.length}
                       </span>
                     )}
                   </button>
@@ -620,111 +781,122 @@ export default function K8sPodPickerBar({
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation()
-                      onRemoveRecentTarget(t.id)
+                      onTogglePinWorkload(pinKey)
                     }}
-                    aria-label={`Xóa ${shortLabel} khỏi gần đây`}
+                    aria-label={`Bỏ ghim ${pinKey}`}
+                    title={`Bỏ ghim ${pinKey}`}
                     className="rounded-full p-0.5 text-ink-muted opacity-60 transition hover:bg-black/10 hover:text-ink hover:opacity-100 dark:hover:bg-white/10"
                   >
                     <X size={10} />
                   </button>
                 </div>
               )
-            })}
-          </div>
-          {recentTargets.length >= 2 && (
-            <button
-              type="button"
-              onClick={onClearRecentTargets}
-              className="shrink-0 text-[10.5px] font-medium text-ink-muted transition hover:text-red-500"
-            >
-              Xóa tất cả
-            </button>
+            })
           )}
         </div>
-      )}
 
-      {/* Band 2b: Pinned Pods Quick-Switch Strip */}
-      {!collapsed && (
-        <div className="flex items-center gap-1.5 rounded-lg border border-hairline/60 bg-canvas/55 px-2.5 py-1.5 dark:border-gray-800/80 dark:bg-dark/45">
-          <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-            <Pin size={11} className="text-primary" /> Đã ghim
-            <span className="rounded bg-canvas-strong px-1 py-0 font-mono text-[9.5px] font-semibold text-ink-muted dark:bg-dark-elevated">
-              {pods.length > 0
-                ? `${pinnedChipItems.matchedCount}/${pinnedWorkloads.length}`
-                : pinnedWorkloads.length}
-            </span>
-          </span>
-
-          <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:thin]">
-            {pinnedWorkloads.length === 0 ? (
-              <span className="text-[11px] text-ink-muted">
-                Chưa ghim pod nào — bấm <strong>+ Ghim</strong> để thêm nhanh.
-              </span>
-            ) : pods.length > 0 && pinnedChipItems.matchedCount === 0 ? (
-              <span className="text-[11px] text-ink-muted">
-                Không khớp ns này ({pinnedWorkloads.length} ghim)
-              </span>
-            ) : (
-              pinnedChipItems.ordered.map(({ pinKey, matches, isActive }) => {
-                const hasMatches = matches.length > 0
-                const statusTooltip = hasMatches
-                  ? `${pinKey} (${matches.length} pod: ${matches.map((p) => `${p.name} [${p.statusReason}]`).join(', ')})`
-                  : `${pinKey} (chưa có pod trong namespace này)`
-                return (
-                  <div
-                    key={pinKey}
-                    title={statusTooltip}
-                    className={cn(
-                      'group inline-flex shrink-0 items-center gap-1 rounded-full border pl-2 pr-1 py-0.5 text-[11px] transition',
-                      isActive
-                        ? 'border-primary/60 bg-primary/15 text-primary'
-                        : hasMatches
-                          ? 'border-hairline bg-canvas text-ink-body hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-200'
-                          : 'border-dashed border-hairline/70 bg-canvas/40 text-ink-muted opacity-55 dark:border-gray-700/70 dark:bg-dark/40',
-                    )}
+        {/* Fixed right controls: Recent Popover + Manage Pins Popover */}
+        <div className="flex shrink-0 items-center gap-1">
+          <Popover open={recentOpen} onOpenChange={setRecentOpen} modal={false}>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-hairline bg-canvas px-2 py-0.5 text-[10.5px] font-medium text-ink-body transition hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+              >
+                <Clock size={11} className="text-ink-muted" />
+                <span>Gần đây</span>
+                {dedupedRecentTargets.length > 0 && (
+                  <span className="font-mono text-[9.5px] text-ink-muted">
+                    {dedupedRecentTargets.length}
+                  </span>
+                )}
+                <ChevronDown size={10} className="text-ink-muted" />
+              </button>
+            </PopoverTrigger>
+            <PopoverContent align="end" sideOffset={6} className="w-80 p-2 shadow-2xl">
+              <div className="mb-1.5 flex items-center justify-between gap-2 px-1">
+                <span className="text-[10.5px] font-semibold uppercase tracking-wider text-ink-muted">
+                  Gần đây ({dedupedRecentTargets.length})
+                </span>
+                {dedupedRecentTargets.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void handleConfirmClearRecents()
+                    }}
+                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] font-medium text-ink-muted transition hover:bg-red-500/10 hover:text-red-500"
                   >
-                    <button
-                      type="button"
-                      disabled={!hasMatches}
-                      onClick={() => {
-                        if (!hasMatches) return
-                        const curIdx = matches.findIndex((p) => p.name === selectedPodName)
-                        const nextPod = curIdx >= 0 ? matches[(curIdx + 1) % matches.length] : matches[0]
-                        onSelectPodName(nextPod.name)
-                      }}
-                      className="inline-flex items-center gap-1.5 disabled:cursor-default"
-                    >
-                      <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', podStatusDotClass(matches))} />
-                      <span className="font-mono font-medium">{pinKey}</span>
-                      {matches.length > 1 && (
-                        <span className="rounded bg-canvas-strong px-1 font-mono text-[9.5px] leading-4 text-ink-muted dark:bg-dark">
-                          ×{matches.length}
-                        </span>
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        onTogglePinWorkload(pinKey)
-                      }}
-                      aria-label={`Bỏ ghim ${pinKey}`}
-                      title={`Bỏ ghim ${pinKey}`}
-                      className="rounded-full p-0.5 text-ink-muted opacity-60 transition hover:bg-black/10 hover:text-ink hover:opacity-100 dark:hover:bg-white/10"
-                    >
-                      <X size={10} />
-                    </button>
-                  </div>
-                )
-              })
-            )}
-          </div>
+                    <Trash2 size={10} />
+                    Xóa tất cả
+                  </button>
+                )}
+              </div>
+
+              {dedupedRecentTargets.length === 0 ? (
+                <p className="py-4 text-center text-[11px] text-ink-muted">
+                  Chưa có mục K8s gần đây.
+                </p>
+              ) : (
+                <div className="flex max-h-64 flex-col gap-0.5 overflow-y-auto [scrollbar-width:thin]">
+                  {dedupedRecentTargets.map((t) => {
+                    const isActive = t.id === activeRecentTargetId
+                    const shortLabel = (t.workload ? t.workload.split('/').pop() : '') || t.podName
+                    return (
+                      <div
+                        key={t.id}
+                        className={cn(
+                          'flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs transition',
+                          isActive
+                            ? 'bg-primary/10 text-primary'
+                            : 'hover:bg-canvas-card dark:hover:bg-dark',
+                        )}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRecentOpen(false)
+                            onSelectRecentTarget(t)
+                          }}
+                          className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
+                        >
+                          <div className="flex items-center gap-1.5">
+                            <span className="rounded border border-hairline bg-canvas px-1 py-0 font-mono text-[9.5px] font-semibold uppercase text-ink-body dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-200">
+                              {t.envId}
+                            </span>
+                            <span className="truncate font-mono text-[11px] font-medium text-ink dark:text-gray-100">
+                              {shortLabel}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5 text-[10px] text-ink-muted">
+                            <span className="truncate">{t.namespace || 'default'}</span>
+                            <span>·</span>
+                            <span className="shrink-0">{formatRelativeTimeVi(t.usedAt)}</span>
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            onRemoveRecentTarget(t.id)
+                          }}
+                          aria-label={`Xóa ${shortLabel} khỏi gần đây`}
+                          className="shrink-0 rounded-full p-1 text-ink-muted opacity-60 transition hover:bg-black/10 hover:text-ink hover:opacity-100 dark:hover:bg-white/10"
+                        >
+                          <X size={11} />
+                        </button>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </PopoverContent>
+          </Popover>
 
           <Popover open={pinManagerOpen} onOpenChange={setPinManagerOpen} modal={false}>
             <PopoverTrigger asChild>
               <button
                 type="button"
-                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-hairline bg-canvas px-2 py-0.5 text-[10.5px] font-semibold text-ink-body transition hover:border-primary/50 hover:text-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-200"
+                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-hairline bg-canvas px-2 py-0.5 text-[10.5px] font-semibold text-ink-body transition hover:border-primary/50 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
               >
                 <Plus size={11} />
                 <span>{pinnedWorkloads.length > 0 ? 'Quản lý' : 'Ghim'}</span>
@@ -766,7 +938,7 @@ export default function K8sPodPickerBar({
                   <button
                     type="submit"
                     disabled={!pinManualInput.trim()}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-primary px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-primary-hover disabled:opacity-50"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-primary/40 bg-primary/10 px-2.5 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary/20 disabled:opacity-50"
                   >
                     <Pin size={11} /> Ghim
                   </button>
@@ -829,7 +1001,7 @@ export default function K8sPodPickerBar({
                         className={cn(
                           'inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold transition',
                           isPinned
-                            ? 'border-primary/40 bg-primary/15 text-primary hover:bg-red-500/15 hover:border-red-500/40 hover:text-red-500'
+                            ? 'border-primary/40 bg-primary/15 text-primary hover:border-red-500/40 hover:bg-red-500/15 hover:text-red-500'
                             : 'border-hairline bg-canvas text-ink-muted hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark-elevated',
                         )}
                       >
@@ -877,374 +1049,101 @@ export default function K8sPodPickerBar({
             </PopoverContent>
           </Popover>
         </div>
-      )}
-
-      {/* Band 3: Labeled Target Selection Grid */}
-      {!collapsed && (
-        <div
-          className={cn(
-            'grid grid-cols-1 gap-2 sm:grid-cols-2',
-            containerList.length > 1
-              ? 'xl:grid-cols-[minmax(180px,1fr)_auto_minmax(150px,0.9fr)_minmax(240px,1.8fr)_minmax(150px,0.9fr)]'
-              : 'xl:grid-cols-[minmax(180px,1fr)_auto_minmax(150px,0.9fr)_minmax(260px,2fr)]',
-          )}
-        >
-          {/* 1. Config K8s */}
-          <div className="min-w-0">
-            <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-              1. Cấu hình K8s
-            </span>
-            <CustomSelect
-              size="sm"
-              className="w-full"
-              value={selectedConfigId}
-              onChange={onSelectConfigId}
-              options={groupedConfigOptions}
-              searchable
-              searchPlaceholder="Tìm cấu hình K8s..."
-              emptyText="Không thấy cấu hình phù hợp"
-              menuMinWidth={240}
-            />
-          </div>
-
-          {/* 2. Env */}
-          <div className="min-w-0">
-            <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-              2. Môi trường (Env)
-            </span>
-            {useEnvPills ? (
-              <div className="inline-flex min-h-[30px] flex-wrap items-center gap-1 rounded-xl border border-hairline bg-canvas/90 p-0.5 dark:border-gray-800 dark:bg-dark/90">
-                {envOptions.map((e) => {
-                  const active = e.envId === selectedEnvId
-                  return (
-                    <button
-                      key={e.envId}
-                      type="button"
-                      onClick={() => onSelectEnvId(e.envId)}
-                      title={e.namespace ? `${e.envId.toUpperCase()} (${e.namespace})` : e.envId.toUpperCase()}
-                      className={cn(
-                        'inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition',
-                        active
-                          ? 'bg-primary text-white shadow-sm'
-                          : 'text-ink-body hover:bg-canvas-card hover:text-ink dark:text-gray-300 dark:hover:bg-dark-elevated',
-                      )}
-                    >
-                      <span>{e.envId.toUpperCase()}</span>
-                      {e.namespace && (
-                        <span
-                          className={cn(
-                            'max-w-[70px] truncate text-[10px] font-normal',
-                            active ? 'text-white/80' : 'text-ink-muted',
-                          )}
-                        >
-                          {e.namespace}
-                        </span>
-                      )}
-                    </button>
-                  )
-                })}
-              </div>
-            ) : (
-              <CustomSelect
-                size="sm"
-                className="w-full min-w-[130px]"
-                value={selectedEnvId}
-                onChange={onSelectEnvId}
-                options={
-                  envOptions.length > 0
-                    ? envOptions.map((e) => ({
-                        label: e.envId.toUpperCase(),
-                        description: e.namespace ? `ns mặc định: ${e.namespace}` : undefined,
-                        value: e.envId,
-                        keywords: `${e.envId} ${e.namespace || ''}`,
-                      }))
-                    : [{ label: 'Chọn Env', value: '', disabled: true }]
-                }
-                searchable
-                searchPlaceholder="Tìm môi trường..."
-                menuMinWidth={190}
-              />
-            )}
-          </div>
-
-          {/* 3. Namespace */}
-          <div className="min-w-0">
-            <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-              3. Namespace
-            </span>
-            <CustomSelect
-              size="sm"
-              className="w-full"
-              value={selectedNamespace}
-              onChange={onSelectNamespace}
-              options={groupedNamespaceOptions}
-              searchable
-              searchPlaceholder="Tìm namespace..."
-              emptyText="Không thấy namespace"
-              menuMinWidth={220}
-            />
-          </div>
-
-          {/* 4. Pod */}
-          <div className="min-w-0">
-            <div className="mb-1 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-                  4. Pod ({effectiveOnlyPinned ? `${pinnedPods.length}/${pods.length}` : pods.length})
-                </span>
-                {pinnedPods.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => onToggleShowOnlyPinnedPods(!showOnlyPinnedPods)}
-                    className={cn(
-                      'inline-flex items-center gap-0.5 rounded-full border px-1.5 py-0 text-[9.5px] font-semibold transition',
-                      showOnlyPinnedPods
-                        ? 'border-primary/50 bg-primary/15 text-primary'
-                        : 'border-hairline bg-canvas text-ink-muted hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:bg-dark',
-                    )}
-                    title={showOnlyPinnedPods ? 'Đang chỉ hiện pod đã ghim — bấm để hiện tất cả' : 'Bấm để chỉ hiện pod đã ghim'}
-                  >
-                    <Pin size={9} />
-                    {showOnlyPinnedPods ? 'Chỉ ghim' : 'Tất cả'}
-                  </button>
-                )}
-              </div>
-              {unhealthyCount > 0 && (
-                <span className="inline-flex items-center gap-0.5 rounded-full border border-amber-500/35 bg-amber-500/10 px-1.5 py-0 text-[9.5px] font-semibold text-amber-700 dark:text-amber-300">
-                  <AlertTriangle size={9} /> {unhealthyCount} cần chú ý
-                </span>
-              )}
-            </div>
-            <CustomSelect
-              size="sm"
-              className="w-full"
-              value={selectedPodName}
-              onChange={onSelectPodName}
-              options={groupedPodOptions}
-              searchable
-              searchPlaceholder="Tìm pod, workload, trạng thái, node..."
-              emptyText="Không tìm thấy pod phù hợp"
-              menuMinWidth={360}
-              menuMaxWidth={560}
-              quickFilters={podQuickFilters}
-              renderOptionAction={(opt, active) => {
-                const pod = podByName.get(opt.value)
-                if (!pod) return null
-                const pinKey = extractPodPinKey(pod)
-                const isPinned = findPinRank(pod, pinnedWorkloads) >= 0
-                return (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      onTogglePinWorkload(pinKey)
-                    }}
-                    title={isPinned ? `Bỏ ghim ${pinKey}` : `Ghim ${pinKey}`}
-                    aria-label={isPinned ? `Bỏ ghim ${pinKey}` : `Ghim ${pinKey}`}
-                    className={cn(
-                      'rounded-md p-1.5 transition',
-                      active
-                        ? 'text-white/80 hover:bg-white/20 hover:text-white'
-                        : isPinned
-                          ? 'text-primary hover:bg-primary/15'
-                          : 'text-ink-muted hover:bg-canvas hover:text-primary dark:hover:bg-dark-elevated',
-                    )}
-                  >
-                    {isPinned ? <PinOff size={12} /> : <Pin size={12} />}
-                  </button>
-                )
-              }}
-            />
-          </div>
-
-          {/* 5. Container (only when >1 container) */}
-          {containerList.length > 1 && (
-            <div className="min-w-0">
-              <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-                5. Container ({containerList.length})
-              </span>
-              <CustomSelect
-                size="sm"
-                className="w-full"
-                value={selectedContainer}
-                onChange={onSelectContainer}
-                options={containerOptions}
-                searchable
-                searchPlaceholder="Tìm container..."
-                menuMinWidth={240}
-              />
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Band 4: Active Target Summary + Log Options & Primary Actions */}
-      {!collapsed && (
-        <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-hairline/60 pt-2.5 dark:border-gray-800/80">
-          {/* Active pod health & details */}
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 text-[11px] text-ink-muted">
-            {activePod ? (
-              <>
-                <span
-                  className={cn(
-                    'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-semibold',
-                    podBadgeClasses(activePod.statusReason),
-                  )}
-                >
-                  {activePod.statusReason}
-                </span>
-                {activePod.ownerWorkload && (
-                  <span className="font-medium text-ink-body dark:text-gray-200">
-                    {activePod.ownerWorkload}
-                  </span>
-                )}
-                {activePodPinKey && (
-                  <button
-                    type="button"
-                    onClick={() => onTogglePinWorkload(activePodPinKey)}
-                    title={isActivePodPinned ? `Bỏ ghim ${activePodPinKey}` : `Ghim ${activePodPinKey}`}
-                    className={cn(
-                      'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold transition',
-                      isActivePodPinned
-                        ? 'border-primary/50 bg-primary/15 text-primary hover:bg-primary/25'
-                        : 'border-hairline bg-canvas text-ink-muted hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark',
-                    )}
-                  >
-                    <Pin size={10} />
-                    {isActivePodPinned ? 'Đã ghim' : 'Ghim'}
-                  </button>
-                )}
-                {containerList.length === 1 && selectedContainer && (
-                  <span className="rounded-md border border-hairline bg-canvas px-1.5 py-0.5 font-mono text-[10px] text-ink-body dark:border-gray-700 dark:bg-dark dark:text-gray-300">
-                    {selectedContainer}
-                  </span>
-                )}
-                <span>
-                  Ready {activePod.readyCount}/{activePod.totalContainers}
-                </span>
-                <span>· Restarts: {activePod.restarts}</span>
-                <span>· Age: {formatPodAge(activePod.ageSec)}</span>
-                {activePod.containers
-                  .filter((c) => c.lastTerminationReason)
-                  .map((c) => (
-                    <span
-                      key={c.name}
-                      className="inline-flex items-center gap-1 rounded-full bg-red-500/10 px-2 py-0.5 font-medium text-red-600 dark:text-red-300"
-                    >
-                      <AlertTriangle size={11} />
-                      {c.name}: {c.lastTerminationReason}
-                      {c.lastExitCode !== null ? ` (exit ${c.lastExitCode})` : ''}
-                    </span>
-                  ))}
-              </>
-            ) : transportMode === 'none' ? (
-              <span>
-                Chưa kết nối Local Agent hoặc Cloud Relay — nhấn <strong>Kết nối Agent</strong> để tải danh sách Pod.
-              </span>
-            ) : (
-              <span>
-                Chọn cấu hình, môi trường và bấm <strong>Tải lại Pods</strong> để chọn pod xem log.
-              </span>
-            )}
-          </div>
-
-          {/* Log options & action buttons */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            <div className="inline-flex items-center gap-1">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-                Số dòng
-              </span>
-              <CustomSelect
-                size="sm"
-                className="min-w-[88px]"
-                value={String(tailLines)}
-                onChange={(v) => onChangeTailLines(Number(v) || 500)}
-                options={[
-                  { label: '200 dòng', value: '200' },
-                  { label: '500 dòng', value: '500' },
-                  { label: '1000 dòng', value: '1000' },
-                  { label: '2000 dòng', value: '2000' },
-                  { label: '5000 dòng', value: '5000' },
-                ]}
-              />
-            </div>
-
-            <div className="inline-flex items-center gap-1">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-                Từ
-              </span>
-              <CustomSelect
-                size="sm"
-                className="min-w-[80px]"
-                value={String(sinceSeconds)}
-                onChange={(v) => onChangeSinceSeconds(Number(v) || 0)}
-                options={[
-                  { label: 'Tất cả', value: '0' },
-                  { label: '5 phút', value: '300' },
-                  { label: '15 phút', value: '900' },
-                  { label: '1 giờ', value: '3600' },
-                  { label: '6 giờ', value: '21600' },
-                ]}
-              />
-            </div>
-
-            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-hairline bg-canvas px-2 py-1.5 text-xs text-ink-body transition hover:border-primary/40 dark:border-gray-700 dark:bg-dark dark:text-gray-300">
-              <input
-                type="checkbox"
-                checked={previous}
-                onChange={(e) => onTogglePrevious(e.target.checked)}
-                className="h-3.5 w-3.5 accent-primary"
-              />
-              <span>Trước crash (--previous)</span>
-            </label>
-
-            <button
-              type="button"
-              onClick={onFetchSnapshot}
-              disabled={!activePod || transportMode === 'none'}
-              className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 text-xs font-medium text-ink transition hover:border-primary/50 disabled:opacity-50 dark:border-gray-700 dark:bg-dark dark:text-gray-100"
-            >
-              <Download size={13} /> Snapshot
-            </button>
-
-            {streaming ? (
-              <button
-                type="button"
-                onClick={onStopTail}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-red-700"
-              >
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
-                <Square size={11} /> Dừng Tail
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={onStartTail}
-                disabled={!activePod || transportMode === 'none'}
-                className="inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-primary-hover disabled:opacity-50"
-              >
-                <Play size={12} /> Live Tail
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={onLoadEvents}
-              disabled={!activePod || loadingEvents || transportMode === 'none'}
-              className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 text-xs font-medium text-ink transition hover:border-amber-500/50 disabled:opacity-50 dark:border-gray-700 dark:bg-dark dark:text-gray-100"
-            >
-              {loadingEvents ? <Loader2 size={13} className="animate-spin" /> : <Activity size={13} />}
-              Events
-            </button>
-          </div>
-        </div>
-      )}
+      </div>
 
       {podsError && (
         <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-xs text-red-700 dark:text-red-300">
           {podsError}
         </div>
       )}
+
+      {/* Right-click Context Menu: Pinned Pod Chip */}
+      <FloatingPopover
+        open={Boolean(pinCtxMenu)}
+        onOpenChange={(open) => {
+          if (!open) setPinCtxMenu(null)
+        }}
+        point={pinCtxMenu?.point ?? null}
+        modal={false}
+        className="w-52 p-1 shadow-2xl"
+      >
+        {pinCtxMenu && (() => {
+          const targetPod = resolveMenuTargetPod(pinCtxMenu.matches)
+          const canRun = Boolean(targetPod) && transportMode !== 'none'
+          return (
+            <div className="flex flex-col gap-0.5 text-xs">
+              <div className="truncate px-2 py-1 font-mono text-[10px] font-semibold text-ink-muted">
+                {pinCtxMenu.pinKey}
+                {targetPod ? ` · ${targetPod.statusReason}` : ''}
+              </div>
+              <button
+                type="button"
+                disabled={!canRun}
+                onClick={() => {
+                  setPinCtxMenu(null)
+                  if (!targetPod) return
+                  if (onTailPod) onTailPod(targetPod)
+                  else {
+                    onSelectPodName(targetPod.name)
+                    onStartTail()
+                  }
+                }}
+                className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left font-medium text-ink transition hover:bg-canvas-card disabled:opacity-45 dark:text-gray-100 dark:hover:bg-dark"
+              >
+                <Play size={13} className="text-primary" />
+                Live Tail ngay
+              </button>
+              <button
+                type="button"
+                disabled={!canRun}
+                onClick={() => {
+                  setPinCtxMenu(null)
+                  if (!targetPod) return
+                  if (onSnapshotPod) onSnapshotPod(targetPod)
+                  else {
+                    onSelectPodName(targetPod.name)
+                    onFetchSnapshot()
+                  }
+                }}
+                className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-ink-body transition hover:bg-canvas-card hover:text-ink disabled:opacity-45 dark:text-gray-200 dark:hover:bg-dark"
+              >
+                <Download size={13} className="text-ink-muted" />
+                Snapshot
+              </button>
+              <button
+                type="button"
+                disabled={!canRun || loadingEvents}
+                onClick={() => {
+                  setPinCtxMenu(null)
+                  if (!targetPod) return
+                  if (onLoadEventsForPod) onLoadEventsForPod(targetPod)
+                  else {
+                    onSelectPodName(targetPod.name)
+                    onLoadEvents()
+                  }
+                }}
+                className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-ink-body transition hover:bg-canvas-card hover:text-ink disabled:opacity-45 dark:text-gray-200 dark:hover:bg-dark"
+              >
+                <Activity size={13} className="text-ink-muted" />
+                Xem K8s Events
+              </button>
+              <div className="my-1 border-t border-hairline/70 dark:border-gray-800" />
+              <button
+                type="button"
+                onClick={() => {
+                  const key = pinCtxMenu.pinKey
+                  setPinCtxMenu(null)
+                  onTogglePinWorkload(key)
+                }}
+                className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-red-600 transition hover:bg-red-500/10 dark:text-red-400"
+              >
+                <PinOff size={13} />
+                Bỏ ghim
+              </button>
+            </div>
+          )
+        })()}
+      </FloatingPopover>
     </div>
   )
 }

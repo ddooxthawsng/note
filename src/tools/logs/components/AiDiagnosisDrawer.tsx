@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import CustomSelect from '@/shared/components/CustomSelect'
+import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 import type { AiModelInfo, AiProvider } from '@/shared/utils/ai'
 import type { ChatRoom } from '@/tools/chat/types'
@@ -47,6 +48,7 @@ interface AiDiagnosisDrawerProps {
   sendingChat: boolean
   onCopyJiraMarkdown: () => void
   canAnalyze: boolean
+  onClose?: () => void
 }
 
 const SEVERITY_STYLES: Record<AiLogDiagnosis['severity'], string> = {
@@ -87,9 +89,10 @@ export default function AiDiagnosisDrawer({
   sendingChat,
   onCopyJiraMarkdown,
   canAnalyze,
+  onClose,
 }: AiDiagnosisDrawerProps) {
   const [showPreview, setShowPreview] = useState(false)
-  const [showHistory, setShowHistory] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
   const [showChatPicker, setShowChatPicker] = useState(false)
   const [followUpInput, setFollowUpInput] = useState('')
 
@@ -113,54 +116,83 @@ export default function AiDiagnosisDrawer({
       {/* Header */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
-          <Sparkles size={16} className="text-primary" />
+          <Sparkles size={15} className="text-primary" />
           <h2 className="text-sm font-semibold text-ink dark:text-gray-100">Chẩn đoán AI</h2>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowHistory((s) => !s)}
-          className="inline-flex items-center gap-1 rounded-lg border border-hairline px-2 py-1 text-[11px] font-medium text-ink-muted transition hover:text-ink dark:border-gray-700"
-        >
-          <History size={12} /> Gần đây ({recentAnalyses.length})
-        </button>
-      </div>
-
-      {/* History drawer */}
-      {showHistory && (
-        <div className="flex max-h-44 flex-col gap-1 overflow-y-auto rounded-lg border border-hairline bg-canvas p-2 dark:border-gray-700 dark:bg-dark">
-          {recentAnalyses.length === 0 ? (
-            <p className="py-2 text-center text-[11px] text-ink-muted">Chưa có lịch sử phân tích.</p>
-          ) : (
-            recentAnalyses.map((item) => (
+        <div className="flex items-center gap-1">
+          <Popover open={historyOpen} onOpenChange={setHistoryOpen} modal={false}>
+            <PopoverTrigger asChild>
               <button
-                key={item.id}
                 type="button"
-                onClick={() => {
-                  onSelectRecent(item)
-                  setShowHistory(false)
-                }}
-                className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs transition hover:bg-canvas-soft dark:hover:bg-dark-elevated"
+                className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-canvas px-2 py-1 text-[11px] font-medium text-ink-muted transition hover:text-ink dark:border-gray-700 dark:bg-dark"
               >
-                <span className="truncate font-medium text-ink dark:text-gray-200">{item.title}</span>
-                <span className={cn('shrink-0 rounded px-1 py-0.5 text-[9px] font-bold uppercase', SEVERITY_STYLES[item.severity])}>
-                  {item.severity}
-                </span>
+                <History size={12} /> Gần đây ({recentAnalyses.length})
               </button>
-            ))
+            </PopoverTrigger>
+            <PopoverContent align="end" sideOffset={6} className="w-72 p-2 shadow-2xl">
+              <div className="mb-1.5 px-1 text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                Lịch sử phân tích ({recentAnalyses.length})
+              </div>
+              {recentAnalyses.length === 0 ? (
+                <p className="py-3 text-center text-[11px] text-ink-muted">
+                  Chưa có lịch sử phân tích.
+                </p>
+              ) : (
+                <div className="flex max-h-60 flex-col gap-0.5 overflow-y-auto [scrollbar-width:thin]">
+                  {recentAnalyses.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        onSelectRecent(item)
+                        setHistoryOpen(false)
+                      }}
+                      className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition hover:bg-canvas-card dark:hover:bg-dark"
+                    >
+                      <span className="truncate font-medium text-ink dark:text-gray-200">
+                        {item.title}
+                      </span>
+                      <span
+                        className={cn(
+                          'shrink-0 rounded px-1 py-0.5 text-[9px] font-bold uppercase',
+                          SEVERITY_STYLES[item.severity],
+                        )}
+                      >
+                        {item.severity}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </PopoverContent>
+          </Popover>
+
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Đóng bảng AI"
+              title="Đóng bảng AI"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink-muted transition hover:text-ink dark:border-gray-700 dark:bg-dark"
+            >
+              <X size={13} />
+            </button>
           )}
         </div>
-      )}
+      </div>
 
-      {/* Privacy & Redaction Badge */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-emerald-800 dark:text-emerald-200">
-        <span className="inline-flex items-center gap-1.5 font-medium">
-          <ShieldCheck size={13} />
-          Đã ẩn {redaction.redactedCount} secret trước khi gửi AI
+      {/* Compact Privacy & Redaction Caption */}
+      <div className="flex items-center justify-between gap-2 px-0.5 text-[11px] text-ink-muted">
+        <span className="inline-flex min-w-0 items-center gap-1.5">
+          <ShieldCheck size={13} className="shrink-0 text-emerald-500" />
+          <span className="truncate">
+            Đã ẩn {redaction.redactedCount} secret trước khi gửi AI
+          </span>
         </span>
         <button
           type="button"
           onClick={() => setShowPreview((p) => !p)}
-          className="inline-flex items-center gap-1 font-semibold underline-offset-2 hover:underline"
+          className="inline-flex shrink-0 items-center gap-1 font-medium text-ink-muted transition hover:text-ink"
         >
           <Eye size={12} /> {showPreview ? 'Ẩn payload' : 'Xem payload'}
         </button>

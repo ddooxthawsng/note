@@ -1,15 +1,23 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
+  ChevronDown,
+  Download,
   FileText,
   FlaskConical,
+  Loader2,
+  RefreshCw,
   Server,
   Sparkles,
   Upload,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
+import CustomSelect, { type SelectOption } from '@/shared/components/CustomSelect'
+import { useUserPrefsStore } from '@/shared/store/userPrefsStore'
 import { useAuth } from '@/shared/hooks/useAuth'
 import { useUiStore } from '@/shared/store/uiStore'
+import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui'
 import {
   FREE_AI_MODEL_OPTIONS,
   getAiConfig,
@@ -72,6 +80,7 @@ import {
   removeRecentK8sTarget,
   resetPinnedWorkloadsToDefault,
   resolvePreferredPod,
+  sanitizeK8sPickerHistoryObject,
   saveLastK8sPickerState,
   setShowOnlyPinnedPods,
   togglePinnedWorkload,
@@ -135,7 +144,9 @@ export default function LogAnalyzerPage() {
   const navigate = useNavigate()
   const setEditingNoteId = useUiStore((s) => s.setEditingNoteId)
   const [searchParams] = useSearchParams()
-  const storeNotes = useNoteStore((s) => s.notes)
+  const storeNotes = useNoteStore(useShallow((s) => s.notes.filter((n) => !n.isDeleted && isBuildTemplateNote(n))))
+  const remoteLogsPrefs = useUserPrefsStore((s) => s.prefs.logs)
+  const prefsHydratedUid = useUserPrefsStore((s) => s.hydratedUid)
 
   const hasAiPerm = hasFeaturePermission(user, 'ai')
   const hasBuildToolPerm = hasFeaturePermission(user, 'buildTool')
@@ -154,6 +165,9 @@ export default function LogAnalyzerPage() {
     return 'paste'
   })
   const [mobilePane, setMobilePane] = useState<'logs' | 'ai'>('logs')
+  const [viewerTab, setViewerTab] = useState<'logs' | 'events'>('logs')
+  const [aiPanelOpen, setAiPanelOpen] = useState(false)
+  const [connPopoverOpen, setConnPopoverOpen] = useState(false)
 
   // Raw log state
   const [rawText, setRawText] = useState('')
@@ -270,12 +284,60 @@ export default function LogAnalyzerPage() {
     if (!st.unsub) st.subscribe(user.uid, user.email)
   }, [hasBuildToolPerm, user])
 
-  // Persist app package prefix
+  // Removed passive mount localStorage write — synced via explicit user actions below
+
+  // Sync log preferences from account when hydrated or updated remotely
   useEffect(() => {
+    if (!user?.uid || prefsHydratedUid !== user.uid || !remoteLogsPrefs) return
+    if (typeof remoteLogsPrefs.appPackagePrefix === 'string') {
+      setAppPackagePrefix(remoteLogsPrefs.appPackagePrefix)
+      try {
+        if (remoteLogsPrefs.appPackagePrefix.trim()) {
+          localStorage.setItem(APP_PKG_STORAGE_KEY, remoteLogsPrefs.appPackagePrefix.trim())
+        } else {
+          localStorage.removeItem(APP_PKG_STORAGE_KEY)
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
+    if (typeof remoteLogsPrefs.hideNoise === 'boolean') setHideNoise(remoteLogsPrefs.hideNoise)
+    if (typeof remoteLogsPrefs.foldFramework === 'boolean') setFoldFramework(remoteLogsPrefs.foldFramework)
+    if (typeof remoteLogsPrefs.useRegex === 'boolean') setUseRegex(remoteLogsPrefs.useRegex)
+    if (typeof remoteLogsPrefs.selectedModelKey === 'string' && remoteLogsPrefs.selectedModelKey.trim()) {
+      setSelectedModelKey(remoteLogsPrefs.selectedModelKey)
+    }
+    if (remoteLogsPrefs.k8sHistory && typeof remoteLogsPrefs.k8sHistory === 'object') {
+      const sanitized = sanitizeK8sPickerHistoryObject(remoteLogsPrefs.k8sHistory)
+      if (sanitized) {
+        setK8sHistory(sanitized)
+        try {
+          localStorage.setItem(`tool_logs_k8s_history_v1:${user.uid}`, JSON.stringify(sanitized))
+        } catch {
+          // ignore storage errors
+        }
+      }
+    }
+  }, [prefsHydratedUid, remoteLogsPrefs, user?.uid])
+
+  const commitK8sHistory = useCallback((next: K8sPickerHistoryStore) => {
+    setK8sHistory(next)
+    useUserPrefsStore.getState().patchPrefs('logs', {
+      k8sHistory: next as unknown as Record<string, unknown>,
+    })
+  }, [])
+
+  const handleAppPackagePrefixChange = useCallback((value: string) => {
+    setAppPackagePrefix(value)
+    const trimmed = value.trim()
     try {
-      localStorage.setItem(APP_PKG_STORAGE_KEY, appPackagePrefix)
-    } catch { /* ignore */ }
-  }, [appPackagePrefix])
+      if (trimmed) localStorage.setItem(APP_PKG_STORAGE_KEY, trimmed)
+      else localStorage.removeItem(APP_PKG_STORAGE_KEY)
+    } catch {
+      // ignore storage errors
+    }
+    useUserPrefsStore.getState().patchPrefs('logs', { appPackagePrefix: trimmed })
+  }, [])
 
   // Load AI config & models
   useEffect(() => {
@@ -298,11 +360,16 @@ export default function LogAnalyzerPage() {
           }
         }
         setModelOptions(merged)
-        const preferred =
-          merged.find((m) => m.id.includes('qwen2.5-coder')) ??
-          merged.find((m) => m.provider === cfg.provider && m.id === cfg.model) ??
-          merged[0]
-        if (preferred) setSelectedModelKey(makeModelKey(preferred.provider, preferred.id))
+        const savedKey = useUserPrefsStore.getState().prefs.logs?.selectedModelKey
+        const savedValid =
+          savedKey && merged.some((m) => makeModelKey(m.provider, m.id) === savedKey)
+        if (!savedValid) {
+          const preferred =
+            merged.find((m) => m.id.includes('qwen2.5-coder')) ??
+            merged.find((m) => m.provider === cfg.provider && m.id === cfg.model) ??
+            merged[0]
+          if (preferred) setSelectedModelKey(makeModelKey(preferred.provider, preferred.id))
+        }
       })
       .catch(() => undefined)
     return () => {
@@ -480,6 +547,55 @@ export default function LogAnalyzerPage() {
     return k8sHistory.recentNamespacesByKey[makeEnvHistoryKey(selectedConfigId, selectedEnvId)] ?? []
   }, [k8sHistory.recentNamespacesByKey, selectedConfigId, selectedEnvId])
 
+  const groupedConfigOptions: SelectOption[] = useMemo(() => {
+    if (configOptions.length === 0) {
+      return [{ label: 'Chưa có cấu hình K8s', value: '', disabled: true }]
+    }
+    const recentSet = new Set(k8sHistory.recentConfigIds)
+    const recentItems: SelectOption[] = []
+    const otherItems: SelectOption[] = []
+    for (const cfg of configOptions) {
+      const envCount = envCountsByConfig[cfg.value]
+      const item: SelectOption = {
+        value: cfg.value,
+        label: cfg.label,
+        meta: typeof envCount === 'number' ? `${envCount} env` : undefined,
+        keywords: cfg.value,
+        group: recentSet.has(cfg.value) ? 'Gần đây' : 'Tất cả cấu hình',
+      }
+      if (recentSet.has(cfg.value)) recentItems.push(item)
+      else otherItems.push(item)
+    }
+    recentItems.sort(
+      (a, b) => k8sHistory.recentConfigIds.indexOf(a.value) - k8sHistory.recentConfigIds.indexOf(b.value),
+    )
+    return [...recentItems, ...otherItems]
+  }, [configOptions, envCountsByConfig, k8sHistory.recentConfigIds])
+
+  const groupedNamespaceOptions: SelectOption[] = useMemo(() => {
+    const allLabel = resolvedNamespace ? `Mặc định (${resolvedNamespace})` : 'Tất cả Namespace'
+    const allOption: SelectOption = {
+      value: '',
+      label: allLabel,
+      keywords: resolvedNamespace ? `default mac dinh all ${resolvedNamespace}` : 'all tat ca default',
+    }
+    const uniqueNs = Array.from(new Set(namespaces))
+    const recentSet = new Set(recentNamespaces)
+    const recentItems: SelectOption[] = []
+    const otherItems: SelectOption[] = []
+    for (const ns of uniqueNs) {
+      const item: SelectOption = {
+        value: ns,
+        label: ns,
+        group: recentSet.has(ns) ? 'Gần đây' : 'Tất cả Namespace',
+      }
+      if (recentSet.has(ns)) recentItems.push(item)
+      else otherItems.push(item)
+    }
+    recentItems.sort((a, b) => recentNamespaces.indexOf(a.value) - recentNamespaces.indexOf(b.value))
+    return [allOption, ...recentItems, ...otherItems]
+  }, [namespaces, recentNamespaces, resolvedNamespace])
+
   const transport: K8sLogTransport | null = useMemo(() => {
     if (localAgentHealth.connected) {
       return {
@@ -503,6 +619,65 @@ export default function LogAnalyzerPage() {
   }, [localAgentHealth, onlineAgents, selectedRelayProfileId, user])
 
   const transportMode: 'local' | 'cloud-relay' | 'none' = transport ? transport.kind : 'none'
+
+  const activeRelayAgent = useMemo(
+    () => onlineAgents.find((a) => a.profileId === selectedRelayProfileId) ?? null,
+    [onlineAgents, selectedRelayProfileId],
+  )
+
+  const handleSelectConfigId = useCallback(
+    (id: string) => {
+      if (id === selectedConfigId) return
+      stopActiveStream()
+      const recentForCfg = k8sHistory.recentTargets.find((t) => t.configId === id)
+      const nextEnvs = k8sConfigs.filter((c) => c.configId === id)
+      const nextEnvId =
+        recentForCfg && nextEnvs.some((e) => e.envId === recentForCfg.envId)
+          ? recentForCfg.envId
+          : nextEnvs[0]?.envId || ''
+      setSelectedConfigId(id)
+      setSelectedEnvId(nextEnvId)
+      setSelectedNamespace('')
+      setResolvedNamespace('')
+      setNamespaces([])
+      setPods([])
+      setSelectedPodName('')
+      setSelectedContainer('')
+      setEvents([])
+      setPodsError(null)
+      didAutoFetchPodsRef.current = ''
+    },
+    [k8sConfigs, k8sHistory.recentTargets, selectedConfigId, stopActiveStream],
+  )
+
+  const handleSelectEnvId = useCallback(
+    (envId: string) => {
+      if (envId === selectedEnvId) return
+      stopActiveStream()
+      setSelectedEnvId(envId)
+      setSelectedNamespace('')
+      setResolvedNamespace('')
+      setNamespaces([])
+      setPods([])
+      setSelectedPodName('')
+      setSelectedContainer('')
+      setEvents([])
+      setPodsError(null)
+      didAutoFetchPodsRef.current = ''
+    },
+    [selectedEnvId, stopActiveStream],
+  )
+
+  const handleSelectNamespace = useCallback(
+    (ns: string) => {
+      if (ns === selectedNamespace) return
+      stopActiveStream()
+      setSelectedNamespace(ns)
+      setEvents([])
+      setPodsError(null)
+    },
+    [selectedNamespace, stopActiveStream],
+  )
 
   const activePod = useMemo(
     () => pods.find((p) => p.name === selectedPodName) ?? null,
@@ -663,32 +838,68 @@ export default function LogAnalyzerPage() {
     void handleRefreshPods()
   }, [handleRefreshPods, selectedConfigId, selectedEnvId, selectedNamespace, sourceMode, transport])
 
-  const handleLoadEvents = useCallback(async () => {
-    if (!transport || !selectedConfigId || !selectedEnvId || !activePod) return
-    recordTargetForPod(activePod)
-    setLoadingEvents(true)
-    try {
-      const res = await fetchK8sPodEvents(
-        transport,
-        {
-          cloudK8sRef: { configId: selectedConfigId, envId: selectedEnvId },
-          namespace: activePod.namespace || selectedNamespace || 'default',
-        },
-        activePod.name,
-      )
-      setEvents(res.events || [])
-      toast.success(`Đã tải ${res.events?.length ?? 0} K8s events`)
-    } catch (err) {
-      toast.error((err as Error).message)
-    } finally {
-      setLoadingEvents(false)
-    }
-  }, [activePod, recordTargetForPod, selectedConfigId, selectedEnvId, selectedNamespace, transport])
+  const handleLoadEvents = useCallback(
+    async (podOverride?: K8sPodSummary) => {
+      const targetPod = podOverride ?? activePod
+      if (!transport || !selectedConfigId || !selectedEnvId || !targetPod) return
+      const allContainers = [...targetPod.initContainers, ...targetPod.containers]
+      const targetContainer =
+        podOverride && podOverride.name !== selectedPodName
+          ? targetPod.containers[0]?.name || allContainers[0]?.name || ''
+          : selectedContainer
+      if (podOverride && podOverride.name !== selectedPodName) {
+        stopActiveStream()
+        setSelectedPodName(podOverride.name)
+        setSelectedContainer(targetContainer)
+        setEvents([])
+      }
+      recordTargetForPod(targetPod, targetContainer)
+      setLoadingEvents(true)
+      try {
+        const res = await fetchK8sPodEvents(
+          transport,
+          {
+            cloudK8sRef: { configId: selectedConfigId, envId: selectedEnvId },
+            namespace: targetPod.namespace || selectedNamespace || 'default',
+          },
+          targetPod.name,
+        )
+        setEvents(res.events || [])
+        toast.success(`Đã tải ${res.events?.length ?? 0} K8s events`)
+      } catch (err) {
+        toast.error((err as Error).message)
+      } finally {
+        setLoadingEvents(false)
+      }
+    },
+    [
+      activePod,
+      recordTargetForPod,
+      selectedConfigId,
+      selectedContainer,
+      selectedEnvId,
+      selectedNamespace,
+      selectedPodName,
+      stopActiveStream,
+      transport,
+    ],
+  )
 
   const runLogStream = useCallback(
-    (follow: boolean) => {
-      if (!transport || !selectedConfigId || !selectedEnvId || !activePod) return
-      recordTargetForPod(activePod)
+    (follow: boolean, podOverride?: K8sPodSummary) => {
+      const targetPod = podOverride ?? activePod
+      if (!transport || !selectedConfigId || !selectedEnvId || !targetPod) return
+      const allContainers = [...targetPod.initContainers, ...targetPod.containers]
+      const targetContainer =
+        podOverride && podOverride.name !== selectedPodName
+          ? targetPod.containers[0]?.name || allContainers[0]?.name || ''
+          : selectedContainer
+      if (podOverride && podOverride.name !== selectedPodName) {
+        setSelectedPodName(podOverride.name)
+        setSelectedContainer(targetContainer)
+        setEvents([])
+      }
+      recordTargetForPod(targetPod, targetContainer)
       stopActiveStream()
       rawBufferRef.current = ''
       setRawText('')
@@ -697,7 +908,7 @@ export default function LogAnalyzerPage() {
       setSelectedClusterFp(null)
       setFocusEntryId(null)
       setPasteDraftOpen(false)
-      setSourceLabel(`${activePod.namespace}/${activePod.name}${selectedContainer ? ` (${selectedContainer})` : ''}`)
+      setSourceLabel(`${targetPod.namespace}/${targetPod.name}${targetContainer ? ` (${targetContainer})` : ''}`)
       setStreaming(true)
 
       const scheduleFlush = () => {
@@ -716,11 +927,11 @@ export default function LogAnalyzerPage() {
         transport,
         {
           cloudK8sRef: { configId: selectedConfigId, envId: selectedEnvId },
-          namespace: activePod.namespace || selectedNamespace || 'default',
+          namespace: targetPod.namespace || selectedNamespace || 'default',
         },
         {
-          pod: activePod.name,
-          container: selectedContainer || undefined,
+          pod: targetPod.name,
+          container: targetContainer || undefined,
           tailLines,
           ...(sinceSeconds > 0 ? { sinceSeconds } : {}),
           previous,
@@ -766,6 +977,7 @@ export default function LogAnalyzerPage() {
       selectedContainer,
       selectedEnvId,
       selectedNamespace,
+      selectedPodName,
       sinceSeconds,
       stopActiveStream,
       tailLines,
@@ -785,16 +997,18 @@ export default function LogAnalyzerPage() {
 
   const clusters = useMemo(() => clusterLogErrors(entries), [entries])
 
+  const deferredSearch = useDeferredValue(search)
+
   const { entries: filteredEntries, regexError } = useMemo(
     () =>
       filterLogEntries(entries, {
         levels: activeLevels,
-        search,
+        search: deferredSearch,
         useRegex,
         hideNoise,
         onlyClusterFingerprint: selectedClusterFp,
       }),
-    [activeLevels, entries, hideNoise, search, selectedClusterFp, useRegex],
+    [activeLevels, deferredSearch, entries, hideNoise, selectedClusterFp, useRegex],
   )
 
   const sourceMeta: LogSourceMeta = useMemo(() => {
@@ -905,6 +1119,7 @@ export default function LogAnalyzerPage() {
     const model = idParts.join('::')
 
     setAnalyzing(true)
+    setAiPanelOpen(true)
     setMobilePane('ai')
     try {
       const result = await analyzeLogsWithAi({
@@ -1023,9 +1238,30 @@ export default function LogAnalyzerPage() {
     window.setTimeout(() => URL.revokeObjectURL(url), 1500)
   }
 
+  const connDotClass =
+    transportMode === 'local'
+      ? 'bg-emerald-500'
+      : transportMode === 'cloud-relay'
+        ? 'bg-sky-500'
+        : 'bg-amber-500'
+
+  const connAgentShort =
+    transportMode === 'local'
+      ? `Local${localAgentHealth.version ? ` v${localAgentHealth.version.split('.').slice(0, 2).join('.')}` : ''}`
+      : transportMode === 'cloud-relay'
+        ? activeRelayAgent?.machineName || 'Relay'
+        : 'Offline'
+
+  const connConfigShort = selectedConfigId
+    ? configLabelById[selectedConfigId] || selectedConfigId.slice(0, 8)
+    : 'Chọn config'
+
+  const connNsShort = selectedNamespace || resolvedNamespace || 'default ns'
+  const useEnvPills = envOptions.length > 0 && envOptions.length <= 4
+
   return (
     <div
-      className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-3 sm:p-4"
+      className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2.5 pb-20 sm:p-3 lg:overflow-hidden lg:pb-3"
       onDragOver={(e) => {
         e.preventDefault()
         setDraggingFile(true)
@@ -1033,50 +1269,245 @@ export default function LogAnalyzerPage() {
       onDragLeave={() => setDraggingFile(false)}
       onDrop={handleDrop}
     >
-      {/* Top Header & Source Mode Switch */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-hairline/80 bg-canvas-card/85 px-3.5 py-2.5 shadow-sm backdrop-blur-xl dark:border-gray-800/80 dark:bg-dark-elevated/85">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/15 text-primary">
-            <Sparkles size={18} />
+      {/* Row 1: Unified Page Header */}
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/80 bg-canvas-card/85 px-3 py-2 shadow-sm backdrop-blur-xl dark:border-gray-800/80 dark:bg-dark-elevated/85">
+        {/* Title */}
+        <div
+          className="flex shrink-0 items-center gap-2"
+          title="Gộp multi-line Java/Oracle, ẩn secret tự động, gom cụm lỗi trùng & chẩn đoán bằng AI"
+        >
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/10 text-primary">
+            <Sparkles size={15} />
           </div>
-          <div>
-            <h1 className="text-base font-semibold leading-tight text-ink dark:text-gray-100">
-              K8s Pod Log &amp; Stack Trace Analyzer AI
-            </h1>
-            <p className="text-[11px] text-ink-muted">
-              Gộp multi-line Java/Oracle, ẩn secret tự động, gom cụm lỗi trùng &amp; chẩn đoán bằng AI
-            </p>
-          </div>
+          <h1 className="text-sm font-semibold leading-tight text-ink dark:text-gray-100">
+            Pod Log AI
+          </h1>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-xl border border-hairline bg-canvas p-0.5 text-xs dark:border-gray-700 dark:bg-dark">
+        {/* Calm neutral mode switch */}
+        <div className="inline-flex shrink-0 rounded-lg border border-hairline bg-canvas p-0.5 text-xs dark:border-gray-700 dark:bg-dark">
+          <button
+            type="button"
+            onClick={() => setSourceMode('k8s')}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 font-medium transition',
+              sourceMode === 'k8s'
+                ? 'border-hairline/80 bg-canvas-card text-ink shadow-sm dark:border-gray-600/80 dark:bg-dark-elevated dark:text-gray-100'
+                : 'border-transparent text-ink-muted hover:text-ink',
+            )}
+          >
+            <Server size={12} className={sourceMode === 'k8s' ? 'text-emerald-500' : undefined} />
+            Live K8s
+          </button>
+          <button
+            type="button"
+            onClick={() => setSourceMode('paste')}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 font-medium transition',
+              sourceMode === 'paste'
+                ? 'border-hairline/80 bg-canvas-card text-ink shadow-sm dark:border-gray-600/80 dark:bg-dark-elevated dark:text-gray-100'
+                : 'border-transparent text-ink-muted hover:text-ink',
+            )}
+          >
+            <FileText size={12} className={sourceMode === 'paste' ? 'text-sky-500' : undefined} />
+            Dán file
+          </button>
+        </div>
+
+        {/* Merged Connection / Config / Namespace Popover + Env pills + Refresh Pods */}
+        {sourceMode === 'k8s' && hasBuildToolPerm && (
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <Popover open={connPopoverOpen} onOpenChange={setConnPopoverOpen} modal={false}>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  title={`${connAgentShort} · ${connConfigShort} · ${connNsShort}`}
+                  className="inline-flex h-8 max-w-full items-center gap-1.5 rounded-lg border border-hairline bg-canvas px-2.5 text-xs font-medium text-ink transition hover:border-primary/40 dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                >
+                  <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', connDotClass)} />
+                  <span className="shrink-0">{connAgentShort}</span>
+                  <span className="text-ink-muted/60">·</span>
+                  <span className="max-w-[140px] truncate">{connConfigShort}</span>
+                  <span className="hidden text-ink-muted/60 sm:inline">·</span>
+                  <span className="hidden max-w-[115px] truncate font-mono text-[11px] text-ink-muted sm:inline">
+                    {connNsShort}
+                  </span>
+                  <ChevronDown size={12} className="shrink-0 text-ink-muted" />
+                </button>
+              </PopoverTrigger>
+              <PopoverContent align="start" sideOffset={6} className="w-80 p-3 shadow-2xl">
+                <div className="flex flex-col gap-3 text-xs">
+                  {/* Agent connection status & controls */}
+                  <div className="flex flex-col gap-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-ink dark:text-gray-100">
+                        <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', connDotClass)} />
+                        <span className="truncate">
+                          {transportMode === 'local'
+                            ? `Local Agent ${localAgentHealth.version ? `v${localAgentHealth.version}` : ''}`
+                            : transportMode === 'cloud-relay'
+                              ? `Cloud Relay: ${activeRelayAgent?.machineName || ''}`
+                              : 'Chưa kết nối Agent'}
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void connectLocal()}
+                        className="shrink-0 rounded-md border border-hairline bg-canvas px-2 py-1 text-[10.5px] font-medium text-ink-body transition hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                      >
+                        {localAgentHealth.connected ? 'Kết nối lại' : 'Kết nối Local'}
+                      </button>
+                    </div>
+
+                    {onlineAgents.length > 0 && (
+                      <div className="flex flex-col gap-1">
+                        <span className="text-[10.5px] font-medium text-ink-muted">
+                          Chọn Agent
+                        </span>
+                        <CustomSelect
+                          size="sm"
+                          className="w-full"
+                          value={transportMode === 'local' ? '__local__' : selectedRelayProfileId}
+                          onChange={(val) => {
+                            if (val === '__local__') void connectLocal()
+                            else {
+                              setLocalAgentHealth((p) => ({ ...p, connected: false }))
+                              setSelectedRelayProfileId(val)
+                              didAutoFetchPodsRef.current = ''
+                            }
+                          }}
+                          options={[
+                            ...(localAgentHealth.connected
+                              ? [{ label: `Local Agent (${localAgentHealth.version || 'ok'})`, value: '__local__' }]
+                              : []),
+                            ...onlineAgents.map((a) => ({
+                              label: `Relay: ${a.machineName}`,
+                              value: a.profileId,
+                            })),
+                          ]}
+                        />
+                      </div>
+                    )}
+
+                    {needsAgentUpgrade && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void downloadWindowsOneClickInstaller().catch((err) =>
+                            toast.error((err as Error).message),
+                          )
+                        }}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-2.5 py-1.5 text-[11px] font-semibold text-primary transition hover:bg-primary/20"
+                      >
+                        <Download size={12} /> Cập nhật Agent v2.1+
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="border-t border-hairline/70 pt-2.5 dark:border-gray-800">
+                    <div className="flex flex-col gap-2.5">
+                      <div className="flex flex-col gap-1">
+                        <span className="text-[10.5px] font-medium text-ink-muted">
+                          Cấu hình K8s
+                        </span>
+                        <CustomSelect
+                          size="sm"
+                          className="w-full"
+                          value={selectedConfigId}
+                          onChange={handleSelectConfigId}
+                          options={groupedConfigOptions}
+                          searchable
+                          searchPlaceholder="Tìm cấu hình K8s..."
+                          emptyText="Không thấy cấu hình phù hợp"
+                          menuMinWidth={260}
+                        />
+                      </div>
+
+                      <div className="flex flex-col gap-1">
+                        <span className="text-[10.5px] font-medium text-ink-muted">
+                          Namespace
+                        </span>
+                        <CustomSelect
+                          size="sm"
+                          className="w-full"
+                          value={selectedNamespace}
+                          onChange={handleSelectNamespace}
+                          options={groupedNamespaceOptions}
+                          searchable
+                          searchPlaceholder="Tìm namespace..."
+                          emptyText="Không thấy namespace"
+                          menuMinWidth={240}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </PopoverContent>
+            </Popover>
+
+            {/* Compact SIT | UAT pill switcher (or CustomSelect if >4 envs) */}
+            {useEnvPills ? (
+              <div className="inline-flex h-8 shrink-0 items-center gap-0.5 rounded-lg border border-hairline bg-canvas p-0.5 dark:border-gray-700 dark:bg-dark">
+                {envOptions.map((e) => {
+                  const active = e.envId === selectedEnvId
+                  return (
+                    <button
+                      key={e.envId}
+                      type="button"
+                      onClick={() => handleSelectEnvId(e.envId)}
+                      title={e.namespace ? `${e.envId.toUpperCase()} (${e.namespace})` : e.envId.toUpperCase()}
+                      className={cn(
+                        'inline-flex h-full items-center gap-1.5 rounded-md border px-2 text-[11px] font-semibold uppercase transition',
+                        active
+                          ? 'border-hairline/80 bg-canvas-card text-ink shadow-sm dark:border-gray-600/80 dark:bg-dark-elevated dark:text-gray-100'
+                          : 'border-transparent text-ink-muted hover:text-ink',
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          'h-1.5 w-1.5 rounded-full',
+                          active ? 'bg-emerald-500' : 'bg-gray-400/50',
+                        )}
+                      />
+                      {e.envId}
+                    </button>
+                  )
+                })}
+              </div>
+            ) : envOptions.length > 4 ? (
+              <CustomSelect
+                size="sm"
+                className="min-w-[100px]"
+                value={selectedEnvId}
+                onChange={handleSelectEnvId}
+                options={envOptions.map((e) => ({
+                  label: e.envId.toUpperCase(),
+                  description: e.namespace ? `ns mặc định: ${e.namespace}` : undefined,
+                  value: e.envId,
+                  keywords: `${e.envId} ${e.namespace || ''}`,
+                }))}
+                searchable
+                searchPlaceholder="Tìm môi trường..."
+                menuMinWidth={170}
+              />
+            ) : null}
+
+            {/* Refresh Pods icon button */}
             <button
               type="button"
-              onClick={() => setSourceMode('paste')}
-              className={cn(
-                'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-medium transition',
-                sourceMode === 'paste'
-                  ? 'bg-primary text-white shadow-sm'
-                  : 'text-ink-muted hover:text-ink',
-              )}
+              onClick={() => void handleRefreshPods()}
+              disabled={loadingPods || !selectedEnvId || transportMode === 'none'}
+              title="Tải lại danh sách Pods"
+              aria-label="Tải lại danh sách Pods"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink-muted transition hover:border-primary/40 hover:text-ink disabled:opacity-50 dark:border-gray-700 dark:bg-dark dark:text-gray-300"
             >
-              <FileText size={13} /> Dán / Thả file
-            </button>
-            <button
-              type="button"
-              onClick={() => setSourceMode('k8s')}
-              className={cn(
-                'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-medium transition',
-                sourceMode === 'k8s'
-                  ? 'bg-primary text-white shadow-sm'
-                  : 'text-ink-muted hover:text-ink',
-              )}
-            >
-              <Server size={13} /> Live K8s Pod
+              {loadingPods ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
             </button>
           </div>
+        )}
 
+        {/* Right actions */}
+        <div className="ml-auto flex shrink-0 flex-wrap items-center gap-1.5">
           {sourceMode === 'paste' && (
             <>
               <input
@@ -1092,7 +1523,7 @@ export default function LogAnalyzerPage() {
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 text-xs font-medium text-ink transition hover:border-primary/50 dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-canvas px-2.5 text-xs font-medium text-ink transition hover:border-primary/40 dark:border-gray-700 dark:bg-dark dark:text-gray-100"
               >
                 <Upload size={13} /> Mở file .log
               </button>
@@ -1102,93 +1533,57 @@ export default function LogAnalyzerPage() {
                   handleApplyRawText(DEMO_JAVA_ORACLE_LOG, 'Demo: Spring Boot + Oracle ORA-00060')
                   toast.success('Đã nạp log mẫu!')
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-2.5 py-1.5 text-xs font-medium text-primary transition hover:bg-primary/20"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-canvas px-2.5 text-xs font-medium text-ink-body transition hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
               >
-                <FlaskConical size={13} /> Log mẫu
+                <FlaskConical size={13} className="text-primary" /> Log mẫu
               </button>
               {entries.length > 0 && (
                 <button
                   type="button"
                   onClick={() => setPasteDraftOpen((o) => !o)}
-                  className="rounded-lg border border-hairline px-2.5 py-1.5 text-xs text-ink-muted hover:text-ink dark:border-gray-700"
+                  className="inline-flex h-8 items-center rounded-lg border border-hairline bg-canvas px-2.5 text-xs text-ink-muted transition hover:text-ink dark:border-gray-700 dark:bg-dark"
                 >
                   {pasteDraftOpen ? 'Ẩn ô dán' : 'Sửa log dán'}
                 </button>
               )}
             </>
           )}
+
+          {/* AI Drawer Toggle */}
+          <button
+            type="button"
+            onClick={() => {
+              setAiPanelOpen((prev) => {
+                const next = !prev
+                setMobilePane(next ? 'ai' : 'logs')
+                return next
+              })
+            }}
+            title={aiPanelOpen ? 'Ẩn bảng Chẩn đoán AI' : 'Mở bảng Chẩn đoán AI'}
+            className={cn(
+              'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition',
+              aiPanelOpen
+                ? 'border-primary/40 bg-primary/10 text-primary'
+                : 'border-hairline bg-canvas text-ink-body hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200',
+            )}
+          >
+            <Sparkles size={13} className={aiPanelOpen ? 'text-primary' : 'text-ink-muted'} />
+            <span>AI</span>
+            {!aiPanelOpen && (diagnosis || focusLabel) && (
+              <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+            )}
+          </button>
         </div>
       </div>
 
-      {/* K8s Pod Picker */}
+      {/* Row 2: Slim K8s Pod Picker */}
       {sourceMode === 'k8s' && (
         <K8sPodPickerBar
           hasBuildToolPerm={hasBuildToolPerm}
-          configOptions={configOptions}
-          envCountsByConfig={envCountsByConfig}
           selectedConfigId={selectedConfigId}
-          onSelectConfigId={(id) => {
-            if (id === selectedConfigId) return
-            stopActiveStream()
-            const recentForCfg = k8sHistory.recentTargets.find((t) => t.configId === id)
-            const nextEnvs = k8sConfigs.filter((c) => c.configId === id)
-            const nextEnvId =
-              recentForCfg && nextEnvs.some((e) => e.envId === recentForCfg.envId)
-                ? recentForCfg.envId
-                : nextEnvs[0]?.envId || ''
-            setSelectedConfigId(id)
-            setSelectedEnvId(nextEnvId)
-            setSelectedNamespace('')
-            setResolvedNamespace('')
-            setNamespaces([])
-            setPods([])
-            setSelectedPodName('')
-            setSelectedContainer('')
-            setEvents([])
-            setPodsError(null)
-            didAutoFetchPodsRef.current = ''
-          }}
-          envOptions={envOptions}
           selectedEnvId={selectedEnvId}
-          onSelectEnvId={(envId) => {
-            if (envId === selectedEnvId) return
-            stopActiveStream()
-            setSelectedEnvId(envId)
-            setSelectedNamespace('')
-            setResolvedNamespace('')
-            setNamespaces([])
-            setPods([])
-            setSelectedPodName('')
-            setSelectedContainer('')
-            setEvents([])
-            setPodsError(null)
-            didAutoFetchPodsRef.current = ''
-          }}
           transportMode={transportMode}
-          localAgentConnected={localAgentHealth.connected}
-          localAgentVersion={localAgentHealth.version}
-          onlineAgents={onlineAgents}
-          selectedRelayProfileId={selectedRelayProfileId}
-          onSelectRelayProfileId={(pid) => {
-            setLocalAgentHealth((p) => ({ ...p, connected: false }))
-            setSelectedRelayProfileId(pid)
-            didAutoFetchPodsRef.current = ''
-          }}
           onConnectLocalAgent={() => void connectLocal()}
-          onUpgradeAgent={() => {
-            void downloadWindowsOneClickInstaller().catch((err) => toast.error((err as Error).message))
-          }}
-          needsAgentUpgrade={needsAgentUpgrade}
-          namespaces={namespaces}
-          selectedNamespace={selectedNamespace}
-          resolvedNamespace={resolvedNamespace}
-          onSelectNamespace={(ns) => {
-            if (ns === selectedNamespace) return
-            stopActiveStream()
-            setSelectedNamespace(ns)
-            setEvents([])
-            setPodsError(null)
-          }}
           pods={pods}
           selectedPodName={selectedPodName}
           onSelectPodName={(name) => {
@@ -1213,14 +1608,32 @@ export default function LogAnalyzerPage() {
           loadingEvents={loadingEvents}
           streaming={streaming}
           podsError={podsError}
-          onRefreshPods={() => void handleRefreshPods()}
-          onFetchSnapshot={() => runLogStream(false)}
-          onStartTail={() => runLogStream(true)}
+          onFetchSnapshot={() => {
+            setViewerTab('logs')
+            runLogStream(false)
+          }}
+          onStartTail={() => {
+            setViewerTab('logs')
+            runLogStream(true)
+          }}
           onStopTail={stopActiveStream}
-          onLoadEvents={() => void handleLoadEvents()}
+          onLoadEvents={() => {
+            setViewerTab('events')
+            void handleLoadEvents()
+          }}
+          onTailPod={(pod) => {
+            setViewerTab('logs')
+            runLogStream(true, pod)
+          }}
+          onSnapshotPod={(pod) => {
+            setViewerTab('logs')
+            runLogStream(false, pod)
+          }}
+          onLoadEventsForPod={(pod) => {
+            setViewerTab('events')
+            void handleLoadEvents(pod)
+          }}
           recentTargets={k8sHistory.recentTargets}
-          recentConfigIds={k8sHistory.recentConfigIds}
-          recentNamespaces={recentNamespaces}
           activeRecentTargetId={activeRecentTargetId}
           onSelectRecentTarget={(target: RecentK8sLogTarget) => {
             stopActiveStream()
@@ -1279,25 +1692,25 @@ export default function LogAnalyzerPage() {
             didAutoFetchPodsRef.current = ''
           }}
           onRemoveRecentTarget={(id) => {
-            setK8sHistory(removeRecentK8sTarget(user?.uid, id))
+            commitK8sHistory(removeRecentK8sTarget(user?.uid, id))
           }}
           onClearRecentTargets={() => {
-            setK8sHistory(clearRecentK8sTargets(user?.uid))
+            commitK8sHistory(clearRecentK8sTargets(user?.uid))
           }}
           pinnedWorkloads={k8sHistory.pinnedWorkloads}
           showOnlyPinnedPods={k8sHistory.showOnlyPinnedPods}
           onTogglePinWorkload={(wl) => {
-            setK8sHistory(togglePinnedWorkload(user?.uid, wl))
+            commitK8sHistory(togglePinnedWorkload(user?.uid, wl))
           }}
           onAddPinWorkload={(wl) => {
-            setK8sHistory(addPinnedWorkload(user?.uid, wl))
+            commitK8sHistory(addPinnedWorkload(user?.uid, wl))
           }}
           onResetPinnedWorkloads={() => {
-            setK8sHistory(resetPinnedWorkloadsToDefault(user?.uid))
+            commitK8sHistory(resetPinnedWorkloadsToDefault(user?.uid))
             toast.success('Đã khôi phục 8 pod ghim mặc định')
           }}
           onToggleShowOnlyPinnedPods={(onlyPinned) => {
-            setK8sHistory(setShowOnlyPinnedPods(user?.uid, onlyPinned))
+            commitK8sHistory(setShowOnlyPinnedPods(user?.uid, onlyPinned))
             if (onlyPinned && !streaming && activePod && findPinRank(activePod, k8sHistory.pinnedWorkloads) < 0) {
               const firstPinned = pods
                 .map((pod) => ({ pod, rank: findPinRank(pod, k8sHistory.pinnedWorkloads) }))
@@ -1340,27 +1753,30 @@ export default function LogAnalyzerPage() {
       )}
 
       {/* Mobile Tab Switcher */}
-      <div className="flex gap-1 lg:hidden">
+      <div className="flex gap-1 rounded-lg border border-hairline bg-canvas p-0.5 lg:hidden dark:border-gray-700 dark:bg-dark">
         <button
           type="button"
           onClick={() => setMobilePane('logs')}
           className={cn(
-            'flex-1 rounded-lg py-1.5 text-xs font-semibold transition',
+            'flex-1 rounded-md border py-1.5 text-xs font-semibold transition',
             mobilePane === 'logs'
-              ? 'bg-primary text-white'
-              : 'border border-hairline bg-canvas-card text-ink-muted dark:border-gray-700 dark:bg-dark-elevated',
+              ? 'border-hairline/80 bg-canvas-card text-ink shadow-sm dark:border-gray-600/80 dark:bg-dark-elevated dark:text-gray-100'
+              : 'border-transparent text-ink-muted',
           )}
         >
           Logs ({filteredEntries.length})
         </button>
         <button
           type="button"
-          onClick={() => setMobilePane('ai')}
+          onClick={() => {
+            setMobilePane('ai')
+            setAiPanelOpen(true)
+          }}
           className={cn(
-            'flex-1 rounded-lg py-1.5 text-xs font-semibold transition',
+            'flex-1 rounded-md border py-1.5 text-xs font-semibold transition',
             mobilePane === 'ai'
-              ? 'bg-primary text-white'
-              : 'border border-hairline bg-canvas-card text-ink-muted dark:border-gray-700 dark:bg-dark-elevated',
+              ? 'border-hairline/80 bg-canvas-card text-ink shadow-sm dark:border-gray-600/80 dark:bg-dark-elevated dark:text-gray-100'
+              : 'border-transparent text-ink-muted',
           )}
         >
           Phân tích AI
@@ -1368,14 +1784,23 @@ export default function LogAnalyzerPage() {
       </div>
 
       {/* Main Responsive Split */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1.65fr)_minmax(340px,1fr)]">
-        <div className={cn('flex min-h-0 flex-col', mobilePane !== 'logs' && 'hidden lg:flex')}>
+      <div
+        className={cn(
+          'grid min-h-0 flex-1 grid-cols-1 gap-2.5',
+          aiPanelOpen ? 'lg:grid-cols-[minmax(0,1.65fr)_minmax(340px,1fr)]' : 'lg:grid-cols-1',
+        )}
+      >
+        <div className={cn('flex min-h-[420px] flex-col lg:min-h-0', mobilePane !== 'logs' && 'hidden lg:flex')}>
           <LogViewerPanel
             entries={entries}
             filteredEntries={filteredEntries}
             clusters={clusters}
             events={events}
             showEventsTab={sourceMode === 'k8s'}
+            activeSubTab={sourceMode === 'k8s' ? viewerTab : 'logs'}
+            onChangeSubTab={setViewerTab}
+            loadingEvents={loadingEvents}
+            onLoadEvents={() => void handleLoadEvents()}
             activeLevels={activeLevels}
             onToggleLevel={(lvl) => {
               setActiveLevels((prev) => {
@@ -1385,17 +1810,36 @@ export default function LogAnalyzerPage() {
                 return next
               })
             }}
+            onSetLevels={(levels) => setActiveLevels(new Set(levels))}
             search={search}
             onChangeSearch={setSearch}
             useRegex={useRegex}
-            onToggleRegex={() => setUseRegex((r) => !r)}
+            onToggleRegex={() => {
+              setUseRegex((r) => {
+                const next = !r
+                useUserPrefsStore.getState().patchPrefs('logs', { useRegex: next })
+                return next
+              })
+            }}
             regexError={regexError}
             hideNoise={hideNoise}
-            onToggleHideNoise={() => setHideNoise((h) => !h)}
+            onToggleHideNoise={() => {
+              setHideNoise((h) => {
+                const next = !h
+                useUserPrefsStore.getState().patchPrefs('logs', { hideNoise: next })
+                return next
+              })
+            }}
             foldFramework={foldFramework}
-            onToggleFoldFramework={() => setFoldFramework((f) => !f)}
+            onToggleFoldFramework={() => {
+              setFoldFramework((f) => {
+                const next = !f
+                useUserPrefsStore.getState().patchPrefs('logs', { foldFramework: next })
+                return next
+              })
+            }}
             appPackagePrefix={appPackagePrefix}
-            onChangeAppPackagePrefix={setAppPackagePrefix}
+            onChangeAppPackagePrefix={handleAppPackagePrefixChange}
             selectedClusterFp={selectedClusterFp}
             onSelectClusterFp={(fp) => {
               setSelectedClusterFp(fp)
@@ -1406,11 +1850,15 @@ export default function LogAnalyzerPage() {
             onAnalyzeEntry={(entry) => {
               setFocusEntryId(entry.id)
               setSelectedClusterFp(null)
+              setAiPanelOpen(true)
+              setMobilePane('ai')
               void handleRunAnalysis({ entryId: entry.id })
             }}
             onAnalyzeCluster={(cluster: ErrorCluster) => {
               setSelectedClusterFp(cluster.fingerprint)
               setFocusEntryId(null)
+              setAiPanelOpen(true)
+              setMobilePane('ai')
               void handleRunAnalysis({ clusterFp: cluster.fingerprint })
             }}
             onDownloadLog={handleDownloadLog}
@@ -1428,12 +1876,21 @@ export default function LogAnalyzerPage() {
           />
         </div>
 
-        <div className={cn('flex min-h-0 flex-col', mobilePane !== 'ai' && 'hidden lg:flex')}>
+        <div
+          className={cn(
+            'flex min-h-[420px] flex-col lg:min-h-0',
+            mobilePane !== 'ai' && 'hidden',
+            aiPanelOpen ? 'lg:flex' : 'lg:hidden',
+          )}
+        >
           <AiDiagnosisDrawer
             hasAiPerm={hasAiPerm}
             modelOptions={modelOptions}
             selectedModelKey={selectedModelKey}
-            onSelectModelKey={setSelectedModelKey}
+            onSelectModelKey={(key) => {
+              setSelectedModelKey(key)
+              useUserPrefsStore.getState().patchPrefs('logs', { selectedModelKey: key })
+            }}
             redaction={aiContext.redaction}
             previewPrompt={aiContext.promptText}
             analyzing={analyzing}
@@ -1453,6 +1910,8 @@ export default function LogAnalyzerPage() {
             onSelectRecent={(item) => {
               setDiagnosis(item)
               setFollowUpHistory([])
+              setAiPanelOpen(true)
+              setMobilePane('ai')
             }}
             onSaveToNote={() => void handleSaveToNote()}
             savingNote={savingNote}
@@ -1462,6 +1921,10 @@ export default function LogAnalyzerPage() {
             sendingChat={sendingChat}
             onCopyJiraMarkdown={handleCopyJiraMarkdown}
             canAnalyze={entries.length > 0}
+            onClose={() => {
+              setAiPanelOpen(false)
+              setMobilePane('logs')
+            }}
           />
         </div>
       </div>
