@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { useUiStore } from '@/shared/store/uiStore'
+import { SEASONAL_THEMES } from '@/shared/theme/seasonalTheme'
 
 interface FloatingShape {
   mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial>
@@ -26,6 +27,7 @@ interface FloatingShape {
 export default function ThreeBackground() {
   const containerRef = useRef<HTMLDivElement>(null)
   const theme = useUiStore((s) => s.theme)
+  const activeSeason = useUiStore((s) => s.activeSeason)
 
   useEffect(() => {
     const container = containerRef.current
@@ -50,13 +52,25 @@ export default function ThreeBackground() {
     renderer.setClearColor(0x000000, 0)
     container.appendChild(renderer.domElement)
 
+    const { threePalette: palette, threeMood: mood } = SEASONAL_THEMES[activeSeason]
+
     // Lighting
-    const ambient = new THREE.AmbientLight(isDark ? 0x94a3b8 : 0xffffff, isDark ? 0.9 : 1.1)
+    const ambient = new THREE.AmbientLight(
+      isDark ? 0x94a3b8 : 0xffffff,
+      (isDark ? 0.9 : 1.1) * mood.ambientIntensity,
+    )
     scene.add(ambient)
-    const dirLight = new THREE.DirectionalLight(0xcc785c, isDark ? 1.8 : 1.4)
+    const dirLight = new THREE.DirectionalLight(
+      palette.primary,
+      (isDark ? 1.8 : 1.4) * (mood.dirIntensity / 1.5),
+    )
     dirLight.position.set(6, 8, 10)
     scene.add(dirLight)
-    const rimLight = new THREE.PointLight(0x5db8a6, isDark ? 2.2 : 1.6, 35)
+    const rimLight = new THREE.PointLight(
+      palette.secondary,
+      (isDark ? 2.2 : 1.6) * (mood.rimIntensity / 1.8),
+      35,
+    )
     rimLight.position.set(-7, -5, 6)
     scene.add(rimLight)
 
@@ -64,9 +78,9 @@ export default function ThreeBackground() {
     const group = new THREE.Group()
     scene.add(group)
 
-    const primaryColor = 0xcc785c
-    const tealColor = 0x5db8a6
-    const amberColor = 0xd4a017
+    const primaryColor = palette.primary
+    const tealColor = palette.secondary
+    const amberColor = palette.tertiary
     const slateColor = isDark ? 0x64748b : 0x94a3b8
 
     const shapes: FloatingShape[] = []
@@ -471,7 +485,7 @@ export default function ThreeBackground() {
           }
         }
 
-        const spinBoost = 1 + scrollBoost * 2.8
+        const spinBoost = (1 + scrollBoost * 2.8) * mood.speedMultiplier
         for (const item of shapes) {
           item.mesh.rotation.x += item.speedX * spinBoost
           item.mesh.rotation.y += item.speedY * spinBoost
@@ -557,7 +571,7 @@ export default function ThreeBackground() {
         }
       }
     }
-  }, [theme])
+  }, [theme, activeSeason])
 
   return (
     <div

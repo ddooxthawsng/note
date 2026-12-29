@@ -11,11 +11,22 @@ export interface ParsedCurlOutput {
 
 export function detectCommandKind(command: string): 'curl' | 'shell' {
   const firstLine = (command || '').trim().split(/\r?\n/)[0]?.trim() || ''
-  return /^curl(?:\.exe)?(?:\s|$)/i.test(firstLine) ? 'curl' : 'shell'
+  return /^(?:curl|wget)(?:\.exe)?(?:\s|$)/i.test(firstLine) ? 'curl' : 'shell'
 }
 
 export function extractCurlMethod(command: string): string {
   const normalized = normalizeMultilineForExec(command)
+  if (/^wget(?:\.exe)?(?:\s|$)/i.test(normalized)) {
+    const wgetMethod = normalized.match(/(?:^|\s)--method(?:\s+|=)['"]?([A-Za-z]+)['"]?/i)
+    if (wgetMethod) return wgetMethod[1].toUpperCase()
+    if (/(?:^|\s)(?:--post-data|--body-data|--post-file|--body-file)(?:\s+|=)/i.test(normalized)) {
+      return 'POST'
+    }
+    if (/(?:^|\s)--spider(?:\s|$)/i.test(normalized)) {
+      return 'HEAD'
+    }
+    return 'GET'
+  }
   const explicit = normalized.match(/(?:^|\s)(?:-X|--request)(?:\s+|=)['"]?([A-Za-z]+)['"]?/i)
   if (explicit) return explicit[1].toUpperCase()
   if (/(?:^|\s)(?:-d|--data|--data-raw|--data-binary|--data-urlencode|--json|-F|--form)(?:\s+|=)/i.test(normalized)) {
@@ -369,19 +380,36 @@ function normalizeMethod(raw: string): SupportedHttpMethod | null {
     : null
 }
 
+const WGET_VALUE_FLAGS = new Set([
+  '-O',
+  '--output-document',
+  '--header',
+  '--post-data',
+  '--body-data',
+  '--method',
+  '-T',
+  '--timeout',
+  '-Y',
+  '--proxy',
+  '-U',
+  '--user-agent',
+])
+
 export function extractCurlUrl(command: string): string | null {
   const normalized = normalizeMultilineForExec(command)
-  if (!/^curl(?:\.exe)?(?:\s|$)/i.test(normalized)) return null
+  const isWget = /^wget(?:\.exe)?(?:\s|$)/i.test(normalized)
+  const isCurl = /^curl(?:\.exe)?(?:\s|$)/i.test(normalized)
+  if (!isCurl && !isWget) return null
   const { tokens } = tokenizeCurlCommand(normalized)
   for (let i = 1; i < tokens.length; i += 1) {
     const tok = tokens[i]
-    if (tok === '--url') {
+    if (!isWget && tok === '--url') {
       return tokens[i + 1] || null
     }
-    if (tok.startsWith('--url=')) {
+    if (!isWget && tok.startsWith('--url=')) {
       return tok.slice('--url='.length) || null
     }
-    if (CURL_VALUE_FLAGS.has(tok)) {
+    if ((isWget ? WGET_VALUE_FLAGS : CURL_VALUE_FLAGS).has(tok)) {
       i += 1
       continue
     }

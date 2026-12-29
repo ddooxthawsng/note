@@ -20,6 +20,8 @@ use crate::http::{
 
 const MAX_HISTORY: usize = 30;
 const NOTE_LIVE_BROADCAST_MAX_CONTENT_BYTES: usize = 200_000;
+const MAX_TEMPLATE_VARS_BROADCAST_BYTES: usize = 32_768;
+pub const DEFAULT_BUILD_NOTE_ID: &str = "4c65d753-b7ea-42e8-b12f-d3fa75eb5476";
 pub const NOTE_LIST_CONTENT_PREVIEW_CHARS: usize = 800;
 
 pub const NOTE_LIST_COLUMNS: &str = "
@@ -123,6 +125,44 @@ pub async fn broadcast_build_template_event(env: &Env, note_id: &str, event: &Va
     if let Ok(do_req) = Request::new_with_init("https://do/broadcast", &init) {
         let _ = stub.fetch_with_request(do_req).await;
     }
+}
+
+pub fn should_broadcast_build_template_event(
+    note_id: &str,
+    existing_type: &str,
+    next_type: &str,
+    notify_build_template: bool,
+    has_build_reason: bool,
+) -> bool {
+    existing_type == "build"
+        || next_type == "build"
+        || notify_build_template
+        || has_build_reason
+        || note_id == DEFAULT_BUILD_NOTE_ID
+}
+
+pub fn extract_template_variables_for_broadcast(content: &str) -> Option<Map<String, Value>> {
+    let parsed: Value = serde_json::from_str(content).ok()?;
+    let arr = parsed.get("variables")?.as_array()?;
+    let mut map = Map::new();
+    for item in arr {
+        if let (Some(k), Some(v)) = (
+            item.get("key").and_then(|x| x.as_str()).map(str::trim),
+            item.get("value").and_then(|x| x.as_str()),
+        ) {
+            if !k.is_empty() {
+                map.insert(k.to_string(), Value::String(v.to_string()));
+            }
+        }
+    }
+    if map.is_empty() {
+        return None;
+    }
+    let byte_len = serde_json::to_string(&map).map(|s| s.len()).unwrap_or(usize::MAX);
+    if byte_len > MAX_TEMPLATE_VARS_BROADCAST_BYTES {
+        return None;
+    }
+    Some(map)
 }
 
 pub fn can_access_build_note_without_notes_perm(
@@ -1162,12 +1202,23 @@ pub async fn handle_notes_routes(
                 }
             }
 
-            if next_type == "build" || existing.note_type == "build" {
-                let reason = body
-                    .get("reason")
-                    .and_then(|v| v.as_str())
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or("updated");
+            let notify_build_template = body
+                .get("notifyBuildTemplate")
+                .map(js_truthy)
+                .unwrap_or(false);
+            let raw_reason = body
+                .get("reason")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            if should_broadcast_build_template_event(
+                &existing.id,
+                &existing.note_type,
+                &next_type,
+                notify_build_template,
+                raw_reason.is_some(),
+            ) {
+                let reason = raw_reason.unwrap_or("updated");
                 let mut evt = serde_json::json!({
                     "type": "template_version_updated",
                     "noteId": &existing.id,
@@ -1175,9 +1226,12 @@ pub async fn handle_notes_routes(
                     "lastEditedBy": &next_last_edited_by,
                     "reason": reason,
                 });
-                if let Some(cid) = actor_client_id {
-                    if let Some(obj) = evt.as_object_mut() {
+                if let Some(obj) = evt.as_object_mut() {
+                    if let Some(cid) = actor_client_id {
                         obj.insert("actorClientId".to_string(), Value::String(cid.to_string()));
+                    }
+                    if let Some(vars_map) = extract_template_variables_for_broadcast(&next_content) {
+                        obj.insert("variables".to_string(), Value::Object(vars_map));
                     }
                 }
                 broadcast_build_template_event(env, &existing.id, &evt).await;
@@ -1522,5 +1576,32 @@ mod tests {
             AccessRole::Edit,
             true
         ));
+    }
+
+    #[test]
+    fn test_should_broadcast_build_template_event() {
+        assert!(should_broadcast_build_template_event("n-1", "build", "build", false, false));
+        assert!(should_broadcast_build_template_event("n-1", "note", "build", false, false));
+        assert!(should_broadcast_build_template_event("n-1", "note", "note", true, false));
+        assert!(should_broadcast_build_template_event("n-1", "note", "note", false, true));
+        assert!(should_broadcast_build_template_event(DEFAULT_BUILD_NOTE_ID, "note", "note", false, false));
+        assert!(!should_broadcast_build_template_event("n-regular", "note", "note", false, false));
+    }
+
+    #[test]
+    fn test_extract_template_variables_for_broadcast() {
+        let json = r#"{"variables":[{"key":"FE_SIT","value":"12"},{"key":"BE_UAT","value":"5"},{"key":"","value":"skip"}]}"#;
+        let vars = extract_template_variables_for_broadcast(json).expect("expected vars map");
+        assert_eq!(vars.len(), 2);
+        assert_eq!(vars.get("FE_SIT").and_then(|v| v.as_str()), Some("12"));
+        assert_eq!(vars.get("BE_UAT").and_then(|v| v.as_str()), Some("5"));
+
+        // Legacy HTML returns None
+        assert!(extract_template_variables_for_broadcast("<p>build note</p>").is_none());
+
+        // Oversized variables payload (> 32 KB) returns None
+        let big_val = "x".repeat(MAX_TEMPLATE_VARS_BROADCAST_BYTES + 100);
+        let big_json = format!(r#"{{"variables":[{{"key":"HUGE","value":"{big_val}"}}]}}"#);
+        assert!(extract_template_variables_for_broadcast(&big_json).is_none());
     }
 }

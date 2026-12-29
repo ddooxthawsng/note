@@ -11,9 +11,13 @@ import {
   mergeCloudProfilesIntoStore,
   planPostBuildK8sActions,
   reconcilePreBuildVersions,
+  reconcileRemoteTemplateUpdate,
   resolveAutoCloudPairProfileId,
   resolveTargetedK8sFastPath,
+  runOptimisticEnvUpdateWithRetry,
+  shouldAcceptLoadedNote,
   shouldOwnRunSideEffects,
+  shouldTriggerAutoCloudPair,
   sliceStepsForRetry,
 } from '../src/tools/build/buildSyncEngine.ts'
 import {
@@ -825,4 +829,445 @@ test('isAgentVersionAtLeast compares semver accurately', () => {
   assert.equal(isAgentVersionAtLeast('v2.1.0', '2.0.0'), true)
   assert.equal(isAgentVersionAtLeast('1.9.9', '2.0.0'), false)
   assert.equal(isAgentVersionAtLeast(undefined, '2.0.0'), false)
+})
+
+test('shouldTriggerAutoCloudPair avoids rotating valid tokens during temporary reconnects', () => {
+  const activeProfile = {
+    id: 'prof_pc1',
+    name: 'PC Cty',
+    agentUrl: 'http://127.0.0.1:17420',
+    token: 'tok',
+    workspaceRoot: '',
+    shell: 'auto',
+    buildkitPlain: true,
+    maxConcurrentRuns: 2,
+    pathOverrides: {},
+    envVars: {},
+    k8sConfigs: {},
+    configBindings: {},
+    updatedAt: 1,
+  }
+  const cloudProfiles = [{ id: 'prof_pc1', hasMachineToken: true }]
+
+  // Startup / temporary reconnect (cloudConnected false, valid profileId, no auth error) -> DO NOT rotate
+  assert.equal(
+    shouldTriggerAutoCloudPair({
+      activeProfile,
+      cloudProfiles,
+      health: { cloudConnected: false, cloudProfileId: 'prof_pc1', cloudError: null },
+    }),
+    false,
+  )
+  // Temporary network error -> DO NOT rotate
+  assert.equal(
+    shouldTriggerAutoCloudPair({
+      activeProfile,
+      cloudProfiles,
+      health: { cloudConnected: false, cloudProfileId: 'prof_pc1', cloudError: 'ECONNRESET' },
+    }),
+    false,
+  )
+  // Revoked / 401 auth error -> MUST re-pair
+  assert.equal(
+    shouldTriggerAutoCloudPair({
+      activeProfile,
+      cloudProfiles,
+      health: { cloudConnected: false, cloudProfileId: 'prof_pc1', cloudError: 'Token đã bị thu hồi (401)' },
+    }),
+    true,
+  )
+  // Unpaired -> MUST pair
+  assert.equal(
+    shouldTriggerAutoCloudPair({
+      activeProfile,
+      cloudProfiles,
+      health: { cloudConnected: false, cloudProfileId: null, cloudError: null },
+    }),
+    true,
+  )
+  // Paired to another account's profileId -> MUST re-pair
+  assert.equal(
+    shouldTriggerAutoCloudPair({
+      activeProfile,
+      cloudProfiles,
+      health: { cloudConnected: true, cloudProfileId: 'prof_other_account', cloudError: null },
+    }),
+    true,
+  )
+  // Server revoked machine token flag -> MUST re-pair
+  assert.equal(
+    shouldTriggerAutoCloudPair({
+      activeProfile,
+      cloudProfiles: [{ id: 'prof_pc1', hasMachineToken: false }],
+      health: { cloudConnected: false, cloudProfileId: 'prof_pc1', cloudError: null },
+    }),
+    true,
+  )
+})
+
+test('buildHubSocket replays cached snapshots, routes realtime events, cancels backoff on visibility/online, injects actorClientId, and closes zombie k8sLogClient streams', async () => {
+  const { registerHooks } = await import('node:module')
+  const sockets = []
+  const winHandlers = new Map()
+  const docHandlers = new Map()
+
+  class MockWebSocket {
+    static CONNECTING = 0
+    static OPEN = 1
+    static CLOSING = 2
+    static CLOSED = 3
+    constructor(url) {
+      this.url = url
+      this.readyState = MockWebSocket.CONNECTING
+      this.sent = []
+      this.onopen = null
+      this.onmessage = null
+      this.onclose = null
+      this.onerror = null
+      sockets.push(this)
+    }
+    send(data) {
+      this.sent.push(JSON.parse(data))
+    }
+    open() {
+      this.readyState = MockWebSocket.OPEN
+      this.onopen?.()
+    }
+    emit(obj) {
+      this.onmessage?.({ data: JSON.stringify(obj) })
+    }
+    close(code = 1000, reason = '') {
+      if (this.readyState === MockWebSocket.CLOSED) return
+      this.readyState = MockWebSocket.CLOSED
+      this.onclose?.({ code, reason })
+    }
+  }
+
+  const prevWS = globalThis.WebSocket
+  const prevWin = globalThis.window
+  const prevDoc = globalThis.document
+  const prevNav = globalThis.navigator
+
+  globalThis.WebSocket = MockWebSocket
+  globalThis.window = {
+    addEventListener(evt, fn) {
+      const set = winHandlers.get(evt) || new Set()
+      set.add(fn)
+      winHandlers.set(evt, set)
+    },
+    removeEventListener(evt, fn) {
+      winHandlers.get(evt)?.delete(fn)
+    },
+  }
+  globalThis.document = {
+    hidden: false,
+    addEventListener(evt, fn) {
+      const set = docHandlers.get(evt) || new Set()
+      set.add(fn)
+      docHandlers.set(evt, set)
+    },
+    removeEventListener(evt, fn) {
+      docHandlers.get(evt)?.delete(fn)
+    },
+  }
+  try {
+    Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true })
+  } catch {
+    // ignore
+  }
+
+  const hubModuleUrl = new URL('../src/tools/build/buildHubSocket.ts', import.meta.url).href
+  const hooks = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (specifier === '@/shared/lib/apiClient') {
+        return {
+          shortCircuit: true,
+          url: 'data:text/javascript,export const AUTH_EXPIRED_EVENT="auth-expired";export const getAuthToken=()=>"tok";export const getWsUrl=(p)=>"wss://example.test"+p;',
+        }
+      }
+      if (specifier === '@/shared/lib/localCache') {
+        return {
+          shortCircuit: true,
+          url: 'data:text/javascript,export const CLIENT_TAB_ID="tab-rt-1";',
+        }
+      }
+      if (specifier === '@/tools/build/buildHubSocket') {
+        return {
+          shortCircuit: true,
+          url: hubModuleUrl,
+        }
+      }
+      return nextResolve(specifier, context)
+    },
+  })
+
+  let u1, u2, ut1, ut2, stream
+  try {
+    const hub = await import(hubModuleUrl)
+    const k8sLog = await import(`../src/tools/logs/k8sLogClient.ts?case=${Date.now()}`)
+
+    const statusEvents = []
+    const profileEvents = []
+    const shellEvents = []
+    const sharedEnvEvents = []
+    u1 = hub.connectBuildHub('u-rt', {
+      onAgentStatus: (p) => statusEvents.push(p),
+      onProfilesChanged: (p) => profileEvents.push(p),
+      onShellCommandsChanged: (p) => shellEvents.push(p),
+      onSharedEnvChanged: (p) => sharedEnvEvents.push(p),
+    })
+    const hubWs = sockets.find((s) => s.url.includes('/api/build/ws'))
+    hubWs.open()
+    hubWs.emit({
+      type: 'agents_online',
+      agents: [{ profileId: 'prof_1', machineName: 'Laptop', connectedAt: 100, activeRuns: 0 }],
+    })
+    hubWs.emit({
+      type: 'agent_status',
+      profileId: 'prof_1',
+      activeRuns: 2,
+      version: '2.3.0',
+      defaultShell: 'git-bash',
+    })
+    hubWs.emit({ type: 'profiles_changed', profileId: 'prof_1', action: 'updated' })
+    hubWs.emit({ type: 'shell_commands_changed', commandId: 'cmd_1', scope: 'shared' })
+    hubWs.emit({
+      type: 'shared_env_changed',
+      envKey: 'API_BASE_URL',
+      deleted: false,
+      updatedBy: 'admin@test.local',
+      updatedAt: 555,
+      actorClientId: 'other-tab-9',
+    })
+
+    assert.equal(statusEvents.length, 1)
+    assert.equal(statusEvents[0].activeRuns, 2)
+    assert.equal(statusEvents[0].agentVersion, '2.3.0')
+    assert.equal(profileEvents.length, 1)
+    assert.equal(shellEvents.length, 1)
+    assert.equal(sharedEnvEvents.length, 1)
+    assert.deepEqual(sharedEnvEvents[0], {
+      envKey: 'API_BASE_URL',
+      deleted: undefined,
+      updatedBy: 'admin@test.local',
+      updatedAt: 555,
+      actorClientId: 'other-tab-9',
+    })
+
+    // Late subscriber receives cached agents_online immediately (with patched activeRuns: 2)
+    let replayedAgents = null
+    u2 = hub.connectBuildHub('u-rt', {
+      onAgentsOnline: (a) => {
+        replayedAgents = a
+      },
+    })
+    assert.ok(replayedAgents)
+    assert.equal(replayedAgents[0].activeRuns, 2)
+    assert.equal(replayedAgents[0].agentVersion, '2.3.0')
+
+    // Template live socket caches active builds and injects actorClientId on send
+    ut1 = hub.connectBuildTemplateLive('tpl-rt', {})
+    const tplWs = sockets.find((s) => s.url.includes('/api/build/template/tpl-rt/ws'))
+    tplWs.open()
+    tplWs.emit({
+      type: 'build_started',
+      projectId: 'fe',
+      envId: 'sit',
+      versionValue: '1.0.5',
+      startedAt: 100,
+      expiresAt: 9999999999999,
+    })
+    hub.sendTemplateLiveMessage({ type: 'k8s_synced', projectId: 'fe', envId: 'sit' })
+    const sentSync = tplWs.sent.find((m) => m.type === 'k8s_synced')
+    assert.ok(sentSync?.actorClientId === 'tab-test-1' || sentSync?.actorClientId === 'tab-rt-1')
+
+    let replayedBuilds = null
+    const versionEvents = []
+    ut2 = hub.connectBuildTemplateLive('tpl-rt', {
+      onActiveBuildsSnapshot: (b) => {
+        replayedBuilds = b
+      },
+      onVersionUpdated: (evt) => {
+        versionEvents.push(evt)
+      },
+    })
+    assert.equal(replayedBuilds?.length, 1)
+    assert.equal(replayedBuilds?.[0].projectId, 'fe')
+
+    tplWs.emit({
+      type: 'template_version_updated',
+      noteId: 'tpl-rt',
+      updatedAt: 999,
+      reason: 'build-env-updated',
+      actorClientId: 'other-tab-2',
+      lastEditedBy: 'bob@test.local',
+      variables: { FE_SIT: '12', BAD_NUM: 123, BE_UAT: '7' },
+    })
+    assert.equal(versionEvents.length, 1)
+    assert.equal(versionEvents[0].actorClientId, 'other-tab-2')
+    assert.deepEqual(versionEvents[0].variables, { FE_SIT: '12', BE_UAT: '7' })
+
+    // visibilitychange probes OPEN hub socket immediately
+    for (const fn of docHandlers.get('visibilitychange') || []) fn()
+    assert.ok(hubWs.sent.some((m) => m.type === 'ping'))
+
+    // k8sLogClient terminates active cloud-relay stream with error when Hub WS drops
+    let streamErr = null
+    stream = k8sLog.startK8sPodLogs(
+      { kind: 'cloud-relay', userId: 'u-rt', profileId: 'prof_1' },
+      { namespace: 'sit' },
+      { pod: 'app-1' },
+      {
+        onChunk: () => {},
+        onError: (err) => {
+          streamErr = err
+        },
+      },
+    )
+    hubWs.close(1006, 'network_drop')
+    assert.ok(streamErr)
+    assert.match(streamErr.message, /Mất kết nối Build Hub/i)
+    stream.stop()
+    stream = null
+
+    // online event cancels backoff timer and reconnects immediately
+    const beforeCount = sockets.length
+    for (const fn of winHandlers.get('online') || []) fn()
+    assert.ok(sockets.length > beforeCount)
+  } finally {
+    stream?.stop()
+    u1?.()
+    u2?.()
+    ut1?.()
+    ut2?.()
+    await new Promise((r) => setTimeout(r, 320))
+    hooks.deregister?.()
+    globalThis.WebSocket = prevWS
+    globalThis.window = prevWin
+    globalThis.document = prevDoc
+    try {
+      Object.defineProperty(globalThis, 'navigator', { value: prevNav, configurable: true })
+    } catch {
+      // ignore
+    }
+  }
+})
+
+test('concurrent 5-machine env sync: runOptimisticEnvUpdateWithRetry + computeMonotonicVersionPatch converge with zero lost updates', async () => {
+  const server = {
+    updatedAt: 1,
+    vars: { FE_SIT: '10', BE_SIT: '4', ADMIN_SIT: '1' },
+  }
+
+  const writeWithOptimisticLock = async (plannedUpdates) => {
+    let attempts = 0
+    return runOptimisticEnvUpdateWithRetry(
+      async () => {
+        attempts += 1
+        const snapshotTs = server.updatedAt
+        const snapshotVars = { ...server.vars }
+        // Yield to force concurrent interleaving across all 5 simulated machines
+        await Promise.resolve()
+        const { patch, skippedAlreadyAtOrAhead } = computeMonotonicVersionPatch({
+          serverVars: snapshotVars,
+          plannedUpdates,
+        })
+        if (Object.keys(patch).length === 0) {
+          return { attempts, skippedAlreadyAtOrAhead, wrote: false }
+        }
+        if (server.updatedAt !== snapshotTs) {
+          const err = new Error('NOTE_CONFLICT')
+          err.status = 409
+          throw err
+        }
+        server.vars = { ...server.vars, ...patch }
+        server.updatedAt += 1
+        return { attempts, skippedAlreadyAtOrAhead, wrote: true }
+      },
+      { maxAttempts: 5, retryDelayMs: () => 0 },
+    )
+  }
+
+  const results = await Promise.all([
+    writeWithOptimisticLock({ FE_SIT: '11' }), // machine 1: FE 10 -> 11
+    writeWithOptimisticLock({ BE_SIT: '5' }), // machine 2: BE 4 -> 5
+    writeWithOptimisticLock({ ADMIN_SIT: '2' }), // machine 3: ADMIN 1 -> 2
+    writeWithOptimisticLock({ FE_SIT: '11' }), // machine 4: duplicate FE 11 (must not double-bump)
+    writeWithOptimisticLock({ FE_SIT: '9' }), // machine 5: stale FE 9 (must not downgrade)
+  ])
+
+  assert.equal(results.length, 5)
+  assert.deepEqual(server.vars, { FE_SIT: '11', BE_SIT: '5', ADMIN_SIT: '2' })
+  assert.equal(server.updatedAt, 4) // exactly 3 real bumps
+  assert.ok(results.some((r) => r.attempts > 1), 'Expected at least one 409 retry')
+})
+
+test('reconcileRemoteTemplateUpdate prunes stale overrides/drafts while keeping higher manual overrides', () => {
+  const rec = reconcileRemoteTemplateUpdate({
+    prevVars: { FE_SIT: '5', BE_SIT: '2', ADMIN_SIT: '10', TAG: 'v1' },
+    nextVars: { FE_SIT: '6', BE_SIT: '4', ADMIN_SIT: '12', TAG: 'v2' },
+    varOverrides: {
+      FE_SIT: '6', // equal to server -> prune
+      BE_SIT: '3', // lower than server (4) -> prune
+      ADMIN_SIT: '15', // higher manual override -> keep
+    },
+    envDrafts: {
+      FE_SIT: '5', // matches old value -> prune
+      BE_SIT: '4', // matches new value -> prune
+      ADMIN_SIT: '20', // newer manual draft -> keep
+      TAG: 'v2', // matches new non-numeric value -> prune
+    },
+  })
+
+  assert.deepEqual(
+    rec.changedKeys.map((c) => c.key),
+    ['FE_SIT', 'BE_SIT', 'ADMIN_SIT', 'TAG'],
+  )
+  assert.deepEqual(rec.prunedOverrideKeys, ['FE_SIT', 'BE_SIT'])
+  assert.deepEqual(rec.nextVarOverrides, { ADMIN_SIT: '15' })
+  assert.deepEqual(rec.prunedDraftKeys, ['FE_SIT', 'BE_SIT', 'TAG'])
+  assert.deepEqual(rec.nextEnvDrafts, { ADMIN_SIT: '20' })
+})
+
+test('shouldAcceptLoadedNote rejects stale timestamps and switched note IDs', () => {
+  assert.equal(
+    shouldAcceptLoadedNote({
+      currentNoteId: 'n-1',
+      currentUpdatedAt: 200,
+      incomingNoteId: 'n-1',
+      incomingUpdatedAt: 199,
+      expectedActiveNoteId: 'n-1',
+    }),
+    false,
+  )
+  assert.equal(
+    shouldAcceptLoadedNote({
+      currentNoteId: 'n-1',
+      currentUpdatedAt: 200,
+      incomingNoteId: 'n-1',
+      incomingUpdatedAt: 200,
+      expectedActiveNoteId: 'n-1',
+    }),
+    true,
+  )
+  assert.equal(
+    shouldAcceptLoadedNote({
+      currentNoteId: 'n-1',
+      currentUpdatedAt: 200,
+      incomingNoteId: 'n-1',
+      incomingUpdatedAt: 250,
+      expectedActiveNoteId: 'n-1',
+    }),
+    true,
+  )
+  assert.equal(
+    shouldAcceptLoadedNote({
+      currentNoteId: 'n-1',
+      currentUpdatedAt: 200,
+      incomingNoteId: 'n-1',
+      incomingUpdatedAt: 300,
+      expectedActiveNoteId: 'n-2',
+    }),
+    false,
+  )
 })

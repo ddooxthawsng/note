@@ -25,6 +25,8 @@ updated: 2026-12-26
 - **Apply DM 7-day retention & perf indexes (`0011`):** `Push-Location cloudflare; .\node_modules\.bin\wrangler.cmd d1 execute tool-note-db --remote --file=migrations/0011_chat_dm_retention_and_perf_indexes.sql; Pop-Location`
 - **Apply Build Tool v2 accounts/env/K8s/shell (`0012`):** `Push-Location cloudflare; .\node_modules\.bin\wrangler.cmd d1 execute tool-note-db --remote --file=migrations/0012_build_tool_accounts_env_shell.sql; Pop-Location`
 - **Apply Security Hardening (`0013` — `users.token_version` & file/chunk indexes):** `Push-Location cloudflare; .\node_modules\.bin\wrangler.cmd d1 execute tool-note-db --remote --file=migrations/0013_security_token_version_and_indexes.sql; Pop-Location`
+- **Apply Pod API & Token Presets DDL (`0014`):** `Push-Location cloudflare; npx.cmd wrangler d1 execute tool-note-db --remote --yes --file=migrations/0014_build_pod_api_and_token_presets.sql; Pop-Location`
+- **Seed 8-Project CDT Integration Pod APIs (SIT + UAT split, live K8s configs/secrets, auto-sealed to `v1:` on first bootstrap):** `node scripts/seed-cdt-pod-apis.mjs --remote --from-k8s` (offline synthetic check: `--dry-run`)
 - **Dedicated At-Rest Encryption Key (`BUILD_K8S_ENC_KEY`) & Extra CORS (`ALLOWED_ORIGINS`):**
   - `Push-Location cloudflare; .\node_modules\.bin\wrangler.cmd secret put BUILD_K8S_ENC_KEY; Pop-Location` *(set before re-saving encrypted secrets; existing `v1:` data encrypted under `JWT_SECRET` should be migrated before rotating `JWT_SECRET`)*
   - Optional: add `ALLOWED_ORIGINS = "https://custom.domain"` in `cloudflare/wrangler.toml` `[vars]` if serving extra domains.
@@ -54,8 +56,8 @@ updated: 2026-12-26
 - **Scaffold a new flat custom skill + non-interactive script:** `node public/skills/_scripts/scaffold-skill.mjs --slug <kebab> --scope custom --with-script node`
 - **Verify static skills vault & Wiki router:** `node --test scripts/skills-vault.test.mjs`
 - **First-time machine init & validate (in exported repos):** `./.agents/skills/_scripts/ensure-global-stack.ps1` (`-ValidateOnly` to validate & refresh `.agents/local-tools.json` for `rtk`, `codegraph`, `markitdown`, `gh`) or `bash ./.agents/skills/_scripts/ensure-global-stack.sh --validate`
-- **Build & pack Jira/Workhub extensions (Chrome/Edge + Firefox MV3):** `node scripts/build-jira-extensions.mjs` (builds `extensions/jira-bulk-updater`, packs 4 `.zip` files into `public/extensions/`, updates `src/tools/jira/extensionsMeta.generated.ts`)
-- **Verify Jira extension archives:** `node scripts/jira-extensions.test.mjs` (verifies POSIX ZIP paths, Chrome/Edge + Firefox MV3 manifests, and guarded `sidePanel` / `showDirectoryPicker` usage)
+- **Build & pack Dev Toolkit (Jira/Workhub extensions + SonarQube CLI):** `node scripts/build-jira-extensions.mjs` (builds `extensions/jira-bulk-updater`, packs 4 extension `.zip` files + `sonar-pull-tool.zip` from `tools/sonar-pull/` into `public/extensions/`, rejects secret `.env.sonar` / leaked tokens, updates `src/tools/jira/extensionsMeta.generated.ts`)
+- **Verify Dev Toolkit archives:** `node scripts/jira-extensions.test.mjs` (verifies POSIX ZIP paths, Chrome/Edge + Firefox MV3 manifests, guarded `sidePanel` / `showDirectoryPicker`, sanitized `sonar-pull-tool.zip`, and metadata SHA-256/size match)
 - **Verify Build Tool v2 (Agent, Sync Engine, Shell/API Parser, Socket Lifecycle, Realtime):** `node --test scripts/build-tool-v2-agent.test.mjs scripts/build-tool-v2-sync.test.mjs scripts/build-profiles.test.mjs scripts/build-template-schema.test.mjs scripts/build-tool-parser.test.mjs scripts/k8s-version-check.test.mjs scripts/realtime-events.test.mjs`
 - **Verify K8s Log & Stack Trace Analyzer AI (Parser, Redactor, Prompt Builder, Agent K8s Pod/Log Helpers):** `node --test scripts/log-analyzer.test.mjs scripts/build-tool-v2-agent.test.mjs scripts/build-tool-v2-sync.test.mjs scripts/k8s-version-check.test.mjs`
 

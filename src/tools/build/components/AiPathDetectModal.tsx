@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Check, FolderOpen, Sparkles, X } from 'lucide-react'
+import CustomSelect from '@/shared/components/CustomSelect'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 import { PROJECT_KIND_BADGE } from '../buildEnvColors'
 import type { ProjectKind } from '../buildTemplateSchema'
@@ -98,16 +100,21 @@ export default function AiPathDetectModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 backdrop-blur-sm">
-      <div className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-hairline bg-canvas-card shadow-2xl dark:border-gray-700 dark:bg-dark-elevated">
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose()
+      }}
+    >
+      <DialogContent size="3xl" hideCloseButton className="max-h-[88vh]">
         {/* Header */}
         <div className="flex items-start justify-between gap-3 border-b border-hairline px-5 py-3.5 dark:border-gray-800">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <Sparkles size={16} className="text-purple-500" />
-              <h3 className="text-sm font-bold text-ink dark:text-gray-100">
+              <DialogTitle className="font-sans text-sm font-bold text-ink dark:text-gray-100">
                 AI tự xác định đường dẫn dự án
-              </h3>
+              </DialogTitle>
               <span
                 className={cn(
                   'rounded-full px-2 py-0.5 text-[10px] font-bold uppercase',
@@ -119,9 +126,9 @@ export default function AiPathDetectModal({
                 {usedAi ? 'AI + Quét thật' : 'Nhận diện nhanh'}
               </span>
             </div>
-            <p className="mt-0.5 truncate font-mono text-[11px] text-ink-muted" title={workspaceRoot}>
+            <DialogDescription className="mt-0.5 truncate font-mono text-[11px] text-ink-muted" title={workspaceRoot}>
               Root: {workspaceRoot} · Đã quét {scannedDirs.length} thư mục
-            </p>
+            </DialogDescription>
             {aiError && (
               <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">
                 Lưu ý: Không gọi được AI ({aiError}) — đang dùng thuật toán nhận diện nhanh từ file cấu hình.
@@ -220,10 +227,13 @@ export default function AiPathDetectModal({
                     </div>
                     <div className="flex items-center gap-1.5 sm:col-span-8">
                       <FolderOpen size={13} className="shrink-0 text-emerald-600 dark:text-emerald-400" />
-                      <select
+                      <CustomSelect
+                        size="sm"
+                        searchable
+                        searchPlaceholder="Tìm thư mục..."
+                        placeholder="-- Chọn thư mục --"
                         value={hasValueInOptions ? val : ''}
-                        onChange={(e) => {
-                          const nextVal = e.target.value
+                        onChange={(nextVal) => {
                           setSelectedPaths((prev) => ({ ...prev, [p.id]: nextVal }))
                           if (nextVal) {
                             setCheckedIds((prev) => {
@@ -233,17 +243,18 @@ export default function AiPathDetectModal({
                             })
                           }
                         }}
-                        className="h-8 min-w-0 flex-1 rounded-lg border border-hairline bg-canvas-soft px-2 font-mono text-[11px] text-ink outline-none focus:border-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
-                      >
-                        <option value="">-- Chọn thư mục --</option>
-                        {scannedDirs.map((d) => (
-                          <option key={d.relPath || '__root__'} value={d.relPath}>
-                            {d.relPath || '(Root)'}
-                            {d.hintName ? ` — ${d.hintName}` : ''}
-                            {d.markers.length > 0 ? ` [${d.markers.slice(0, 3).join(', ')}]` : ''}
-                          </option>
-                        ))}
-                      </select>
+                        options={[
+                          { value: '', label: '-- Chọn thư mục --' },
+                          ...scannedDirs.map((d) => ({
+                            value: d.relPath,
+                            label: d.relPath || '(Root)',
+                            description: d.hintName || undefined,
+                            meta: d.markers.length > 0 ? `[${d.markers.slice(0, 3).join(', ')}]` : undefined,
+                            keywords: [d.relPath, d.hintName, ...d.markers].filter(Boolean).join(' '),
+                          })),
+                        ]}
+                        className="h-8 min-w-0 flex-1 font-mono text-[11px]"
+                      />
                     </div>
                   </div>
 
@@ -314,7 +325,7 @@ export default function AiPathDetectModal({
             </button>
           </div>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   )
 }

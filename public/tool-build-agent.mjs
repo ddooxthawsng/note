@@ -21,7 +21,7 @@ import os from 'node:os'
 import { StringDecoder } from 'node:string_decoder'
 import { pathToFileURL } from 'node:url'
 
-export const AGENT_VERSION = '2.2.0'
+export const AGENT_VERSION = '2.4.0'
 export const DANGEROUS_ENV_KEYS = new Set([
   'BASH_ENV',
   'ENV',
@@ -127,7 +127,6 @@ export function cleanupAllTempFiles() {
 const DEFAULT_PORT = 17420
 const HOST = '127.0.0.1'
 const IS_WIN = process.platform === 'win32'
-const CONFIG_PATH = path.join(os.homedir(), '.tool-note-build-agent.json')
 const MAX_BODY_BYTES = 2 * 1024 * 1024
 
 function parseArgs(argv) {
@@ -137,11 +136,17 @@ function parseArgs(argv) {
     origins: [],
     cloudApis: [],
     strictPair: false,
+    configPath: null,
   }
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]
     if (arg === '--strict-pair') {
       opts.strictPair = true
+    } else if (arg === '--config' && argv[i + 1]) {
+      opts.configPath = argv[i + 1].trim()
+      i += 1
+    } else if (arg.startsWith('--config=')) {
+      opts.configPath = arg.slice(9).trim()
     } else if (arg === '--port' && argv[i + 1]) {
       const parsed = Number.parseInt(argv[i + 1], 10)
       if (Number.isFinite(parsed) && parsed > 0 && parsed < 65536) {
@@ -173,6 +178,12 @@ function parseArgs(argv) {
   return opts
 }
 
+const cliOpts = parseArgs(process.argv.slice(2))
+const CONFIG_PATH =
+  cliOpts.configPath ||
+  (process.env.TOOL_NOTE_AGENT_CONFIG ? process.env.TOOL_NOTE_AGENT_CONFIG.trim() : '') ||
+  path.join(os.homedir(), '.tool-note-build-agent.json')
+
 function loadOrCreateToken(cliToken) {
   if (cliToken && cliToken.length >= 8) return cliToken
   try {
@@ -200,7 +211,6 @@ function loadOrCreateToken(cliToken) {
   return token
 }
 
-const cliOpts = parseArgs(process.argv.slice(2))
 const AUTH_TOKEN = loadOrCreateToken(cliOpts.token)
 const EXTRA_ORIGINS = new Set(cliOpts.origins.filter(Boolean))
 const EXTRA_CLOUD_APIS = new Set(cliOpts.cloudApis.filter(Boolean))
@@ -432,13 +442,29 @@ function spawnShellCommand(shellSpec, command, cwd, extraEnv) {
   })
 }
 
+function isExistingDirectory(dirPath) {
+  if (!dirPath) return false
+  try {
+    return fs.existsSync(dirPath) && fs.statSync(dirPath).isDirectory()
+  } catch {
+    return false
+  }
+}
+
 function killProcessTree(child) {
   if (!child || child.exitCode !== null || !child.pid) return
   if (IS_WIN) {
     try {
-      spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
+      const killer = spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
         stdio: 'ignore',
         windowsHide: true,
+      })
+      killer.on('error', () => {
+        try {
+          child.kill('SIGTERM')
+        } catch {
+          // ignore
+        }
       })
     } catch {
       try {
@@ -492,7 +518,7 @@ async function executeRun(res, body) {
   if (!resolvedCwd && body.allowHomeFallback) {
     resolvedCwd = os.homedir()
   }
-  if (!resolvedCwd || !fs.existsSync(resolvedCwd) || !fs.statSync(resolvedCwd).isDirectory()) {
+  if (!isExistingDirectory(resolvedCwd)) {
     sendJson(res, 400, {
       error: resolvedCwd
         ? `Thư mục không tồn tại: ${resolvedCwd}`
@@ -511,6 +537,7 @@ async function executeRun(res, body) {
 
   const maskedValues = Array.isArray(body.maskedValues) ? body.maskedValues : []
   const isExec = Boolean(body.isExec)
+  const originClientId = typeof body.originClientId === 'string' ? body.originClientId : undefined
   const shellSpec = resolveShell(body.shell)
   const runId = crypto.randomUUID()
   const startedAt = Date.now()
@@ -518,6 +545,23 @@ async function executeRun(res, body) {
     typeof body.title === 'string' && body.title.trim()
       ? body.title.trim().slice(0, 120)
       : (steps[0]?.label || steps[0]?.command || '').slice(0, 80)
+  const normalizedStepsMeta = steps.map((s, idx) => ({
+    id: typeof s.id === 'string' && s.id ? s.id : `step-${idx + 1}`,
+    label: typeof s.label === 'string' && s.label ? s.label : `step-${idx + 1}`,
+    ...(typeof s.completesEnv === 'string' && s.completesEnv.trim()
+      ? { completesEnv: s.completesEnv.trim() }
+      : {}),
+  }))
+  const emitCloudEvent = (evt) => {
+    if (cloudWs?.isOpen?.()) {
+      cloudWs.sendJson({
+        type: 'build_event',
+        originClientId,
+        profileId: cloudCfg?.profileId,
+        event: evt,
+      })
+    }
+  }
   const runState = {
     child: null,
     aborted: false,
@@ -529,6 +573,8 @@ async function executeRun(res, body) {
     { title: runTitle, cwd: resolvedCwd, shell: shellSpec.id, isExec, startedAt },
     startedAt,
   )
+  runBuffers.setSteps(runId, normalizedStepsMeta)
+  sendAgentStatus()
 
   const timeoutMs = isExec ? EXEC_RUN_TIMEOUT_MS : BUILD_RUN_TIMEOUT_MS
   const runTimeout = setTimeout(() => {
@@ -553,14 +599,19 @@ async function executeRun(res, body) {
     'X-Accel-Buffering': 'no',
   })
 
-  writeNdjson(res, {
+  const startEvt = {
     type: 'run_start',
     runId,
+    title: runTitle,
+    isExec,
     cwd: resolvedCwd,
     shell: shellSpec.id,
     shellLabel: shellSpec.label,
     startedAt,
-  })
+    steps: normalizedStepsMeta,
+  }
+  writeNdjson(res, startEvt)
+  emitCloudEvent(startEvt)
 
   const completedEnvs = []
   let finalExitCode = 0
@@ -575,17 +626,15 @@ async function executeRun(res, body) {
       }
 
       const step = steps[index]
-      const stepId = typeof step.id === 'string' && step.id ? step.id : `step-${index + 1}`
-      const label = typeof step.label === 'string' && step.label ? step.label : stepId
+      const stepId = normalizedStepsMeta[index].id
+      const label = normalizedStepsMeta[index].label
       const command = step.command.trim()
       const displayCommand = maskSecretValuesInCommand(command, maskedValues)
-      const completesEnv =
-        typeof step.completesEnv === 'string' && step.completesEnv.trim().length > 0
-          ? step.completesEnv.trim()
-          : undefined
+      const completesEnv = normalizedStepsMeta[index].completesEnv
       const stepStart = Date.now()
+      runBuffers.updateStep(runId, stepId, { status: 'running' })
 
-      writeNdjson(res, {
+      const stepStartEvt = {
         type: 'step_start',
         runId,
         stepId,
@@ -594,6 +643,23 @@ async function executeRun(res, body) {
         index,
         total: steps.length,
         completesEnv,
+      }
+      writeNdjson(res, stepStartEvt)
+      emitCloudEvent(stepStartEvt)
+
+      const cloudStdoutBatcher = createOutputBatcher({
+        flushMs: 50,
+        maxBytes: 16384,
+        onFlush: (text) => {
+          emitCloudEvent({ type: 'output', runId, stepId, stream: 'stdout', data: text })
+        },
+      })
+      const cloudStderrBatcher = createOutputBatcher({
+        flushMs: 50,
+        maxBytes: 16384,
+        onFlush: (text) => {
+          emitCloudEvent({ type: 'output', runId, stepId, stream: 'stderr', data: text })
+        },
       })
 
       const exitCode = await new Promise((resolve) => {
@@ -602,6 +668,8 @@ async function executeRun(res, body) {
           if (settled) return
           settled = true
           runState.child = null
+          cloudStdoutBatcher.flush()
+          cloudStderrBatcher.flush()
           resolve(typeof code === 'number' ? code : 1)
         }
 
@@ -609,13 +677,10 @@ async function executeRun(res, body) {
         try {
           child = spawnShellCommand(shellSpec, command, resolvedCwd, body.env)
         } catch (err) {
-          writeNdjson(res, {
-            type: 'output',
-            runId,
-            stepId,
-            stream: 'stderr',
-            data: `Failed to start shell (${shellSpec.bin}): ${err.message}\n`,
-          })
+          const msg = `Failed to start shell (${shellSpec.bin}): ${err.message}\n`
+          runBuffers.append(runId, 'stderr', msg)
+          writeNdjson(res, { type: 'output', runId, stepId, stream: 'stderr', data: msg })
+          cloudStderrBatcher.push(msg)
           finish(1)
           return
         }
@@ -628,20 +693,19 @@ async function executeRun(res, body) {
           const safe = maskSecretValuesInCommand(chunk, maskedValues)
           runBuffers.append(runId, 'stdout', safe)
           writeNdjson(res, { type: 'output', runId, stepId, stream: 'stdout', data: safe })
+          cloudStdoutBatcher.push(safe)
         })
         child.stderr.on('data', (chunk) => {
           const safe = maskSecretValuesInCommand(chunk, maskedValues)
           runBuffers.append(runId, 'stderr', safe)
           writeNdjson(res, { type: 'output', runId, stepId, stream: 'stderr', data: safe })
+          cloudStderrBatcher.push(safe)
         })
         child.on('error', (err) => {
-          writeNdjson(res, {
-            type: 'output',
-            runId,
-            stepId,
-            stream: 'stderr',
-            data: `Process error: ${err.message}\n`,
-          })
+          const msg = `Process error: ${err.message}\n`
+          runBuffers.append(runId, 'stderr', msg)
+          writeNdjson(res, { type: 'output', runId, stepId, stream: 'stderr', data: msg })
+          cloudStderrBatcher.push(msg)
           finish(1)
         })
         child.on('close', (code) => {
@@ -650,14 +714,17 @@ async function executeRun(res, body) {
       })
 
       const durationMs = Date.now() - stepStart
-      writeNdjson(res, {
+      runBuffers.updateStep(runId, stepId, { status: exitCode === 0 ? 'success' : 'error', durationMs })
+      const stepEndEvt = {
         type: 'step_end',
         runId,
         stepId,
         exitCode,
         durationMs,
         completesEnv,
-      })
+      }
+      writeNdjson(res, stepEndEvt)
+      emitCloudEvent(stepEndEvt)
 
       if (exitCode === 0 && completesEnv && !completedEnvs.includes(completesEnv)) {
         completedEnvs.push(completesEnv)
@@ -685,6 +752,8 @@ async function executeRun(res, body) {
     }
     runBuffers.complete(runId, endEvt)
     writeNdjson(res, endEvt)
+    emitCloudEvent(endEvt)
+    sendAgentStatus()
     if (!res.writableEnded && !res.destroyed) {
       res.end()
     }
@@ -1491,26 +1560,31 @@ export function createRunBufferStore({
       runs.delete(oldest)
     }
   }
+  const ensureEntry = (runId, now) => {
+    let entry = runs.get(runId)
+    if (!entry) {
+      entry = {
+        title: '',
+        cwd: '',
+        shell: '',
+        isExec: false,
+        startedAt: now,
+        status: 'running',
+        durationMs: null,
+        steps: [],
+        lines: [],
+        pendingCompletion: null,
+        updatedAt: now,
+        completedAt: null,
+      }
+      runs.set(runId, entry)
+    }
+    return entry
+  }
   return {
     start(runId, meta = {}, now = Date.now()) {
       prune(now)
-      let entry = runs.get(runId)
-      if (!entry) {
-        entry = {
-          title: '',
-          cwd: '',
-          shell: '',
-          isExec: false,
-          startedAt: meta.startedAt || now,
-          status: 'running',
-          durationMs: null,
-          lines: [],
-          pendingCompletion: null,
-          updatedAt: now,
-          completedAt: null,
-        }
-        runs.set(runId, entry)
-      }
+      const entry = ensureEntry(runId, meta.startedAt || now)
       if (typeof meta.title === 'string') entry.title = meta.title
       if (typeof meta.cwd === 'string') entry.cwd = meta.cwd
       if (typeof meta.shell === 'string') entry.shell = meta.shell
@@ -1521,25 +1595,41 @@ export function createRunBufferStore({
       entry.status = 'running'
       entry.updatedAt = now
     },
+    setSteps(runId, steps = [], now = Date.now()) {
+      prune(now)
+      const entry = ensureEntry(runId, now)
+      entry.steps = Array.isArray(steps)
+        ? steps.map((s) => ({
+            id: String(s.id || ''),
+            label: String(s.label || s.id || ''),
+            status: s.status || 'pending',
+            ...(typeof s.durationMs === 'number' ? { durationMs: s.durationMs } : {}),
+          }))
+        : []
+      entry.updatedAt = now
+    },
+    updateStep(runId, stepId, patch = {}, now = Date.now()) {
+      prune(now)
+      const entry = runs.get(runId)
+      if (!entry) return
+      const existing = entry.steps.find((s) => s.id === stepId)
+      if (existing) {
+        if (patch.status) existing.status = patch.status
+        if (typeof patch.durationMs === 'number') existing.durationMs = patch.durationMs
+        if (typeof patch.label === 'string' && patch.label) existing.label = patch.label
+      } else {
+        entry.steps.push({
+          id: String(stepId || ''),
+          label: String(patch.label || stepId || ''),
+          status: patch.status || 'running',
+          ...(typeof patch.durationMs === 'number' ? { durationMs: patch.durationMs } : {}),
+        })
+      }
+      entry.updatedAt = now
+    },
     append(runId, stream, data, now = Date.now()) {
       prune(now)
-      let entry = runs.get(runId)
-      if (!entry) {
-        entry = {
-          title: '',
-          cwd: '',
-          shell: '',
-          isExec: false,
-          startedAt: now,
-          status: 'running',
-          durationMs: null,
-          lines: [],
-          pendingCompletion: null,
-          updatedAt: now,
-          completedAt: null,
-        }
-        runs.set(runId, entry)
-      }
+      const entry = ensureEntry(runId, now)
       entry.lines.push({ stream, data })
       if (entry.lines.length > maxLines) {
         entry.lines.splice(0, entry.lines.length - maxLines)
@@ -1548,23 +1638,7 @@ export function createRunBufferStore({
     },
     complete(runId, runEndEvent, now = Date.now()) {
       prune(now)
-      let entry = runs.get(runId)
-      if (!entry) {
-        entry = {
-          title: '',
-          cwd: '',
-          shell: '',
-          isExec: false,
-          startedAt: now,
-          status: 'running',
-          durationMs: null,
-          lines: [],
-          pendingCompletion: null,
-          updatedAt: now,
-          completedAt: null,
-        }
-        runs.set(runId, entry)
-      }
+      const entry = ensureEntry(runId, now)
       entry.pendingCompletion = runEndEvent
       entry.status = runEndEvent?.aborted
         ? 'aborted'
@@ -1581,6 +1655,47 @@ export function createRunBufferStore({
     get(runId, now = Date.now()) {
       prune(now)
       return runs.get(runId) || null
+    },
+    getAttachPayload(runId, { maxBytes = 200_000, now = Date.now() } = {}) {
+      prune(now)
+      const buf = runs.get(runId)
+      if (!buf) return null
+      const keptLines = []
+      let usedBytes = 0
+      let linesTruncated = false
+      for (let i = buf.lines.length - 1; i >= 0; i -= 1) {
+        const line = buf.lines[i]
+        const lineBytes = Buffer.byteLength(JSON.stringify(line), 'utf8') + 1
+        if (usedBytes + lineBytes > maxBytes && keptLines.length > 0) {
+          linesTruncated = true
+          break
+        }
+        if (lineBytes > maxBytes && keptLines.length === 0) {
+          const maxData = Math.max(256, maxBytes - 128)
+          const truncatedData = Buffer.from(String(line.data || ''), 'utf8').subarray(0, maxData).toString('utf8')
+          keptLines.push({ stream: line.stream, data: truncatedData })
+          linesTruncated = true
+          break
+        }
+        keptLines.push(line)
+        usedBytes += lineBytes
+      }
+      keptLines.reverse()
+      return {
+        runId,
+        title: buf.title || '',
+        cwd: buf.cwd || '',
+        shell: buf.shell || '',
+        isExec: Boolean(buf.isExec),
+        status: buf.status || (buf.completedAt ? 'success' : 'running'),
+        active: !buf.completedAt,
+        startedAt: buf.startedAt || buf.updatedAt,
+        durationMs: buf.durationMs ?? null,
+        steps: buf.steps.map((s) => ({ ...s })),
+        lines: keptLines,
+        linesTruncated,
+        pendingCompletion: buf.pendingCompletion,
+      }
     },
     list(now = Date.now()) {
       prune(now)
@@ -1600,6 +1715,33 @@ export function createRunBufferStore({
         }))
         .sort((a, b) => (b.active ? 1 : 0) - (a.active ? 1 : 0) || b.updatedAt - a.updatedAt)
         .slice(0, maxRuns)
+    },
+  }
+}
+
+export function createSleepWakeDetector({
+  intervalMs = 5000,
+  jumpThresholdMs = 15000,
+  nowFn = () => Date.now(),
+  onWake,
+} = {}) {
+  let lastTick = nowFn()
+  const checkNow = () => {
+    const now = nowFn()
+    const elapsed = now - lastTick
+    lastTick = now
+    if (elapsed > jumpThresholdMs) {
+      onWake?.(elapsed)
+      return true
+    }
+    return false
+  }
+  const timer = setInterval(checkNow, intervalMs)
+  if (typeof timer.unref === 'function') timer.unref()
+  return {
+    checkNow,
+    stop() {
+      clearInterval(timer)
     },
   }
 }
@@ -1744,7 +1886,13 @@ export function createNodeWsClient(wsUrl, extraHeaders = {}, handlers = {}) {
   }, handlers.handshakeTimeoutMs ?? 15000)
   if (typeof handshakeTimer.unref === 'function') handshakeTimer.unref()
 
-  rawSocket.on('connect', () => {
+  rawSocket.on(isSecure ? 'secureConnect' : 'connect', () => {
+    try {
+      rawSocket.setNoDelay(true)
+      rawSocket.setKeepAlive(true, 15000)
+    } catch {
+      // ignore socket option errors
+    }
     const reqPath = `${parsed.pathname}${parsed.search}`
     const lines = [
       `GET ${reqPath} HTTP/1.1`,
@@ -1760,6 +1908,23 @@ export function createNodeWsClient(wsUrl, extraHeaders = {}, handlers = {}) {
     lines.push('', '')
     rawSocket.write(lines.join('\r\n'))
   })
+
+  const startPongDeadline = (timeoutMs) => {
+    if (pongTimer !== null) clearTimeout(pongTimer)
+    pongTimer = setTimeout(() => {
+      const err = new Error('WebSocket pong timeout (dead connection)')
+      handlers.onError?.(err)
+      emitClose(1006, err.message)
+    }, timeoutMs)
+    if (typeof pongTimer.unref === 'function') pongTimer.unref()
+  }
+
+  const clearPongDeadline = () => {
+    if (pongTimer !== null) {
+      clearTimeout(pongTimer)
+      pongTimer = null
+    }
+  }
 
   rawSocket.on('data', (chunk) => {
     if (closed) return
@@ -1799,18 +1964,13 @@ export function createNodeWsClient(wsUrl, extraHeaders = {}, handlers = {}) {
       }
       rxBuffer = rxBuffer.subarray(headerEnd + 4)
       handlers.onOpen?.()
-      const pingMs = handlers.pingMs ?? 25000
-      const pongTimeoutMs = handlers.pongTimeoutMs ?? 10000
+      if (closed) return
+      const pingMs = handlers.pingMs ?? 20000
+      const pongTimeoutMs = handlers.pongTimeoutMs ?? 8000
       pingTimer = setInterval(() => {
         if (closed || !upgraded) return
         sendFrame(0x9, Buffer.alloc(0))
-        if (pongTimer !== null) clearTimeout(pongTimer)
-        pongTimer = setTimeout(() => {
-          const err = new Error('WebSocket pong timeout (dead connection)')
-          handlers.onError?.(err)
-          emitClose(1006, err.message)
-        }, pongTimeoutMs)
-        if (typeof pongTimer.unref === 'function') pongTimer.unref()
+        startPongDeadline(pongTimeoutMs)
       }, pingMs)
       if (typeof pingTimer.unref === 'function') pingTimer.unref()
     }
@@ -1825,13 +1985,12 @@ export function createNodeWsClient(wsUrl, extraHeaders = {}, handlers = {}) {
     }
     rxBuffer = parsedFrames.remainder
     for (const f of parsedFrames.frames) {
+      // Any incoming WS frame proves the remote peer is alive
+      clearPongDeadline()
       if (f.opcode === 0x9) {
         sendFrame(0xa, f.payload)
       } else if (f.opcode === 0xa) {
-        if (pongTimer !== null) {
-          clearTimeout(pongTimer)
-          pongTimer = null
-        }
+        // pong already cleared deadline above
       } else if (f.opcode === 0x8) {
         let code = 1000
         let reason = ''
@@ -1839,9 +1998,14 @@ export function createNodeWsClient(wsUrl, extraHeaders = {}, handlers = {}) {
           code = f.payload.readUInt16BE(0)
           reason = f.payload.subarray(2).toString('utf8')
         }
+        sendFrame(0x8, f.payload.subarray(0, 125))
         emitClose(code, reason)
         return
       } else if (f.opcode === 0x1 || f.opcode === 0x0) {
+        if (f.opcode === 0x1) {
+          fragChunks = []
+          fragBytes = 0
+        }
         fragBytes += f.payload.length
         if (fragBytes > 16 * 1024 * 1024) {
           const err = new Error('Fragmented WebSocket message exceeds 16 MB limit')
@@ -1876,6 +2040,12 @@ export function createNodeWsClient(wsUrl, extraHeaders = {}, handlers = {}) {
     },
     sendJson(obj) {
       return sendFrame(0x1, Buffer.from(JSON.stringify(obj), 'utf8'))
+    },
+    pingNow(timeoutMs = 4000) {
+      if (closed || !upgraded) return false
+      const sent = sendFrame(0x9, Buffer.alloc(0))
+      if (sent) startPongDeadline(timeoutMs)
+      return sent
     },
     close(code = 1000, reason = '') {
       if (closed) return
@@ -3344,6 +3514,679 @@ async function startK8sPodLogStream(body, emitFn, onDone) {
   return streamId
 }
 
+// ============================================================================
+// K8s Pod HTTP-Only Execution (v2.4.0 — Strict Argv, NO sh -c)
+// ============================================================================
+export const MAX_POD_HTTP_BODY_BYTES = 256 * 1024
+export const MAX_POD_HTTP_TIMEOUT_SEC = 25
+export const MAX_POD_EXEC_OUTPUT_BYTES = 1024 * 1024
+export const MAX_CONCURRENT_POD_HTTP = 4
+const POD_HTTP_HARD_TIMEOUT_MS = 30 * 1000
+
+const VALID_POD_HTTP_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'])
+const BLOCKED_POD_HTTP_HOSTS = new Set([
+  '169.254.169.254',
+  'metadata.google.internal',
+  'metadata.goog',
+  '100.100.100.200',
+  'kubernetes',
+  'kubernetes.default',
+  'kubernetes.default.svc',
+  'kubernetes.default.svc.cluster.local',
+])
+
+let activePodHttpCount = 0
+
+export function isBlockedPodHttpHost(hostname) {
+  const host = String(hostname || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '')
+    .replace(/\.$/, '')
+  if (!host) return true
+  if (BLOCKED_POD_HTTP_HOSTS.has(host)) return true
+  if (host.startsWith('169.254.')) return true
+  if (host.endsWith('.kubernetes.default.svc.cluster.local')) return true
+  if (host.endsWith('.metadata.google.internal')) return true
+  return false
+}
+
+export function validateAndBuildPodHttpArgv(spec) {
+  if (!spec || typeof spec !== 'object') {
+    throw new Error('Thiếu thông số HTTP request cho Pod.')
+  }
+  const method = String(spec.method || 'GET').trim().toUpperCase()
+  if (!VALID_POD_HTTP_METHODS.has(method)) {
+    throw new Error(`HTTP method không hợp lệ: ${method}`)
+  }
+  const url = typeof spec.url === 'string' ? spec.url.trim() : ''
+  if (!url) throw new Error('Thiếu URL cần gọi trong Pod.')
+  if (/[\0\r\n]/.test(url)) throw new Error('URL chứa ký tự điều khiển không hợp lệ.')
+  let parsedUrl
+  try {
+    parsedUrl = new URL(url)
+  } catch {
+    throw new Error(`URL không hợp lệ: ${url}`)
+  }
+  if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+    throw new Error(`Chỉ cho phép http:// hoặc https:// trong Pod (đã chặn ${parsedUrl.protocol}).`)
+  }
+  if (isBlockedPodHttpHost(parsedUrl.hostname)) {
+    throw new Error(`Đã chặn host nhạy cảm (${parsedUrl.hostname}) vì lý do bảo mật cluster/metadata.`)
+  }
+
+  const rawTimeout = Number(spec.timeoutSec)
+  const timeoutSec = Number.isFinite(rawTimeout)
+    ? Math.min(MAX_POD_HTTP_TIMEOUT_SEC, Math.max(1, Math.trunc(rawTimeout)))
+    : MAX_POD_HTTP_TIMEOUT_SEC
+  const insecure = Boolean(spec.insecure)
+  const followRedirects = Boolean(spec.followRedirects)
+
+  const headers = []
+  if (Array.isArray(spec.headers)) {
+    if (spec.headers.length > 64) {
+      throw new Error('Quá nhiều HTTP headers (tối đa 64).')
+    }
+    for (const h of spec.headers) {
+      if (!h || typeof h !== 'object') continue
+      const k = String(h.key || '').trim()
+      const v = String(h.value ?? '')
+      if (!k) continue
+      if (/[\r\n\0]/.test(k) || /[\r\n\0]/.test(v) || k.includes(':')) {
+        throw new Error(`Header không hợp lệ hoặc chứa CRLF: ${k}`)
+      }
+      if (k.startsWith('-')) {
+        throw new Error(`Tên header không hợp lệ: ${k}`)
+      }
+      headers.push({ key: k, value: v })
+    }
+  }
+
+  const body = typeof spec.body === 'string' ? spec.body : ''
+  if (body.includes('\0')) {
+    throw new Error('Body request chứa ký tự null (\\0) không hợp lệ.')
+  }
+  const bodyBytes = Buffer.byteLength(body, 'utf8')
+  if (bodyBytes > MAX_POD_HTTP_BODY_BYTES) {
+    throw new Error('Body request vượt quá giới hạn 256 KB khi gọi trong Pod.')
+  }
+
+  // Strict curl argv — NO sh -c, ALWAYS --data-raw (blocks @file reads) & --noproxy for cluster-internal hosts
+  const curlArgv = [
+    'curl',
+    '--noproxy',
+    '127.0.0.1,localhost,.svc,.cluster.local',
+    '-sS',
+    '-i',
+    '--connect-timeout',
+    '8',
+    '--max-time',
+    String(timeoutSec),
+  ]
+  if (insecure) curlArgv.push('-k')
+  if (followRedirects) curlArgv.push('-L', '--max-redirs', '5')
+  if (method === 'HEAD') {
+    curlArgv.push('-I')
+  } else {
+    curlArgv.push('-X', method)
+  }
+  for (const h of headers) {
+    curlArgv.push('-H', `${h.key}: ${h.value}`)
+  }
+  if (body.length > 0 && method !== 'HEAD') {
+    curlArgv.push('--data-raw', body)
+  }
+  curlArgv.push('--', url)
+
+  // Safe wget fallback argv (only for GET/HEAD/POST — outputs to stdout via -O -)
+  let wgetArgv = null
+  if (method === 'GET' || method === 'HEAD' || method === 'POST') {
+    wgetArgv = ['wget', '-q', '-S', '-O', '-', '-T', String(timeoutSec)]
+    if (insecure) wgetArgv.push('--no-check-certificate')
+    if (method === 'HEAD') wgetArgv.push('--spider')
+    for (const h of headers) {
+      wgetArgv.push(`--header=${h.key}: ${h.value}`)
+    }
+    if (method === 'POST') {
+      wgetArgv.push(`--post-data=${body}`)
+    }
+    wgetArgv.push('--', url)
+  }
+
+  const preferTool = spec.preferTool === 'wget' ? 'wget' : spec.preferTool === 'curl' ? 'curl' : 'auto'
+
+  return {
+    method,
+    url,
+    timeoutSec,
+    preferTool,
+    curlArgv,
+    wgetArgv,
+  }
+}
+
+export function normalizeWgetOutputToHttp(stdout, stderr) {
+  const errLines = String(stderr || '').replace(/\r\n/g, '\n').split('\n')
+  const headerLines = []
+  let foundStatus = false
+  for (const line of errLines) {
+    const statusMatch = line.match(/HTTP\/\d(?:\.\d)?\s+\d{3}[^\r\n]*/i)
+    if (statusMatch && (/^\s*HTTP\//i.test(line) || /server returned error:/i.test(line))) {
+      if (foundStatus) headerLines.length = 0
+      foundStatus = true
+      headerLines.push(statusMatch[0].trim())
+    } else if (foundStatus && /^\s+[A-Za-z0-9-]+:\s*/.test(line)) {
+      headerLines.push(line.trim())
+    }
+  }
+  const body = String(stdout || '')
+  if (headerLines.length > 0) {
+    return `${headerLines.join('\n')}\n\n${body}`
+  }
+  return body || String(stderr || '')
+}
+
+export function pickBestRunningPod(pods, opts = {}) {
+  const list = Array.isArray(pods) ? pods : []
+  const explicitPod = typeof opts.podName === 'string' ? opts.podName.trim() : ''
+  const workload = typeof opts.workload === 'string' ? opts.workload.trim().toLowerCase() : ''
+
+  if (explicitPod && explicitPod !== '__auto__') {
+    if (!isValidK8sDnsName(explicitPod)) {
+      throw new Error(`Tên Pod không hợp lệ: ${explicitPod}`)
+    }
+    const found = list.find((p) => p.name === explicitPod)
+    if (found) return found
+    return {
+      name: explicitPod,
+      namespace: opts.namespace || 'default',
+      ownerWorkload: '',
+      statusReason: 'Unknown',
+      readyCount: 0,
+      totalContainers: 0,
+      restarts: 0,
+      containers: [],
+    }
+  }
+
+  if (!workload) {
+    throw new Error('Chưa chọn Service/Workload hoặc Pod đích để gọi API.')
+  }
+  const wlBase = workload.includes('/') ? workload.split('/').pop() : workload
+  const candidates = list.filter((p) => {
+    const owner = String(p.ownerWorkload || '').toLowerCase()
+    const name = String(p.name || '').toLowerCase()
+    return owner === workload || (wlBase && (owner.endsWith(`/${wlBase}`) || name.startsWith(`${wlBase}-`)))
+  })
+  if (candidates.length === 0) {
+    throw new Error(`Không tìm thấy Pod nào thuộc workload "${opts.workload}".`)
+  }
+  const running = candidates.filter((p) => {
+    const phaseOk = String(p.phase || '').toLowerCase() === 'running' || String(p.statusReason || '').toLowerCase() === 'running'
+    return phaseOk
+  })
+  if (running.length === 0) {
+    throw new Error(
+      `Workload "${opts.workload}" hiện chưa có Pod nào ở trạng thái Running (${candidates.map((p) => `${p.name}: ${p.statusReason || p.phase}`).join(', ').slice(0, 200)}).`,
+    )
+  }
+  running.sort((a, b) => {
+    const aReady = a.readyCount > 0 && a.readyCount >= a.totalContainers ? 0 : 1
+    const bReady = b.readyCount > 0 && b.readyCount >= b.totalContainers ? 0 : 1
+    if (aReady !== bReady) return aReady - bReady
+    const aR = Number(a.restarts || 0)
+    const bR = Number(b.restarts || 0)
+    if (aR !== bR) return aR - bR
+    return String(b.name || '').localeCompare(String(a.name || ''))
+  })
+  return running[0]
+}
+
+function isExecutableNotFoundResult(result) {
+  if (!result) return false
+  if (result.exitCode === 127 || result.exitCode === 126) return true
+  const combined = `${result.stderr || ''}\n${result.stdout || ''}`.toLowerCase()
+  return (
+    combined.includes('executable file not found') ||
+    combined.includes('no such file or directory') ||
+    combined.includes('command not found') ||
+    combined.includes(': not found')
+  )
+}
+
+function execK8sPodDirectWs(conn, opts) {
+  return new Promise((resolve, reject) => {
+    const { namespace, pod, container, argv, timeoutMs } = opts
+    const params = new URLSearchParams()
+    params.set('stdin', 'false')
+    params.set('stdout', 'true')
+    params.set('stderr', 'true')
+    params.set('tty', 'false')
+    if (container) params.set('container', container)
+    for (const arg of argv) params.append('command', arg)
+
+    let parsedServer
+    try {
+      parsedServer = new URL(conn.serverUrl)
+    } catch {
+      reject(new Error('URL K8s API không hợp lệ.'))
+      return
+    }
+    const isSecure = parsedServer.protocol === 'https:'
+    const port = Number(parsedServer.port || (isSecure ? 443 : 80))
+    const basePath = parsedServer.pathname.replace(/\/+$/, '')
+    const reqPath = `${basePath}/api/v1/namespaces/${encodeURIComponent(namespace)}/pods/${encodeURIComponent(pod)}/exec?${params.toString()}`
+    const key = crypto.randomBytes(16).toString('base64')
+    const expectedAccept = crypto
+      .createHash('sha1')
+      .update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+      .digest('base64')
+
+    let settled = false
+    let upgraded = false
+    let rxBuffer = Buffer.alloc(0)
+    let fragChunks = []
+    let fragBytes = 0
+    const stdoutChunks = []
+    let stdoutBytes = 0
+    const stderrChunks = []
+    let stderrBytes = 0
+    let statusText = ''
+    let truncated = false
+    let socket = null
+
+    const finish = (err, exitCode = 0) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      if (socket && !socket.destroyed) {
+        try {
+          if (upgraded) socket.write(encodeWsClientFrame(0x8, Buffer.alloc(0)))
+        } catch { /* ignore */ }
+        socket.destroy()
+      }
+      if (err) {
+        reject(err)
+        return
+      }
+      let finalExit = exitCode
+      if (statusText) {
+        try {
+          const statusObj = JSON.parse(statusText)
+          if (statusObj?.status === 'Success') {
+            finalExit = 0
+          } else {
+            const causes = Array.isArray(statusObj?.details?.causes) ? statusObj.details.causes : []
+            const codeCause = causes.find((c) => c?.reason === 'ExitCode')
+            if (codeCause && codeCause.message) {
+              const parsed = Number.parseInt(codeCause.message, 10)
+              if (Number.isFinite(parsed)) finalExit = parsed
+            } else if (finalExit === 0) {
+              finalExit = 1
+            }
+            if (statusObj?.message && stderrBytes === 0) {
+              const msgBuf = Buffer.from(String(statusObj.message), 'utf8')
+              stderrChunks.push(msgBuf)
+              stderrBytes += msgBuf.length
+            }
+          }
+        } catch { /* ignore non-JSON status */ }
+      }
+      resolve({
+        stdout: Buffer.concat(stdoutChunks).toString('utf8'),
+        stderr: Buffer.concat(stderrChunks).toString('utf8'),
+        exitCode: finalExit,
+        truncated,
+        transport: 'direct-ws',
+      })
+    }
+
+    const timer = setTimeout(() => {
+      finish(new Error(`Timeout sau ${Math.round(timeoutMs / 1000)}s khi gọi API trong Pod.`))
+    }, timeoutMs)
+    if (typeof timer.unref === 'function') timer.unref()
+
+    const pushChannelData = (channel, payload) => {
+      if (!payload || payload.length === 0) return
+      if (channel === 1) {
+        const remaining = MAX_POD_EXEC_OUTPUT_BYTES - (stdoutBytes + stderrBytes)
+        if (remaining <= 0) {
+          truncated = true
+          return
+        }
+        const slice = payload.length > remaining ? payload.subarray(0, remaining) : payload
+        if (slice.length < payload.length) truncated = true
+        stdoutChunks.push(slice)
+        stdoutBytes += slice.length
+      } else if (channel === 2) {
+        const remaining = MAX_POD_EXEC_OUTPUT_BYTES - (stdoutBytes + stderrBytes)
+        if (remaining <= 0) {
+          truncated = true
+          return
+        }
+        const slice = payload.length > remaining ? payload.subarray(0, remaining) : payload
+        if (slice.length < payload.length) truncated = true
+        stderrChunks.push(slice)
+        stderrBytes += slice.length
+      } else if (channel === 3 && statusText.length < 16384) {
+        statusText += payload.toString('utf8')
+      }
+    }
+
+    const tlsConnectOpts = {
+      host: parsedServer.hostname,
+      port,
+      ...conn.tlsOpts,
+      ...(net.isIP(parsedServer.hostname) === 0 ? { servername: parsedServer.hostname } : {}),
+    }
+    socket = isSecure
+      ? tls.connect(tlsConnectOpts)
+      : net.connect({ host: parsedServer.hostname, port })
+
+    socket.on(isSecure ? 'secureConnect' : 'connect', () => {
+      const lines = [
+        `GET ${reqPath} HTTP/1.1`,
+        `Host: ${parsedServer.host}`,
+        'Upgrade: websocket',
+        'Connection: Upgrade',
+        `Sec-WebSocket-Key: ${key}`,
+        'Sec-WebSocket-Version: 13',
+        'Sec-WebSocket-Protocol: v4.channel.k8s.io',
+      ]
+      if (conn.authHeader) lines.push(`Authorization: ${conn.authHeader}`)
+      lines.push('', '')
+      socket.write(lines.join('\r\n'))
+    })
+
+    socket.on('data', (chunk) => {
+      if (settled) return
+      rxBuffer = Buffer.concat([rxBuffer, chunk])
+      if (!upgraded) {
+        const headerEnd = rxBuffer.indexOf('\r\n\r\n')
+        if (headerEnd < 0) {
+          if (rxBuffer.length > 32768) finish(new Error('K8s Exec WS upgrade header quá lớn.'))
+          return
+        }
+        const headerStr = rxBuffer.subarray(0, headerEnd).toString('utf8')
+        const statusLine = headerStr.split('\r\n')[0] || ''
+        const statusMatch = statusLine.match(/^HTTP\/1\.\d\s+(\d{3})/)
+        const statusCode = statusMatch ? Number.parseInt(statusMatch[1], 10) : 0
+        if (statusCode !== 101) {
+          const restBody = rxBuffer.subarray(headerEnd + 4, headerEnd + 516).toString('utf8')
+          const err = new Error(`K8s Exec WS từ chối (HTTP ${statusCode || statusLine}): ${restBody.slice(0, 240)}`)
+          err.statusCode = statusCode
+          finish(err)
+          return
+        }
+        const acceptMatch = headerStr.match(/sec-websocket-accept:\s*([^\r\n]+)/i)
+        if (!acceptMatch || acceptMatch[1].trim() !== expectedAccept) {
+          finish(new Error('Sec-WebSocket-Accept không hợp lệ từ K8s Exec API.'))
+          return
+        }
+        upgraded = true
+        rxBuffer = rxBuffer.subarray(headerEnd + 4)
+      }
+
+      let parsedFrames
+      try {
+        parsedFrames = parseWsFrames(rxBuffer)
+      } catch (err) {
+        finish(err)
+        return
+      }
+      rxBuffer = parsedFrames.remainder
+      for (const f of parsedFrames.frames) {
+        if (f.opcode === 0x9) {
+          try {
+            socket.write(encodeWsClientFrame(0xa, f.payload))
+          } catch { /* ignore */ }
+        } else if (f.opcode === 0x8) {
+          finish(null, 0)
+          return
+        } else if (f.opcode === 0x2 || f.opcode === 0x1 || f.opcode === 0x0) {
+          if (f.opcode !== 0x0) {
+            fragChunks = []
+            fragBytes = 0
+          }
+          fragBytes += f.payload.length
+          if (fragBytes > 4 * 1024 * 1024) {
+            finish(new Error('Dữ liệu WebSocket Exec vượt quá giới hạn 4 MB.'))
+            return
+          }
+          fragChunks.push(f.payload)
+          if (f.fin) {
+            const full = Buffer.concat(fragChunks)
+            fragChunks = []
+            fragBytes = 0
+            if (full.length >= 1) {
+              pushChannelData(full[0], full.subarray(1))
+            }
+          }
+        }
+      }
+    })
+
+    socket.on('end', () => finish(null, 0))
+    socket.on('close', () => finish(null, 0))
+    socket.on('error', (err) => finish(err))
+  })
+}
+
+function execK8sPodViaKubectl(conn, opts) {
+  const { namespace, pod, container, argv, timeoutMs } = opts
+  const runWithPath = (kcPath) =>
+    new Promise((resolve, reject) => {
+      const kubectlBin = findKubectlBinary()
+      const args = ['--kubeconfig', kcPath]
+      if (conn.context) {
+        if (conn.context.startsWith('-')) {
+          reject(new Error('Tên context không hợp lệ.'))
+          return
+        }
+        args.push('--context', conn.context)
+      }
+      args.push('exec', '-n', namespace, pod)
+      if (container) args.push('-c', container)
+      args.push('--', ...argv)
+
+      let stdoutBytes = 0
+      let stderrBytes = 0
+      const stdoutChunks = []
+      const stderrChunks = []
+      let truncated = false
+      let timedOut = false
+      let child
+      try {
+        // Strictly shell: false (default) with argv array
+        child = spawn(kubectlBin, args, { windowsHide: true, shell: false })
+      } catch (err) {
+        reject(err)
+        return
+      }
+      const timer = setTimeout(() => {
+        timedOut = true
+        killProcessTree(child)
+      }, timeoutMs)
+      if (typeof timer.unref === 'function') timer.unref()
+
+      child.stdout.on('data', (chunk) => {
+        const remaining = MAX_POD_EXEC_OUTPUT_BYTES - (stdoutBytes + stderrBytes)
+        if (remaining <= 0) {
+          truncated = true
+          return
+        }
+        const slice = chunk.length > remaining ? chunk.subarray(0, remaining) : chunk
+        if (slice.length < chunk.length) truncated = true
+        stdoutChunks.push(slice)
+        stdoutBytes += slice.length
+      })
+      child.stderr.on('data', (chunk) => {
+        const remaining = MAX_POD_EXEC_OUTPUT_BYTES - (stdoutBytes + stderrBytes)
+        if (remaining <= 0) {
+          truncated = true
+          return
+        }
+        const slice = chunk.length > remaining ? chunk.subarray(0, remaining) : chunk
+        if (slice.length < chunk.length) truncated = true
+        stderrChunks.push(slice)
+        stderrBytes += slice.length
+      })
+      child.on('error', (err) => {
+        clearTimeout(timer)
+        reject(
+          err.code === 'ENOENT'
+            ? new Error('Không tìm thấy lệnh kubectl trên máy local (và kết nối Direct K8s Exec WS không khả dụng).')
+            : err,
+        )
+      })
+      child.on('close', (code) => {
+        clearTimeout(timer)
+        if (timedOut) {
+          reject(new Error(`Timeout sau ${Math.round(timeoutMs / 1000)}s khi gọi API trong Pod.`))
+          return
+        }
+        resolve({
+          stdout: Buffer.concat(stdoutChunks).toString('utf8'),
+          stderr: Buffer.concat(stderrChunks).toString('utf8'),
+          exitCode: typeof code === 'number' ? code : 1,
+          truncated,
+          transport: 'kubectl',
+        })
+      })
+    })
+
+  if (conn.fileContent) {
+    return withTempKubeconfig(conn.fileContent, (tmpPath) => runWithPath(tmpPath))
+  }
+  return runWithPath(conn.filePath)
+}
+
+async function handleK8sPodHttpPayload(body) {
+  if (activePodHttpCount >= MAX_CONCURRENT_POD_HTTP) {
+    throw new Error(`Đạt giới hạn ${MAX_CONCURRENT_POD_HTTP} lệnh gọi API trong Pod song song. Hãy đợi lệnh trước hoàn tất.`)
+  }
+  const built = validateAndBuildPodHttpArgv(body?.request || body)
+  const conn = await resolveK8sConnection(body)
+  const maskedValues = Array.isArray(body?.maskedValues) ? body.maskedValues : []
+  const reqNs = typeof body?.namespace === 'string' ? body.namespace.trim() : ''
+  const targetNs = reqNs || conn.namespace || 'default'
+  if (!isValidK8sDnsName(targetNs)) {
+    throw new Error(`Namespace không hợp lệ: ${targetNs}`)
+  }
+
+  let podName = typeof body?.pod === 'string' ? body.pod.trim() : ''
+  const workload = typeof body?.workload === 'string' ? body.workload.trim() : ''
+  let container = typeof body?.container === 'string' ? body.container.trim() : ''
+
+  if ((!podName || podName === '__auto__') && workload) {
+    const podListRes = await handleK8sListPodsPayload({
+      ...body,
+      namespace: targetNs,
+      workloadFilter: '',
+    })
+    const best = pickBestRunningPod(podListRes.pods || [], { workload, namespace: targetNs })
+    podName = best.name
+    if (!container && Array.isArray(best.containers) && best.containers.length > 0) {
+      container = best.containers[0].name || ''
+    }
+  }
+  if (!isValidK8sDnsName(podName)) {
+    throw new Error(`Tên Pod không hợp lệ: ${podName || '(trống)'}`)
+  }
+  if (container && !isValidK8sDnsName(container)) {
+    throw new Error(`Tên Container không hợp lệ: ${container}`)
+  }
+
+  activePodHttpCount += 1
+  const startedAt = Date.now()
+  try {
+    const runArgv = async (argv) => {
+      const execOpts = {
+        namespace: targetNs,
+        pod: podName,
+        container,
+        argv,
+        timeoutMs: POD_HTTP_HARD_TIMEOUT_MS,
+      }
+      if (conn.mode === 'direct-api') {
+        try {
+          return await execK8sPodDirectWs(conn, execOpts)
+        } catch (err) {
+          if (!conn.filePath && !conn.fileContent) throw err
+          return execK8sPodViaKubectl(conn, execOpts)
+        }
+      }
+      return execK8sPodViaKubectl(conn, execOpts)
+    }
+
+    let toolUsed = 'curl'
+    let res
+    if (built.preferTool === 'wget' && built.wgetArgv) {
+      toolUsed = 'wget'
+      const wgetRes = await runArgv(built.wgetArgv)
+      if (isExecutableNotFoundResult(wgetRes)) {
+        const curlRes = await runArgv(built.curlArgv)
+        if (isExecutableNotFoundResult(curlRes)) {
+          throw new Error(
+            `Pod "${podName}" không có cả wget lẫn curl (có thể là Distroless image). Hãy chọn Pod/Service khác cùng namespace để gọi sang http://<service>:<port>/...`,
+          )
+        }
+        toolUsed = 'curl'
+        res = curlRes
+      } else {
+        res = {
+          ...wgetRes,
+          stdout: normalizeWgetOutputToHttp(wgetRes.stdout, wgetRes.stderr),
+        }
+      }
+    } else {
+      res = await runArgv(built.curlArgv)
+      if (isExecutableNotFoundResult(res)) {
+        if (built.wgetArgv) {
+          const wgetRes = await runArgv(built.wgetArgv)
+          if (isExecutableNotFoundResult(wgetRes)) {
+            throw new Error(
+              `Pod "${podName}" không có cả curl lẫn wget (có thể là Distroless image). Hãy chọn Pod/Service khác cùng namespace để gọi sang http://<service>:<port>/...`,
+            )
+          }
+          toolUsed = 'wget'
+          res = {
+            ...wgetRes,
+            stdout: normalizeWgetOutputToHttp(wgetRes.stdout, wgetRes.stderr),
+          }
+        } else {
+          throw new Error(
+            `Pod "${podName}" không có curl (method ${built.method} không hỗ trợ fallback wget). Hãy chọn Pod khác cùng namespace có cài curl.`,
+          )
+        }
+      }
+    }
+
+    const durationMs = Date.now() - startedAt
+    const rawOutput = maskSecretValuesInCommand(
+      res.stdout || (res.exitCode !== 0 ? res.stderr : ''),
+      maskedValues,
+    )
+    const stderr = maskSecretValuesInCommand(res.stderr || '', maskedValues)
+    return {
+      ok: true,
+      rawOutput,
+      stderr,
+      exitCode: res.exitCode,
+      durationMs,
+      namespace: targetNs,
+      podName,
+      container,
+      workload,
+      toolUsed,
+      transport: res.transport,
+      truncated: Boolean(res.truncated),
+    }
+  } finally {
+    activePodHttpCount = Math.max(0, activePodHttpCount - 1)
+  }
+}
+
 async function handleK8sSetImagePayload(body) {
   const cfg = body?.envCfg && typeof body.envCfg === 'object' ? { ...body.envCfg, ...body } : (body || {})
   let rawPath = typeof cfg.path === 'string' ? expandHome(cfg.path) : ''
@@ -3408,6 +4251,22 @@ async function handleK8sSetImagePayload(body) {
   return { ...result, alreadySynced: false, syncState: 'updated' }
 }
 
+let sleepWakeDetector = null
+
+function sendAgentStatus(targetWs) {
+  const liveWs = targetWs || cloudWs
+  if (!liveWs?.isOpen?.()) return false
+  return liveWs.sendJson({
+    type: 'agent_status',
+    activeRuns: activeRuns.size,
+    hostname: os.hostname(),
+    platform: process.platform,
+    version: AGENT_VERSION,
+    defaultShell: SHELL_INFO.defaultShell,
+    detectedShells: SHELL_INFO.detectedShells,
+  })
+}
+
 function executeRelayRun(ws, msg) {
   const isExec = msg.type === 'build_exec'
   const runId = typeof msg.runId === 'string' && msg.runId ? msg.runId : crypto.randomUUID()
@@ -3423,6 +4282,20 @@ function executeRelayRun(ws, msg) {
     })
   }
 
+  if (activeRuns.has(runId)) {
+    emitEvent({
+      type: 'run_end',
+      runId,
+      ok: false,
+      exitCode: 1,
+      aborted: false,
+      completedEnvs: [],
+      durationMs: 0,
+      error: 'Run ID đang chạy trên agent.',
+    })
+    return
+  }
+
   if (activeRuns.size >= MAX_AGENT_CONCURRENT_RUNS) {
     emitEvent({ type: 'run_end', runId, ok: false, exitCode: 125, aborted: false, completedEnvs: [], durationMs: 0, error: `Agent đạt giới hạn ${MAX_AGENT_CONCURRENT_RUNS} tiến trình chạy cùng lúc.` })
     return
@@ -3431,18 +4304,19 @@ function executeRelayRun(ws, msg) {
   const rawCwd = expandHome(msg.cwd || '')
   let resolvedCwd = rawCwd ? path.resolve(rawCwd) : ''
   if (!resolvedCwd && (msg.allowHomeFallback || isExec)) resolvedCwd = os.homedir()
-  if (!resolvedCwd || !fs.existsSync(resolvedCwd) || !fs.statSync(resolvedCwd).isDirectory()) {
+  if (!isExistingDirectory(resolvedCwd)) {
     const errText = resolvedCwd ? `Thư mục không tồn tại: ${resolvedCwd}` : 'Chưa cấu hình thư mục làm việc (cwd).'
     emitEvent({ type: 'output', runId, stepId: 'init', stream: 'stderr', data: `${errText}\n` })
-    emitEvent({ type: 'run_end', runId, ok: false, exitCode: 1, aborted: false, completedEnvs: [], durationMs: 0 })
+    emitEvent({ type: 'run_end', runId, ok: false, exitCode: 1, aborted: false, completedEnvs: [], durationMs: 0, error: errText })
     return
   }
 
-  const steps = isExec
+  const rawSteps = isExec
     ? [{ id: 'exec', label: String(msg.command || '').slice(0, 40), command: String(msg.command || '').trim() }]
-    : (Array.isArray(msg.steps) ? msg.steps.filter((s) => s && typeof s.command === 'string' && s.command.trim()) : [])
+    : (Array.isArray(msg.steps) ? msg.steps : [])
+  const steps = rawSteps.filter((s) => s && typeof s.command === 'string' && s.command.trim().length > 0)
   if (steps.length === 0) {
-    emitEvent({ type: 'run_end', runId, ok: false, exitCode: 1, aborted: false, completedEnvs: [], durationMs: 0 })
+    emitEvent({ type: 'run_end', runId, ok: false, exitCode: 1, aborted: false, completedEnvs: [], durationMs: 0, error: 'Danh sách lệnh trống.' })
     return
   }
 
@@ -3453,6 +4327,13 @@ function executeRelayRun(ws, msg) {
     typeof msg.title === 'string' && msg.title.trim()
       ? msg.title.trim().slice(0, 120)
       : (steps[0]?.label || steps[0]?.command || '').slice(0, 80)
+  const normalizedStepsMeta = steps.map((s, idx) => ({
+    id: typeof s.id === 'string' && s.id ? s.id : `step-${idx + 1}`,
+    label: typeof s.label === 'string' && s.label ? s.label : `step-${idx + 1}`,
+    ...(typeof s.completesEnv === 'string' && s.completesEnv.trim()
+      ? { completesEnv: s.completesEnv.trim() }
+      : {}),
+  }))
   const runState = { child: null, aborted: false, timedOut: false }
   activeRuns.set(runId, runState)
   runBuffers.start(
@@ -3460,6 +4341,8 @@ function executeRelayRun(ws, msg) {
     { title: runTitle, cwd: resolvedCwd, shell: shellSpec.id, isExec, startedAt },
     startedAt,
   )
+  runBuffers.setSteps(runId, normalizedStepsMeta)
+  sendAgentStatus(cloudWs || ws)
 
   const timeoutMs = isExec ? EXEC_RUN_TIMEOUT_MS : BUILD_RUN_TIMEOUT_MS
   const runTimeout = setTimeout(() => {
@@ -3470,7 +4353,17 @@ function executeRelayRun(ws, msg) {
   if (typeof runTimeout.unref === 'function') runTimeout.unref()
 
   ;(async () => {
-    emitEvent({ type: 'run_start', runId, cwd: resolvedCwd, shell: shellSpec.id, shellLabel: shellSpec.label, startedAt })
+    emitEvent({
+      type: 'run_start',
+      runId,
+      title: runTitle,
+      isExec,
+      cwd: resolvedCwd,
+      shell: shellSpec.id,
+      shellLabel: shellSpec.label,
+      startedAt,
+      steps: normalizedStepsMeta,
+    })
     const completedEnvs = []
     let ok = true
     let finalExitCode = 0
@@ -3482,12 +4375,13 @@ function executeRelayRun(ws, msg) {
           break
         }
         const step = steps[i]
-        const stepId = step.id || `step-${i + 1}`
+        const stepId = normalizedStepsMeta[i].id
         const rawCmd = isExec && msg.parseHttpMeta ? normalizeMultilineCommand(step.command) : step.command.trim()
         const displayCmd = maskSecretValuesInCommand(rawCmd, maskedValues)
-        const completesEnv = typeof step.completesEnv === 'string' && step.completesEnv.trim() ? step.completesEnv.trim() : undefined
+        const completesEnv = normalizedStepsMeta[i].completesEnv
         const stepStart = Date.now()
-        emitEvent({ type: 'step_start', runId, stepId, label: step.label || stepId, command: displayCmd, index: i, total: steps.length, completesEnv })
+        runBuffers.updateStep(runId, stepId, { status: 'running' })
+        emitEvent({ type: 'step_start', runId, stepId, label: normalizedStepsMeta[i].label, command: displayCmd, index: i, total: steps.length, completesEnv })
 
         const stdoutBatcher = createOutputBatcher({
           flushMs: 50,
@@ -3538,7 +4432,9 @@ function executeRelayRun(ws, msg) {
           child.on('close', (code) => finish(runState.timedOut ? 124 : code === null ? (runState.aborted ? 130 : 1) : code))
         })
 
-        emitEvent({ type: 'step_end', runId, stepId, exitCode, durationMs: Date.now() - stepStart, completesEnv })
+        const durationMs = Date.now() - stepStart
+        runBuffers.updateStep(runId, stepId, { status: exitCode === 0 ? 'success' : 'error', durationMs })
+        emitEvent({ type: 'step_end', runId, stepId, exitCode, durationMs, completesEnv })
         if (exitCode === 0 && completesEnv && !completedEnvs.includes(completesEnv)) completedEnvs.push(completesEnv)
         if (exitCode !== 0 || runState.aborted) {
           ok = false
@@ -3552,14 +4448,16 @@ function executeRelayRun(ws, msg) {
       const endEvt = { type: 'run_end', runId, ok, exitCode: finalExitCode, aborted: runState.aborted && !runState.timedOut, timedOut: runState.timedOut, completedEnvs, durationMs: Date.now() - startedAt }
       runBuffers.complete(runId, endEvt)
       emitEvent(endEvt)
-      const liveWs = cloudWs || ws
-      liveWs?.sendJson?.({ type: 'agent_status', activeRuns: activeRuns.size, hostname: os.hostname(), platform: process.platform, version: AGENT_VERSION })
+      sendAgentStatus(cloudWs || ws)
     }
   })()
 }
 
-function connectCloudRelay() {
-  if (shuttingDown || !cloudCfg?.apiBaseUrl || !cloudCfg?.machineToken) return
+function connectCloudRelay(onSettled) {
+  if (shuttingDown || !cloudCfg?.apiBaseUrl || !cloudCfg?.machineToken) {
+    onSettled?.()
+    return
+  }
   const seq = ++cloudSeq
   clearCloudReconnect()
   if (cloudWs) {
@@ -3567,6 +4465,12 @@ function connectCloudRelay() {
     cloudWs = null
   }
   cloudError = null
+  let settled = false
+  const settleOnce = () => {
+    if (settled) return
+    settled = true
+    onSettled?.()
+  }
   const wsBase = cloudCfg.apiBaseUrl.replace(/\/+$/, '').replace(/^http/i, 'ws')
   const wsUrl = `${wsBase}/api/build/agent/ws`
 
@@ -3580,15 +4484,8 @@ function connectCloudRelay() {
         cloudAttempt = 0
         cloudError = null
         console.log(`[build-agent] Cloud relay CONNECTED (${cloudCfg.profileName || cloudCfg.profileId})`)
-        client.sendJson({
-          type: 'agent_status',
-          activeRuns: activeRuns.size,
-          hostname: os.hostname(),
-          platform: process.platform,
-          version: AGENT_VERSION,
-          defaultShell: SHELL_INFO.defaultShell,
-          detectedShells: SHELL_INFO.detectedShells,
-        })
+        sendAgentStatus(client)
+        settleOnce()
       },
       onMessage: async (text) => {
         if (seq !== cloudSeq) return
@@ -3628,25 +4525,12 @@ function connectCloudRelay() {
           return
         }
         if (msg.type === 'run_attach') {
-          const buf = runBuffers.get(msg.runId)
+          const payload = runBuffers.getAttachPayload(msg.runId)
           client.sendJson({
             type: 'rpc_result',
             reqId: msg.reqId,
-            ok: Boolean(buf),
-            data: buf
-              ? {
-                  runId: msg.runId,
-                  title: buf.title || '',
-                  cwd: buf.cwd || '',
-                  shell: buf.shell || '',
-                  status: buf.status || (buf.completedAt ? 'success' : 'running'),
-                  active: !buf.completedAt,
-                  startedAt: buf.startedAt || buf.updatedAt,
-                  durationMs: buf.durationMs ?? null,
-                  lines: buf.lines,
-                  pendingCompletion: buf.pendingCompletion,
-                }
-              : null,
+            ok: Boolean(payload),
+            data: payload,
           })
           return
         }
@@ -3691,6 +4575,15 @@ function connectCloudRelay() {
           }
           return
         }
+        if (msg.type === 'k8s_pod_http') {
+          try {
+            const data = await handleK8sPodHttpPayload(msg)
+            client.sendJson({ type: 'rpc_result', reqId: msg.reqId, ok: true, data })
+          } catch (err) {
+            client.sendJson({ type: 'rpc_result', reqId: msg.reqId, ok: false, error: err.message })
+          }
+          return
+        }
         if (msg.type === 'k8s_logs_start') {
           const originClientId = typeof msg.originClientId === 'string' ? msg.originClientId : undefined
           void startK8sPodLogStream(msg, (evt) => {
@@ -3720,12 +4613,14 @@ function connectCloudRelay() {
         if (err.statusCode === 401 || err.statusCode === 403) {
           cloudError = 'Token đã bị thu hồi hoặc không hợp lệ — hãy ghép nối lại trên web.'
         }
+        settleOnce()
       },
       onClose: (code, reason) => {
         if (seq !== cloudSeq) return
         cloudConnected = false
         cloudWs = null
         stopAllK8sLogStreams('ws_closed')
+        settleOnce()
         if (code === 4001) {
           cloudError = 'Token đã bị thu hồi — hãy ghép nối lại trên web.'
           console.warn('[build-agent] Cloud relay stopped (token revoked).')
@@ -3803,6 +4698,10 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === 'GET' && pathname === '/api/health') {
+    if (cloudCfg && !cloudConnected && cloudReconnectTimer !== null) {
+      cloudAttempt = 0
+      connectCloudRelay()
+    }
     sendJson(res, 200, {
       ok: true,
       version: AGENT_VERSION,
@@ -3847,8 +4746,21 @@ const server = http.createServer(async (req, res) => {
     cloudCfg = { apiBaseUrl, machineToken, profileId, profileName }
     const existingCfg = loadAgentConfigJson()
     saveAgentConfigJson({ ...existingCfg, token: AUTH_TOKEN, cloud: cloudCfg })
-    connectCloudRelay()
-    sendJson(res, 200, { ok: true, profileId, profileName })
+    await new Promise((resolve) => {
+      const waitTimer = setTimeout(resolve, 1500)
+      if (typeof waitTimer.unref === 'function') waitTimer.unref()
+      connectCloudRelay(() => {
+        clearTimeout(waitTimer)
+        resolve()
+      })
+    })
+    sendJson(res, 200, {
+      ok: true,
+      profileId,
+      profileName,
+      cloudConnected,
+      cloudError,
+    })
     return
   }
 
@@ -3943,6 +4855,23 @@ const server = http.createServer(async (req, res) => {
     return
   }
 
+  if (req.method === 'POST' && pathname === '/api/k8s/pod-http') {
+    let body
+    try {
+      body = await readJsonBody(req)
+    } catch (err) {
+      sendJson(res, 400, { error: err.message })
+      return
+    }
+    try {
+      const data = await handleK8sPodHttpPayload(body)
+      sendJson(res, 200, data)
+    } catch (err) {
+      sendJson(res, 400, { error: err.message })
+    }
+    return
+  }
+
   if (req.method === 'POST' && pathname === '/api/k8s/pod-logs') {
     let body
     try {
@@ -4019,6 +4948,8 @@ const server = http.createServer(async (req, res) => {
     }
     await executeRun(res, {
       isExec: true,
+      originClientId: body.originClientId,
+      title: typeof body.title === 'string' && body.title.trim() ? body.title.trim() : cmd.slice(0, 40),
       cwd: body.cwd || '',
       shell: body.shell || 'auto',
       allowHomeFallback: true,
@@ -4068,6 +4999,8 @@ function gracefulShutdown(signal) {
   if (shuttingDown) return
   shuttingDown = true
   console.log(`[build-agent] Shutting down (${signal})...`)
+  sleepWakeDetector?.stop?.()
+  sleepWakeDetector = null
   disconnectCloudRelay()
   for (const runState of activeRuns.values()) {
     runState.aborted = true
@@ -4120,5 +5053,17 @@ if (isMainModule) {
     if (cloudCfg) {
       connectCloudRelay()
     }
+    sleepWakeDetector = createSleepWakeDetector({
+      intervalMs: 5000,
+      jumpThresholdMs: 15000,
+      onWake: () => {
+        if (cloudWs?.isOpen?.()) {
+          cloudWs.pingNow(4000)
+        } else if (cloudCfg && !cloudConnected && cloudReconnectTimer !== null) {
+          cloudAttempt = 0
+          connectCloudRelay()
+        }
+      },
+    })
   })
 }

@@ -22,6 +22,7 @@ import {
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import CustomSelect from '@/shared/components/CustomSelect'
+import { Dialog, DialogContent, DialogTitle } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 import { confirmDialog } from '@/shared/utils/dialog'
 import { ENV_COLOR_STYLES } from '../buildEnvColors'
@@ -700,24 +701,26 @@ function K8sCheckPanelInner({
       </section>
 
       {/* Spacious Tabbed K8s Scan Results Modal */}
-      {modalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-5 backdrop-blur-sm"
-          onClick={onCloseModal}
+      <Dialog
+        open={modalOpen}
+        onOpenChange={(next) => {
+          if (!next) onCloseModal()
+        }}
+      >
+        <DialogContent
+          size="5xl"
+          hideCloseButton
+          className="max-h-[90vh] bg-canvas-card dark:bg-dark-elevated"
         >
-          <div
-            className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-hairline bg-canvas-card shadow-2xl dark:border-gray-800 dark:bg-dark-elevated"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Modal Header */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-4 py-3 dark:border-gray-800">
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/15 text-primary">
-                  <ScanSearch size={15} />
-                </div>
-                <h2 className="font-sans text-sm font-semibold text-ink dark:text-gray-100">
-                  Đối chiếu K8s / YAML
-                </h2>
+          {/* Modal Header */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-4 py-3 dark:border-gray-800">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/15 text-primary">
+                <ScanSearch size={15} />
+              </div>
+              <DialogTitle className="font-sans text-sm font-semibold text-ink dark:text-gray-100">
+                Đối chiếu K8s / YAML
+              </DialogTitle>
                 <span className="rounded-full bg-canvas-soft px-2 py-0.5 text-[10px] font-semibold text-ink-muted dark:bg-dark">
                   Profile: {activeProfileName}
                 </span>
@@ -1279,9 +1282,8 @@ function K8sCheckPanelInner({
                 </div>
               )}
             </div>
-          </div>
-        </div>
-      )}
+        </DialogContent>
+      </Dialog>
     </>
   )
 }

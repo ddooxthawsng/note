@@ -57,6 +57,8 @@ export interface NoteUpdateOptions {
   forceOverwrite?: boolean
   forceHistorySnapshot?: boolean
   skipSingleNotify?: boolean
+  notifyBuildTemplate?: boolean
+  reason?: string
 }
 
 /** App-side note (id attached, timestamps normalized to millis). */

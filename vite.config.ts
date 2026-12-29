@@ -72,6 +72,7 @@ export default defineConfig({
       output: {
         manualChunks: {
           'react-vendor': ['react', 'react-dom', 'react-router-dom', 'zustand'],
+          'radix-vendor': ['radix-ui', 'class-variance-authority'],
           tiptap: ['@tiptap/react', '@tiptap/starter-kit', '@tiptap/extension-placeholder'],
           three: ['three'],
         },

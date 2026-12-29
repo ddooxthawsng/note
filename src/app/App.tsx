@@ -9,6 +9,7 @@ import {
   type FeaturePermissionKey,
 } from '@/shared/utils/permissions'
 import ProtectedRoute from '@/shared/components/ProtectedRoute'
+import { GlobalDialogHost, TooltipProvider } from '@/shared/ui'
 import AppLayout from '@/app/layout/AppLayout'
 import ToolsDashboardPage from '@/app/pages/ToolsDashboardPage'
 import LoginPage from '@/features/auth/pages/LoginPage'
@@ -33,6 +34,7 @@ const AiChatToolPage = lazy(() => import('@/tools/ai/AiChatToolPage'))
 const DocumentToMarkdownPage = lazy(() => import('@/tools/markdown/DocumentToMarkdownPage'))
 const JiraToolsPage = lazy(() => import('@/tools/jira/JiraToolsPage'))
 const BuildToolPage = lazy(() => import('@/tools/build/BuildToolPage'))
+const PodApiToolPage = lazy(() => import('@/tools/pod-api/PodApiToolPage'))
 const LogAnalyzerPage = lazy(() => import('@/tools/logs/LogAnalyzerPage'))
 
 function RouteFallback() {
@@ -123,8 +125,9 @@ export default function App() {
   useEffect(() => useNetworkStore.getState().init(), [])
 
   return (
-    <Suspense fallback={<RouteFallback />}>
-      <Routes>
+    <TooltipProvider delayDuration={300}>
+      <Suspense fallback={<RouteFallback />}>
+        <Routes>
         <Route path="/login" element={<PublicOnly><LoginPage /></PublicOnly>} />
         <Route path="/signup" element={<PublicOnly><SignupPage /></PublicOnly>} />
         <Route
@@ -220,6 +223,14 @@ export default function App() {
             }
           />
           <Route
+            path="/tools/pod-api"
+            element={
+              <FeatureGuard feature="buildTool">
+                <PodApiToolPage />
+              </FeatureGuard>
+            }
+          />
+          <Route
             path="/tools/logs"
             element={
               <FeatureGuard anyOf={['ai', 'buildTool']} label="K8s Log & Trace AI">
@@ -241,5 +252,7 @@ export default function App() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Suspense>
+    <GlobalDialogHost />
+    </TooltipProvider>
   )
 }

@@ -249,12 +249,17 @@ function AnsiTerminalPanelInner({
     el.scrollTop = el.scrollHeight
   }, [activeRun?.id, collapsed])
 
+  const activeRunLastLineId =
+    activeRun && activeRun.lines.length > 0
+      ? activeRun.lines[activeRun.lines.length - 1].id
+      : 0
+
   useEffect(() => {
     if (collapsed || !autoScrollRef.current) return
     const el = scrollRef.current
     if (!el) return
     el.scrollTop = el.scrollHeight
-  }, [activeRun?.lines.length, collapsed])
+  }, [activeRunLastLineId, collapsed])
 
   async function handleCopyLog() {
     if (!activeRun) return

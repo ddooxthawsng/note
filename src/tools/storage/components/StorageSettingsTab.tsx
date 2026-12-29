@@ -27,6 +27,7 @@ import {
 } from 'lucide-react'
 import CustomSelect from '@/shared/components/CustomSelect'
 import { getApiBaseUrl, getAuthToken } from '@/shared/lib/apiClient'
+import { Switch } from '@/shared/ui'
 import type { AppUser } from '@/shared/types/user'
 import { cn } from '@/shared/utils/cn'
 import { rustCompressImage } from '@/shared/wasm/rustCore'
@@ -926,26 +927,21 @@ export default function StorageSettingsTab({
             </p>
           </div>
 
-          <button
-            type="button"
-            role="switch"
-            aria-checked={sessionAutoCompress}
-            onClick={() => onSessionAutoCompressChange(!sessionAutoCompress)}
+          <label
             className={cn(
-              'inline-flex min-h-[38px] items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-medium transition',
+              'inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-medium transition',
               sessionAutoCompress
                 ? 'border-success/40 bg-success/15 text-success'
                 : 'border-hairline bg-canvas text-ink-muted dark:border-gray-700 dark:bg-dark',
             )}
           >
-            <span
-              className={cn(
-                'h-2 w-2 rounded-full',
-                sessionAutoCompress ? 'bg-success' : 'bg-ink-muted/40',
-              )}
+            <Switch
+              checked={sessionAutoCompress}
+              onCheckedChange={onSessionAutoCompressChange}
+              aria-label="Tự động nén ảnh cho phiên tải lên"
             />
             <span>Phiên tải lên của tôi: {sessionAutoCompress ? 'Tự động nén' : 'Tắt nén'}</span>
-          </button>
+          </label>
         </div>
 
         {/* Compression Config Grid */}

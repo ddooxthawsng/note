@@ -1,5 +1,3 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import {
   Download,
   Edit3,
@@ -10,6 +8,7 @@ import {
   Star,
   Trash2,
 } from 'lucide-react'
+import { FloatingPopover } from '@/shared/ui'
 import type { StorageFile } from '../types'
 
 interface FileActionDropdownProps {
@@ -45,61 +44,16 @@ export default function FileActionDropdown({
   onTrashOrDelete,
   onRestore,
 }: FileActionDropdownProps) {
-  const menuRef = useRef<HTMLDivElement>(null)
-  const computePos = (menuHeight = 260) => {
-    const rect = anchorEl.getBoundingClientRect()
-    const menuWidth = 192
-    const left = Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8))
-    const spaceBelow = window.innerHeight - rect.bottom - 12
-    const spaceAbove = rect.top - 12
-    const openUp = spaceBelow < menuHeight && spaceAbove > spaceBelow
-    return {
-      left,
-      openUp,
-      top: rect.bottom + 4,
-      bottom: window.innerHeight - rect.top + 4,
-    }
-  }
-  const [pos, setPos] = useState(() => computePos())
-
-  useLayoutEffect(() => {
-    const measuredH = menuRef.current?.offsetHeight || 260
-    setPos(computePos(measuredH))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [anchorEl])
-
-  useEffect(() => {
-    const handleMouseDown = (e: MouseEvent) => {
-      const target = e.target as Node | null
-      if (!target) return
-      if (menuRef.current?.contains(target) || anchorEl.contains(target)) return
-      onClose()
-    }
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    const handleViewportChange = () => onClose()
-
-    document.addEventListener('mousedown', handleMouseDown)
-    document.addEventListener('keydown', handleKeyDown)
-    window.addEventListener('resize', handleViewportChange)
-    window.addEventListener('scroll', handleViewportChange, true)
-    return () => {
-      document.removeEventListener('mousedown', handleMouseDown)
-      document.removeEventListener('keydown', handleKeyDown)
-      window.removeEventListener('resize', handleViewportChange)
-      window.removeEventListener('scroll', handleViewportChange, true)
-    }
-  }, [anchorEl, onClose])
-
-  return createPortal(
-    <div
-      ref={menuRef}
-      style={{
-        left: pos.left,
-        ...(pos.openUp ? { bottom: pos.bottom } : { top: pos.top }),
+  return (
+    <FloatingPopover
+      open
+      anchorEl={anchorEl}
+      side="bottom"
+      align="end"
+      onOpenChange={(open) => {
+        if (!open) onClose()
       }}
-      className="fixed z-[80] w-48 max-h-[min(340px,calc(100dvh-24px))] overflow-y-auto rounded-xl border border-hairline bg-canvas p-1 shadow-xl dark:border-gray-700 dark:bg-dark-elevated animate-scale-in"
+      className="w-48 max-h-[min(340px,calc(100dvh-24px))] overflow-y-auto p-1"
     >
       {previewable && (
         <button
@@ -214,7 +168,6 @@ export default function FileActionDropdown({
           </button>
         </>
       )}
-    </div>,
-    document.body,
+    </FloatingPopover>
   )
 }

@@ -20,6 +20,15 @@ import {
   UploadCloud,
   X,
 } from 'lucide-react'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  Sheet,
+  SheetContent,
+  SheetTitle,
+} from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 import { formatStorageBytes } from '../storageService'
 import type {
@@ -182,58 +191,46 @@ export default function StorageSidebar({
     <div className="flex flex-col gap-4">
       <div className="space-y-4">
         {/* + Mới Action Button & Dropdown */}
-        <div className="relative">
-          <button
-            type="button"
-            disabled={!canUpload}
-            onClick={() => setNewMenuOpen((o) => !o)}
-            title={canUpload ? 'Tạo mới hoặc tải tệp lên' : 'Tài khoản chỉ có quyền xem & tải'}
-            className={cn(
-              'flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-semibold shadow-sm transition',
-              canUpload
-                ? 'bg-primary text-white hover:bg-primary-hover'
-                : 'cursor-not-allowed border border-hairline bg-canvas-card text-ink-muted dark:border-gray-700 dark:bg-dark',
-            )}
-          >
-            {canUpload ? <Plus size={18} /> : <Lock size={16} />}
-            <span>+ Mới</span>
-          </button>
-
-          {newMenuOpen && canUpload && (
-            <>
-              <div
-                className="fixed inset-0 z-20"
-                onClick={() => setNewMenuOpen(false)}
-              />
-              <div className="absolute left-0 right-0 top-full z-30 mt-1.5 overflow-hidden rounded-xl border border-hairline bg-canvas p-1.5 shadow-xl dark:border-gray-700 dark:bg-dark-elevated animate-scale-in">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNewMenuOpen(false)
-                    onTriggerUpload()
-                    onCloseMobile()
-                  }}
-                  className="flex min-h-[40px] w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm text-ink transition hover:bg-canvas-card dark:text-gray-100 dark:hover:bg-dark"
-                >
-                  <UploadCloud size={16} className="text-primary" />
-                  <span>Tải tệp lên</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNewMenuOpen(false)
-                    onRequestCreateFolder(activeView === 'all' ? selectedFolderId : null)
-                    onCloseMobile()
-                  }}
-                  className="flex min-h-[40px] w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm text-ink transition hover:bg-canvas-card dark:text-gray-100 dark:hover:bg-dark"
-                >
-                  <FolderPlus size={16} className="text-accent-teal" />
-                  <span>Tạo thư mục mới</span>
-                </button>
-              </div>
-            </>
-          )}
-        </div>
+        <DropdownMenu modal={false} open={newMenuOpen && canUpload} onOpenChange={(next) => canUpload && setNewMenuOpen(next)}>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              disabled={!canUpload}
+              title={canUpload ? 'Tạo mới hoặc tải tệp lên' : 'Tài khoản chỉ có quyền xem & tải'}
+              className={cn(
+                'flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-semibold shadow-sm transition',
+                canUpload
+                  ? 'bg-primary text-white hover:bg-primary-hover'
+                  : 'cursor-not-allowed border border-hairline bg-canvas-card text-ink-muted dark:border-gray-700 dark:bg-dark',
+              )}
+            >
+              {canUpload ? <Plus size={18} /> : <Lock size={16} />}
+              <span>+ Mới</span>
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="min-w-[216px]">
+            <DropdownMenuItem
+              onSelect={() => {
+                onTriggerUpload()
+                onCloseMobile()
+              }}
+              className="min-h-[40px] gap-2.5 px-3 py-2 text-sm text-ink dark:text-gray-100"
+            >
+              <UploadCloud size={16} className="text-primary" />
+              <span>Tải tệp lên</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() => {
+                onRequestCreateFolder(activeView === 'all' ? selectedFolderId : null)
+                onCloseMobile()
+              }}
+              className="min-h-[40px] gap-2.5 px-3 py-2 text-sm text-ink dark:text-gray-100"
+            >
+              <FolderPlus size={16} className="text-accent-teal" />
+              <span>Tạo thư mục mới</span>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
 
         {/* Drive Views */}
         <nav className="space-y-1" aria-label="Điều hướng Drive">
@@ -564,29 +561,29 @@ export default function StorageSidebar({
       </aside>
 
       {/* Mobile Drawer Sidebar */}
-      {mobileOpen && (
-        <div
-          className="fixed inset-0 z-40 flex bg-black/50 backdrop-blur-xs lg:hidden animate-fade-in"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) onCloseMobile()
-          }}
-        >
-          <aside className="flex h-full w-72 max-w-[85vw] flex-col border-r border-hairline bg-canvas p-4 shadow-2xl dark:border-gray-800 dark:bg-dark-elevated">
-            <div className="mb-3 flex items-center justify-between">
-              <span className="font-serif text-lg text-ink dark:text-gray-100">Kho lưu trữ</span>
-              <button
-                type="button"
-                aria-label="Đóng thanh bên"
-                onClick={onCloseMobile}
-                className="rounded-lg p-1.5 text-ink-muted hover:bg-canvas-card dark:hover:bg-dark"
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <div className="min-h-0 flex-1 overflow-y-auto">{sidebarContent}</div>
-          </aside>
-        </div>
-      )}
+      <Sheet
+        open={mobileOpen}
+        onOpenChange={(open) => {
+          if (!open) onCloseMobile()
+        }}
+      >
+        <SheetContent side="left" hideCloseButton className="w-72 max-w-[85vw] p-4 lg:hidden">
+          <div className="mb-3 flex items-center justify-between">
+            <SheetTitle className="font-serif text-lg font-normal text-ink dark:text-gray-100">
+              Kho lưu trữ
+            </SheetTitle>
+            <button
+              type="button"
+              aria-label="Đóng thanh bên"
+              onClick={onCloseMobile}
+              className="rounded-lg p-1.5 text-ink-muted hover:bg-canvas-card dark:hover:bg-dark"
+            >
+              <X size={18} />
+            </button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto">{sidebarContent}</div>
+        </SheetContent>
+      </Sheet>
     </>
   )
 }

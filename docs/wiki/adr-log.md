@@ -52,3 +52,9 @@ updated: 2026-12-14
   - Keep both `subagent-driven-development` and `executing-plans` active on disk (`allowConflictForkIds: ['fork-plan-exec']`) so the Agent auto-selects 1 at runtime based on task independence.
   - Exclude `always_on` skills from `route-skill.mjs` `selected_skills` and add Selective Deep Reference section maps (`DO NOT bulk-read`) to all 6 split heavy skills.
 - **Consequences:** Root `manifest.json` stays under `1 KB` (`846 B`), startup context is minimal, zero Desktop app lock-in, and project-specific rules remain authoritative inside `docs/wiki/`.
+
+## ADR-007: Standardize Frontend UI Core on Radix UI + CVA (`src/shared/ui/`)
+- **Status:** Accepted (2026-12-29)
+- **Context:** Raw hand-rolled HTML overlays (`fixed inset-0`, non-portaled `absolute top-full` dropdowns inside `z-30` + `backdrop-blur-xl` headers, native `<select>`, `document.createElement('dialog')`, manual `role="switch"`) caused stacking-context clipping (Navbar dropdown hidden behind `NotesToolLayout` toolbar), inconsistent focus/Escape handling, and duplicated positioning code.
+- **Decision:** Adopt **`radix-ui` + `class-variance-authority`** wrapped in `src/shared/ui/` styled with existing `tool-note` Tailwind tokens. Enforce strict portaling + standardized z-index ladder (`z-20` -> `z-30` -> `z-40` -> `z-[60]` -> `z-[70]` -> `z-[80]` -> `z-[90]`), migrate all existing overlays/modals/drawers/menus/selects/switches, codify rules in `AGENTS.md` §4 & `[[rules-ui-core]]`, and block regressions via `scripts/ui-core-convention.test.mjs`.
+- **Consequences:** Eliminates stacking-context bugs system-wide, provides accessible keyboard/focus behavior for free, and guarantees future agent/developer edits never revert to raw HTML overlays.

@@ -12,7 +12,7 @@ use crate::http::now_ms;
 pub const MAX_WEB_SOCKETS_PER_USER: usize = 20;
 pub const ACTIVE_BUILD_TTL_MS: i64 = 30 * 60 * 1000;
 const ACTIVE_BUILDS_STORAGE_KEY: &str = "active_builds_v1";
-const MAX_WS_HUB_MSG_BYTES: usize = 256 * 1024;
+const MAX_WS_HUB_MSG_BYTES: usize = 1024 * 1024;
 const MAX_WS_OTHER_MSG_BYTES: usize = 64 * 1024;
 
 fn truncate_str(s: &str, max_chars: usize) -> String {
@@ -49,7 +49,83 @@ struct SocketAttachment {
     #[serde(default)]
     detected_shells: Option<Vec<Value>>,
     #[serde(default)]
+    active_runs: Option<i64>,
+    #[serde(default)]
     connected_at: Option<i64>,
+}
+
+pub fn build_started_broadcast_payload(entry: &Value) -> Value {
+    let mut payload = entry.clone();
+    if let Some(obj) = payload.as_object_mut() {
+        obj.insert("type".to_string(), Value::String("build_started".to_string()));
+    }
+    payload
+}
+
+pub fn dedupe_online_agents(entries: &[(String, i64, Value)]) -> Vec<Value> {
+    let mut by_profile: BTreeMap<String, (i64, Value)> = BTreeMap::new();
+    for (profile_id, connected_at, val) in entries {
+        match by_profile.get(profile_id) {
+            Some((existing_ts, _)) if *existing_ts > *connected_at => continue,
+            _ => {
+                by_profile.insert(profile_id.clone(), (*connected_at, val.clone()));
+            }
+        }
+    }
+    by_profile.into_values().map(|(_, val)| val).collect()
+}
+
+pub fn build_offline_delivery_reply(msg_type: &str, data: &Value) -> Option<Value> {
+    let req_id = data.get("reqId").cloned().unwrap_or(Value::Null);
+    if !req_id.is_null() {
+        return Some(serde_json::json!({
+            "type": "rpc_result",
+            "reqId": req_id,
+            "ok": false,
+            "code": "AGENT_OFFLINE",
+            "error": "PC Agent đang Offline",
+        }));
+    }
+    if matches!(msg_type, "build_run" | "build_exec") {
+        if let Some(run_id) = data
+            .get("runId")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+        {
+            return Some(serde_json::json!({
+                "type": "build_event",
+                "originClientId": data.get("originClientId").cloned().unwrap_or(Value::Null),
+                "profileId": data.get("targetProfileId").cloned().unwrap_or(Value::Null),
+                "event": {
+                    "type": "run_end",
+                    "runId": run_id,
+                    "ok": false,
+                    "exitCode": 1,
+                    "aborted": false,
+                    "completedEnvs": [],
+                    "durationMs": 0,
+                    "error": "PC Agent đang Offline",
+                },
+            }));
+        }
+    }
+    if matches!(msg_type, "k8s_logs_start" | "k8s_logs_stop") {
+        if let Some(stream_id) = data
+            .get("streamId")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+        {
+            return Some(serde_json::json!({
+                "type": "k8s_log_event",
+                "event": {
+                    "type": "log_error",
+                    "streamId": stream_id,
+                    "error": "PC Agent đang Offline",
+                },
+            }));
+        }
+    }
+    None
 }
 
 pub fn prune_expired_active_builds(map: &mut BTreeMap<String, Value>, now: i64) -> bool {
@@ -109,7 +185,7 @@ impl DurableObject for ChatRoomDO {
         }
 
         if path == "/online-agents" && req.method() == Method::Get {
-            let agents = self.collect_online_agents();
+            let agents = self.collect_online_agents(&[]);
             return Response::from_json(&serde_json::json!({ "agents": agents }));
         }
 
@@ -130,7 +206,7 @@ impl DurableObject for ChatRoomDO {
                 .and_then(|v| v.as_str())
                 .map(str::trim)
                 .filter(|s| !s.is_empty());
-            let mut kicked = 0usize;
+            let mut kicked_sockets: Vec<WebSocket> = Vec::new();
             if let Some(pid) = target_profile {
                 for ws in self.state.get_websockets() {
                     if let Ok(Some(meta)) = ws.deserialize_attachment::<SocketAttachment>() {
@@ -138,15 +214,16 @@ impl DurableObject for ChatRoomDO {
                             && meta.profile_id.as_deref() == Some(pid)
                         {
                             let _ = ws.close(Some(4001), Some("token_revoked"));
-                            kicked += 1;
+                            kicked_sockets.push(ws);
                         }
                     }
                 }
-                if kicked > 0 {
-                    self.broadcast_agents_online();
+                if !kicked_sockets.is_empty() {
+                    let kicked_refs: Vec<&WebSocket> = kicked_sockets.iter().collect();
+                    self.broadcast_agents_online(&kicked_refs);
                 }
             }
-            return Response::from_json(&serde_json::json!({ "ok": true, "kicked": kicked }));
+            return Response::from_json(&serde_json::json!({ "ok": true, "kicked": kicked_sockets.len() }));
         }
 
         let is_ws = req
@@ -183,6 +260,7 @@ impl DurableObject for ChatRoomDO {
             let connected_at = now_ms();
 
             // Deduplicate agent sockets & enforce web socket cap for build-hub rooms
+            let mut replaced_sockets: Vec<WebSocket> = Vec::new();
             if room_kind.as_deref() == Some("build-hub") {
                 if client_kind.as_deref() == Some("agent") {
                     if let Some(ref pid) = profile_id {
@@ -192,6 +270,7 @@ impl DurableObject for ChatRoomDO {
                                     && meta.profile_id.as_deref() == Some(pid.as_str())
                                 {
                                     let _ = existing.close(Some(4002), Some("replaced_by_new_connection"));
+                                    replaced_sockets.push(existing);
                                 }
                             }
                         }
@@ -239,15 +318,17 @@ impl DurableObject for ChatRoomDO {
                 agent_version,
                 default_shell,
                 detected_shells,
+                active_runs: Some(0),
                 connected_at: Some(connected_at),
             });
 
             match room_kind.as_deref() {
                 Some("build-hub") => {
                     if client_kind.as_deref() == Some("agent") {
-                        self.broadcast_agents_online();
+                        let replaced_refs: Vec<&WebSocket> = replaced_sockets.iter().collect();
+                        self.broadcast_agents_online(&replaced_refs);
                     } else {
-                        let agents = self.collect_online_agents();
+                        let agents = self.collect_online_agents(&[]);
                         let snapshot = serde_json::json!({
                             "type": "agents_online",
                             "agents": agents,
@@ -269,7 +350,7 @@ impl DurableObject for ChatRoomDO {
                     let _ = pair.server.send_with_str(&snapshot);
                 }
                 _ => {
-                    self.broadcast_presence();
+                    self.broadcast_presence(None);
                 }
             }
 
@@ -316,7 +397,7 @@ impl DurableObject for ChatRoomDO {
                 // Web -> Target Agent relay
                 "build_run" | "build_exec" | "build_stop" | "check_paths" | "k8s_collect"
                 | "k8s_set_image" | "run_attach" | "list_runs" | "k8s_list_pods"
-                | "k8s_pod_events" | "k8s_logs_start" | "k8s_logs_stop" => {
+                | "k8s_pod_events" | "k8s_logs_start" | "k8s_logs_stop" | "k8s_pod_http" => {
                     if sender_kind != Some("web") {
                         return Ok(());
                     }
@@ -325,7 +406,6 @@ impl DurableObject for ChatRoomDO {
                         .and_then(|v| v.as_str())
                         .map(str::trim)
                         .filter(|s| !s.is_empty());
-                    let req_id = data.get("reqId").cloned().unwrap_or(Value::Null);
                     let mut delivered = false;
                     if let Some(pid) = target_profile {
                         for sock in self.state.get_websockets() {
@@ -342,33 +422,8 @@ impl DurableObject for ChatRoomDO {
                         }
                     }
                     if !delivered {
-                        if !req_id.is_null() {
-                            let err_msg = serde_json::json!({
-                                "type": "rpc_result",
-                                "reqId": req_id,
-                                "ok": false,
-                                "code": "AGENT_OFFLINE",
-                                "error": "PC Agent đang Offline",
-                            })
-                            .to_string();
-                            let _ = ws.send_with_str(&err_msg);
-                        } else if matches!(msg_type, "k8s_logs_start" | "k8s_logs_stop") {
-                            if let Some(stream_id) = data
-                                .get("streamId")
-                                .and_then(|v| v.as_str())
-                                .filter(|s| !s.is_empty())
-                            {
-                                let err_msg = serde_json::json!({
-                                    "type": "k8s_log_event",
-                                    "event": {
-                                        "type": "log_error",
-                                        "streamId": stream_id,
-                                        "error": "PC Agent đang Offline",
-                                    },
-                                })
-                                .to_string();
-                                let _ = ws.send_with_str(&err_msg);
-                            }
+                        if let Some(reply) = build_offline_delivery_reply(msg_type, &data) {
+                            let _ = ws.send_with_str(&reply.to_string());
                         }
                     }
                 }
@@ -377,24 +432,48 @@ impl DurableObject for ChatRoomDO {
                     if !should_forward_agent_event(sender_kind, msg_type) {
                         return Ok(());
                     }
+                    let mut meta_changed = false;
                     if msg_type == "agent_status" {
                         if let Some(mut updated_meta) = meta.clone() {
                             if let Some(v) = data.get("hostname").and_then(|x| x.as_str()).filter(|s| !s.is_empty()) {
-                                updated_meta.hostname = Some(v.to_string());
+                                if updated_meta.hostname.as_deref() != Some(v) {
+                                    updated_meta.hostname = Some(v.to_string());
+                                    meta_changed = true;
+                                }
                             }
                             if let Some(v) = data.get("platform").and_then(|x| x.as_str()).filter(|s| !s.is_empty()) {
-                                updated_meta.platform = Some(v.to_string());
+                                if updated_meta.platform.as_deref() != Some(v) {
+                                    updated_meta.platform = Some(v.to_string());
+                                    meta_changed = true;
+                                }
                             }
                             if let Some(v) = data.get("version").or_else(|| data.get("agentVersion")).and_then(|x| x.as_str()).filter(|s| !s.is_empty()) {
-                                updated_meta.agent_version = Some(v.to_string());
+                                if updated_meta.agent_version.as_deref() != Some(v) {
+                                    updated_meta.agent_version = Some(v.to_string());
+                                    meta_changed = true;
+                                }
                             }
                             if let Some(v) = data.get("defaultShell").and_then(|x| x.as_str()).filter(|s| !s.is_empty()) {
-                                updated_meta.default_shell = Some(v.to_string());
+                                if updated_meta.default_shell.as_deref() != Some(v) {
+                                    updated_meta.default_shell = Some(v.to_string());
+                                    meta_changed = true;
+                                }
                             }
                             if let Some(arr) = data.get("detectedShells").and_then(|x| x.as_array()) {
-                                updated_meta.detected_shells = Some(arr.clone());
+                                if updated_meta.detected_shells.as_ref() != Some(arr) {
+                                    updated_meta.detected_shells = Some(arr.clone());
+                                    meta_changed = true;
+                                }
                             }
-                            let _ = ws.serialize_attachment(&updated_meta);
+                            if let Some(n) = data.get("activeRuns").and_then(|x| x.as_i64()) {
+                                if updated_meta.active_runs != Some(n) {
+                                    updated_meta.active_runs = Some(n);
+                                    meta_changed = true;
+                                }
+                            }
+                            if meta_changed {
+                                let _ = ws.serialize_attachment(&updated_meta);
+                            }
                         }
                     }
                     let enriched = match (meta.as_ref().and_then(|m| m.profile_id.as_deref()), data.as_object()) {
@@ -406,6 +485,9 @@ impl DurableObject for ChatRoomDO {
                         _ => text,
                     };
                     self.broadcast_to_kind(&enriched, "web");
+                    if meta_changed {
+                        self.broadcast_agents_online(&[]);
+                    }
                 }
                 _ => {}
             }
@@ -461,7 +543,7 @@ impl DurableObject for ChatRoomDO {
                     }
                     builds.insert(key, entry.clone());
                     self.save_active_builds(&builds).await;
-                    let payload = entry.to_string();
+                    let payload = build_started_broadcast_payload(&entry).to_string();
                     self.broadcast_raw(&payload, None);
                 }
                 "build_finished" => {
@@ -559,32 +641,35 @@ impl DurableObject for ChatRoomDO {
     ) -> Result<()> {
         let meta = ws.deserialize_attachment::<SocketAttachment>().ok().flatten();
         let _ = ws.close(None, None::<&str>);
-        self.on_socket_disconnected(meta.as_ref());
+        self.on_socket_disconnected(&ws, meta.as_ref());
         Ok(())
     }
 
     async fn websocket_error(&self, ws: WebSocket, _error: Error) -> Result<()> {
         let meta = ws.deserialize_attachment::<SocketAttachment>().ok().flatten();
         let _ = ws.close(None, None::<&str>);
-        self.on_socket_disconnected(meta.as_ref());
+        self.on_socket_disconnected(&ws, meta.as_ref());
         Ok(())
     }
 }
 
 impl ChatRoomDO {
-    fn on_socket_disconnected(&self, meta: Option<&SocketAttachment>) {
+    fn on_socket_disconnected(&self, ws: &WebSocket, meta: Option<&SocketAttachment>) {
         match meta.and_then(|m| m.room_kind.as_deref()) {
             Some("build-hub") => {
                 let kind = meta.and_then(|m| m.client_kind.as_deref());
                 if kind == Some("agent") {
-                    self.broadcast_agents_online();
+                    self.broadcast_agents_online(&[ws]);
                 } else if kind == Some("web") {
                     let remaining_web = self
                         .state
                         .get_websockets()
                         .into_iter()
-                        .filter(|ws| {
-                            ws.deserialize_attachment::<SocketAttachment>()
+                        .filter(|s| {
+                            if s == ws {
+                                return false;
+                            }
+                            s.deserialize_attachment::<SocketAttachment>()
                                 .ok()
                                 .flatten()
                                 .and_then(|m| m.client_kind)
@@ -600,7 +685,7 @@ impl ChatRoomDO {
             }
             Some("build-template") => {}
             _ => {
-                self.broadcast_presence();
+                self.broadcast_presence(Some(ws));
             }
         }
     }
@@ -619,9 +704,12 @@ impl ChatRoomDO {
         let _ = self.state.storage().put(ACTIVE_BUILDS_STORAGE_KEY, map).await;
     }
 
-    fn collect_online_agents(&self) -> Vec<Value> {
-        let mut by_profile: BTreeMap<String, Value> = BTreeMap::new();
+    fn collect_online_agents(&self, exclude: &[&WebSocket]) -> Vec<Value> {
+        let mut entries: Vec<(String, i64, Value)> = Vec::new();
         for ws in self.state.get_websockets() {
+            if exclude.iter().any(|ex| *ex == &ws) {
+                continue;
+            }
             if let Ok(Some(meta)) = ws.deserialize_attachment::<SocketAttachment>() {
                 if meta.client_kind.as_deref() != Some("agent") {
                     continue;
@@ -629,8 +717,10 @@ impl ChatRoomDO {
                 let Some(profile_id) = meta.profile_id.filter(|s| !s.is_empty()) else {
                     continue;
                 };
-                by_profile.insert(
+                let connected_at = meta.connected_at.unwrap_or(0);
+                entries.push((
                     profile_id.clone(),
+                    connected_at,
                     serde_json::json!({
                         "profileId": profile_id,
                         "machineName": meta.machine_name.unwrap_or(meta.display_name),
@@ -639,16 +729,17 @@ impl ChatRoomDO {
                         "agentVersion": meta.agent_version,
                         "defaultShell": meta.default_shell,
                         "detectedShells": meta.detected_shells.unwrap_or_default(),
-                        "connectedAt": meta.connected_at.unwrap_or(0),
+                        "activeRuns": meta.active_runs.unwrap_or(0),
+                        "connectedAt": connected_at,
                     }),
-                );
+                ));
             }
         }
-        by_profile.into_values().collect()
+        dedupe_online_agents(&entries)
     }
 
-    fn broadcast_agents_online(&self) {
-        let agents = self.collect_online_agents();
+    fn broadcast_agents_online(&self, exclude: &[&WebSocket]) {
+        let agents = self.collect_online_agents(exclude);
         let payload = serde_json::json!({
             "type": "agents_online",
             "agents": agents,
@@ -667,11 +758,14 @@ impl ChatRoomDO {
         }
     }
 
-    fn broadcast_presence(&self) {
+    fn broadcast_presence(&self, exclude: Option<&WebSocket>) {
         let sockets = self.state.get_websockets();
         let mut online_users: BTreeMap<String, (String, Option<String>, Option<String>)> =
             BTreeMap::new();
         for s in sockets {
+            if exclude.is_some_and(|ex| ex == &s) {
+                continue;
+            }
             if let Ok(Some(meta)) = s.deserialize_attachment::<SocketAttachment>() {
                 if !meta.user_id.is_empty() {
                     online_users.insert(
@@ -762,5 +856,97 @@ mod tests {
         assert!(!can_mutate_build_template(Some("view")));
         assert!(!can_mutate_build_template(Some("none")));
         assert!(!can_mutate_build_template(None));
+    }
+
+    #[test]
+    fn test_build_started_broadcast_payload_includes_type() {
+        let entry = serde_json::json!({
+            "projectId": "p1",
+            "envId": "sit",
+            "versionValue": "1.0.5",
+            "startedAt": 1000,
+        });
+        let payload = build_started_broadcast_payload(&entry);
+        assert_eq!(payload.get("type").and_then(|v| v.as_str()), Some("build_started"));
+        assert_eq!(payload.get("projectId").and_then(|v| v.as_str()), Some("p1"));
+        assert_eq!(payload.get("envId").and_then(|v| v.as_str()), Some("sit"));
+        assert!(entry.get("type").is_none());
+    }
+
+    #[test]
+    fn test_dedupe_online_agents_keeps_newest_connected_at() {
+        let entries = vec![
+            (
+                "prof_a".to_string(),
+                200,
+                serde_json::json!({ "profileId": "prof_a", "connectedAt": 200, "machineName": "new" }),
+            ),
+            (
+                "prof_a".to_string(),
+                100,
+                serde_json::json!({ "profileId": "prof_a", "connectedAt": 100, "machineName": "old" }),
+            ),
+            (
+                "prof_b".to_string(),
+                150,
+                serde_json::json!({ "profileId": "prof_b", "connectedAt": 150, "machineName": "b" }),
+            ),
+        ];
+        let deduped = dedupe_online_agents(&entries);
+        assert_eq!(deduped.len(), 2);
+        assert_eq!(deduped[0].get("machineName").and_then(|v| v.as_str()), Some("new"));
+        assert_eq!(deduped[1].get("machineName").and_then(|v| v.as_str()), Some("b"));
+    }
+
+    #[test]
+    fn test_build_offline_delivery_reply_handles_rpc_build_and_logs() {
+        let rpc = build_offline_delivery_reply(
+            "check_paths",
+            &serde_json::json!({ "reqId": "r1", "targetProfileId": "p1" }),
+        )
+        .expect("rpc reply");
+        assert_eq!(rpc.get("type").and_then(|v| v.as_str()), Some("rpc_result"));
+        assert_eq!(rpc.get("code").and_then(|v| v.as_str()), Some("AGENT_OFFLINE"));
+
+        let run = build_offline_delivery_reply(
+            "build_run",
+            &serde_json::json!({ "runId": "run-1", "originClientId": "tab-1", "targetProfileId": "p1" }),
+        )
+        .expect("build_run reply");
+        assert_eq!(run.get("type").and_then(|v| v.as_str()), Some("build_event"));
+        assert_eq!(run.get("originClientId").and_then(|v| v.as_str()), Some("tab-1"));
+        assert_eq!(run.pointer("/event/type").and_then(|v| v.as_str()), Some("run_end"));
+        assert_eq!(run.pointer("/event/runId").and_then(|v| v.as_str()), Some("run-1"));
+        assert_eq!(run.pointer("/event/ok").and_then(|v| v.as_bool()), Some(false));
+
+        let exec = build_offline_delivery_reply(
+            "build_exec",
+            &serde_json::json!({ "runId": "exec-1", "targetProfileId": "p1" }),
+        )
+        .expect("build_exec reply");
+        assert_eq!(exec.pointer("/event/error").and_then(|v| v.as_str()), Some("PC Agent đang Offline"));
+
+        let log_err = build_offline_delivery_reply(
+            "k8s_logs_start",
+            &serde_json::json!({ "streamId": "s1" }),
+        )
+        .expect("log reply");
+        assert_eq!(log_err.get("type").and_then(|v| v.as_str()), Some("k8s_log_event"));
+        assert_eq!(log_err.pointer("/event/type").and_then(|v| v.as_str()), Some("log_error"));
+
+        let pod_http_err = build_offline_delivery_reply(
+            "k8s_pod_http",
+            &serde_json::json!({ "reqId": "req-pod-1", "targetProfileId": "p1" }),
+        )
+        .expect("pod http rpc reply");
+        assert_eq!(pod_http_err.get("type").and_then(|v| v.as_str()), Some("rpc_result"));
+        assert_eq!(pod_http_err.get("code").and_then(|v| v.as_str()), Some("AGENT_OFFLINE"));
+
+        assert!(build_offline_delivery_reply("build_stop", &serde_json::json!({ "runId": "r1" })).is_none());
+    }
+
+    #[test]
+    fn test_max_ws_hub_msg_bytes_is_one_mb() {
+        assert_eq!(MAX_WS_HUB_MSG_BYTES, 1024 * 1024);
     }
 }

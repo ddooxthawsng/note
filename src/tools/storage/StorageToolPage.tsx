@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { useAuth } from '@/shared/hooks/useAuth'
 import { invalidateApiCachePrefix } from '@/shared/lib/apiClient'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 import { confirmDialog } from '@/shared/utils/dialog'
 import { hasFeaturePermission } from '@/shared/utils/permissions'
@@ -1388,27 +1389,31 @@ export default function StorageToolPage() {
       )}
 
       {/* Preview Modal (Rich Multi-Format Preview) */}
-      {previewState.file && previewState.kind && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 backdrop-blur-xs sm:p-6 animate-fade-in"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) {
-              closePreviewModal()
-            }
-          }}
+      <Dialog
+        open={Boolean(previewState.file && previewState.kind)}
+        onOpenChange={(open) => {
+          if (!open) closePreviewModal()
+        }}
+      >
+        <DialogContent
+          size="5xl"
+          hideCloseButton
+          overlayClassName="bg-black/70 backdrop-blur-xs"
+          className="max-h-[92vh]"
         >
-          <div className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-hairline bg-canvas shadow-2xl dark:border-gray-800 dark:bg-dark-elevated animate-scale-in">
-            <div className="flex items-center justify-between gap-3 border-b border-hairline px-4 py-3 dark:border-gray-800">
-              <div className="min-w-0">
-                <div className="truncate text-sm font-semibold text-ink dark:text-gray-100">
-                  {previewState.file.fileName}
+          {previewState.file && previewState.kind && (
+            <>
+              <div className="flex items-center justify-between gap-3 border-b border-hairline px-4 py-3 dark:border-gray-800">
+                <div className="min-w-0">
+                  <DialogTitle className="truncate font-sans text-sm font-semibold text-ink dark:text-gray-100">
+                    {previewState.file.fileName}
+                  </DialogTitle>
+                  <DialogDescription className="text-xs text-ink-muted">
+                    {formatStorageBytes(previewState.file.sizeBytes)} ·{' '}
+                    {quota.backend === 'r2' ? 'Cloudflare R2' : 'Cloudflare D1'}
+                    {previewState.truncated ? ' · Đã rút gọn để xem nhanh' : ''}
+                  </DialogDescription>
                 </div>
-                <div className="text-xs text-ink-muted">
-                  {formatStorageBytes(previewState.file.sizeBytes)} ·{' '}
-                  {quota.backend === 'r2' ? 'Cloudflare R2' : 'Cloudflare D1'}
-                  {previewState.truncated ? ' · Đã rút gọn để xem nhanh' : ''}
-                </div>
-              </div>
               <div className="flex items-center gap-2">
                 {previewState.kind === 'text' && previewState.textContent != null && (
                   <button
@@ -1591,9 +1596,10 @@ export default function StorageToolPage() {
                 <p className="text-xs text-ink-muted">Không có dữ liệu xem trước.</p>
               )}
             </div>
-          </div>
-        </div>
-      )}
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
       </div>
     </div>
   )

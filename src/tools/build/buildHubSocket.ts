@@ -3,7 +3,9 @@ import { CLIENT_TAB_ID } from '@/shared/lib/localCache'
 import type { AgentStreamEvent } from './localBuildAgentClient'
 import type { OnlinePcAgent } from './buildApiClient'
 
-const HEARTBEAT_MS = 45_000
+const HEARTBEAT_MS = 25_000
+const PONG_TIMEOUT_MS = 8_000
+const WAKE_PROBE_TIMEOUT_MS = 4_000
 const INITIAL_RECONNECT_MS = 1_500
 const MAX_RECONNECT_MS = 30_000
 const DISCONNECT_GRACE_MS = 250
@@ -34,12 +36,31 @@ export interface RelayedK8sLogEvent {
   }
 }
 
+export interface SharedEnvChangedEvent {
+  envKey?: string
+  deleted?: boolean
+  updatedBy?: string
+  updatedAt?: number
+  actorClientId?: string
+}
+
 export interface BuildHubHandlers {
   onAgentsOnline?: (agents: OnlinePcAgent[]) => void
   onBuildEvent?: (payload: RelayedBuildEvent) => void
   onK8sLogEvent?: (payload: RelayedK8sLogEvent) => void
-  onAgentStatus?: (payload: { profileId?: string; activeRuns?: number; hostname?: string; platform?: string }) => void
-  onSharedEnvChanged?: (envKey?: string) => void
+  onAgentStatus?: (payload: {
+    profileId?: string
+    activeRuns?: number
+    hostname?: string
+    platform?: string
+    agentVersion?: string
+    defaultShell?: string
+    detectedShells?: Array<{ id: string; label: string; bin: string }>
+  }) => void
+  onSharedEnvChanged?: (payload: SharedEnvChangedEvent) => void
+  onProfilesChanged?: (payload: { profileId?: string; action?: string }) => void
+  onShellCommandsChanged?: (payload: { commandId?: string; scope?: string }) => void
+  onTokenPresetsChanged?: (payload: { presetId?: string; scope?: string; action?: string }) => void
   onConnectionChange?: (connected: boolean) => void
 }
 
@@ -55,6 +76,7 @@ export interface ActiveBuildPresence {
 }
 
 export interface BuildTemplateLiveHandlers {
+  onConnectionChange?: (connected: boolean) => void
   onActiveBuildsSnapshot?: (builds: ActiveBuildPresence[]) => void
   onBuildStarted?: (build: ActiveBuildPresence) => void
   onBuildFinished?: (payload: { projectId: string; envId: string; status?: string }) => void
@@ -65,6 +87,7 @@ export interface BuildTemplateLiveHandlers {
     envId?: string
     actorClientId?: string
     lastEditedBy?: string
+    variables?: Record<string, string>
   }) => void
   onK8sSynced?: (payload: {
     projectId: string
@@ -72,6 +95,7 @@ export interface BuildTemplateLiveHandlers {
     versionTag?: string
     syncState?: string
     machineName?: string
+    actorClientId?: string
   }) => void
 }
 
@@ -90,10 +114,12 @@ const pendingRpcs = new Map<string, PendingRpc>()
 let hubUserId: string | null = null
 let hubSocket: WebSocket | null = null
 let hubPingTimer: ReturnType<typeof setInterval> | null = null
+let hubPongTimer: ReturnType<typeof setTimeout> | null = null
 let hubReconnectTimer: ReturnType<typeof setTimeout> | null = null
 let hubGraceTimer: ReturnType<typeof setTimeout> | null = null
 let hubReconnectDelayMs = INITIAL_RECONNECT_MS
 let hubListenersAttached = false
+let lastOnlineAgents: OnlinePcAgent[] | null = null
 
 function rejectAllPendingRpcs(reason: string): void {
   for (const [reqId, pending] of pendingRpcs.entries()) {
@@ -103,11 +129,19 @@ function rejectAllPendingRpcs(reason: string): void {
   }
 }
 
+function clearHubPongTimer(): void {
+  if (hubPongTimer !== null) {
+    clearTimeout(hubPongTimer)
+    hubPongTimer = null
+  }
+}
+
 function clearHubTimers(): void {
   if (hubPingTimer !== null) {
     clearInterval(hubPingTimer)
     hubPingTimer = null
   }
+  clearHubPongTimer()
   if (hubReconnectTimer !== null) {
     clearTimeout(hubReconnectTimer)
     hubReconnectTimer = null
@@ -116,6 +150,33 @@ function clearHubTimers(): void {
     clearTimeout(hubGraceTimer)
     hubGraceTimer = null
   }
+}
+
+function sendHubPing(timeoutMs = PONG_TIMEOUT_MS): void {
+  const ws = hubSocket
+  if (!ws || ws.readyState !== WebSocket.OPEN) return
+  try {
+    ws.send(JSON.stringify({ type: 'ping' }))
+  } catch {
+    return
+  }
+  clearHubPongTimer()
+  hubPongTimer = setTimeout(() => {
+    hubPongTimer = null
+    if (hubSocket !== ws) return
+    try {
+      ws.close(4000, 'pong_timeout')
+    } catch {
+      // ignore
+    }
+    if (hubSocket === ws) {
+      hubSocket = null
+      clearHubTimers()
+      rejectAllPendingRpcs('Mất kết nối Build Hub (timeout).')
+      scheduleHubReconnect()
+      for (const sub of hubSubs.values()) sub.handlers.onConnectionChange?.(false)
+    }
+  }, timeoutMs)
 }
 
 function closeHubSocket(): void {
@@ -188,17 +249,15 @@ function openHubSocket(): void {
     if (hubPingTimer !== null) clearInterval(hubPingTimer)
     hubPingTimer = setInterval(() => {
       if (hubSocket === ws && ws.readyState === WebSocket.OPEN) {
-        try {
-          ws.send(JSON.stringify({ type: 'ping' }))
-        } catch {
-          // ignore
-        }
+        sendHubPing(PONG_TIMEOUT_MS)
       }
     }, HEARTBEAT_MS)
   }
 
   ws.onmessage = (evt) => {
     if (hubSocket !== ws || typeof evt.data !== 'string') return
+    // Any incoming frame proves the socket is alive
+    clearHubPongTimer()
     let data: Record<string, unknown>
     try {
       data = JSON.parse(evt.data) as Record<string, unknown>
@@ -206,8 +265,10 @@ function openHubSocket(): void {
       return
     }
     const type = typeof data.type === 'string' ? data.type : ''
+    if (type === 'pong') return
     if (type === 'agents_online' && Array.isArray(data.agents)) {
-      for (const sub of hubSubs.values()) sub.handlers.onAgentsOnline?.(data.agents as OnlinePcAgent[])
+      lastOnlineAgents = data.agents as OnlinePcAgent[]
+      for (const sub of hubSubs.values()) sub.handlers.onAgentsOnline?.(lastOnlineAgents)
       return
     }
     if (type === 'build_event' && data.event) {
@@ -229,19 +290,83 @@ function openHubSocket(): void {
       return
     }
     if (type === 'agent_status') {
+      const statusPayload = {
+        profileId: typeof data.profileId === 'string' ? data.profileId : undefined,
+        activeRuns: typeof data.activeRuns === 'number' ? data.activeRuns : undefined,
+        hostname: typeof data.hostname === 'string' ? data.hostname : undefined,
+        platform: typeof data.platform === 'string' ? data.platform : undefined,
+        agentVersion:
+          typeof data.version === 'string'
+            ? data.version
+            : typeof data.agentVersion === 'string'
+              ? data.agentVersion
+              : undefined,
+        defaultShell: typeof data.defaultShell === 'string' ? data.defaultShell : undefined,
+        detectedShells: Array.isArray(data.detectedShells)
+          ? (data.detectedShells as Array<{ id: string; label: string; bin: string }>)
+          : undefined,
+      }
+      if (statusPayload.profileId && lastOnlineAgents) {
+        lastOnlineAgents = lastOnlineAgents.map((a) =>
+          a.profileId === statusPayload.profileId
+            ? {
+                ...a,
+                ...(statusPayload.activeRuns !== undefined ? { activeRuns: statusPayload.activeRuns } : {}),
+                ...(statusPayload.hostname ? { hostname: statusPayload.hostname } : {}),
+                ...(statusPayload.platform ? { platform: statusPayload.platform } : {}),
+                ...(statusPayload.agentVersion ? { agentVersion: statusPayload.agentVersion } : {}),
+                ...(statusPayload.defaultShell ? { defaultShell: statusPayload.defaultShell } : {}),
+                ...(statusPayload.detectedShells ? { detectedShells: statusPayload.detectedShells } : {}),
+              }
+            : a,
+        )
+      }
       for (const sub of hubSubs.values()) {
-        sub.handlers.onAgentStatus?.({
-          profileId: typeof data.profileId === 'string' ? data.profileId : undefined,
-          activeRuns: typeof data.activeRuns === 'number' ? data.activeRuns : undefined,
-          hostname: typeof data.hostname === 'string' ? data.hostname : undefined,
-          platform: typeof data.platform === 'string' ? data.platform : undefined,
-        })
+        sub.handlers.onAgentStatus?.(statusPayload)
       }
       return
     }
     if (type === 'shared_env_changed') {
+      const payload: SharedEnvChangedEvent = {
+        envKey: typeof data.envKey === 'string' ? data.envKey : undefined,
+        deleted: data.deleted === true ? true : undefined,
+        updatedBy: typeof data.updatedBy === 'string' ? data.updatedBy : undefined,
+        updatedAt: typeof data.updatedAt === 'number' ? data.updatedAt : undefined,
+        actorClientId: typeof data.actorClientId === 'string' ? data.actorClientId : undefined,
+      }
       for (const sub of hubSubs.values()) {
-        sub.handlers.onSharedEnvChanged?.(typeof data.envKey === 'string' ? data.envKey : undefined)
+        sub.handlers.onSharedEnvChanged?.(payload)
+      }
+      return
+    }
+    if (type === 'profiles_changed') {
+      const payload = {
+        profileId: typeof data.profileId === 'string' ? data.profileId : undefined,
+        action: typeof data.action === 'string' ? data.action : undefined,
+      }
+      for (const sub of hubSubs.values()) {
+        sub.handlers.onProfilesChanged?.(payload)
+      }
+      return
+    }
+    if (type === 'shell_commands_changed') {
+      const payload = {
+        commandId: typeof data.commandId === 'string' ? data.commandId : undefined,
+        scope: typeof data.scope === 'string' ? data.scope : undefined,
+      }
+      for (const sub of hubSubs.values()) {
+        sub.handlers.onShellCommandsChanged?.(payload)
+      }
+      return
+    }
+    if (type === 'token_presets_changed') {
+      const payload = {
+        presetId: typeof data.presetId === 'string' ? data.presetId : undefined,
+        scope: typeof data.scope === 'string' ? data.scope : undefined,
+        action: typeof data.action === 'string' ? data.action : undefined,
+      }
+      for (const sub of hubSubs.values()) {
+        sub.handlers.onTokenPresetsChanged?.(payload)
       }
       return
     }
@@ -269,29 +394,38 @@ function openHubSocket(): void {
       clearInterval(hubPingTimer)
       hubPingTimer = null
     }
+    clearHubPongTimer()
     rejectAllPendingRpcs('Mất kết nối Build Hub.')
-    for (const sub of hubSubs.values()) sub.handlers.onConnectionChange?.(false)
     scheduleHubReconnect()
+    for (const sub of hubSubs.values()) sub.handlers.onConnectionChange?.(false)
+  }
+}
+
+function forceHubReconnectOrProbe(): void {
+  if (!hubUserId) return
+  if (!hubSocket || hubSocket.readyState === WebSocket.CLOSED || hubSocket.readyState === WebSocket.CLOSING) {
+    if (hubReconnectTimer !== null) {
+      clearTimeout(hubReconnectTimer)
+      hubReconnectTimer = null
+    }
+    hubReconnectDelayMs = INITIAL_RECONNECT_MS
+    openHubSocket()
+  } else if (hubSocket.readyState === WebSocket.OPEN) {
+    sendHubPing(WAKE_PROBE_TIMEOUT_MS)
   }
 }
 
 function onHubVisibility(): void {
   if (!hubUserId || typeof document === 'undefined' || document.hidden) return
-  if (!hubSocket || hubSocket.readyState === WebSocket.CLOSED) {
-    hubReconnectDelayMs = INITIAL_RECONNECT_MS
-    openHubSocket()
-  }
+  forceHubReconnectOrProbe()
 }
 
 function onHubOnline(): void {
-  if (!hubUserId) return
-  if (!hubSocket || hubSocket.readyState === WebSocket.CLOSED || hubSocket.readyState === WebSocket.CLOSING) {
-    hubReconnectDelayMs = INITIAL_RECONNECT_MS
-    openHubSocket()
-  }
+  forceHubReconnectOrProbe()
 }
 
 function onHubAuthExpired(): void {
+  lastOnlineAgents = null
   closeHubSocket()
 }
 
@@ -326,6 +460,7 @@ function syncHubConnection(): void {
         hubGraceTimer = null
         if (hubSubs.size > 0) return
         hubUserId = null
+        lastOnlineAgents = null
         closeHubSocket()
         detachHubWindowListeners()
       }, DISCONNECT_GRACE_MS)
@@ -339,6 +474,7 @@ function syncHubConnection(): void {
   attachHubWindowListeners()
   if (desiredUser !== hubUserId) {
     hubUserId = desiredUser
+    lastOnlineAgents = null
     hubReconnectDelayMs = INITIAL_RECONNECT_MS
     closeHubSocket()
     openHubSocket()
@@ -355,6 +491,9 @@ export function connectBuildHub(userId: string, handlers: BuildHubHandlers): () 
   syncHubConnection()
   if (hubSocket?.readyState === WebSocket.OPEN) {
     handlers.onConnectionChange?.(true)
+    if (lastOnlineAgents !== null) {
+      handlers.onAgentsOnline?.(lastOnlineAgents)
+    }
   }
   return () => {
     hubSubs.delete(token)
@@ -436,7 +575,14 @@ export interface RemoteRunAttachPayload {
   active?: boolean
   startedAt?: number
   durationMs?: number | null
+  steps?: Array<{
+    id: string
+    label: string
+    status: 'pending' | 'running' | 'success' | 'error'
+    durationMs?: number
+  }>
   lines: Array<{ stream: 'stdout' | 'stderr'; data: string }>
+  linesTruncated?: boolean
   pendingCompletion: (AgentStreamEvent & { timedOut?: boolean; error?: string }) | null
 }
 
@@ -463,26 +609,88 @@ export function sendListRuns(
 let tplNoteId: string | null = null
 let tplSocket: WebSocket | null = null
 let tplPingTimer: ReturnType<typeof setInterval> | null = null
+let tplPongTimer: ReturnType<typeof setTimeout> | null = null
 let tplReconnectTimer: ReturnType<typeof setTimeout> | null = null
 let tplGraceTimer: ReturnType<typeof setTimeout> | null = null
+let tplReconnectDelayMs = INITIAL_RECONNECT_MS
 let tplListenersAttached = false
+let lastActiveBuilds: ActiveBuildPresence[] | null = null
 const tplSubs = new Map<symbol, { noteId: string; handlers: BuildTemplateLiveHandlers }>()
+
+function clearTplPongTimer(): void {
+  if (tplPongTimer !== null) {
+    clearTimeout(tplPongTimer)
+    tplPongTimer = null
+  }
+}
+
+function scheduleTplReconnect(): void {
+  if (!tplNoteId || tplReconnectTimer !== null) return
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+  if (typeof document !== 'undefined' && document.hidden) return
+  if (!getAuthToken()) return
+  const delay = tplReconnectDelayMs
+  tplReconnectDelayMs = Math.min(tplReconnectDelayMs * 2, MAX_RECONNECT_MS)
+  tplReconnectTimer = setTimeout(() => {
+    tplReconnectTimer = null
+    openTplSocket()
+  }, delay)
+}
+
+function sendTplPing(timeoutMs = PONG_TIMEOUT_MS): void {
+  const ws = tplSocket
+  if (!ws || ws.readyState !== WebSocket.OPEN) return
+  try {
+    ws.send(JSON.stringify({ type: 'ping' }))
+  } catch {
+    return
+  }
+  clearTplPongTimer()
+  tplPongTimer = setTimeout(() => {
+    tplPongTimer = null
+    if (tplSocket !== ws) return
+    try {
+      ws.close(4000, 'pong_timeout')
+    } catch {
+      // ignore
+    }
+    if (tplSocket === ws) {
+      tplSocket = null
+      if (tplPingTimer !== null) {
+        clearInterval(tplPingTimer)
+        tplPingTimer = null
+      }
+      scheduleTplReconnect()
+      for (const sub of tplSubs.values()) sub.handlers.onConnectionChange?.(false)
+    }
+  }, timeoutMs)
+}
+
+function forceTplReconnectOrProbe(): void {
+  if (!tplNoteId) return
+  if (!tplSocket || tplSocket.readyState === WebSocket.CLOSED || tplSocket.readyState === WebSocket.CLOSING) {
+    if (tplReconnectTimer !== null) {
+      clearTimeout(tplReconnectTimer)
+      tplReconnectTimer = null
+    }
+    tplReconnectDelayMs = INITIAL_RECONNECT_MS
+    openTplSocket()
+  } else if (tplSocket.readyState === WebSocket.OPEN) {
+    sendTplPing(WAKE_PROBE_TIMEOUT_MS)
+  }
+}
 
 function onTplVisibility(): void {
   if (!tplNoteId || typeof document === 'undefined' || document.hidden) return
-  if (!tplSocket || tplSocket.readyState === WebSocket.CLOSED) {
-    openTplSocket()
-  }
+  forceTplReconnectOrProbe()
 }
 
 function onTplOnline(): void {
-  if (!tplNoteId) return
-  if (!tplSocket || tplSocket.readyState === WebSocket.CLOSED || tplSocket.readyState === WebSocket.CLOSING) {
-    openTplSocket()
-  }
+  forceTplReconnectOrProbe()
 }
 
 function onTplAuthExpired(): void {
+  lastActiveBuilds = null
   closeTplSocket()
 }
 
@@ -511,6 +719,7 @@ function closeTplSocket(): void {
     clearInterval(tplPingTimer)
     tplPingTimer = null
   }
+  clearTplPongTimer()
   if (tplReconnectTimer !== null) {
     clearTimeout(tplReconnectTimer)
     tplReconnectTimer = null
@@ -540,6 +749,9 @@ function closeTplSocket(): void {
       current.onopen = null
     }
   }
+  for (const sub of tplSubs.values()) {
+    sub.handlers.onConnectionChange?.(false)
+  }
 }
 
 function openTplSocket(): void {
@@ -553,26 +765,26 @@ function openTplSocket(): void {
   try {
     ws = new WebSocket(getWsUrl(`/api/build/template/${encodeURIComponent(tplNoteId)}/ws`))
   } catch {
+    scheduleTplReconnect()
     return
   }
   tplSocket = ws
 
   ws.onopen = () => {
     if (tplSocket !== ws) return
+    tplReconnectDelayMs = INITIAL_RECONNECT_MS
+    for (const sub of tplSubs.values()) sub.handlers.onConnectionChange?.(true)
     if (tplPingTimer !== null) clearInterval(tplPingTimer)
     tplPingTimer = setInterval(() => {
       if (tplSocket === ws && ws.readyState === WebSocket.OPEN) {
-        try {
-          ws.send(JSON.stringify({ type: 'ping' }))
-        } catch {
-          // ignore
-        }
+        sendTplPing(PONG_TIMEOUT_MS)
       }
     }, HEARTBEAT_MS)
   }
 
   ws.onmessage = (evt) => {
     if (tplSocket !== ws || typeof evt.data !== 'string') return
+    clearTplPongTimer()
     let data: Record<string, unknown>
     try {
       data = JSON.parse(evt.data) as Record<string, unknown>
@@ -580,9 +792,27 @@ function openTplSocket(): void {
       return
     }
     const type = typeof data.type === 'string' ? data.type : ''
+    if (type === 'pong') return
+    if (type === 'active_builds_snapshot' && Array.isArray(data.builds)) {
+      lastActiveBuilds = data.builds as ActiveBuildPresence[]
+    } else if (type === 'build_started') {
+      const started = data as unknown as ActiveBuildPresence
+      lastActiveBuilds = [
+        ...(lastActiveBuilds ?? []).filter(
+          (b) => !(b.projectId === started.projectId && b.envId === started.envId),
+        ),
+        started,
+      ]
+    } else if (type === 'build_finished') {
+      const pId = String(data.projectId || '')
+      const eId = String(data.envId || '')
+      if (lastActiveBuilds) {
+        lastActiveBuilds = lastActiveBuilds.filter((b) => !(b.projectId === pId && b.envId === eId))
+      }
+    }
     for (const sub of tplSubs.values()) {
       if (type === 'active_builds_snapshot' && Array.isArray(data.builds)) {
-        sub.handlers.onActiveBuildsSnapshot?.(data.builds as ActiveBuildPresence[])
+        sub.handlers.onActiveBuildsSnapshot?.(lastActiveBuilds ?? [])
       } else if (type === 'build_started') {
         sub.handlers.onBuildStarted?.(data as unknown as ActiveBuildPresence)
       } else if (type === 'build_finished') {
@@ -592,6 +822,14 @@ function openTplSocket(): void {
           status: typeof data.status === 'string' ? data.status : undefined,
         })
       } else if (type === 'template_version_updated') {
+        let variables: Record<string, string> | undefined
+        if (data.variables && typeof data.variables === 'object' && !Array.isArray(data.variables)) {
+          const clean: Record<string, string> = {}
+          for (const [k, v] of Object.entries(data.variables as Record<string, unknown>)) {
+            if (typeof v === 'string') clean[k] = v
+          }
+          if (Object.keys(clean).length > 0) variables = clean
+        }
         sub.handlers.onVersionUpdated?.({
           noteId: String(data.noteId || tplNoteId || ''),
           updatedAt: typeof data.updatedAt === 'number' ? data.updatedAt : undefined,
@@ -599,6 +837,7 @@ function openTplSocket(): void {
           envId: typeof data.envId === 'string' ? data.envId : undefined,
           actorClientId: typeof data.actorClientId === 'string' ? data.actorClientId : undefined,
           lastEditedBy: typeof data.lastEditedBy === 'string' ? data.lastEditedBy : undefined,
+          ...(variables ? { variables } : {}),
         })
       } else if (type === 'k8s_synced') {
         sub.handlers.onK8sSynced?.({
@@ -607,6 +846,7 @@ function openTplSocket(): void {
           versionTag: typeof data.versionTag === 'string' ? data.versionTag : undefined,
           syncState: typeof data.syncState === 'string' ? data.syncState : undefined,
           machineName: typeof data.machineName === 'string' ? data.machineName : undefined,
+          actorClientId: typeof data.actorClientId === 'string' ? data.actorClientId : undefined,
         })
       }
     }
@@ -619,12 +859,9 @@ function openTplSocket(): void {
       clearInterval(tplPingTimer)
       tplPingTimer = null
     }
-    if (tplNoteId && tplReconnectTimer === null && typeof document !== 'undefined' && !document.hidden) {
-      tplReconnectTimer = setTimeout(() => {
-        tplReconnectTimer = null
-        openTplSocket()
-      }, 3000)
-    }
+    clearTplPongTimer()
+    scheduleTplReconnect()
+    for (const sub of tplSubs.values()) sub.handlers.onConnectionChange?.(false)
   }
 }
 
@@ -641,10 +878,17 @@ export function connectBuildTemplateLive(
   attachTplWindowListeners()
   if (tplNoteId !== noteId) {
     tplNoteId = noteId
+    lastActiveBuilds = null
+    tplReconnectDelayMs = INITIAL_RECONNECT_MS
     closeTplSocket()
     openTplSocket()
   } else if (!tplSocket) {
     openTplSocket()
+  } else if (tplSocket.readyState === WebSocket.OPEN) {
+    handlers.onConnectionChange?.(true)
+    if (lastActiveBuilds !== null) {
+      handlers.onActiveBuildsSnapshot?.(lastActiveBuilds)
+    }
   }
 
   return () => {
@@ -654,6 +898,7 @@ export function connectBuildTemplateLive(
         tplGraceTimer = null
         if (tplSubs.size > 0) return
         tplNoteId = null
+        lastActiveBuilds = null
         closeTplSocket()
         detachTplWindowListeners()
       }, DISCONNECT_GRACE_MS)
@@ -664,7 +909,12 @@ export function connectBuildTemplateLive(
 export function sendTemplateLiveMessage(payload: Record<string, unknown>): void {
   if (!tplSocket || tplSocket.readyState !== WebSocket.OPEN) return
   try {
-    tplSocket.send(JSON.stringify(payload))
+    tplSocket.send(
+      JSON.stringify({
+        actorClientId: CLIENT_TAB_ID,
+        ...payload,
+      }),
+    )
   } catch {
     // ignore
   }

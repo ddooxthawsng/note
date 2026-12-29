@@ -26,6 +26,7 @@ import { sanitizeRichHtml } from '@/shared/utils/sanitizeHtml'
 import type { Note, NoteAttachment, NoteDoc, NoteHistoryEntry, SharePermission } from '@/tools/notes/types/note'
 import { cn } from '@/shared/utils/cn'
 import { confirmDialog } from '@/shared/utils/dialog'
+import { Dialog, DialogContent, DialogTitle } from '@/shared/ui'
 import CustomSelect from '@/shared/components/CustomSelect'
 import { ApiError, apiRequest, apiUpload } from '@/shared/lib/apiClient'
 import { getSnapshot, notifyDataChanged, onDataChanged, onOtherTabMessage } from '@/shared/lib/localCache'
@@ -1215,25 +1216,27 @@ function EditorModalSession({ noteId }: { noteId: string }) {
   const history = note?.history ?? []
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4">
-      {/* Backdrop */}
-      <div
-        onClick={handleClose}
-        className="absolute inset-0 bg-black/45 backdrop-blur-[3px] transition-opacity animate-fade-in"
-      />
-
-      {/* Modal Card */}
-      <div
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) void handleClose()
+      }}
+    >
+      <DialogContent
+        size="5xl"
+        hideCloseButton
+        overlayClassName="bg-black/45 backdrop-blur-[3px]"
         className={cn(
-          "relative z-10 flex h-[100dvh] sm:h-[88vh] w-full max-w-5xl flex-col rounded-none sm:rounded-2xl border transition-all animate-scale-in shadow-2xl",
+          'flex h-[100dvh] max-h-[100dvh] w-full max-w-none flex-col rounded-none border transition-all shadow-2xl sm:h-[88vh] sm:max-h-[88vh] sm:w-[calc(100%-2rem)] sm:max-w-5xl sm:rounded-2xl',
           color === 'red' ? 'bg-[#fdf2f0] border-[#fad2cf] dark:bg-[#291615] dark:border-[#5f2e2a]' :
           color === 'amber' ? 'bg-[#fefaf0] border-[#feebb7] dark:bg-[#2a2015] dark:border-[#624a2f]' :
           color === 'teal' ? 'bg-[#f0faf2] border-[#ceead6] dark:bg-[#15291a] dark:border-[#2c4e38]' :
           color === 'blue' ? 'bg-[#f0f4fa] border-[#d2e3fc] dark:bg-[#151f29] dark:border-[#293d56]' :
           color === 'purple' ? 'bg-[#faf0ff] border-[#ebd4fc] dark:bg-[#211529] dark:border-[#422d56]' :
-          'bg-canvas border-hairline dark:bg-dark dark:border-gray-800'
+          'bg-canvas border-hairline dark:bg-dark dark:border-gray-800',
         )}
       >
+        <DialogTitle className="sr-only">{title || 'Note editor'}</DialogTitle>
         
         {/* Modal Header */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-3 py-3 sm:px-6 sm:py-4 dark:border-gray-800">
@@ -1443,23 +1446,23 @@ function EditorModalSession({ noteId }: { noteId: string }) {
           />
         </ShareModal>
 
-        {historyOpen && (
-          <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/50 p-3 sm:p-6 backdrop-blur-sm animate-fade-in">
-            <div className="flex h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-hairline bg-canvas shadow-2xl dark:border-gray-800 dark:bg-dark-elevated animate-scale-in">
-              <div className="flex items-center justify-between border-b border-hairline px-5 py-3.5 dark:border-gray-800">
-                <div className="flex items-center gap-2">
-                  <History size={18} className="text-primary" />
-                  <h3 className="font-serif text-lg font-medium text-ink dark:text-gray-100">
-                    Lịch sử phiên bản ({history.length}/30)
-                  </h3>
-                </div>
-                <button
-                  onClick={() => setHistoryOpen(false)}
-                  className="rounded-md p-1.5 text-ink-muted hover:bg-canvas-card dark:hover:bg-dark"
-                >
-                  <X size={18} />
-                </button>
+        <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
+          <DialogContent size="4xl" hideCloseButton className="h-[85vh] max-h-[85vh]">
+            <div className="flex items-center justify-between border-b border-hairline px-5 py-3.5 dark:border-gray-800">
+              <div className="flex items-center gap-2">
+                <History size={18} className="text-primary" />
+                <DialogTitle className="font-serif text-lg font-medium text-ink dark:text-gray-100">
+                  Lịch sử phiên bản ({history.length}/30)
+                </DialogTitle>
               </div>
+              <button
+                type="button"
+                onClick={() => setHistoryOpen(false)}
+                className="rounded-md p-1.5 text-ink-muted hover:bg-canvas-card dark:hover:bg-dark"
+              >
+                <X size={18} />
+              </button>
+            </div>
 
               <div className="flex min-h-0 flex-1 flex-col md:flex-row">
                 {/* Version list */}
@@ -1532,9 +1535,8 @@ function EditorModalSession({ noteId }: { noteId: string }) {
                   ) : null}
                 </div>
               </div>
-            </div>
-          </div>
-        )}
+          </DialogContent>
+        </Dialog>
 
         {/* Modal Body */}
         <div className="flex-1 overflow-y-auto px-8 py-6">
@@ -1734,7 +1736,7 @@ function EditorModalSession({ noteId }: { noteId: string }) {
             </div>
           )}
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   )
 }

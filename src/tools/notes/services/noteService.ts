@@ -525,6 +525,12 @@ export async function updateNote(
   if (options?.forceHistorySnapshot) {
     requestBody.forceHistorySnapshot = true
   }
+  if (options?.notifyBuildTemplate) {
+    requestBody.notifyBuildTemplate = true
+  }
+  if (options?.reason) {
+    requestBody.reason = options.reason
+  }
 
   const isOffline = typeof navigator !== 'undefined' && !navigator.onLine
   const path = `/api/notes/${encodeURIComponent(noteId)}`

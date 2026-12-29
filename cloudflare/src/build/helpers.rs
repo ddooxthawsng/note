@@ -1,22 +1,27 @@
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
+use futures_util::future::join_all;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use worker::{D1Database, Env, Headers, Method, Request, RequestInit};
 
 use crate::crypto::{constant_time_eq_hex, decrypt_secret, sha256_hex};
 use crate::domain::{
-    map_user_row, require_feature_permission, resolve_access_role, safe_json_parse, AccessRole,
-    AuthUser, FeaturePermission, UserRow,
+    apply_permissions_map, map_user_row, require_feature_permission, resolve_access_role,
+    safe_json_parse, AccessRole, AuthUser, FeaturePermission, UserPermissions, UserRow,
 };
 use crate::error::AppError;
 use crate::http::{d1_bool, d1_i64, d1_opt_str, d1_str, make_weak_etag, now_ms};
 use crate::notes::can_access_build_note_without_notes_perm;
 
 pub const SHARED_ENV_CACHE_TTL_MS: i64 = 15_000;
+pub const MAX_BUILD_HUB_FANOUT: usize = 40;
 pub const MAX_K8S_UPLOAD_BYTES: usize = 512 * 1024;
 pub const MAX_SHELL_COMMAND_BYTES: usize = 16 * 1024;
+pub const MAX_SHELL_META_BYTES: usize = 8 * 1024;
+pub const MAX_TOKEN_PRESET_CONFIG_BYTES: usize = 8 * 1024;
+pub const MAX_TOKEN_PRESET_SECRET_BYTES: usize = 4 * 1024;
 pub const MAX_HISTORY_ENTRIES: usize = 10;
 pub const MAX_HISTORY_SNIPPET_BYTES: usize = 4096;
 
@@ -416,6 +421,8 @@ pub(super) struct ShellCommandRow {
     #[serde(default)]
     pub(super) history_json: Option<String>,
     #[serde(default)]
+    pub(super) meta_json: Option<String>,
+    #[serde(default)]
     pub(super) created_at: Option<i64>,
     #[serde(default)]
     pub(super) updated_at: Option<i64>,
@@ -438,6 +445,7 @@ pub(super) struct ShellCommandDto {
     pub(super) last_duration_ms: Option<i64>,
     pub(super) last_run_at: Option<i64>,
     pub(super) history: Vec<Value>,
+    pub(super) meta: Value,
     pub(super) created_at: i64,
     pub(super) updated_at: i64,
 }
@@ -461,9 +469,95 @@ pub(super) fn map_shell_row(row: ShellCommandRow) -> ShellCommandDto {
         last_duration_ms: row.last_duration_ms,
         last_run_at: row.last_run_at,
         history: safe_json_parse(row.history_json.as_deref(), Vec::new()),
+        meta: safe_json_parse(row.meta_json.as_deref(), Value::Object(Map::new())),
         created_at: row.created_at.unwrap_or(0),
         updated_at: row.updated_at.unwrap_or(0),
     }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub(super) struct ApiTokenPresetRow {
+    pub(super) id: String,
+    pub(super) scope: String,
+    pub(super) user_id: String,
+    #[serde(default)]
+    pub(super) owner_name: Option<String>,
+    pub(super) name: String,
+    #[serde(default)]
+    pub(super) sender_app: Option<String>,
+    #[serde(default)]
+    pub(super) receiver_app: Option<String>,
+    #[serde(default)]
+    pub(super) secret_enc: Option<String>,
+    #[serde(default)]
+    pub(super) config_json: Option<String>,
+    #[serde(default)]
+    pub(super) created_at: Option<i64>,
+    #[serde(default)]
+    pub(super) updated_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ApiTokenPresetDto {
+    pub(super) id: String,
+    pub(super) scope: String,
+    pub(super) user_id: String,
+    pub(super) owner_name: String,
+    pub(super) name: String,
+    pub(super) sender_app: String,
+    pub(super) receiver_app: String,
+    pub(super) secret: String,
+    pub(super) has_secret: bool,
+    pub(super) has_decrypt_error: bool,
+    pub(super) config: Value,
+    pub(super) created_at: i64,
+    pub(super) updated_at: i64,
+}
+
+pub(super) fn map_token_preset_row(row: ApiTokenPresetRow, enc_secret: &str) -> ApiTokenPresetDto {
+    let raw_secret = row.secret_enc.unwrap_or_default();
+    let has_secret = !raw_secret.trim().is_empty();
+    let (secret, has_decrypt_error) = if has_secret && raw_secret.starts_with("v1:") {
+        match decrypt_secret(&raw_secret, enc_secret) {
+            Ok(v) => (v, false),
+            Err(_) => (String::new(), true),
+        }
+    } else {
+        (raw_secret, false)
+    };
+    ApiTokenPresetDto {
+        id: row.id,
+        scope: row.scope,
+        user_id: row.user_id,
+        owner_name: row.owner_name.unwrap_or_default(),
+        name: row.name,
+        sender_app: row.sender_app.unwrap_or_default(),
+        receiver_app: row.receiver_app.unwrap_or_default(),
+        secret,
+        has_secret,
+        has_decrypt_error,
+        config: safe_json_parse(row.config_json.as_deref(), Value::Object(Map::new())),
+        created_at: row.created_at.unwrap_or(0),
+        updated_at: row.updated_at.unwrap_or(0),
+    }
+}
+
+pub(super) fn sanitize_json_object_string(raw: Option<&Value>, max_bytes: usize, err_msg: &str) -> Result<String, AppError> {
+    let Some(val) = raw else {
+        return Ok("{}".to_string());
+    };
+    if val.is_null() {
+        return Ok("{}".to_string());
+    }
+    if !val.is_object() {
+        return Err(AppError::BadRequest(err_msg.to_string()));
+    }
+    let s = serde_json::to_string(val)?;
+    if s.len() > max_bytes {
+        return Err(AppError::BadRequest(err_msg.to_string()));
+    }
+    Ok(s)
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -686,6 +780,109 @@ pub(super) async fn notify_user_build_hub(env: &Env, uid: &str, event: &Value) {
     if let Ok(do_req) = Request::new_with_init("https://do/broadcast", &init) {
         let _ = stub.fetch_with_request(do_req).await;
     }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub(super) struct BuildUserUidRow {
+    pub(super) uid: String,
+    #[serde(default)]
+    pub(super) role: Option<String>,
+    #[serde(default)]
+    pub(super) status: Option<String>,
+    #[serde(default)]
+    pub(super) can_upload: Option<i64>,
+    #[serde(default)]
+    pub(super) permissions_json: Option<String>,
+}
+
+pub(super) fn collect_build_user_uids(
+    rows: &[BuildUserUidRow],
+    priority_uids: &[&str],
+    limit: usize,
+) -> Vec<String> {
+    if limit == 0 {
+        return Vec::new();
+    }
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for raw in priority_uids {
+        let uid = raw.trim();
+        if !uid.is_empty() && seen.insert(uid.to_string()) {
+            out.push(uid.to_string());
+            if out.len() >= limit {
+                return out;
+            }
+        }
+    }
+    for row in rows {
+        let uid = row.uid.trim();
+        if uid.is_empty() || seen.contains(uid) {
+            continue;
+        }
+        let is_admin = row.role.as_deref() == Some("admin");
+        let is_approved = row.status.as_deref() == Some("approved");
+        let mut perms = UserPermissions::from_legacy(row.can_upload.unwrap_or(0) != 0);
+        if let Some(raw_json) = row.permissions_json.as_deref() {
+            if let Ok(Value::Object(map)) = serde_json::from_str::<Value>(raw_json) {
+                apply_permissions_map(&mut perms, &map);
+            }
+        }
+        if is_admin || (is_approved && perms.build_tool) {
+            seen.insert(uid.to_string());
+            out.push(uid.to_string());
+            if out.len() >= limit {
+                break;
+            }
+        }
+    }
+    out
+}
+
+pub(super) fn build_shared_env_etag_seed(items: &[SharedEnvDto]) -> String {
+    let mut seed = String::with_capacity(64 + items.len() * 64);
+    use std::fmt::Write;
+    let _ = write!(seed, "se|{}", items.len());
+    for item in items {
+        let fp = sha256_hex(&format!(
+            "{}|{}|{}|{}|{}",
+            item.env_key,
+            item.updated_at,
+            item.is_secret as u8,
+            item.env_value,
+            item.description
+        ));
+        let _ = write!(
+            seed,
+            "|{}:{}:{}:{}:{}",
+            item.env_key,
+            item.updated_at,
+            item.is_secret as u8,
+            item.env_value.len(),
+            &fp[..16]
+        );
+    }
+    seed
+}
+
+pub(super) async fn notify_all_build_users_hub(
+    env: &Env,
+    db: &D1Database,
+    actor_uid: &str,
+    event: &Value,
+) {
+    let rows: Vec<BuildUserUidRow> = match db
+        .prepare(
+            "SELECT uid, role, status, can_upload, permissions_json
+             FROM users WHERE status = 'approved' OR role = 'admin' LIMIT 100",
+        )
+        .all()
+        .await
+    {
+        Ok(res) => res.results::<BuildUserUidRow>().unwrap_or_default(),
+        Err(_) => Vec::new(),
+    };
+    let uids = collect_build_user_uids(&rows, &[actor_uid], MAX_BUILD_HUB_FANOUT);
+    join_all(uids.iter().map(|uid| notify_user_build_hub(env, uid, event))).await;
 }
 
 pub(super) async fn load_k8s_material_payload(

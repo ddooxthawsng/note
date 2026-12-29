@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react'
 import CustomSelect from '@/shared/components/CustomSelect'
+import { Dialog, DialogContent, DialogTitle } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 import {
   TRENDING_LANGUAGE_OPTIONS,
@@ -71,22 +72,20 @@ export default function GithubTrendingImportModal({
   onImportRepo,
   onLoadMore,
 }: GithubTrendingImportModalProps) {
-  if (!open) return null
-
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-5 backdrop-blur-sm animate-fade-in"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose()
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose()
       }}
     >
-      <div className="flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-hairline bg-canvas shadow-2xl dark:border-gray-800 dark:bg-dark-elevated animate-scale-in">
+      <DialogContent size="4xl" hideCloseButton className="max-h-[88vh]">
         <div className="flex items-center justify-between border-b border-hairline px-5 py-3.5 dark:border-gray-800">
           <div className="flex items-center gap-2">
             <Flame size={18} className="text-primary" />
-            <h2 className="font-serif text-xl font-normal text-ink dark:text-gray-100">
+            <DialogTitle className="font-serif text-xl font-normal text-ink dark:text-gray-100">
               Kéo Skill từ GitHub Trending
-            </h2>
+            </DialogTitle>
           </div>
           <button
             type="button"
@@ -314,7 +313,7 @@ export default function GithubTrendingImportModal({
             </div>
           )}
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   )
 }

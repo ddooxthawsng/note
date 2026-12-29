@@ -1,4 +1,5 @@
 import { Copy, Play, ShieldCheck, X } from 'lucide-react'
+import { Sheet, SheetContent, SheetTitle } from '@/shared/ui'
 import { maskSecretCommand } from '../buildNoteParser'
 import {
   interpolateCommandVars,
@@ -32,25 +33,28 @@ export default function BuildSetupDrawer({
   onCopyText,
   onRunSetup,
 }: BuildSetupDrawerProps) {
-  if (!open) return null
-
   return (
-    <div
-      className="fixed inset-0 z-40 flex items-end justify-end bg-black/50 backdrop-blur-sm sm:items-stretch"
-      onClick={onClose}
+    <Sheet
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose()
+      }}
     >
-      <div
-        className="flex max-h-[85vh] w-full flex-col overflow-hidden rounded-t-2xl border-l border-hairline bg-canvas-card shadow-2xl sm:max-h-full sm:w-[420px] sm:rounded-none dark:border-gray-800 dark:bg-dark-elevated"
-        onClick={(e) => e.stopPropagation()}
+      <SheetContent
+        side="right"
+        responsiveBottom
+        hideCloseButton
+        className="bg-canvas-card dark:bg-dark-elevated"
       >
-        <div className="flex items-center justify-between border-b border-hairline px-4 py-3 dark:border-gray-800">
-          <span className="inline-flex items-center gap-2 text-sm font-semibold text-ink dark:text-gray-100">
+        <div className="flex shrink-0 items-center justify-between border-b border-hairline px-4 py-3 dark:border-gray-800">
+          <SheetTitle className="inline-flex items-center gap-2 text-sm font-semibold text-ink dark:text-gray-100">
             <ShieldCheck size={16} className="text-amber-500" />
             Lệnh chuẩn bị / Setup ({setupItems.length})
-          </span>
+          </SheetTitle>
           <button
             type="button"
             onClick={onClose}
+            aria-label="Đóng"
             className="rounded-lg p-1 text-ink-muted hover:bg-canvas-soft hover:text-ink dark:hover:bg-dark"
           >
             <X size={16} />
@@ -104,7 +108,7 @@ export default function BuildSetupDrawer({
             )
           })}
         </div>
-      </div>
-    </div>
+      </SheetContent>
+    </Sheet>
   )
 }

@@ -14,6 +14,16 @@ import { isHiddenBuildOnlyNote } from '@/tools/build/buildNoteParser'
 import ContextMenu from '@/tools/notes/components/ContextMenu'
 import NotesSidebar from '@/tools/notes/components/NotesSidebar'
 import { useUiStore } from '@/shared/store/uiStore'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  Portal,
+} from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 import type { NoteViewMode } from '@/tools/notes/components/NoteCard'
 
@@ -22,12 +32,14 @@ const NotesQuickChat = lazy(() => import('@/tools/notes/components/NotesQuickCha
 
 function EditorModalFallback() {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-[3px]">
-      <div className="flex items-center gap-2 rounded-xl border border-hairline bg-canvas px-4 py-3 text-sm text-ink-muted shadow-xl dark:border-gray-800 dark:bg-dark-elevated">
-        <Loader2 size={18} className="animate-spin text-primary" />
-        <span>Đang mở trình soạn thảo...</span>
+    <Portal>
+      <div className="fixed inset-0 z-[60] flex items-center justify-center bg-canvas/60 backdrop-blur-[3px] dark:bg-dark/60">
+        <div className="flex items-center gap-2 rounded-xl border border-hairline bg-canvas px-4 py-3 text-sm text-ink-muted shadow-xl dark:border-gray-800 dark:bg-dark-elevated">
+          <Loader2 size={18} className="animate-spin text-primary" />
+          <span>Đang mở trình soạn thảo...</span>
+        </div>
       </div>
-    </div>
+    </Portal>
   )
 }
 
@@ -213,7 +225,7 @@ export default function NotesToolLayout() {
         onCloseMobile={() => setMobileSidebarOpen(false)}
       />
       <section className="flex min-w-0 flex-1 flex-col overflow-y-auto lg:overflow-hidden">
-        <div className="relative z-30 border-b border-hairline/80 bg-canvas/85 px-3 sm:px-4 py-3 backdrop-blur-xl dark:border-gray-800/80 dark:bg-dark/85">
+        <div className="relative z-20 border-b border-hairline/80 bg-canvas/85 px-3 sm:px-4 py-3 backdrop-blur-xl dark:border-gray-800/80 dark:bg-dark/85">
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -280,115 +292,103 @@ export default function NotesToolLayout() {
 
             {showNoteActions && (
               <>
-                <div className="relative">
-                  <button
-                    type="button"
-                    onClick={() => setSortOpen(!sortOpen)}
-                    className="flex min-w-[135px] items-center justify-between gap-1.5 rounded-md border border-hairline bg-canvas px-3 py-1.5 text-left text-sm text-ink-body outline-none transition hover:bg-canvas-soft dark:border-gray-800 dark:bg-dark-elevated dark:text-gray-300 dark:hover:bg-dark"
-                  >
-                    <span>{currentSortLabel}</span>
-                    <ChevronDown size={14} className="shrink-0 text-ink-muted" />
-                  </button>
-                  {sortOpen && (
-                    <>
-                      <div className="fixed inset-0 z-40" onClick={() => setSortOpen(false)} />
-                      <div className="absolute right-0 z-50 mt-1 w-40 rounded-md border border-hairline bg-canvas p-1 shadow-xl animate-scale-in dark:border-gray-800 dark:bg-dark-elevated">
-                        {sortOptions.map((o) => (
+                <DropdownMenu modal={false} open={sortOpen} onOpenChange={setSortOpen}>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      className="flex min-w-[135px] items-center justify-between gap-1.5 rounded-md border border-hairline bg-canvas px-3 py-1.5 text-left text-sm text-ink-body outline-none transition hover:bg-canvas-soft dark:border-gray-800 dark:bg-dark-elevated dark:text-gray-300 dark:hover:bg-dark"
+                    >
+                      <span>{currentSortLabel}</span>
+                      <ChevronDown size={14} className="shrink-0 text-ink-muted" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="min-w-[160px] p-1">
+                    {sortOptions.map((o) => (
+                      <DropdownMenuItem
+                        key={o.value}
+                        onSelect={() => setSortBy(o.value as 'custom' | 'updatedAt' | 'createdAt' | 'title')}
+                        className={cn(
+                          'px-2.5 py-1.5 text-xs',
+                          sortBy === o.value &&
+                            'bg-primary text-white data-[highlighted]:bg-primary data-[highlighted]:text-white',
+                        )}
+                      >
+                        {o.label}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+
+                <Popover modal={false} open={settingsOpen} onOpenChange={setSettingsOpen}>
+                  <PopoverTrigger asChild>
+                    <button
+                      type="button"
+                      className="flex items-center gap-2 rounded-md border border-hairline bg-canvas px-3 py-2 text-sm font-medium text-ink-body transition hover:bg-canvas-soft dark:border-gray-800 dark:bg-dark-elevated dark:text-gray-300 dark:hover:bg-dark"
+                      aria-label="Note view settings"
+                    >
+                      <SlidersHorizontal size={15} />
+                      View
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent align="end" className="w-56 p-3">
+                    <div className="mb-3">
+                      <p className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-ink-muted">Display</p>
+                      <div className="flex rounded-md border border-hairline bg-canvas-soft p-0.5 dark:border-gray-800 dark:bg-dark">
+                        {[
+                          ['normal', 'Full'],
+                          ['title', 'Title'],
+                        ].map(([value, label]) => (
                           <button
-                            key={o.value}
-                            onClick={() => {
-                              setSortBy(o.value as 'custom' | 'updatedAt' | 'createdAt' | 'title')
-                              setSortOpen(false)
-                            }}
+                            key={value}
+                            type="button"
+                            onClick={() => setViewMode(value as NoteViewMode)}
                             className={cn(
-                              'flex w-full items-center rounded px-2.5 py-1.5 text-left text-xs font-medium transition',
-                              sortBy === o.value
+                              'flex-1 rounded px-2 py-1.5 text-sm font-medium transition',
+                              viewMode === value
                                 ? 'bg-primary text-white'
-                                : 'text-ink-body hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark hover:text-ink',
+                                : 'text-ink-body hover:bg-canvas dark:text-gray-300 dark:hover:bg-dark-elevated',
                             )}
                           >
-                            {o.label}
+                            {label}
                           </button>
                         ))}
                       </div>
-                    </>
-                  )}
-                </div>
-
-                <div className="relative">
-                  <button
-                    type="button"
-                    onClick={() => setSettingsOpen(!settingsOpen)}
-                    className="flex items-center gap-2 rounded-md border border-hairline bg-canvas px-3 py-2 text-sm font-medium text-ink-body transition hover:bg-canvas-soft dark:border-gray-800 dark:bg-dark-elevated dark:text-gray-300 dark:hover:bg-dark"
-                    aria-label="Note view settings"
-                  >
-                    <SlidersHorizontal size={15} />
-                    View
-                  </button>
-                  {settingsOpen && (
-                    <>
-                      <div className="fixed inset-0 z-40" onClick={() => setSettingsOpen(false)} />
-                      <div className="absolute right-0 z-50 mt-1 w-56 rounded-md border border-hairline bg-canvas p-3 shadow-xl animate-scale-in dark:border-gray-800 dark:bg-dark-elevated">
-                        <div className="mb-3">
-                          <p className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-ink-muted">Display</p>
-                          <div className="flex rounded-md border border-hairline bg-canvas-soft p-0.5 dark:border-gray-800 dark:bg-dark">
-                            {[
-                              ['normal', 'Full'],
-                              ['title', 'Title'],
-                            ].map(([value, label]) => (
-                              <button
-                                key={value}
-                                type="button"
-                                onClick={() => setViewMode(value as NoteViewMode)}
-                                className={cn(
-                                  'flex-1 rounded px-2 py-1.5 text-sm font-medium transition',
-                                  viewMode === value
-                                    ? 'bg-primary text-white'
-                                    : 'text-ink-body hover:bg-canvas dark:text-gray-300 dark:hover:bg-dark-elevated',
-                                )}
-                              >
-                                {label}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                        <div>
-                          <p className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-ink-muted">Notes per row</p>
-                          <div className="grid grid-cols-4 gap-1">
-                            {[1, 2, 3, 4].map((value) => (
-                              <button
-                                key={value}
-                                type="button"
-                                onClick={() => setColumns(value)}
-                                className={cn(
-                                  'rounded-md border border-hairline px-2 py-1.5 text-sm font-semibold transition dark:border-gray-800',
-                                  columns === value
-                                    ? 'bg-primary text-white'
-                                    : 'bg-canvas-soft text-ink-body hover:bg-canvas dark:bg-dark dark:text-gray-300 dark:hover:bg-dark-elevated',
-                                )}
-                              >
-                                {value}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setSidebarDefaultCollapsed((value) => !value)}
-                          className="mt-3 flex w-full items-center justify-between rounded-md border border-hairline bg-canvas-soft px-3 py-2 text-sm font-medium text-ink-body transition hover:bg-canvas dark:border-gray-800 dark:bg-dark dark:text-gray-300 dark:hover:bg-dark-elevated"
-                        >
-                          <span>Start collapsed</span>
-                          <span className={cn(
-                            'rounded px-2 py-0.5 text-xs font-semibold',
-                            sidebarDefaultCollapsed ? 'bg-primary text-white' : 'bg-canvas text-ink-muted dark:bg-dark-elevated',
-                          )}>
-                            {sidebarDefaultCollapsed ? 'On' : 'Off'}
-                          </span>
-                        </button>
+                    </div>
+                    <div>
+                      <p className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-ink-muted">Notes per row</p>
+                      <div className="grid grid-cols-4 gap-1">
+                        {[1, 2, 3, 4].map((value) => (
+                          <button
+                            key={value}
+                            type="button"
+                            onClick={() => setColumns(value)}
+                            className={cn(
+                              'rounded-md border border-hairline px-2 py-1.5 text-sm font-semibold transition dark:border-gray-800',
+                              columns === value
+                                ? 'bg-primary text-white'
+                                : 'bg-canvas-soft text-ink-body hover:bg-canvas dark:bg-dark dark:text-gray-300 dark:hover:bg-dark-elevated',
+                            )}
+                          >
+                            {value}
+                          </button>
+                        ))}
                       </div>
-                    </>
-                  )}
-                </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSidebarDefaultCollapsed((value) => !value)}
+                      className="mt-3 flex w-full items-center justify-between rounded-md border border-hairline bg-canvas-soft px-3 py-2 text-sm font-medium text-ink-body transition hover:bg-canvas dark:border-gray-800 dark:bg-dark dark:text-gray-300 dark:hover:bg-dark-elevated"
+                    >
+                      <span>Start collapsed</span>
+                      <span className={cn(
+                        'rounded px-2 py-0.5 text-xs font-semibold',
+                        sidebarDefaultCollapsed ? 'bg-primary text-white' : 'bg-canvas text-ink-muted dark:bg-dark-elevated',
+                      )}>
+                        {sidebarDefaultCollapsed ? 'On' : 'Off'}
+                      </span>
+                    </button>
+                  </PopoverContent>
+                </Popover>
 
                 <button
                   onClick={handleNew}

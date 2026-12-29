@@ -2,11 +2,17 @@ import { Suspense, lazy, useEffect, useState } from 'react'
 import { Outlet } from 'react-router-dom'
 import { Loader2 } from 'lucide-react'
 import Navbar, { MobileBottomNav } from './Navbar'
+import WorkspaceNavConfigModal from '@/app/navigation/WorkspaceNavConfigModal'
+import { SeasonalCornerSilhouette } from '@/shared/components/SeasonalDecor'
+import SeasonalThemeModal from '@/shared/components/SeasonalThemeModal'
 import { useAuth } from '@/shared/hooks/useAuth'
 import { connectRealtimeEvents } from '@/shared/lib/realtimeEvents'
 import { bootstrapWorkspace, subscribeToSharedGeminiConfig } from '@/shared/services/authService'
+import { useUiStore } from '@/shared/store/uiStore'
+import { useWorkspaceNavStore } from '@/shared/store/workspaceNavStore'
 
 const ThreeBackground = lazy(() => import('@/shared/components/ThreeBackground'))
+const SeasonalEffects = lazy(() => import('@/shared/components/SeasonalEffects'))
 
 export default function AppLayout() {
   const { user } = useAuth()
@@ -28,6 +34,24 @@ export default function AppLayout() {
   }, [])
 
   useEffect(() => {
+    const refresh = () => useUiStore.getState().refreshSeasonalTheme()
+    refresh()
+    const onVisibility = () => {
+      if (!document.hidden) refresh()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    const timer = window.setInterval(refresh, 60 * 60 * 1000)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.clearInterval(timer)
+    }
+  }, [])
+
+  useEffect(() => {
+    useWorkspaceNavStore.getState().syncForUser(uid ?? null)
+  }, [uid])
+
+  useEffect(() => {
     if (!uid) return
     void bootstrapWorkspace()
     const unsubGemini = subscribeToSharedGeminiConfig(undefined, { skipInitial: true })
@@ -43,8 +67,10 @@ export default function AppLayout() {
       {showBg && (
         <Suspense fallback={null}>
           <ThreeBackground />
+          <SeasonalEffects />
         </Suspense>
       )}
+      <SeasonalCornerSilhouette />
       <div className="relative z-10 flex min-h-0 flex-1 flex-col">
         <Navbar />
         <main className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:overflow-hidden">
@@ -61,6 +87,8 @@ export default function AppLayout() {
         </main>
         <MobileBottomNav />
       </div>
+      <WorkspaceNavConfigModal />
+      <SeasonalThemeModal />
     </div>
   )
 }

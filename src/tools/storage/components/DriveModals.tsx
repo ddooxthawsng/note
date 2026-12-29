@@ -1,4 +1,5 @@
 import { Folder, FolderOpen, Loader2, X } from 'lucide-react'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 import type { StorageFile, StorageFolder } from '../types'
 
@@ -63,26 +64,27 @@ export default function DriveModals({
 }: DriveModalsProps) {
   return (
     <>
-      {createFolderModal.open && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs animate-fade-in"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget && !createFolderModal.submitting) {
-              onChangeCreateFolder({ open: false, parentId: null, name: '', submitting: false })
-            }
-          }}
-        >
+      <Dialog
+        open={createFolderModal.open}
+        onOpenChange={(open) => {
+          if (!open && !createFolderModal.submitting) {
+            onChangeCreateFolder({ open: false, parentId: null, name: '', submitting: false })
+          }
+        }}
+      >
+        <DialogContent size="md" hideCloseButton className="p-5">
           <form
             onSubmit={(e) => {
               e.preventDefault()
               onSubmitCreateFolder()
             }}
-            className="w-full max-w-md rounded-2xl border border-hairline bg-canvas p-5 shadow-2xl dark:border-gray-800 dark:bg-dark-elevated animate-scale-in"
           >
-            <h3 className="font-serif text-xl text-ink dark:text-gray-100">Tạo thư mục mới</h3>
-            <p className="mt-1 text-xs text-ink-muted">
+            <DialogTitle className="font-serif text-xl text-ink dark:text-gray-100">
+              Tạo thư mục mới
+            </DialogTitle>
+            <DialogDescription className="mt-1 text-xs text-ink-muted">
               Vị trí: {getFolderPathLabel(createFolderModal.parentId)}
-            </p>
+            </DialogDescription>
             <input
               type="text"
               autoFocus
@@ -114,26 +116,27 @@ export default function DriveModals({
               </button>
             </div>
           </form>
-        </div>
-      )}
+        </DialogContent>
+      </Dialog>
 
-      {renameFolderModal.folder && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs animate-fade-in"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget && !renameFolderModal.submitting) {
-              onChangeRenameFolder({ folder: null, name: '', submitting: false })
-            }
-          }}
-        >
+      <Dialog
+        open={Boolean(renameFolderModal.folder)}
+        onOpenChange={(open) => {
+          if (!open && !renameFolderModal.submitting) {
+            onChangeRenameFolder({ folder: null, name: '', submitting: false })
+          }
+        }}
+      >
+        <DialogContent size="md" hideCloseButton className="p-5">
           <form
             onSubmit={(e) => {
               e.preventDefault()
               onSubmitRenameFolder()
             }}
-            className="w-full max-w-md rounded-2xl border border-hairline bg-canvas p-5 shadow-2xl dark:border-gray-800 dark:bg-dark-elevated animate-scale-in"
           >
-            <h3 className="font-serif text-xl text-ink dark:text-gray-100">Đổi tên thư mục</h3>
+            <DialogTitle className="font-serif text-xl text-ink dark:text-gray-100">
+              Đổi tên thư mục
+            </DialogTitle>
             <input
               type="text"
               autoFocus
@@ -164,26 +167,27 @@ export default function DriveModals({
               </button>
             </div>
           </form>
-        </div>
-      )}
+        </DialogContent>
+      </Dialog>
 
-      {renameFileModal.file && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs animate-fade-in"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget && !renameFileModal.submitting) {
-              onChangeRenameFile({ file: null, name: '', submitting: false })
-            }
-          }}
-        >
+      <Dialog
+        open={Boolean(renameFileModal.file)}
+        onOpenChange={(open) => {
+          if (!open && !renameFileModal.submitting) {
+            onChangeRenameFile({ file: null, name: '', submitting: false })
+          }
+        }}
+      >
+        <DialogContent size="md" hideCloseButton className="p-5">
           <form
             onSubmit={(e) => {
               e.preventDefault()
               onSubmitRenameFile()
             }}
-            className="w-full max-w-md rounded-2xl border border-hairline bg-canvas p-5 shadow-2xl dark:border-gray-800 dark:bg-dark-elevated animate-scale-in"
           >
-            <h3 className="font-serif text-xl text-ink dark:text-gray-100">Đổi tên tệp</h3>
+            <DialogTitle className="font-serif text-xl text-ink dark:text-gray-100">
+              Đổi tên tệp
+            </DialogTitle>
             <input
               type="text"
               autoFocus
@@ -214,93 +218,95 @@ export default function DriveModals({
               </button>
             </div>
           </form>
-        </div>
-      )}
+        </DialogContent>
+      </Dialog>
 
-      {moveModal.ids.length > 0 && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs animate-fade-in"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget && !moveModal.submitting) {
-              onChangeMoveModal({ ids: [], title: '', targetFolderId: null, submitting: false })
-            }
-          }}
-        >
-          <div className="w-full max-w-md rounded-2xl border border-hairline bg-canvas p-5 shadow-2xl dark:border-gray-800 dark:bg-dark-elevated animate-scale-in">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="font-serif text-xl text-ink dark:text-gray-100">Di chuyển tệp</h3>
-              <button
-                type="button"
-                aria-label="Đóng"
-                disabled={moveModal.submitting}
-                onClick={() =>
-                  onChangeMoveModal({ ids: [], title: '', targetFolderId: null, submitting: false })
-                }
-                className="rounded-lg p-1.5 text-ink-muted hover:bg-canvas-card dark:hover:bg-dark"
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <p className="mt-1 truncate text-xs text-ink-muted">{moveModal.title}</p>
+      <Dialog
+        open={moveModal.ids.length > 0}
+        onOpenChange={(open) => {
+          if (!open && !moveModal.submitting) {
+            onChangeMoveModal({ ids: [], title: '', targetFolderId: null, submitting: false })
+          }
+        }}
+      >
+        <DialogContent size="md" hideCloseButton className="p-5">
+          <div className="flex items-center justify-between gap-2">
+            <DialogTitle className="font-serif text-xl text-ink dark:text-gray-100">
+              Di chuyển tệp
+            </DialogTitle>
+            <button
+              type="button"
+              aria-label="Đóng"
+              disabled={moveModal.submitting}
+              onClick={() =>
+                onChangeMoveModal({ ids: [], title: '', targetFolderId: null, submitting: false })
+              }
+              className="rounded-lg p-1.5 text-ink-muted hover:bg-canvas-card dark:hover:bg-dark"
+            >
+              <X size={18} />
+            </button>
+          </div>
+          <DialogDescription className="mt-1 truncate text-xs text-ink-muted">
+            {moveModal.title}
+          </DialogDescription>
 
-            <div className="mt-4 max-h-64 space-y-1 overflow-y-auto rounded-xl border border-hairline bg-canvas-soft p-2 dark:border-gray-800 dark:bg-dark">
+          <div className="mt-4 max-h-64 space-y-1 overflow-y-auto rounded-xl border border-hairline bg-canvas-soft p-2 dark:border-gray-800 dark:bg-dark">
+            <button
+              type="button"
+              onClick={() => onChangeMoveModal({ ...moveModal, targetFolderId: null })}
+              className={cn(
+                'flex min-h-[40px] w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition',
+                moveModal.targetFolderId === null
+                  ? 'bg-primary/15 font-semibold text-primary'
+                  : 'text-ink-body hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark-elevated',
+              )}
+            >
+              <FolderOpen size={15} />
+              <span>Kho của tôi (Thư mục gốc)</span>
+            </button>
+
+            {allFlatFolders.map(({ folder, depth }) => (
               <button
+                key={folder.id}
                 type="button"
-                onClick={() => onChangeMoveModal({ ...moveModal, targetFolderId: null })}
+                onClick={() => onChangeMoveModal({ ...moveModal, targetFolderId: folder.id })}
                 className={cn(
-                  'flex min-h-[40px] w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition',
-                  moveModal.targetFolderId === null
+                  'flex min-h-[40px] w-full items-center gap-2 rounded-lg py-2 pr-3 text-left text-sm transition',
+                  moveModal.targetFolderId === folder.id
                     ? 'bg-primary/15 font-semibold text-primary'
                     : 'text-ink-body hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark-elevated',
                 )}
+                style={{ paddingLeft: `${Math.min(depth, 5) * 14 + 12}px` }}
               >
-                <FolderOpen size={15} />
-                <span>Kho của tôi (Thư mục gốc)</span>
+                <Folder size={15} className="shrink-0" />
+                <span className="truncate">{folder.name}</span>
               </button>
-
-              {allFlatFolders.map(({ folder, depth }) => (
-                <button
-                  key={folder.id}
-                  type="button"
-                  onClick={() => onChangeMoveModal({ ...moveModal, targetFolderId: folder.id })}
-                  className={cn(
-                    'flex min-h-[40px] w-full items-center gap-2 rounded-lg py-2 pr-3 text-left text-sm transition',
-                    moveModal.targetFolderId === folder.id
-                      ? 'bg-primary/15 font-semibold text-primary'
-                      : 'text-ink-body hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark-elevated',
-                  )}
-                  style={{ paddingLeft: `${Math.min(depth, 5) * 14 + 12}px` }}
-                >
-                  <Folder size={15} className="shrink-0" />
-                  <span className="truncate">{folder.name}</span>
-                </button>
-              ))}
-            </div>
-
-            <div className="mt-4 flex items-center justify-end gap-2">
-              <button
-                type="button"
-                disabled={moveModal.submitting}
-                onClick={() =>
-                  onChangeMoveModal({ ids: [], title: '', targetFolderId: null, submitting: false })
-                }
-                className="min-h-[40px] rounded-xl border border-hairline px-4 py-2 text-sm font-medium text-ink-body hover:bg-canvas-card dark:border-gray-700 dark:text-gray-300 dark:hover:bg-dark"
-              >
-                Hủy
-              </button>
-              <button
-                type="button"
-                disabled={moveModal.submitting}
-                onClick={onSubmitMoveFiles}
-                className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary-hover disabled:opacity-50"
-              >
-                {moveModal.submitting && <Loader2 size={14} className="animate-spin" />}
-                <span>Di chuyển</span>
-              </button>
-            </div>
+            ))}
           </div>
-        </div>
-      )}
+
+          <div className="mt-4 flex items-center justify-end gap-2">
+            <button
+              type="button"
+              disabled={moveModal.submitting}
+              onClick={() =>
+                onChangeMoveModal({ ids: [], title: '', targetFolderId: null, submitting: false })
+              }
+              className="min-h-[40px] rounded-xl border border-hairline px-4 py-2 text-sm font-medium text-ink-body hover:bg-canvas-card dark:border-gray-700 dark:text-gray-300 dark:hover:bg-dark"
+            >
+              Hủy
+            </button>
+            <button
+              type="button"
+              disabled={moveModal.submitting}
+              onClick={onSubmitMoveFiles}
+              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary-hover disabled:opacity-50"
+            >
+              {moveModal.submitting && <Loader2 size={14} className="animate-spin" />}
+              <span>Di chuyển</span>
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </>
   )
 }

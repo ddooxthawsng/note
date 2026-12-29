@@ -28,6 +28,7 @@ import {
   X,
 } from 'lucide-react'
 import { useAuth } from '@/shared/hooks/useAuth'
+import { Dialog, DialogContent, DialogTitle, Sheet, SheetContent, SheetTitle } from '@/shared/ui'
 import { onDataChanged } from '@/shared/lib/localCache'
 import { onChatRemoteEvent } from '@/shared/lib/realtimeEvents'
 import { subscribeToApprovedUsers, type ApprovedUser } from '@/shared/services/authService'
@@ -715,136 +716,140 @@ export default function ChatToolPage() {
     }
   }
 
+  const sidebarContent = (
+    <>
+      <div className="flex items-center justify-between border-b border-hairline/80 px-4 py-3 dark:border-gray-800">
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-primary">
+            Realtime Chat
+          </p>
+          <h2 className="font-serif text-xl font-normal text-ink dark:text-gray-100">
+            Quick Drop & Rooms
+          </h2>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setDrawerOpen(false)
+            setNewChatOpen(true)
+          }}
+          title={isAdmin ? 'Tạo cuộc trò chuyện hoặc nhóm mới' : 'Nhắn tin 1-1 mới'}
+          className="inline-flex items-center gap-1 rounded-xl bg-primary px-2.5 py-1.5 text-xs font-medium text-white shadow-sm transition hover:bg-primary-hover"
+        >
+          <Plus size={14} />
+          <span>{isAdmin ? 'Mới' : 'Nhắn tin'}</span>
+        </button>
+      </div>
+
+      <div className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2.5">
+        {roomsLoading ? (
+          <div className="flex items-center justify-center py-8 text-xs text-ink-muted">
+            <Loader2 size={16} className="mr-2 animate-spin text-primary" />
+            Đang tải phòng...
+          </div>
+        ) : sortedRooms.length === 0 ? (
+          <div className="p-4 text-center text-xs text-ink-muted">
+            Chưa có phòng chat nào.
+          </div>
+        ) : (
+          sortedRooms.map((room) => {
+            const isActive = room.id === activeRoomId
+            const unreadCount = unreadByRoom[room.id] ?? 0
+            return (
+              <button
+                key={room.id}
+                type="button"
+                onClick={() => {
+                  setActiveRoomId(room.id)
+                  setUnreadByRoom((prev) => {
+                    if (!prev[room.id]) return prev
+                    const next = { ...prev }
+                    delete next[room.id]
+                    return next
+                  })
+                  setDrawerOpen(false)
+                }}
+                className={cn(
+                  'flex w-full items-start gap-2.5 rounded-xl px-3 py-2.5 text-left transition',
+                  isActive
+                    ? 'bg-primary text-white shadow-sm'
+                    : 'text-ink-body hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark-elevated',
+                )}
+              >
+                <span
+                  className={cn(
+                    'mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg',
+                    isActive
+                      ? 'bg-white/20 text-white'
+                      : 'bg-primary/10 text-primary',
+                  )}
+                >
+                  {room.type === 'quick_drop' ? (
+                    <Bookmark size={16} />
+                  ) : room.type === 'group' ? (
+                    <Users size={16} />
+                  ) : (
+                    <User size={16} />
+                  )}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="truncate text-sm font-semibold">
+                      {resolveRoomDisplayName(room, user?.uid)}
+                    </span>
+                    <div className="flex shrink-0 items-center gap-1">
+                      {unreadCount > 0 && !isActive && (
+                        <span className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-error px-1.5 py-0.5 text-[10px] font-bold text-white">
+                          {unreadCount > 99 ? '99+' : unreadCount}
+                        </span>
+                      )}
+                      {room.type === 'quick_drop' && (
+                        <span
+                          className={cn(
+                            'rounded px-1.5 py-0.5 text-[10px] font-medium',
+                            isActive ? 'bg-white/20 text-white' : 'bg-primary/15 text-primary',
+                          )}
+                        >
+                          Pinned
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <p
+                    className={cn(
+                      'mt-0.5 truncate text-xs',
+                      isActive ? 'text-white/80' : 'text-ink-muted',
+                    )}
+                  >
+                    {room.lastMessage?.text ||
+                      (room.type === 'dm'
+                        ? 'Bắt đầu nhắn tin 1-1 (lưu 7 ngày)'
+                        : 'Drop files, links, or notes here')}
+                  </p>
+                </div>
+              </button>
+            )
+          })
+        )}
+      </div>
+    </>
+  )
+
   return (
     <div className="relative flex min-h-0 flex-1 overflow-hidden p-1.5 sm:p-2.5 animate-fade-in-up">
       <div className="flex min-h-0 w-full flex-1 overflow-hidden rounded-2xl border border-hairline/80 bg-canvas-card/75 backdrop-blur-xl shadow-sm dark:border-gray-800/80 dark:bg-dark-elevated/75">
-        {/* Mobile drawer backdrop */}
-        {drawerOpen && (
-          <div
-            className="fixed inset-0 z-30 bg-black/40 md:hidden"
-            onClick={() => setDrawerOpen(false)}
-          />
-        )}
-
-        {/* Sidebar */}
-        <aside
-          className={cn(
-            'fixed inset-y-0 left-0 z-40 flex w-72 flex-col border-r border-hairline/80 bg-canvas/95 transition-transform duration-200 dark:border-gray-800 dark:bg-dark/95 md:static md:translate-x-0 md:bg-canvas/40 md:dark:bg-dark/40',
-            drawerOpen ? 'translate-x-0' : '-translate-x-full',
-          )}
-        >
-          <div className="flex items-center justify-between border-b border-hairline/80 px-4 py-3 dark:border-gray-800">
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-primary">
-                Realtime Chat
-              </p>
-              <h2 className="font-serif text-xl font-normal text-ink dark:text-gray-100">
-                Quick Drop & Rooms
-              </h2>
-            </div>
-            <button
-              type="button"
-              onClick={() => setNewChatOpen(true)}
-              title={isAdmin ? 'Tạo cuộc trò chuyện hoặc nhóm mới' : 'Nhắn tin 1-1 mới'}
-              className="inline-flex items-center gap-1 rounded-xl bg-primary px-2.5 py-1.5 text-xs font-medium text-white shadow-sm transition hover:bg-primary-hover"
-            >
-              <Plus size={14} />
-              <span>{isAdmin ? 'Mới' : 'Nhắn tin'}</span>
-            </button>
-          </div>
-
-          <div className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2.5">
-            {roomsLoading ? (
-              <div className="flex items-center justify-center py-8 text-xs text-ink-muted">
-                <Loader2 size={16} className="mr-2 animate-spin text-primary" />
-                Đang tải phòng...
-              </div>
-            ) : sortedRooms.length === 0 ? (
-              <div className="p-4 text-center text-xs text-ink-muted">
-                Chưa có phòng chat nào.
-              </div>
-            ) : (
-              sortedRooms.map((room) => {
-                const isActive = room.id === activeRoomId
-                const unreadCount = unreadByRoom[room.id] ?? 0
-                return (
-                  <button
-                    key={room.id}
-                    type="button"
-                    onClick={() => {
-                      setActiveRoomId(room.id)
-                      setUnreadByRoom((prev) => {
-                        if (!prev[room.id]) return prev
-                        const next = { ...prev }
-                        delete next[room.id]
-                        return next
-                      })
-                      setDrawerOpen(false)
-                    }}
-                    className={cn(
-                      'flex w-full items-start gap-2.5 rounded-xl px-3 py-2.5 text-left transition',
-                      isActive
-                        ? 'bg-primary text-white shadow-sm'
-                        : 'text-ink-body hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark-elevated',
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        'mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg',
-                        isActive
-                          ? 'bg-white/20 text-white'
-                          : 'bg-primary/10 text-primary',
-                      )}
-                    >
-                      {room.type === 'quick_drop' ? (
-                        <Bookmark size={16} />
-                      ) : room.type === 'group' ? (
-                        <Users size={16} />
-                      ) : (
-                        <User size={16} />
-                      )}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="truncate text-sm font-semibold">
-                          {resolveRoomDisplayName(room, user?.uid)}
-                        </span>
-                        <div className="flex shrink-0 items-center gap-1">
-                          {unreadCount > 0 && !isActive && (
-                            <span className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-error px-1.5 py-0.5 text-[10px] font-bold text-white">
-                              {unreadCount > 99 ? '99+' : unreadCount}
-                            </span>
-                          )}
-                          {room.type === 'quick_drop' && (
-                            <span
-                              className={cn(
-                                'rounded px-1.5 py-0.5 text-[10px] font-medium',
-                                isActive ? 'bg-white/20 text-white' : 'bg-primary/15 text-primary',
-                              )}
-                            >
-                              Pinned
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      <p
-                        className={cn(
-                          'mt-0.5 truncate text-xs',
-                          isActive ? 'text-white/80' : 'text-ink-muted',
-                        )}
-                      >
-                        {room.lastMessage?.text ||
-                          (room.type === 'dm'
-                            ? 'Bắt đầu nhắn tin 1-1 (lưu 7 ngày)'
-                            : 'Drop files, links, or notes here')}
-                      </p>
-                    </div>
-                  </button>
-                )
-              })
-            )}
-          </div>
+        {/* Desktop Sidebar */}
+        <aside className="hidden md:flex w-72 shrink-0 flex-col border-r border-hairline/80 bg-canvas/40 dark:border-gray-800 dark:bg-dark/40">
+          {sidebarContent}
         </aside>
+
+        {/* Mobile Drawer Sheet */}
+        <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
+          <SheetContent side="left" hideCloseButton className="flex w-72 max-w-[85vw] flex-col p-0 md:hidden">
+            <SheetTitle className="sr-only">Danh sách phòng chat</SheetTitle>
+            {sidebarContent}
+          </SheetContent>
+        </Sheet>
 
         {/* Main Chat Pane */}
         <section
@@ -1380,31 +1385,32 @@ export default function ChatToolPage() {
       />
 
       {/* Admin Room & Member Management Modal */}
-      {isAdmin && manageRoomOpen && activeRoom && activeRoom.type === 'group' && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm animate-fade-in"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget && !roomActionBusy) setManageRoomOpen(false)
-          }}
-        >
-          <div className="flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-hairline bg-canvas shadow-2xl dark:border-gray-800 dark:bg-dark-elevated animate-scale-in">
-            <div className="flex items-center justify-between border-b border-hairline px-5 py-3.5 dark:border-gray-800">
-              <div className="flex items-center gap-2">
-                <Settings size={18} className="text-primary" />
-                <h2 className="font-serif text-xl text-ink dark:text-gray-100">
-                  Quản lý phòng chat (Admin)
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setManageRoomOpen(false)}
-                className="rounded-lg p-1.5 text-ink-muted hover:bg-canvas-card dark:hover:bg-dark"
-              >
-                <X size={18} />
-              </button>
+      <Dialog
+        open={Boolean(isAdmin && manageRoomOpen && activeRoom && activeRoom.type === 'group')}
+        onOpenChange={(open) => {
+          if (!open && !roomActionBusy) setManageRoomOpen(false)
+        }}
+      >
+        <DialogContent size="lg" hideCloseButton className="max-h-[88vh]">
+          <div className="flex items-center justify-between border-b border-hairline px-5 py-3.5 dark:border-gray-800">
+            <div className="flex items-center gap-2">
+              <Settings size={18} className="text-primary" />
+              <DialogTitle className="font-serif text-xl text-ink dark:text-gray-100">
+                Quản lý phòng chat (Admin)
+              </DialogTitle>
             </div>
+            <button
+              type="button"
+              onClick={() => setManageRoomOpen(false)}
+              className="rounded-lg p-1.5 text-ink-muted hover:bg-canvas-card dark:hover:bg-dark"
+            >
+              <X size={18} />
+            </button>
+          </div>
 
             <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
+              {activeRoom && (
+                <>
               {/* Rename Room */}
               <form onSubmit={(e) => void handleRenameActiveRoom(e)} className="space-y-2">
                 <label className="block text-xs font-semibold uppercase tracking-wider text-ink-muted">
@@ -1549,10 +1555,11 @@ export default function ChatToolPage() {
                   <span>Xóa phòng chat</span>
                 </button>
               </div>
+                </>
+              )}
             </div>
-          </div>
-        </div>
-      )}
+        </DialogContent>
+      </Dialog>
 
       <AttachmentPreviewModal
         attachment={previewState.attachment}

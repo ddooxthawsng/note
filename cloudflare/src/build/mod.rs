@@ -282,6 +282,12 @@ pub async fn handle_build_routes(
                  WHERE is_deleted = 0 AND (user_id = ? OR is_shared = 1 OR LOWER(shared_with_json) LIKE ?)",
             )
             .bind(&[d1_str(&user.uid), d1_str(&email_like)])?,
+            db.prepare(
+                "SELECT * FROM build_api_token_presets
+                 WHERE scope = 'shared' OR (scope = 'personal' AND user_id = ?)
+                 ORDER BY updated_at DESC",
+            )
+            .bind(&[d1_str(&user.uid)])?,
         ]);
         let agents_fut = query_online_agents(env, &user.uid);
         let (batch_res, online_agents) = futures_util::join!(batch_fut, agents_fut);
@@ -295,10 +301,60 @@ pub async fn handle_build_routes(
             .map(map_profile_row)
             .collect();
 
-        let shared_env: Vec<SharedEnvDto> = results
+        let raw_shared_env_rows = results
             .get(1)
             .and_then(|r| r.results::<SharedEnvRow>().ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        let raw_token_preset_rows = results
+            .get(5)
+            .and_then(|r| r.results::<ApiTokenPresetRow>().ok())
+            .unwrap_or_default();
+
+        // Auto-seal any plaintext secret rows seeded directly into D1 (non-`v1:`) at rest
+        if !enc_secret.is_empty() {
+            let mut seal_stmts = Vec::new();
+            for row in &raw_shared_env_rows {
+                if seal_stmts.len() >= 64 {
+                    break;
+                }
+                if row.is_secret.unwrap_or(0) != 0 {
+                    if let Some(val) = row.env_value.as_deref() {
+                        if !val.is_empty() && !val.starts_with("v1:") {
+                            if let Ok(sealed) = encrypt_secret(val, &enc_secret) {
+                                if let Ok(stmt) = db
+                                    .prepare("UPDATE build_shared_env SET env_value = ? WHERE env_key = ?")
+                                    .bind(&[d1_str(&sealed), d1_str(&row.env_key)])
+                                {
+                                    seal_stmts.push(stmt);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            for row in &raw_token_preset_rows {
+                if seal_stmts.len() >= 64 {
+                    break;
+                }
+                if let Some(sec) = row.secret_enc.as_deref() {
+                    if !sec.is_empty() && !sec.starts_with("v1:") {
+                        if let Ok(sealed) = encrypt_secret(sec, &enc_secret) {
+                            if let Ok(stmt) = db
+                                .prepare("UPDATE build_api_token_presets SET secret_enc = ? WHERE id = ?")
+                                .bind(&[d1_str(&sealed), d1_str(&row.id)])
+                            {
+                                seal_stmts.push(stmt);
+                            }
+                        }
+                    }
+                }
+            }
+            if !seal_stmts.is_empty() {
+                let _ = db.batch(seal_stmts).await;
+            }
+        }
+
+        let shared_env: Vec<SharedEnvDto> = raw_shared_env_rows
             .into_iter()
             .map(|r| map_shared_env_row(r, &enc_secret))
             .collect();
@@ -341,12 +397,18 @@ pub async fn handle_build_routes(
             .map(map_shell_row)
             .collect();
 
+        let token_presets: Vec<ApiTokenPresetDto> = raw_token_preset_rows
+            .into_iter()
+            .map(|r| map_token_preset_row(r, &enc_secret))
+            .collect();
+
         return Ok(Some(json_response_with_headers(
             &serde_json::json!({
                 "profiles": profiles,
                 "sharedEnv": shared_env,
                 "k8sConfigs": k8s_configs,
                 "shellCommands": shell_commands,
+                "tokenPresets": token_presets,
                 "onlineAgents": online_agents,
             }),
             200,
@@ -454,6 +516,16 @@ pub async fn handle_build_routes(
             .first::<BuildProfileRow>(None)
             .await?
             .ok_or_else(|| AppError::Internal("Failed to load created profile".to_string()))?;
+        notify_user_build_hub(
+            env,
+            &user.uid,
+            &serde_json::json!({
+                "type": "profiles_changed",
+                "profileId": &id,
+                "action": "created",
+            }),
+        )
+        .await;
         return Ok(Some(json_response(
             &serde_json::json!({ "profile": map_profile_row(row) }),
             201,
@@ -480,6 +552,16 @@ pub async fn handle_build_routes(
                     .run()
                     .await?;
                 kick_online_agent(env, &user.uid, &existing.id).await;
+                notify_user_build_hub(
+                    env,
+                    &user.uid,
+                    &serde_json::json!({
+                        "type": "profiles_changed",
+                        "profileId": &existing.id,
+                        "action": "paired",
+                    }),
+                )
+                .await;
                 return Ok(Some(json_response_with_headers(
                     &serde_json::json!({
                         "profileId": existing.id,
@@ -511,6 +593,16 @@ pub async fn handle_build_routes(
                     .run()
                     .await?;
                 kick_online_agent(env, &user.uid, &profile_id).await;
+                notify_user_build_hub(
+                    env,
+                    &user.uid,
+                    &serde_json::json!({
+                        "type": "profiles_changed",
+                        "profileId": &profile_id,
+                        "action": "revoked",
+                    }),
+                )
+                .await;
                 return Ok(Some(json_response(
                     &serde_json::json!({ "ok": true, "profileId": profile_id }),
                     200,
@@ -642,6 +734,16 @@ pub async fn handle_build_routes(
                     .first::<BuildProfileRow>(None)
                     .await?
                     .map(map_profile_row);
+                notify_user_build_hub(
+                    env,
+                    &user.uid,
+                    &serde_json::json!({
+                        "type": "profiles_changed",
+                        "profileId": &profile_id,
+                        "action": "updated",
+                    }),
+                )
+                .await;
                 return Ok(Some(json_response(
                     &serde_json::json!({ "profile": updated }),
                     200,
@@ -662,6 +764,16 @@ pub async fn handle_build_routes(
                     .run()
                     .await?;
                 kick_online_agent(env, &user.uid, &profile_id).await;
+                notify_user_build_hub(
+                    env,
+                    &user.uid,
+                    &serde_json::json!({
+                        "type": "profiles_changed",
+                        "profileId": &profile_id,
+                        "action": "deleted",
+                    }),
+                )
+                .await;
                 return Ok(Some(json_response(
                     &serde_json::json!({ "ok": true, "id": profile_id }),
                     200,
@@ -671,8 +783,45 @@ pub async fn handle_build_routes(
     }
 
     // ------------------------------------------------------------------------
-    // 5. Shared Global Env (buildTool users write/update; Admin deletes & downgrades is_secret)
+    // 5. Shared Global Env (GET all w/ ETag, Admin writes/deletes w/ cross-account fan-out)
     // ------------------------------------------------------------------------
+    if pathname == "/api/build/env" && method == Method::Get {
+        let user = authenticate(req, env, false, true, false).await?;
+        require_feature_permission(&user, FeaturePermission::BuildTool)?;
+        let enc_secret = get_k8s_enc_secret(env)?;
+        let res = db
+            .prepare("SELECT * FROM build_shared_env ORDER BY env_key ASC")
+            .all()
+            .await?;
+        let rows: Vec<SharedEnvRow> = res.results()?;
+        let shared_env: Vec<SharedEnvDto> = rows
+            .into_iter()
+            .map(|r| map_shared_env_row(r, &enc_secret))
+            .collect();
+        set_cached_shared_env_at(shared_env.clone(), now_ms());
+
+        let seed = build_shared_env_etag_seed(&shared_env);
+        let etag = make_weak_etag(&seed);
+        let if_none_match = req.headers().get("If-None-Match")?;
+        if is_etag_match(if_none_match.as_deref(), &etag) {
+            let headers = Headers::new();
+            crate::http::apply_cors(&headers)?;
+            headers.set("ETag", &etag)?;
+            headers.set("Cache-Control", "no-store")?;
+            return Ok(Some(
+                Response::builder()
+                    .with_status(304)
+                    .with_headers(headers)
+                    .empty(),
+            ));
+        }
+        return Ok(Some(json_response_with_headers(
+            &serde_json::json!({ "sharedEnv": shared_env }),
+            200,
+            &[("ETag", &etag), ("Cache-Control", "no-store")],
+        )?));
+    }
+
     if let Some(raw_key) = pathname.strip_prefix("/api/build/env/") {
         if !raw_key.is_empty() && !raw_key.contains('/') {
             let env_key = decode_uri_component(raw_key).trim().to_ascii_uppercase();
@@ -758,12 +907,31 @@ pub async fn handle_build_routes(
                 .run()
                 .await?;
                 invalidate_shared_env_cache();
-                notify_user_build_hub(
-                    env,
-                    &user.uid,
-                    &serde_json::json!({ "type": "shared_env_changed", "envKey": &env_key }),
-                )
-                .await;
+                let header_client_id = req
+                    .headers()
+                    .get("X-Sync-Client")
+                    .ok()
+                    .flatten()
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty());
+                let body_client_id = body
+                    .get("clientId")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(|s| s.to_string());
+                let mut evt = serde_json::json!({
+                    "type": "shared_env_changed",
+                    "envKey": &env_key,
+                    "updatedBy": &updated_by,
+                    "updatedAt": now,
+                });
+                if let Some(cid) = header_client_id.or(body_client_id) {
+                    if let Some(obj) = evt.as_object_mut() {
+                        obj.insert("actorClientId".to_string(), Value::String(cid));
+                    }
+                }
+                notify_all_build_users_hub(env, &db, &user.uid, &evt).await;
 
                 return Ok(Some(json_response(
                     &serde_json::json!({
@@ -789,12 +957,26 @@ pub async fn handle_build_routes(
                     .run()
                     .await?;
                 invalidate_shared_env_cache();
-                notify_user_build_hub(
-                    env,
-                    &admin.uid,
-                    &serde_json::json!({ "type": "shared_env_changed", "envKey": &env_key, "deleted": true }),
-                )
-                .await;
+                let header_client_id = req
+                    .headers()
+                    .get("X-Sync-Client")
+                    .ok()
+                    .flatten()
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty());
+                let mut evt = serde_json::json!({
+                    "type": "shared_env_changed",
+                    "envKey": &env_key,
+                    "deleted": true,
+                    "updatedBy": &admin.email,
+                    "updatedAt": now_ms(),
+                });
+                if let Some(cid) = header_client_id {
+                    if let Some(obj) = evt.as_object_mut() {
+                        obj.insert("actorClientId".to_string(), Value::String(cid));
+                    }
+                }
+                notify_all_build_users_hub(env, &db, &admin.uid, &evt).await;
                 return Ok(Some(json_response(
                     &serde_json::json!({ "ok": true, "envKey": env_key }),
                     200,
@@ -1053,6 +1235,11 @@ pub async fn handle_build_routes(
             .filter(|s| !s.is_empty())
             .map(|s| s.to_string());
         let is_pinned = body.get("isPinned").and_then(|v| v.as_bool()).unwrap_or(false);
+        let meta_json = sanitize_json_object_string(
+            body.get("meta"),
+            MAX_SHELL_META_BYTES,
+            "Metadata lệnh không hợp lệ hoặc vượt quá 8 KB.",
+        )?;
         let id = generate_id();
         let owner_name = user_display_name(&user);
         let now = now_ms();
@@ -1060,8 +1247,8 @@ pub async fn handle_build_routes(
         db.prepare(
             "INSERT INTO build_shell_commands (
                 id, scope, user_id, owner_name, name, group_tag, kind, command, cwd_override,
-                is_pinned, last_status, last_duration_ms, last_run_at, history_json, created_at, updated_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, '[]', ?, ?)",
+                is_pinned, last_status, last_duration_ms, last_run_at, history_json, meta_json, created_at, updated_at
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, '[]', ?, ?, ?)",
         )
         .bind(&[
             d1_str(&id),
@@ -1074,6 +1261,7 @@ pub async fn handle_build_routes(
             d1_str(&command),
             d1_opt_str(cwd_override.as_deref()),
             d1_bool(is_pinned),
+            d1_str(&meta_json),
             d1_i64(now),
             d1_i64(now),
         ])?
@@ -1086,6 +1274,17 @@ pub async fn handle_build_routes(
             .first::<ShellCommandRow>(None)
             .await?
             .ok_or_else(|| AppError::Internal("Failed to load created command".to_string()))?;
+        let shell_evt = serde_json::json!({
+            "type": "shell_commands_changed",
+            "commandId": &id,
+            "scope": scope,
+            "action": "created",
+        });
+        if scope == "shared" {
+            notify_all_build_users_hub(env, &db, &user.uid, &shell_evt).await;
+        } else {
+            notify_user_build_hub(env, &user.uid, &shell_evt).await;
+        }
         return Ok(Some(json_response(
             &serde_json::json!({ "command": map_shell_row(row) }),
             201,
@@ -1123,11 +1322,32 @@ pub async fn handle_build_routes(
                     .to_string();
                 let raw_snippet = body.get("snippet").and_then(|v| v.as_str()).unwrap_or("");
                 let shared_envs = load_shared_env_cached(&db, env).await?;
-                let secret_values: Vec<String> = shared_envs
+                let mut secret_values: Vec<String> = shared_envs
                     .into_iter()
                     .filter(|e| e.is_secret && !e.env_value.is_empty())
                     .map(|e| e.env_value)
                     .collect();
+                if let Ok(enc_secret) = get_k8s_enc_secret(env) {
+                    if let Ok(preset_res) = db
+                        .prepare(
+                            "SELECT * FROM build_api_token_presets
+                             WHERE scope = 'shared' OR (scope = 'personal' AND user_id = ?)",
+                        )
+                        .bind(&[d1_str(&user.uid)])
+                        .unwrap()
+                        .all()
+                        .await
+                    {
+                        if let Ok(preset_rows) = preset_res.results::<ApiTokenPresetRow>() {
+                            for pr in preset_rows {
+                                let dto = map_token_preset_row(pr, &enc_secret);
+                                if dto.secret.len() >= 3 {
+                                    secret_values.push(dto.secret);
+                                }
+                            }
+                        }
+                    }
+                }
                 let snippet = mask_and_trim_history_snippet(raw_snippet, &secret_values);
                 let now = now_ms();
 
@@ -1161,6 +1381,17 @@ pub async fn handle_build_routes(
                 ])?
                 .run()
                 .await?;
+                let shell_evt = serde_json::json!({
+                    "type": "shell_commands_changed",
+                    "commandId": &cmd_id,
+                    "scope": &existing.scope,
+                    "action": "recorded",
+                });
+                if existing.scope == "shared" {
+                    notify_all_build_users_hub(env, &db, &user.uid, &shell_evt).await;
+                } else {
+                    notify_user_build_hub(env, &user.uid, &shell_evt).await;
+                }
 
                 return Ok(Some(json_response(
                     &serde_json::json!({
@@ -1246,12 +1477,21 @@ pub async fn handle_build_routes(
                     .get("isPinned")
                     .and_then(|v| v.as_bool())
                     .unwrap_or(existing.is_pinned.unwrap_or(0) != 0);
+                let next_meta_json = if body.contains_key("meta") {
+                    sanitize_json_object_string(
+                        body.get("meta"),
+                        MAX_SHELL_META_BYTES,
+                        "Metadata lệnh không hợp lệ hoặc vượt quá 8 KB.",
+                    )?
+                } else {
+                    existing.meta_json.unwrap_or_else(|| "{}".to_string())
+                };
                 let now = now_ms();
 
                 db.prepare(
                     "UPDATE build_shell_commands SET
                         scope = ?, name = ?, group_tag = ?, kind = ?, command = ?,
-                        cwd_override = ?, is_pinned = ?, updated_at = ?
+                        cwd_override = ?, is_pinned = ?, meta_json = ?, updated_at = ?
                      WHERE id = ?",
                 )
                 .bind(&[
@@ -1262,6 +1502,7 @@ pub async fn handle_build_routes(
                     d1_str(&next_command),
                     d1_opt_str(next_cwd.as_deref()),
                     d1_bool(next_pinned),
+                    d1_str(&next_meta_json),
                     d1_i64(now),
                     d1_str(&cmd_id),
                 ])?
@@ -1274,6 +1515,17 @@ pub async fn handle_build_routes(
                     .first::<ShellCommandRow>(None)
                     .await?
                     .map(map_shell_row);
+                let shell_evt = serde_json::json!({
+                    "type": "shell_commands_changed",
+                    "commandId": &cmd_id,
+                    "scope": &next_scope,
+                    "action": "updated",
+                });
+                if existing.scope == "shared" || next_scope == "shared" {
+                    notify_all_build_users_hub(env, &db, &user.uid, &shell_evt).await;
+                } else {
+                    notify_user_build_hub(env, &user.uid, &shell_evt).await;
+                }
                 return Ok(Some(json_response(
                     &serde_json::json!({ "command": updated }),
                     200,
@@ -1285,8 +1537,308 @@ pub async fn handle_build_routes(
                     .bind(&[d1_str(&cmd_id)])?
                     .run()
                     .await?;
+                let shell_evt = serde_json::json!({
+                    "type": "shell_commands_changed",
+                    "commandId": &cmd_id,
+                    "scope": &existing.scope,
+                    "action": "deleted",
+                });
+                if existing.scope == "shared" {
+                    notify_all_build_users_hub(env, &db, &user.uid, &shell_evt).await;
+                } else {
+                    notify_user_build_hub(env, &user.uid, &shell_evt).await;
+                }
                 return Ok(Some(json_response(
                     &serde_json::json!({ "ok": true, "id": cmd_id }),
+                    200,
+                )?));
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------------
+    // 8. API Get Token Presets (App gửi + App nhận + Encrypted Secret)
+    // ------------------------------------------------------------------------
+    if pathname == "/api/build/token-presets" && method == Method::Get {
+        let user = authenticate(req, env, false, true, false).await?;
+        require_feature_permission(&user, FeaturePermission::BuildTool)?;
+        let enc_secret = get_k8s_enc_secret(env)?;
+        let res = db
+            .prepare(
+                "SELECT * FROM build_api_token_presets
+                 WHERE scope = 'shared' OR (scope = 'personal' AND user_id = ?)
+                 ORDER BY updated_at DESC",
+            )
+            .bind(&[d1_str(&user.uid)])?
+            .all()
+            .await?;
+        let presets: Vec<ApiTokenPresetDto> = res
+            .results::<ApiTokenPresetRow>()?
+            .into_iter()
+            .map(|r| map_token_preset_row(r, &enc_secret))
+            .collect();
+        return Ok(Some(json_response_with_headers(
+            &serde_json::json!({ "tokenPresets": presets }),
+            200,
+            &[("Cache-Control", "no-store")],
+        )?));
+    }
+
+    if pathname == "/api/build/token-presets" && method == Method::Post {
+        let user = authenticate(req, env, false, true, false).await?;
+        require_feature_permission(&user, FeaturePermission::BuildTool)?;
+        let enc_secret = get_k8s_enc_secret(env)?;
+        let body: Map<String, Value> = read_json_body(req).await?;
+        let name = body
+            .get("name")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && s.len() <= 120)
+            .ok_or_else(|| AppError::BadRequest("Tên preset phải từ 1 đến 120 ký tự.".to_string()))?
+            .to_string();
+        let scope = match body.get("scope").and_then(|v| v.as_str()) {
+            Some("shared") => "shared",
+            _ => "personal",
+        };
+        let sender_app = body
+            .get("senderApp")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .unwrap_or("")
+            .to_string();
+        let receiver_app = body
+            .get("receiverApp")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .unwrap_or("")
+            .to_string();
+        if sender_app.len() > 200 || receiver_app.len() > 200 {
+            return Err(AppError::BadRequest(
+                "App gửi / App nhận tối đa 200 ký tự.".to_string(),
+            ));
+        }
+        let raw_secret = body
+            .get("secret")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        if raw_secret.len() > MAX_TOKEN_PRESET_SECRET_BYTES {
+            return Err(AppError::BadRequest(
+                "Secret vượt quá giới hạn 4 KB.".to_string(),
+            ));
+        }
+        let secret_enc = if raw_secret.is_empty() {
+            String::new()
+        } else {
+            encrypt_secret(raw_secret, &enc_secret)?
+        };
+        let config_json = sanitize_json_object_string(
+            body.get("config"),
+            MAX_TOKEN_PRESET_CONFIG_BYTES,
+            "Cấu hình endpoint token không hợp lệ hoặc vượt quá 8 KB.",
+        )?;
+        let id = generate_id();
+        let owner_name = user_display_name(&user);
+        let now = now_ms();
+
+        db.prepare(
+            "INSERT INTO build_api_token_presets (
+                id, scope, user_id, owner_name, name, sender_app, receiver_app,
+                secret_enc, config_json, created_at, updated_at
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(&[
+            d1_str(&id),
+            d1_str(scope),
+            d1_str(&user.uid),
+            d1_str(&owner_name),
+            d1_str(&name),
+            d1_str(&sender_app),
+            d1_str(&receiver_app),
+            d1_str(&secret_enc),
+            d1_str(&config_json),
+            d1_i64(now),
+            d1_i64(now),
+        ])?
+        .run()
+        .await?;
+
+        let row = db
+            .prepare("SELECT * FROM build_api_token_presets WHERE id = ?")
+            .bind(&[d1_str(&id)])?
+            .first::<ApiTokenPresetRow>(None)
+            .await?
+            .ok_or_else(|| AppError::Internal("Failed to load created token preset".to_string()))?;
+        let preset_evt = serde_json::json!({
+            "type": "token_presets_changed",
+            "presetId": &id,
+            "scope": scope,
+            "action": "created",
+        });
+        if scope == "shared" {
+            notify_all_build_users_hub(env, &db, &user.uid, &preset_evt).await;
+        } else {
+            notify_user_build_hub(env, &user.uid, &preset_evt).await;
+        }
+        return Ok(Some(json_response_with_headers(
+            &serde_json::json!({ "preset": map_token_preset_row(row, &enc_secret) }),
+            201,
+            &[("Cache-Control", "no-store")],
+        )?));
+    }
+
+    if let Some(raw_id) = pathname.strip_prefix("/api/build/token-presets/") {
+        if !raw_id.is_empty() && !raw_id.contains('/') {
+            let preset_id = decode_uri_component(raw_id);
+            let user = authenticate(req, env, false, true, false).await?;
+            require_feature_permission(&user, FeaturePermission::BuildTool)?;
+            let enc_secret = get_k8s_enc_secret(env)?;
+            let existing = db
+                .prepare("SELECT * FROM build_api_token_presets WHERE id = ?")
+                .bind(&[d1_str(&preset_id)])?
+                .first::<ApiTokenPresetRow>(None)
+                .await?
+                .ok_or_else(|| AppError::NotFound("Không tìm thấy token preset.".to_string()))?;
+
+            let can_modify = if existing.scope == "personal" {
+                existing.user_id == user.uid
+            } else {
+                existing.user_id == user.uid || user.role == "admin"
+            };
+            if !can_modify {
+                return Err(AppError::Forbidden(
+                    "Bạn không có quyền sửa/xoá token preset này.".to_string(),
+                ));
+            }
+
+            if method == Method::Patch {
+                let body: Map<String, Value> = read_json_body(req).await?;
+                let next_scope = match body.get("scope").and_then(|v| v.as_str()) {
+                    Some("shared") => "shared".to_string(),
+                    Some("personal") => "personal".to_string(),
+                    _ => existing.scope.clone(),
+                };
+                let next_name = if body.contains_key("name") {
+                    body.get("name")
+                        .and_then(|v| v.as_str())
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty() && s.len() <= 120)
+                        .ok_or_else(|| {
+                            AppError::BadRequest("Tên preset phải từ 1 đến 120 ký tự.".to_string())
+                        })?
+                        .to_string()
+                } else {
+                    existing.name
+                };
+                let next_sender = if body.contains_key("senderApp") {
+                    body.get("senderApp")
+                        .and_then(|v| v.as_str())
+                        .map(str::trim)
+                        .unwrap_or("")
+                        .to_string()
+                } else {
+                    existing.sender_app.unwrap_or_default()
+                };
+                let next_receiver = if body.contains_key("receiverApp") {
+                    body.get("receiverApp")
+                        .and_then(|v| v.as_str())
+                        .map(str::trim)
+                        .unwrap_or("")
+                        .to_string()
+                } else {
+                    existing.receiver_app.unwrap_or_default()
+                };
+                if next_sender.len() > 200 || next_receiver.len() > 200 {
+                    return Err(AppError::BadRequest(
+                        "App gửi / App nhận tối đa 200 ký tự.".to_string(),
+                    ));
+                }
+                let next_secret_enc = if body.contains_key("secret") {
+                    let raw_secret = body.get("secret").and_then(|v| v.as_str()).unwrap_or("");
+                    if raw_secret.len() > MAX_TOKEN_PRESET_SECRET_BYTES {
+                        return Err(AppError::BadRequest(
+                            "Secret vượt quá giới hạn 4 KB.".to_string(),
+                        ));
+                    }
+                    if raw_secret.is_empty() {
+                        String::new()
+                    } else {
+                        encrypt_secret(raw_secret, &enc_secret)?
+                    }
+                } else {
+                    existing.secret_enc.unwrap_or_default()
+                };
+                let next_config_json = if body.contains_key("config") {
+                    sanitize_json_object_string(
+                        body.get("config"),
+                        MAX_TOKEN_PRESET_CONFIG_BYTES,
+                        "Cấu hình endpoint token không hợp lệ hoặc vượt quá 8 KB.",
+                    )?
+                } else {
+                    existing.config_json.unwrap_or_else(|| "{}".to_string())
+                };
+                let now = now_ms();
+
+                db.prepare(
+                    "UPDATE build_api_token_presets SET
+                        scope = ?, name = ?, sender_app = ?, receiver_app = ?,
+                        secret_enc = ?, config_json = ?, updated_at = ?
+                     WHERE id = ?",
+                )
+                .bind(&[
+                    d1_str(&next_scope),
+                    d1_str(&next_name),
+                    d1_str(&next_sender),
+                    d1_str(&next_receiver),
+                    d1_str(&next_secret_enc),
+                    d1_str(&next_config_json),
+                    d1_i64(now),
+                    d1_str(&preset_id),
+                ])?
+                .run()
+                .await?;
+
+                let updated = db
+                    .prepare("SELECT * FROM build_api_token_presets WHERE id = ?")
+                    .bind(&[d1_str(&preset_id)])?
+                    .first::<ApiTokenPresetRow>(None)
+                    .await?
+                    .map(|r| map_token_preset_row(r, &enc_secret));
+                let preset_evt = serde_json::json!({
+                    "type": "token_presets_changed",
+                    "presetId": &preset_id,
+                    "scope": &next_scope,
+                    "action": "updated",
+                });
+                if existing.scope == "shared" || next_scope == "shared" {
+                    notify_all_build_users_hub(env, &db, &user.uid, &preset_evt).await;
+                } else {
+                    notify_user_build_hub(env, &user.uid, &preset_evt).await;
+                }
+                return Ok(Some(json_response_with_headers(
+                    &serde_json::json!({ "preset": updated }),
+                    200,
+                    &[("Cache-Control", "no-store")],
+                )?));
+            }
+
+            if method == Method::Delete {
+                db.prepare("DELETE FROM build_api_token_presets WHERE id = ?")
+                    .bind(&[d1_str(&preset_id)])?
+                    .run()
+                    .await?;
+                let preset_evt = serde_json::json!({
+                    "type": "token_presets_changed",
+                    "presetId": &preset_id,
+                    "scope": &existing.scope,
+                    "action": "deleted",
+                });
+                if existing.scope == "shared" {
+                    notify_all_build_users_hub(env, &db, &user.uid, &preset_evt).await;
+                } else {
+                    notify_user_build_hub(env, &user.uid, &preset_evt).await;
+                }
+                return Ok(Some(json_response(
+                    &serde_json::json!({ "ok": true, "id": preset_id }),
                     200,
                 )?));
             }
@@ -1363,6 +1915,165 @@ mod tests {
         set_cached_shared_env_at(vec![], 2000);
         invalidate_shared_env_cache();
         assert!(get_cached_shared_env_at(2001).is_none());
+    }
+
+    #[test]
+    fn test_collect_build_user_uids_filters_dedupes_prioritizes_and_caps() {
+        let rows = vec![
+            BuildUserUidRow {
+                uid: "u-build-ok".to_string(),
+                role: Some("user".to_string()),
+                status: Some("approved".to_string()),
+                can_upload: Some(0),
+                permissions_json: Some(r#"{"buildTool":true}"#.to_string()),
+            },
+            BuildUserUidRow {
+                uid: "u-build-ok".to_string(),
+                role: Some("user".to_string()),
+                status: Some("approved".to_string()),
+                can_upload: Some(0),
+                permissions_json: Some(r#"{"buildTool":true}"#.to_string()),
+            },
+            BuildUserUidRow {
+                uid: "u-no-perm".to_string(),
+                role: Some("user".to_string()),
+                status: Some("approved".to_string()),
+                can_upload: Some(1),
+                permissions_json: Some(r#"{"buildTool":false}"#.to_string()),
+            },
+            BuildUserUidRow {
+                uid: "u-pending-build".to_string(),
+                role: Some("user".to_string()),
+                status: Some("pending".to_string()),
+                can_upload: Some(0),
+                permissions_json: Some(r#"{"buildTool":true}"#.to_string()),
+            },
+            BuildUserUidRow {
+                uid: "u-admin".to_string(),
+                role: Some("admin".to_string()),
+                status: Some("approved".to_string()),
+                can_upload: Some(0),
+                permissions_json: None,
+            },
+            BuildUserUidRow {
+                uid: "u-extra".to_string(),
+                role: Some("user".to_string()),
+                status: Some("approved".to_string()),
+                can_upload: Some(0),
+                permissions_json: Some(r#"{"buildTool":true}"#.to_string()),
+            },
+        ];
+
+        let collected = collect_build_user_uids(&rows, &["u-actor"], 3);
+        assert_eq!(collected, vec!["u-actor", "u-build-ok", "u-admin"]);
+
+        let uncapped = collect_build_user_uids(&rows, &["u-actor"], 40);
+        assert_eq!(uncapped, vec!["u-actor", "u-build-ok", "u-admin", "u-extra"]);
+    }
+
+    #[test]
+    fn test_shared_env_etag_seed_changes_on_any_mutation() {
+        let base = vec![SharedEnvDto {
+            env_key: "REGISTRY".to_string(),
+            env_value: "reg-a.local".to_string(),
+            is_secret: false,
+            has_decrypt_error: false,
+            description: "primary".to_string(),
+            updated_by: None,
+            created_at: 100,
+            updated_at: 200,
+        }];
+        let s_base = build_shared_env_etag_seed(&base);
+
+        // Same length value change must still change ETag seed
+        let mut same_len_val = base.clone();
+        same_len_val[0].env_value = "reg-b.local".to_string();
+        assert_ne!(s_base, build_shared_env_etag_seed(&same_len_val));
+
+        let mut desc_changed = base.clone();
+        desc_changed[0].description = "backup!".to_string();
+        assert_ne!(s_base, build_shared_env_etag_seed(&desc_changed));
+
+        let mut secret_changed = base.clone();
+        secret_changed[0].is_secret = true;
+        assert_ne!(s_base, build_shared_env_etag_seed(&secret_changed));
+
+        let mut ts_changed = base.clone();
+        ts_changed[0].updated_at = 201;
+        assert_ne!(s_base, build_shared_env_etag_seed(&ts_changed));
+
+        let empty_seed = build_shared_env_etag_seed(&[]);
+        assert_ne!(s_base, empty_seed);
+    }
+
+    #[test]
+    fn test_map_token_preset_row_roundtrip_and_shell_meta_json() {
+        let key = "test-enc-key-2026-build-pod";
+        let secret_plain = "s3cr3t_app_value_#99";
+        let secret_enc = encrypt_secret(secret_plain, key).expect("encrypt");
+        let row = ApiTokenPresetRow {
+            id: "tp-1".to_string(),
+            scope: "personal".to_string(),
+            user_id: "u-1".to_string(),
+            owner_name: Some("Tester".to_string()),
+            name: "KHSK -> KSG".to_string(),
+            sender_app: Some("khsk".to_string()),
+            receiver_app: Some("ksg".to_string()),
+            secret_enc: Some(secret_enc),
+            config_json: Some(r#"{"method":"POST","url":"http://auth:8080/token"}"#.to_string()),
+            created_at: Some(10),
+            updated_at: Some(20),
+        };
+        let dto = map_token_preset_row(row, key);
+        assert!(dto.has_secret);
+        assert!(!dto.has_decrypt_error);
+        assert_eq!(dto.secret, secret_plain);
+        assert_eq!(dto.config.get("method").and_then(|v| v.as_str()), Some("POST"));
+
+        let wrong_key_dto = map_token_preset_row(
+            ApiTokenPresetRow {
+                id: "tp-2".to_string(),
+                scope: "shared".to_string(),
+                user_id: "u-1".to_string(),
+                owner_name: None,
+                name: "Bad key".to_string(),
+                sender_app: None,
+                receiver_app: None,
+                secret_enc: Some(encrypt_secret("secret", key).expect("enc")),
+                config_json: None,
+                created_at: None,
+                updated_at: None,
+            },
+            "wrong-key",
+        );
+        assert!(wrong_key_dto.has_decrypt_error);
+        assert_eq!(wrong_key_dto.secret, "");
+
+        let shell_dto = map_shell_row(ShellCommandRow {
+            id: "sc-1".to_string(),
+            scope: "personal".to_string(),
+            user_id: "u-1".to_string(),
+            owner_name: None,
+            name: "Call Pod API".to_string(),
+            group_tag: Some("API".to_string()),
+            kind: "curl".to_string(),
+            command: "curl http://127.0.0.1:8080/health".to_string(),
+            cwd_override: None,
+            is_pinned: Some(0),
+            last_status: None,
+            last_duration_ms: None,
+            last_run_at: None,
+            history_json: None,
+            meta_json: Some(r#"{"targetMode":"pod","tokenPresetId":"tp-1"}"#.to_string()),
+            created_at: Some(1),
+            updated_at: Some(2),
+        });
+        assert_eq!(shell_dto.meta.get("targetMode").and_then(|v| v.as_str()), Some("pod"));
+        assert!(sanitize_json_object_string(Some(&serde_json::json!([1, 2])), 100, "err").is_err());
+        assert_eq!(
+            sanitize_json_object_string(Some(&serde_json::json!({"a":1})), 100, "err").unwrap(),
+            r#"{"a":1}"#
+        );
     }
 }
 

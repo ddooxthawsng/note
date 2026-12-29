@@ -4,6 +4,7 @@ import { ArrowDownUp, ChevronDown, ChevronRight, FileText, Folder, ListTodo, Pan
 import toast from 'react-hot-toast'
 import { useAuth } from '@/shared/hooks/useAuth'
 import { useUiStore } from '@/shared/store/uiStore'
+import { Sheet, SheetContent, SheetTitle } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 import { confirmDialog, promptDialog } from '@/shared/utils/dialog'
 import { createFolder, deleteFolder, updateFolderPosition, updateFolderShare } from '@/tools/notes/services/folderService'
@@ -341,38 +342,31 @@ export default function NotesSidebar({
     )
   }
 
-  return (
-    <>
-      {mobileOpen && (
-        <div
-          onClick={() => onCloseMobile?.()}
-          className="fixed inset-0 z-40 bg-black/50 backdrop-blur-xs lg:hidden animate-fade-in"
-        />
-      )}
-      <aside className={cn(
-        "flex shrink-0 flex-col border-r border-hairline bg-canvas/95 p-3 backdrop-blur-xl transition-all duration-200 dark:border-gray-800 dark:bg-dark-soft/95",
-        "fixed inset-y-0 left-0 z-50 w-72 lg:static lg:z-auto",
-        mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0",
-        collapsed ? "lg:w-16" : "lg:w-72",
-      )}>
+  const renderSidebarContent = (isMobile: boolean) => {
+    const showExpanded = isMobile || !collapsed
+    return (
+      <>
         <div className="mb-3 flex items-center justify-between gap-2">
-          {!collapsed && <span className="px-1 text-xs font-semibold uppercase tracking-wider text-ink-muted">Menu</span>}
-          <button
-            type="button"
-            onClick={() => onCloseMobile?.()}
-            aria-label="Close menu"
-            className="ml-auto rounded-md p-1.5 text-ink-muted transition hover:bg-canvas-card hover:text-ink lg:hidden dark:hover:bg-dark-elevated dark:hover:text-gray-100"
-          >
-            <X size={18} />
-          </button>
-          <button
-            type="button"
-            onClick={onToggleCollapsed}
-            aria-label={collapsed ? 'Expand menu' : 'Collapse menu'}
-            className="ml-auto hidden lg:inline-flex rounded-md p-1.5 text-ink-muted transition hover:bg-canvas-card hover:text-ink dark:hover:bg-dark-elevated dark:hover:text-gray-100"
-          >
-            {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
-          </button>
+          {showExpanded && <span className="px-1 text-xs font-semibold uppercase tracking-wider text-ink-muted">Menu</span>}
+          {isMobile ? (
+            <button
+              type="button"
+              onClick={() => onCloseMobile?.()}
+              aria-label="Close menu"
+              className="ml-auto rounded-md p-1.5 text-ink-muted transition hover:bg-canvas-card hover:text-ink dark:hover:bg-dark-elevated dark:hover:text-gray-100"
+            >
+              <X size={18} />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onToggleCollapsed}
+              aria-label={collapsed ? 'Expand menu' : 'Collapse menu'}
+              className="ml-auto rounded-md p-1.5 text-ink-muted transition hover:bg-canvas-card hover:text-ink dark:hover:bg-dark-elevated dark:hover:text-gray-100"
+            >
+              {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
+            </button>
+          )}
         </div>
 
         <button
@@ -383,12 +377,14 @@ export default function NotesSidebar({
           className="mb-4 flex items-center justify-center gap-2 rounded-md bg-primary py-2 text-sm font-medium text-white transition hover:bg-primary-hover active:scale-95"
           title="New Note"
         >
-          <Plus size={16} /> {!collapsed && 'New Note'}
+          <Plus size={16} /> {showExpanded && 'New Note'}
         </button>
 
-        {!collapsed && <div className="mb-2 px-3 text-xs font-semibold uppercase tracking-wider text-ink-muted">
-          Notes
-        </div>}
+        {showExpanded && (
+          <div className="mb-2 px-3 text-xs font-semibold uppercase tracking-wider text-ink-muted">
+            Notes
+          </div>
+        )}
         <nav className="flex flex-col gap-1">
           {links.map(({ to, label, icon: Icon, end }) => (
             <NavLink
@@ -399,54 +395,85 @@ export default function NotesSidebar({
               className={({ isActive }) =>
                 cn(
                   'flex items-center gap-3 rounded-md px-3 py-2 text-sm text-ink-body transition hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark-elevated',
-                  collapsed && 'lg:justify-center lg:px-2',
+                  !showExpanded && 'lg:justify-center lg:px-2',
                   isActive && 'bg-primary/10 font-semibold text-primary dark:bg-primary/20 dark:text-primary',
                 )
               }
               title={label}
             >
               <Icon size={18} className="shrink-0" />
-              {!collapsed && <span className="truncate">{label}</span>}
+              {showExpanded && <span className="truncate">{label}</span>}
             </NavLink>
           ))}
         </nav>
 
-      {!collapsed && <div className="mt-6 flex flex-1 flex-col overflow-hidden">
-        <div className="mb-2 flex items-center justify-between px-3 text-xs font-semibold uppercase tracking-wider text-ink-muted">
-          <span>Folders</span>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => setFolderReorderEnabled((enabled) => !enabled)}
-              aria-label={folderReorderEnabled ? 'Finish reordering folders' : 'Reorder folders'}
-              aria-pressed={folderReorderEnabled}
-              title={folderReorderEnabled ? 'Finish reordering folders' : 'Reorder folders'}
-              className={cn(
-                'rounded p-0.5 transition hover:bg-canvas-card hover:text-ink dark:hover:bg-dark-elevated dark:hover:text-gray-100',
-                folderReorderEnabled && 'bg-primary/15 text-primary',
-              )}
-            >
-              <ArrowDownUp size={14} />
-            </button>
-            <button
-              type="button"
-              onClick={() => handleNewFolder()}
-              aria-label="Add folder"
-              className="rounded p-0.5 hover:bg-canvas-card hover:text-ink dark:hover:bg-dark-elevated dark:hover:text-gray-100"
-            >
-              <Plus size={14} />
-            </button>
-          </div>
-        </div>
+        {showExpanded && (
+          <div className="mt-6 flex flex-1 flex-col overflow-hidden">
+            <div className="mb-2 flex items-center justify-between px-3 text-xs font-semibold uppercase tracking-wider text-ink-muted">
+              <span>Folders</span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setFolderReorderEnabled((enabled) => !enabled)}
+                  aria-label={folderReorderEnabled ? 'Finish reordering folders' : 'Reorder folders'}
+                  aria-pressed={folderReorderEnabled}
+                  title={folderReorderEnabled ? 'Finish reordering folders' : 'Reorder folders'}
+                  className={cn(
+                    'rounded p-0.5 transition hover:bg-canvas-card hover:text-ink dark:hover:bg-dark-elevated dark:hover:text-gray-100',
+                    folderReorderEnabled && 'bg-primary/15 text-primary',
+                  )}
+                >
+                  <ArrowDownUp size={14} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleNewFolder()}
+                  aria-label="Add folder"
+                  className="rounded p-0.5 hover:bg-canvas-card hover:text-ink dark:hover:bg-dark-elevated dark:hover:text-gray-100"
+                >
+                  <Plus size={14} />
+                </button>
+              </div>
+            </div>
 
-        <div className="flex flex-col gap-0.5 overflow-y-auto pr-1">
-          {rootFolders.map((folder) => renderFolder(folder))}
-          {folders.length === 0 && (
-            <span className="px-3 py-2 text-xs italic text-ink-muted">No folders created</span>
-          )}
-        </div>
-      </div>
-      }
+            <div className="flex flex-col gap-0.5 overflow-y-auto pr-1">
+              {rootFolders.map((folder) => renderFolder(folder))}
+              {folders.length === 0 && (
+                <span className="px-3 py-2 text-xs italic text-ink-muted">No folders created</span>
+              )}
+            </div>
+          </div>
+        )}
+      </>
+    )
+  }
+
+  return (
+    <>
+      <aside
+        className={cn(
+          'hidden lg:flex shrink-0 flex-col border-r border-hairline bg-canvas/95 p-3 backdrop-blur-xl transition-all duration-200 dark:border-gray-800 dark:bg-dark-soft/95',
+          collapsed ? 'w-16' : 'w-72',
+        )}
+      >
+        {renderSidebarContent(false)}
+      </aside>
+
+      <Sheet
+        open={Boolean(mobileOpen)}
+        onOpenChange={(open) => {
+          if (!open) onCloseMobile?.()
+        }}
+      >
+        <SheetContent
+          side="left"
+          hideCloseButton
+          className="flex w-72 flex-col bg-canvas/95 p-3 backdrop-blur-xl lg:hidden dark:bg-dark-soft/95"
+        >
+          <SheetTitle className="sr-only">Notes menu</SheetTitle>
+          {renderSidebarContent(true)}
+        </SheetContent>
+      </Sheet>
 
       <ShareModal
         open={Boolean(sharingFolder)}
@@ -477,7 +504,6 @@ export default function NotesSidebar({
           />
         )}
       </ShareModal>
-    </aside>
     </>
   )
 }

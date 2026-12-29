@@ -1,0 +1,71 @@
+{
+  "baseUrl": "https://sonarqube.viettelsoftware.com",
+  "issueStatuses": "OPEN,CONFIRMED",
+  "hotspotStatus": "TO_REVIEW",
+  "targets": [
+    {
+      "module": "qldtxdcb",
+      "side": "be",
+      "project": "vn.com.viettel.vtit:qldtxdcb",
+      "branch": "sit",
+      "scope": "new",
+      "localPath": "../BE/qldtxdcb"
+    },
+    {
+      "module": "qldtxdcb",
+      "side": "fe",
+      "project": "qldtxdcb-fe",
+      "branch": "sit",
+      "scope": "new",
+      "localPath": "../qldtxdcb-fe"
+    },
+    {
+      "module": "qlksgtc",
+      "side": "be",
+      "project": "vn.com.viettel.vtit:qlksgtc",
+      "branch": "sit",
+      "scope": "overall",
+      "localPath": "../BE/qlksgtc"
+    },
+    {
+      "module": "qlksgtc",
+      "side": "fe",
+      "project": "qlksgtc-fe",
+      "branch": "sit",
+      "scope": "overall",
+      "localPath": "../qlksgtc-fe"
+    },
+    {
+      "module": "qlnvkhsk",
+      "side": "be",
+      "project": "vn.com.viettel.vtit:qlnvkhsk",
+      "branch": "sit",
+      "scope": "overall",
+      "localPath": "../BE/qlnvkhsk"
+    },
+    {
+      "module": "qlnvkhsk",
+      "side": "fe",
+      "project": "qlnvkhsk-fe",
+      "branch": "sit",
+      "scope": "overall",
+      "localPath": "../qlnvkhsk-fe"
+    },
+    {
+      "module": "qldmtc",
+      "side": "be",
+      "project": "vn.com.viettel.vtit:qldmtc",
+      "branch": "sit",
+      "scope": "new",
+      "localPath": "../BE/qldmtc"
+    },
+    {
+      "module": "qldmtc",
+      "side": "fe",
+      "project": "qldmtc-fe",
+      "branch": "sit",
+      "scope": "new",
+      "localPath": "../qldmtc-fe"
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { Copy, Eye, EyeOff, FolderOpen, Loader2, Minus, Pencil, Plus, RotateCcw, Save, Sparkles, Trash2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import CustomSelect from '@/shared/components/CustomSelect'
@@ -75,7 +75,25 @@ function BuildEnvTabInner({
   const [newSharedSecret, setNewSharedSecret] = useState(false)
   const [newSharedDesc, setNewSharedDesc] = useState('')
   const [sharedSearch, setSharedSearch] = useState('')
+  const [sharedDrafts, setSharedDrafts] = useState<Record<string, string>>({})
+  const focusedSharedKeyRef = useRef<string | null>(null)
   const [revealedKeys, setRevealedKeys] = useState<Set<string>>(() => new Set())
+  useEffect(() => {
+    setSharedDrafts((prev) => {
+      if (Object.keys(prev).length === 0) return prev
+      const validKeys = new Set(sharedEnv.map((i) => i.envKey))
+      let changed = false
+      const next: Record<string, string> = {}
+      for (const [k, v] of Object.entries(prev)) {
+        if (validKeys.has(k) && focusedSharedKeyRef.current === k) {
+          next[k] = v
+        } else {
+          changed = true
+        }
+      }
+      return changed ? next : prev
+    })
+  }, [sharedEnv])
   const dirtyCount = Object.keys(envDrafts).length
   const profileEnvEntries = Object.entries(activeProfile.envVars ?? {})
   const filteredSharedEnv = useMemo(() => {
@@ -426,15 +444,44 @@ function BuildEnvTabInner({
                   ) : (
                     <input
                       type={item.isSecret && !revealed ? 'password' : 'text'}
-                      defaultValue={item.envValue}
+                      value={sharedDrafts[item.envKey] ?? item.envValue}
                       readOnly={!isAdmin || !onUpsertSharedEnv}
                       placeholder={item.hasDecryptError ? 'Không giải mã được — nhập lại để ghi đè' : undefined}
-                      onBlur={(e) => {
+                      onFocus={() => {
+                        focusedSharedKeyRef.current = item.envKey
+                      }}
+                      onChange={(e) => {
                         if (!isAdmin || !onUpsertSharedEnv) return
-                        if (item.hasDecryptError && !e.target.value.trim()) return
-                        if (e.target.value !== item.envValue) {
+                        const v = e.target.value
+                        setSharedDrafts((prev) => ({ ...prev, [item.envKey]: v }))
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.currentTarget.blur()
+                        } else if (e.key === 'Escape') {
+                          setSharedDrafts((prev) => {
+                            if (!(item.envKey in prev)) return prev
+                            const next = { ...prev }
+                            delete next[item.envKey]
+                            return next
+                          })
+                          e.currentTarget.blur()
+                        }
+                      }}
+                      onBlur={(e) => {
+                        focusedSharedKeyRef.current = null
+                        if (!isAdmin || !onUpsertSharedEnv) return
+                        const nextVal = e.target.value
+                        setSharedDrafts((prev) => {
+                          if (!(item.envKey in prev)) return prev
+                          const next = { ...prev }
+                          delete next[item.envKey]
+                          return next
+                        })
+                        if (item.hasDecryptError && !nextVal.trim()) return
+                        if (nextVal !== item.envValue) {
                           void onUpsertSharedEnv(item.envKey, {
-                            value: e.target.value,
+                            value: nextVal,
                             isSecret: item.isSecret,
                             description: item.description,
                           })

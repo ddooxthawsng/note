@@ -179,7 +179,7 @@ export default function LocalAgentTab({
             </p>
             {agentHealth && !/^([2-9]|\d{2,})\./.test((agentHealth.version || '').trim()) && (
               <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs font-medium text-amber-800 dark:text-amber-200">
-                Agent hiện tại là <strong>v{agentHealth.version || '?'}</strong> (cũ). Hãy tải và chạy lại <strong>Cài 1-click Windows (.bat)</strong> / <strong>macOS-Linux (.sh)</strong> để lên <strong>v2.1.0</strong> và bật điều khiển từ điện thoại.
+                Agent hiện tại là <strong>v{agentHealth.version || '?'}</strong> (cũ). Hãy tải và chạy lại <strong>Cài 1-click Windows (.bat)</strong> / <strong>macOS-Linux (.sh)</strong> để lên <strong>v2.3.0</strong> và bật điều khiển từ điện thoại.
               </p>
             )}
             {agentHealth?.cloudError && (

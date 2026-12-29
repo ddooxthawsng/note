@@ -1,5 +1,5 @@
 import { apiRequest, getApiBaseUrl, getAuthToken } from '@/shared/lib/apiClient'
-import { getSnapshot, setSnapshot } from '@/shared/lib/localCache'
+import { CLIENT_TAB_ID, getSnapshot, setSnapshot } from '@/shared/lib/localCache'
 
 export interface CloudProfileConfigBinding {
   workspaceRoot?: string
@@ -88,6 +88,53 @@ export interface ShellRunHistoryEntry {
   snippet: string
 }
 
+export interface ShellCommandPodTarget {
+  configId?: string
+  envId?: string
+  namespace?: string
+  selectionMode?: 'workload' | 'pod'
+  workload?: string
+  podName?: string
+  container?: string
+  preferTool?: 'auto' | 'curl' | 'wget'
+}
+
+export interface ApiTokenRequestConfig {
+  method: 'POST' | 'GET'
+  url: string
+  placement: 'iam-basic' | 'json' | 'headers' | 'form' | 'custom'
+  headers?: Array<{ key: string; value: string }>
+  bodyTemplate?: string
+  tokenJsonPath?: string
+  injectHeaderName?: string
+  injectPrefix?: string
+  executeTarget?: 'same' | 'pc'
+  insecure?: boolean
+}
+
+export interface CloudApiTokenPreset {
+  id: string
+  scope: 'personal' | 'shared'
+  userId: string
+  ownerName: string
+  name: string
+  senderApp: string
+  receiverApp: string
+  secret: string
+  hasSecret: boolean
+  hasDecryptError?: boolean
+  config: ApiTokenRequestConfig
+  createdAt: number
+  updatedAt: number
+}
+
+export interface ShellCommandMeta {
+  targetMode?: 'pc' | 'pod'
+  podTarget?: ShellCommandPodTarget
+  tokenMode?: 'none' | 'preset'
+  tokenPresetId?: string
+}
+
 export interface CloudShellCommand {
   id: string
   scope: 'personal' | 'shared'
@@ -103,6 +150,7 @@ export interface CloudShellCommand {
   lastDurationMs?: number | null
   lastRunAt?: number | null
   history: ShellRunHistoryEntry[]
+  meta?: ShellCommandMeta
   createdAt: number
   updatedAt: number
 }
@@ -115,6 +163,7 @@ export interface OnlinePcAgent {
   agentVersion?: string | null
   defaultShell?: string | null
   detectedShells?: Array<{ id: string; label: string; bin: string }>
+  activeRuns?: number
   connectedAt: number
 }
 
@@ -123,18 +172,23 @@ export interface BuildBootstrapPayload {
   sharedEnv: CloudSharedEnvItem[]
   k8sConfigs: CloudK8sConfigMeta[]
   shellCommands: CloudShellCommand[]
+  tokenPresets?: CloudApiTokenPreset[]
   onlineAgents: OnlinePcAgent[]
 }
 
 const BOOTSTRAP_CACHE_KEY_PREFIX = 'build:bootstrap:v2:'
 
 function safeCacheSnapshot(payload: BuildBootstrapPayload): BuildBootstrapPayload {
-  // Never persist secret env values in IndexedDB SWR cache
+  // Never persist secret env values or API token preset secrets in IndexedDB SWR cache
   return {
     ...payload,
     sharedEnv: payload.sharedEnv.map((item) =>
       item.isSecret ? { ...item, envValue: '' } : item,
     ),
+    tokenPresets: (payload.tokenPresets ?? []).map((preset) => ({
+      ...preset,
+      secret: '',
+    })),
     onlineAgents: [],
   }
 }
@@ -222,6 +276,52 @@ export async function revokeProfileToken(profileId: string): Promise<void> {
   })
 }
 
+export async function fetchSharedEnvFast(
+  userId: string,
+  lastEtag?: string | null,
+): Promise<
+  | { notModified: true; etag: string }
+  | { notModified: false; etag: string | null; sharedEnv: CloudSharedEnvItem[] }
+> {
+  const token = getAuthToken()
+  const base = getApiBaseUrl()
+  const headers: Record<string, string> = { Accept: 'application/json' }
+  if (token) headers.Authorization = `Bearer ${token}`
+  if (lastEtag) headers['If-None-Match'] = lastEtag
+
+  const controller = new AbortController()
+  const timer = globalThis.setTimeout(() => controller.abort(), 6000)
+  try {
+    const res = await fetch(`${base}/api/build/env`, {
+      method: 'GET',
+      headers,
+      cache: 'no-store',
+      signal: controller.signal,
+    })
+    if (res.status === 304) {
+      return { notModified: true, etag: res.headers.get('ETag') || lastEtag || '' }
+    }
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`)
+    }
+    const data = (await res.json()) as { sharedEnv?: CloudSharedEnvItem[] }
+    const sharedEnv = data.sharedEnv || []
+    const cacheKey = `${BOOTSTRAP_CACHE_KEY_PREFIX}${userId}`
+    void getSnapshot<BuildBootstrapPayload>(cacheKey).then((cached) => {
+      if (cached) {
+        void setSnapshot(cacheKey, safeCacheSnapshot({ ...cached, sharedEnv }))
+      }
+    })
+    return {
+      notModified: false,
+      etag: res.headers.get('ETag'),
+      sharedEnv,
+    }
+  } finally {
+    globalThis.clearTimeout(timer)
+  }
+}
+
 export async function upsertSharedEnv(
   envKey: string,
   payload: { value: string; isSecret?: boolean; description?: string },
@@ -230,7 +330,8 @@ export async function upsertSharedEnv(
     `/api/build/env/${encodeURIComponent(envKey)}`,
     {
       method: 'PUT',
-      body: JSON.stringify(payload),
+      headers: { 'X-Sync-Client': CLIENT_TAB_ID },
+      body: JSON.stringify({ ...payload, clientId: CLIENT_TAB_ID }),
     },
   )
   return res.env
@@ -239,6 +340,7 @@ export async function upsertSharedEnv(
 export async function deleteSharedEnv(envKey: string): Promise<void> {
   await apiRequest(`/api/build/env/${encodeURIComponent(envKey)}`, {
     method: 'DELETE',
+    headers: { 'X-Sync-Client': CLIENT_TAB_ID },
   })
 }
 
@@ -342,6 +444,7 @@ export async function createShellCommand(payload: {
   command: string
   cwdOverride?: string
   isPinned?: boolean
+  meta?: ShellCommandMeta
 }): Promise<CloudShellCommand> {
   const res = await apiRequest<{ command: CloudShellCommand }>('/api/build/shell-commands', {
     method: 'POST',
@@ -360,6 +463,7 @@ export async function patchShellCommand(
     command: string
     cwdOverride: string | null
     isPinned: boolean
+    meta: ShellCommandMeta
   }>,
 ): Promise<CloudShellCommand> {
   const res = await apiRequest<{ command: CloudShellCommand }>(
@@ -395,5 +499,54 @@ export async function recordShellCommandRun(
   return apiRequest(`/api/build/shell-commands/${encodeURIComponent(id)}/record-run`, {
     method: 'POST',
     body: JSON.stringify(payload),
+  })
+}
+
+export async function fetchTokenPresets(): Promise<CloudApiTokenPreset[]> {
+  const res = await apiRequest<{ tokenPresets?: CloudApiTokenPreset[] }>('/api/build/token-presets', {
+    cache: 'no-store',
+  })
+  return res.tokenPresets ?? []
+}
+
+export async function createTokenPreset(payload: {
+  scope: 'personal' | 'shared'
+  name: string
+  senderApp: string
+  receiverApp: string
+  secret: string
+  config: ApiTokenRequestConfig
+}): Promise<CloudApiTokenPreset> {
+  const res = await apiRequest<{ preset: CloudApiTokenPreset }>('/api/build/token-presets', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+  return res.preset
+}
+
+export async function patchTokenPreset(
+  id: string,
+  patch: Partial<{
+    scope: 'personal' | 'shared'
+    name: string
+    senderApp: string
+    receiverApp: string
+    secret: string
+    config: ApiTokenRequestConfig
+  }>,
+): Promise<CloudApiTokenPreset> {
+  const res = await apiRequest<{ preset: CloudApiTokenPreset }>(
+    `/api/build/token-presets/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    },
+  )
+  return res.preset
+}
+
+export async function deleteTokenPreset(id: string): Promise<void> {
+  await apiRequest(`/api/build/token-presets/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
   })
 }

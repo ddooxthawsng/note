@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
@@ -87,8 +88,26 @@ test('Jira Full Exporter Chrome and Firefox archives are valid MV3 packages', ()
   assert.equal(ffManifest.browser_specific_settings?.gecko?.id, 'jira-full-exporter@viettelsoftware.local')
   assert.equal(ffManifest.browser_specific_settings?.gecko?.strict_min_version, '128.0')
 
-  const contentJs = ffEntries.get('content.js')?.toString('utf8') || ''
-  assert.ok(contentJs.includes("typeof window.showDirectoryPicker === 'function'"))
+  assert.equal(chromeManifest.version, '2.3.0')
+  assert.equal(chromeManifest.version, ffManifest.version)
+
+  for (const [label, entries] of [['chrome', chromeEntries], ['firefox', ffEntries]]) {
+    const exporterJs = entries.get('exporter.js')?.toString('utf8') || ''
+    assert.ok(exporterJs.includes('pauseForLightshot'), `${label} exporter.js must support pauseForLightshot`)
+    assert.ok(exporterJs.includes('onWaitForLightshot'), `${label} exporter.js must support onWaitForLightshot`)
+    assert.ok(exporterJs.includes('_skipAuthCheck'), `${label} exporter.js must support _skipAuthCheck`)
+
+    const contentJs = entries.get('content.js')?.toString('utf8') || ''
+    assert.ok(contentJs.includes('optPauseLightshot'), `${label} content.js must include optPauseLightshot`)
+    assert.ok(contentJs.includes('resumeLightshotBtn'), `${label} content.js must include resumeLightshotBtn`)
+    assert.ok(contentJs.includes('skipLightshotBtn'), `${label} content.js must include skipLightshotBtn`)
+    assert.ok(contentJs.includes('JIRA_EXPORTER_CHECK_PERMISSIONS'), `${label} content.js must keep JIRA_EXPORTER_CHECK_PERMISSIONS`)
+    assert.ok(contentJs.includes("typeof window.showDirectoryPicker === 'function'"), `${label} content.js must guard showDirectoryPicker`)
+
+    const bgJs = entries.get('background.js')?.toString('utf8') || ''
+    assert.ok(bgJs.includes('JIRA_EXPORTER_CHECK_PERMISSIONS'), `${label} background.js must keep JIRA_EXPORTER_CHECK_PERMISSIONS`)
+    assert.ok(bgJs.includes('IS_FIREFOX'), `${label} background.js must keep IS_FIREFOX`)
+  }
 })
 
 test('Jira Bulk Updater Chrome and Firefox archives are valid MV3 packages', () => {
@@ -117,4 +136,49 @@ test('Jira Bulk Updater Chrome and Firefox archives are valid MV3 packages', () 
   const bgJs = ffEntries.get('background.js')?.toString('utf8') || ''
   assert.equal(bgJs.includes('chrome.sidePanel.'), false, 'background.js must not call unguarded chrome.sidePanel')
   assert.ok(bgJs.includes('sidebarAction.toggle'), 'background.js must support Firefox sidebarAction.toggle')
+})
+
+test('SonarQube Pull Tool archive is valid, sanitized, and matches metadata', () => {
+  const zipPath = path.join(EXT_PUBLIC_DIR, 'sonar-pull-tool.zip')
+  assert.equal(fs.existsSync(zipPath), true, `Missing archive: ${zipPath}`)
+  const zipBuf = fs.readFileSync(zipPath)
+  const entries = readZipEntries(zipBuf)
+
+  for (const requiredFile of [
+    'sonar-pull.mjs',
+    'projects.json',
+    'pull-sonar.bat',
+    '.env.sonar.example',
+    '.gitignore',
+    'README.md',
+  ]) {
+    assert.equal(entries.has(requiredFile), true, `Missing ${requiredFile} in sonar-pull-tool.zip`)
+  }
+
+  assert.equal(entries.has('.env.sonar'), false, 'sonar-pull-tool.zip must never contain .env.sonar')
+  for (const name of entries.keys()) {
+    assert.equal(name.startsWith('reports/'), false, `sonar-pull-tool.zip must not contain reports/: ${name}`)
+  }
+
+  const envExample = entries.get('.env.sonar.example').toString('utf8')
+  assert.ok(envExample.includes('SONAR_TOKEN=squ_xxxxxxxxxxxxxxxxxxxx'), '.env.sonar.example must use placeholder token')
+  assert.equal(/squ_[0-9a-f]{20,}/i.test(envExample), false, '.env.sonar.example must not leak a real SonarQube token')
+
+  const projectsConfig = JSON.parse(entries.get('projects.json').toString('utf8'))
+  assert.equal(projectsConfig.baseUrl, 'https://sonarqube.viettelsoftware.com')
+  assert.equal(projectsConfig.targets.length, 8)
+  const modules = new Set(projectsConfig.targets.map((t) => t.module))
+  for (const expectedModule of ['qldtxdcb', 'qlksgtc', 'qlnvkhsk', 'qldmtc']) {
+    assert.equal(modules.has(expectedModule), true, `Missing module ${expectedModule} in projects.json`)
+  }
+
+  const scriptSrc = entries.get('sonar-pull.mjs').toString('utf8')
+  assert.ok(scriptSrc.includes('--dry-run'), 'sonar-pull.mjs must support --dry-run')
+  assert.ok(scriptSrc.includes('--open-token'), 'sonar-pull.mjs must support --open-token')
+
+  const actualSha256 = crypto.createHash('sha256').update(zipBuf).digest('hex')
+  const metaPath = path.join(ROOT, 'src', 'tools', 'jira', 'extensionsMeta.generated.ts')
+  const metaSrc = fs.readFileSync(metaPath, 'utf8')
+  assert.ok(metaSrc.includes(`"sha256": "${actualSha256}"`), 'extensionsMeta.generated.ts SHA-256 must match sonar-pull-tool.zip')
+  assert.ok(metaSrc.includes(`"sizeBytes": ${zipBuf.length}`), 'extensionsMeta.generated.ts sizeBytes must match sonar-pull-tool.zip')
 })

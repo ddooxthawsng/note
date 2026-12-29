@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
 import { Check, Clock, Loader2, MessageSquarePlus, Search, Users, X } from 'lucide-react'
 import { subscribeToApprovedUsers, type ApprovedUser } from '@/shared/services/authService'
+import { Dialog, DialogContent, DialogTitle } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 import type { ChatRoomType } from './types'
 
@@ -92,19 +93,19 @@ export default function NewChatModal({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm animate-fade-in"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose()
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose()
       }}
     >
-      <div className="flex max-h-[85vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-hairline bg-canvas shadow-2xl dark:border-gray-800 dark:bg-dark-elevated animate-scale-in">
+      <DialogContent size="md" hideCloseButton className="max-h-[85vh]">
         <div className="flex items-center justify-between border-b border-hairline px-5 py-3.5 dark:border-gray-800">
           <div className="flex items-center gap-2">
             <MessageSquarePlus size={18} className="text-primary" />
-            <h2 className="font-serif text-xl font-normal text-ink dark:text-gray-100">
+            <DialogTitle className="font-serif text-xl font-normal text-ink dark:text-gray-100">
               {allowGroup ? 'New Chat' : 'Nhắn tin 1-1'}
-            </h2>
+            </DialogTitle>
           </div>
           <button
             type="button"
@@ -244,7 +245,7 @@ export default function NewChatModal({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   )
 }

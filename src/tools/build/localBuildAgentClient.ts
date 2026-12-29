@@ -1,7 +1,9 @@
 import { ApiError } from '@/shared/lib/apiClient'
+import { CLIENT_TAB_ID } from '@/shared/lib/localCache'
 import { getNote, updateNote } from '@/tools/notes/services/noteService'
 import {
   DEFAULT_BUILD_NOTE_ID,
+  extractNoteEnvVars,
   patchNoteEnvVars,
   type BuildCommandStep,
   type VersionBumpStrategy,
@@ -12,7 +14,7 @@ import {
   resolveTemplateVariablesMap,
   serializeBuildTemplateSchema,
 } from './buildTemplateSchema'
-import { computeMonotonicVersionPatch } from './buildSyncEngine'
+import { computeMonotonicVersionPatch, runOptimisticEnvUpdateWithRetry } from './buildSyncEngine'
 import {
   normalizeBuildStoreState,
   type BuildMachineProfile,
@@ -179,7 +181,13 @@ export async function cloudPairLocalAgent(
     profileId: string
     profileName: string
   },
-): Promise<{ ok: boolean; profileId: string; profileName: string }> {
+): Promise<{
+  ok: boolean
+  profileId: string
+  profileName: string
+  cloudConnected?: boolean
+  cloudError?: string | null
+}> {
   const url = `${normalizeAgentUrl(config.agentUrl)}/api/cloud-pair`
   const res = await fetch(url, {
     method: 'POST',
@@ -189,7 +197,13 @@ export async function cloudPairLocalAgent(
   if (!res.ok) {
     throw new Error(await parseAgentError(res))
   }
-  return (await res.json()) as { ok: boolean; profileId: string; profileName: string }
+  return (await res.json()) as {
+    ok: boolean
+    profileId: string
+    profileName: string
+    cloudConnected?: boolean
+    cloudError?: string | null
+  }
 }
 
 export async function cloudUnpairLocalAgent(
@@ -209,10 +223,13 @@ export type AgentStreamEvent =
   | {
       type: 'run_start'
       runId: string
+      title?: string
+      isExec?: boolean
       cwd: string
       shell: string
       shellLabel?: string
       startedAt: number
+      steps?: Array<{ id: string; label: string; completesEnv?: string }>
     }
   | {
       type: 'step_start'
@@ -245,6 +262,8 @@ export type AgentStreamEvent =
       ok: boolean
       exitCode: number
       aborted: boolean
+      timedOut?: boolean
+      error?: string
       completedEnvs: string[]
       durationMs: number
     }
@@ -1018,6 +1037,7 @@ export async function startBuildRun(
     `${normalizeAgentUrl(config.agentUrl)}/api/runs`,
     config.token,
     {
+      originClientId: CLIENT_TAB_ID,
       ...(payload.title ? { title: payload.title } : {}),
       cwd: payload.cwd,
       shell: config.shell || 'auto',
@@ -1047,6 +1067,7 @@ export async function execLocalCommand(
     `${normalizeAgentUrl(config.agentUrl)}/api/exec`,
     config.token,
     {
+      originClientId: CLIENT_TAB_ID,
       ...(payload.title ? { title: payload.title } : {}),
       cwd: payload.cwd,
       shell: config.shell || 'auto',
@@ -1077,7 +1098,7 @@ export async function updateNoteEnvVarsSafely(
   noteId: string,
   updates: Record<string, string>,
   editorEmail: string | null,
-  options?: { forceRevert?: boolean; monotonic?: boolean },
+  options?: { forceRevert?: boolean; monotonic?: boolean; reason?: string; maxAttempts?: number },
 ): Promise<{
   updatedAt: number | null
   changedCount: number
@@ -1085,6 +1106,17 @@ export async function updateNoteEnvVarsSafely(
   linkedSynced?: boolean
   skippedAlreadyAtOrAhead?: string[]
 }> {
+  const effectiveReason = options?.forceRevert ? 'revert' : (options?.reason ?? 'build-env-updated')
+  const isConflictError = (err: unknown) => err instanceof ApiError && err.status === 409
+
+  const extractHtmlVarsMap = (html: string): Record<string, string> => {
+    const map: Record<string, string> = {}
+    for (const v of extractNoteEnvVars(html)) {
+      map[v.key] = v.value
+    }
+    return map
+  }
+
   const attempt = async () => {
     const fresh = await getNote(noteId, { bypassCache: true })
     if (!fresh) {
@@ -1129,6 +1161,8 @@ export async function updateNoteEnvVarsSafely(
         },
         {
           expectedUpdatedAt: fresh.updatedAt ?? undefined,
+          notifyBuildTemplate: true,
+          reason: effectiveReason,
         },
       )
 
@@ -1137,18 +1171,35 @@ export async function updateNoteEnvVarsSafely(
       const linkedNoteId = patchedSchema.schema.linkedNoteId
       if (linkedNoteId && linkedNoteId !== noteId) {
         try {
-          const linkedNote = await getNote(linkedNoteId, { bypassCache: true })
-          if (linkedNote) {
-            const linkedPatched = patchNoteEnvVars(linkedNote.content || '', patch)
-            if (linkedPatched.changedCount > 0) {
+          linkedSynced = await runOptimisticEnvUpdateWithRetry(
+            async () => {
+              const linkedNote = await getNote(linkedNoteId, { bypassCache: true })
+              if (!linkedNote) return false
+              const linkedContent = linkedNote.content || ''
+              const linkedPatch =
+                options?.monotonic && !options?.forceRevert
+                  ? computeMonotonicVersionPatch({
+                      serverVars: extractHtmlVarsMap(linkedContent),
+                      plannedUpdates: patch,
+                      forceRevert: false,
+                    }).patch
+                  : patch
+              if (Object.keys(linkedPatch).length === 0) return false
+              const linkedPatched = patchNoteEnvVars(linkedContent, linkedPatch)
+              if (linkedPatched.changedCount === 0) return false
               await updateNote(
                 linkedNoteId,
                 { content: linkedPatched.html, lastEditedBy: editorEmail },
-                { expectedUpdatedAt: linkedNote.updatedAt ?? undefined },
+                {
+                  expectedUpdatedAt: linkedNote.updatedAt ?? undefined,
+                  notifyBuildTemplate: true,
+                  reason: effectiveReason,
+                },
               )
-              linkedSynced = true
-            }
-          }
+              return true
+            },
+            { maxAttempts: 3, isConflict: isConflictError },
+          )
         } catch {
           // ignore linked note failure (e.g. read-only or removed)
         }
@@ -1164,13 +1215,30 @@ export async function updateNoteEnvVarsSafely(
     }
 
     // Legacy HTML note path
-    const patched = patchNoteEnvVars(fresh.content || '', updates)
+    const htmlContent = fresh.content || ''
+    const { patch, skippedAlreadyAtOrAhead } =
+      options?.monotonic && !options?.forceRevert
+        ? computeMonotonicVersionPatch({
+            serverVars: extractHtmlVarsMap(htmlContent),
+            plannedUpdates: updates,
+            forceRevert: false,
+          })
+        : { patch: updates, skippedAlreadyAtOrAhead: [] }
+    if (Object.keys(patch).length === 0) {
+      return {
+        updatedAt: fresh.updatedAt ?? null,
+        changedCount: 0,
+        content: htmlContent,
+        skippedAlreadyAtOrAhead,
+      }
+    }
+    const patched = patchNoteEnvVars(htmlContent, patch)
     if (patched.changedCount === 0) {
       return {
         updatedAt: fresh.updatedAt ?? null,
         changedCount: 0,
-        content: fresh.content || '',
-        skippedAlreadyAtOrAhead: [],
+        content: htmlContent,
+        skippedAlreadyAtOrAhead,
       }
     }
     const saved = await updateNote(
@@ -1181,24 +1249,22 @@ export async function updateNoteEnvVarsSafely(
       },
       {
         expectedUpdatedAt: fresh.updatedAt ?? undefined,
+        notifyBuildTemplate: true,
+        reason: effectiveReason,
       },
     )
     return {
       updatedAt: saved?.updatedAt ?? Date.now(),
       changedCount: patched.changedCount,
       content: saved?.content ?? patched.html,
-      skippedAlreadyAtOrAhead: [],
+      skippedAlreadyAtOrAhead,
     }
   }
 
-  try {
-    return await attempt()
-  } catch (err) {
-    if (err instanceof ApiError && err.status === 409) {
-      return await attempt()
-    }
-    throw err
-  }
+  return await runOptimisticEnvUpdateWithRetry(attempt, {
+    maxAttempts: options?.maxAttempts ?? 5,
+    isConflict: isConflictError,
+  })
 }
 
 export async function revertNoteEnvVarSafely(

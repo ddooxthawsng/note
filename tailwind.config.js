@@ -6,15 +6,15 @@ export default {
     extend: {
       colors: {
         primary: {
-          DEFAULT: '#cc785c',
-          active: '#a9583e',
-          hover: '#a9583e',
+          DEFAULT: 'rgb(var(--color-primary) / <alpha-value>)',
+          active: 'rgb(var(--color-primary-hover) / <alpha-value>)',
+          hover: 'rgb(var(--color-primary-hover) / <alpha-value>)',
           disabled: '#e6dfd8',
           50: '#faf9f5',
           100: '#e6dfd8',
-          500: '#cc785c',
-          600: '#a9583e',
-          700: '#8c442e',
+          500: 'rgb(var(--color-primary) / <alpha-value>)',
+          600: 'rgb(var(--color-primary-hover) / <alpha-value>)',
+          700: 'rgb(var(--color-primary-hover) / <alpha-value>)',
         },
         ink: {
           DEFAULT: '#141413',
@@ -24,26 +24,26 @@ export default {
           'muted-soft': '#8e8b82',
         },
         canvas: {
-          DEFAULT: '#faf9f5',
-          soft: '#f5f0e8',
-          card: '#efe9de',
-          strong: '#e8e0d2',
+          DEFAULT: 'rgb(var(--color-canvas) / <alpha-value>)',
+          soft: 'rgb(var(--color-canvas-soft) / <alpha-value>)',
+          card: 'rgb(var(--color-canvas-card) / <alpha-value>)',
+          strong: 'rgb(var(--color-canvas-strong) / <alpha-value>)',
         },
         dark: {
-          DEFAULT: '#181715',
-          elevated: '#252320',
-          soft: '#1f1e1b',
+          DEFAULT: 'rgb(var(--color-dark) / <alpha-value>)',
+          elevated: 'rgb(var(--color-dark-elevated) / <alpha-value>)',
+          soft: 'rgb(var(--color-dark-soft) / <alpha-value>)',
         },
         hairline: {
-          DEFAULT: '#e6dfd8',
-          soft: '#ebe6df',
+          DEFAULT: 'rgb(var(--color-hairline) / <alpha-value>)',
+          soft: 'rgb(var(--color-hairline-soft) / <alpha-value>)',
         },
         success: '#5db872',
         warning: '#d4a017',
         error: '#c64545',
         accent: {
-          teal: '#5db8a6',
-          amber: '#e8a55a',
+          teal: 'rgb(var(--color-accent-a) / <alpha-value>)',
+          amber: 'rgb(var(--color-accent-b) / <alpha-value>)',
         }
       },
       fontFamily: {

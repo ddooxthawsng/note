@@ -680,3 +680,146 @@ export function isAgentVersionAtLeast(version: string | undefined, minVersion: s
   }
   return true
 }
+
+export function isCloudAuthError(cloudError?: string | null): boolean {
+  if (!cloudError || typeof cloudError !== 'string') return false
+  return /401|403|thu hồi|revoked|không hợp lệ/i.test(cloudError)
+}
+
+export function shouldTriggerAutoCloudPair(opts: {
+  activeProfile: BuildMachineProfile
+  cloudProfiles: Array<{ id: string; hasMachineToken?: boolean }>
+  health: {
+    cloudConnected?: boolean
+    cloudProfileId?: string | null
+    cloudError?: string | null
+  }
+}): boolean {
+  const healthCloudId = opts.health.cloudProfileId?.trim()
+  if (!healthCloudId) return true
+  const matched = opts.cloudProfiles.find((p) => p.id === healthCloudId)
+  if (!matched) return true
+  if (matched.hasMachineToken === false) return true
+  if (isCloudAuthError(opts.health.cloudError)) return true
+  // Already paired to a valid profile in this account (even if momentarily reconnecting)
+  return false
+}
+
+export interface RemoteTemplateVarChange {
+  key: string
+  previousValue: string
+  nextValue: string
+}
+
+export function reconcileRemoteTemplateUpdate(opts: {
+  prevVars: Record<string, string>
+  nextVars: Record<string, string>
+  varOverrides: Record<string, string>
+  envDrafts: Record<string, string>
+}): {
+  changedKeys: RemoteTemplateVarChange[]
+  nextVarOverrides: Record<string, string>
+  nextEnvDrafts: Record<string, string>
+  prunedOverrideKeys: string[]
+  prunedDraftKeys: string[]
+} {
+  const changedKeys: RemoteTemplateVarChange[] = []
+  const nextVarOverrides: Record<string, string> = { ...opts.varOverrides }
+  const nextEnvDrafts: Record<string, string> = { ...opts.envDrafts }
+  const prunedOverrideKeys: string[] = []
+  const prunedDraftKeys: string[] = []
+
+  for (const [key, nextVal] of Object.entries(opts.nextVars)) {
+    const prevVal = opts.prevVars[key]
+    if (prevVal === nextVal) continue
+    changedKeys.push({
+      key,
+      previousValue: prevVal ?? '',
+      nextValue: nextVal,
+    })
+
+    const overrideVal = nextVarOverrides[key]
+    if (overrideVal !== undefined) {
+      const cmp = compareVersions(nextVal, overrideVal)
+      if (overrideVal === nextVal || (cmp !== null && cmp >= 0)) {
+        delete nextVarOverrides[key]
+        prunedOverrideKeys.push(key)
+      }
+    }
+
+    const draftVal = nextEnvDrafts[key]
+    if (draftVal !== undefined) {
+      const cmp = compareVersions(nextVal, draftVal)
+      if (draftVal === nextVal || draftVal === prevVal || (cmp !== null && cmp >= 0)) {
+        delete nextEnvDrafts[key]
+        prunedDraftKeys.push(key)
+      }
+    }
+  }
+
+  return {
+    changedKeys,
+    nextVarOverrides,
+    nextEnvDrafts,
+    prunedOverrideKeys,
+    prunedDraftKeys,
+  }
+}
+
+export function shouldAcceptLoadedNote(opts: {
+  currentNoteId: string | null
+  currentUpdatedAt: number | null
+  incomingNoteId: string
+  incomingUpdatedAt: number | null
+  expectedActiveNoteId: string
+}): boolean {
+  if (opts.incomingNoteId !== opts.expectedActiveNoteId) return false
+  if (
+    opts.currentNoteId === opts.incomingNoteId &&
+    typeof opts.currentUpdatedAt === 'number' &&
+    Number.isFinite(opts.currentUpdatedAt) &&
+    typeof opts.incomingUpdatedAt === 'number' &&
+    Number.isFinite(opts.incomingUpdatedAt) &&
+    opts.incomingUpdatedAt < opts.currentUpdatedAt
+  ) {
+    return false
+  }
+  return true
+}
+
+export async function runOptimisticEnvUpdateWithRetry<T>(
+  attemptFn: (attempt: number) => Promise<T>,
+  opts?: {
+    maxAttempts?: number
+    isConflict?: (err: unknown) => boolean
+    retryDelayMs?: (attempt: number) => number
+  },
+): Promise<T> {
+  const maxAttempts = Math.max(1, opts?.maxAttempts ?? 5)
+  const isConflict =
+    opts?.isConflict ??
+    ((err: unknown) =>
+      Boolean(
+        err &&
+          typeof err === 'object' &&
+          'status' in err &&
+          (err as { status?: unknown }).status === 409,
+      ))
+  const retryDelayMs =
+    opts?.retryDelayMs ?? ((attempt: number) => 50 + attempt * 45 + Math.floor(Math.random() * 55))
+
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    try {
+      return await attemptFn(attempt)
+    } catch (err) {
+      if (!isConflict(err) || attempt + 1 >= maxAttempts) {
+        throw err
+      }
+      const delay = retryDelayMs(attempt)
+      if (delay > 0) {
+        await new Promise((resolve) => setTimeout(resolve, delay))
+      }
+    }
+  }
+  throw new Error('Exhausted optimistic update retries')
+}

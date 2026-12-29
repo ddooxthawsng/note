@@ -1,20 +1,27 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import {
   AlertTriangle,
+  ArrowLeftRight,
   ChevronDown,
   ChevronRight,
   Clock,
+  Columns2,
   Copy,
   Eye,
   FolderOpen,
   Globe,
+  Link2,
   Loader2,
+  Maximize2,
+  Minimize2,
   Monitor,
   Pin,
   Play,
   Plus,
+  Rows2,
   Save,
   Search,
+  Server,
   Sparkles,
   Square,
   Terminal as TerminalIcon,
@@ -25,20 +32,47 @@ import {
   Wifi,
   WifiOff,
   WrapText,
+  X,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import CustomSelect from '@/shared/components/CustomSelect'
 import { cn } from '@/shared/utils/cn'
 import { confirmDialog } from '@/shared/utils/dialog'
+import { isAgentVersionAtLeast, type K8sLogSourceRef, type K8sLogTransport } from '@/tools/logs/k8sLogClient'
 import {
   createShellCommand,
   deleteShellCommand,
   patchShellCommand,
   recordShellCommandRun,
-  type CloudShellCommand,
+  type CloudApiTokenPreset,
+  type CloudK8sConfigMeta,
   type CloudSharedEnvItem,
+  type CloudShellCommand,
   type OnlinePcAgent,
+  type ShellCommandMeta,
+  type ShellCommandPodTarget,
 } from '../buildApiClient'
+import type { K8sEnvConfig } from '../buildProfiles'
+import {
+  buildTokenCurlFromTemplate,
+  compileCurlToPodHttpSpec,
+  extractTokenByPath,
+  injectAuthHeaderIntoSpec,
+  rewriteSelfServicePodHttpSpec,
+  type PodHttpRequestSpec,
+} from '../podHttpValidator'
+import { executePodHttpRequest } from '../podHttpClient'
+import {
+  detectPresetEnv,
+  extractShortEndpointPath,
+  findMatchingTokenEndpointCommand,
+  formatShortTokenPresetLabel,
+  isTokenEndpointCommand,
+  suggestTokenPresetsForCommand,
+} from '../podApiTokenLinks'
+import ApiTokenPresetBar, { type TokenPresetDraft } from './ApiTokenPresetBar'
+import JsonResponseViewer, { tryExtractJsonPayload } from './JsonResponseViewer'
+import PodApiTargetBar from './PodApiTargetBar'
 import {
   buildCurlFromStructured,
   detectCommandKind,
@@ -56,6 +90,10 @@ import {
 
 interface BuildShellTabProps {
   commands: CloudShellCommand[]
+  mode?: 'all' | 'shell-only' | 'api-only'
+  hideExecutionBar?: boolean
+  onOpenPodApiTool?: () => void
+  totalApiCommandsCount?: number
   currentUserId: string
   isAdmin: boolean
   sharedEnv: CloudSharedEnvItem[]
@@ -69,6 +107,18 @@ interface BuildShellTabProps {
   onlineAgents: OnlinePcAgent[]
   selectedRemoteProfileId: string | null
   localAgentConnected: boolean
+  localAgentUrl?: string
+  localAgentToken?: string
+  localAgentVersion?: string
+  activeTemplateId?: string
+  activeTemplateTitle?: string
+  allTemplateOptions?: Array<{ id: string; title: string }>
+  cloudK8sConfigs?: CloudK8sConfigMeta[]
+  localK8sConfigs?: Record<string, K8sEnvConfig>
+  tokenPresets?: CloudApiTokenPreset[]
+  onTokenPresetsChange?: (next: CloudApiTokenPreset[]) => void
+  onUpgradeAgent?: () => void
+  onOpenK8sSetup?: () => void
   isMobileMode: boolean
   initialDraftCommand?: string | null
   onConsumeInitialDraft?: () => void
@@ -113,7 +163,38 @@ const METHOD_BADGE: Record<string, string> = {
   HEAD: 'bg-gray-500/15 text-gray-700 dark:text-gray-300',
 }
 
-const DEFAULT_GROUP_SUGGESTIONS = ['API', 'AUTH', 'K8S', 'DOCKER', 'GIT', 'DB', 'HEALTH']
+const DEFAULT_GROUP_SUGGESTIONS = [
+  'IAM',
+  'FIS',
+  'QLVB',
+  'QLCB',
+  'QLTS',
+  'QLDTHD',
+  'DMDC-KHV',
+  'QLDMTC',
+  'QLDTXDCB',
+  'QLKSGTC',
+  'QLNVKHSK',
+  'PLATFORM',
+  'HEALTH-FE',
+  'API',
+  'AUTH',
+  'K8S',
+  'DOCKER',
+  'GIT',
+  'DB',
+  'HEALTH',
+]
+
+function detectCommandEnv(cmd: CloudShellCommand): 'sit' | 'uat' | null {
+  const envId = cmd.meta?.podTarget?.envId?.trim().toLowerCase()
+  if (envId === 'sit') return 'sit'
+  if (envId === 'uat') return 'uat'
+  const trimmedName = cmd.name.trim()
+  if (/^\[SIT\]/i.test(trimmedName)) return 'sit'
+  if (/^\[UAT\]/i.test(trimmedName)) return 'uat'
+  return null
+}
 
 const QUICK_TEMPLATES: QuickTemplate[] = [
   {
@@ -158,6 +239,10 @@ function parseHistoryExitCode(status: string): number | null {
 
 function BuildShellTabInner({
   commands,
+  mode = 'all',
+  hideExecutionBar = false,
+  onOpenPodApiTool,
+  totalApiCommandsCount,
   currentUserId,
   isAdmin,
   sharedEnv,
@@ -169,6 +254,18 @@ function BuildShellTabInner({
   activeProfileName,
   localAgentShell,
   localAgentConnected,
+  localAgentUrl = 'http://127.0.0.1:17420',
+  localAgentToken = '',
+  localAgentVersion,
+  activeTemplateId = '',
+  activeTemplateTitle = '',
+  allTemplateOptions = [],
+  cloudK8sConfigs = [],
+  localK8sConfigs = {},
+  tokenPresets = [],
+  onTokenPresetsChange,
+  onUpgradeAgent,
+  onOpenK8sSetup,
   onlineAgents,
   selectedRemoteProfileId,
   isMobileMode,
@@ -182,33 +279,86 @@ function BuildShellTabInner({
 }: BuildShellTabProps) {
   const commandsRef = useRef(commands)
   commandsRef.current = commands
+  const didAutoSelectScopeRef = useRef(false)
+  const didAutoSelectInitialCmdRef = useRef(false)
+  const loadedCmdSnapshotRef = useRef<CloudShellCommand | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
+  const resultPanelRef = useRef<HTMLDivElement | null>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
   const streamedRawRef = useRef('')
 
   const [scopeFilter, setScopeFilter] = useState<'personal' | 'shared'>('personal')
+  const [envFilter, setEnvFilter] = useState<'ALL' | 'sit' | 'uat'>('sit')
   const [groupFilter, setGroupFilter] = useState<string>('ALL')
+  const [tokenFilter, setTokenFilter] = useState<string>('ALL')
+  const [returnToCmdId, setReturnToCmdId] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [mobilePane, setMobilePane] = useState<'library' | 'editor'>('editor')
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
+    try {
+      const saved = Number.parseInt(window.localStorage.getItem('tool-note:pod-api-sidebar-w') || '', 10)
+      if (Number.isFinite(saved)) return Math.min(620, Math.max(320, saved))
+    } catch {
+      // ignore storage errors
+    }
+    return 380
+  })
 
   // Editor state
   const [draftScope, setDraftScope] = useState<'personal' | 'shared'>('personal')
   const [draftName, setDraftName] = useState('')
-  const [draftGroup, setDraftGroup] = useState('API')
-  const [draftKind, setDraftKind] = useState<'curl' | 'shell'>('curl')
+  const [draftGroup, setDraftGroup] = useState(mode === 'shell-only' ? 'SHELL' : 'API')
+  const [draftKind, setDraftKind] = useState<'curl' | 'shell'>(
+    mode === 'shell-only' ? 'shell' : 'curl',
+  )
   const [curlInputMode, setCurlInputMode] = useState<'raw' | 'form'>('raw')
   const [draftCommand, setDraftCommand] = useState('')
   const [draftCwd, setDraftCwd] = useState(defaultCwd)
   const [showApiCwd, setShowApiCwd] = useState(false)
   const [showPreview, setShowPreview] = useState(false)
+  const [varsExpanded, setVarsExpanded] = useState(mode !== 'api-only')
+  const [showAllEnvVars, setShowAllEnvVars] = useState(false)
+  const [splitLayout, setSplitLayout] = useState<'side' | 'stack'>(() => {
+    try {
+      return window.localStorage.getItem('tool-note:pod-api-layout') === 'stack' ? 'stack' : 'side'
+    } catch {
+      return 'side'
+    }
+  })
+  const [wideResponse, setWideResponse] = useState(false)
   const [varTab, setVarTab] = useState<'all' | 'shared' | 'template' | 'path'>('all')
   const [saving, setSaving] = useState(false)
   const [running, setRunning] = useState(false)
+  const [testingToken, setTestingToken] = useState(false)
   const [streamedRaw, setStreamedRaw] = useState('')
 
+  // Pod API execution & Auto Get Token state
+  const [targetMode, setTargetMode] = useState<'pc' | 'pod'>(mode === 'api-only' ? 'pod' : 'pc')
+  const [podTarget, setPodTarget] = useState<ShellCommandPodTarget>({
+    configId: activeTemplateId,
+    envId: '',
+    namespace: '',
+    selectionMode: 'workload',
+    workload: '',
+    podName: '',
+    container: '',
+  })
+  const [resolvedPodName, setResolvedPodName] = useState<string | null>(null)
+  const [selectedTokenPresetId, setSelectedTokenPresetId] = useState<string>('')
+  const [tokenCacheVersion, setTokenCacheVersion] = useState(0)
+  // RAM-only session token cache (never persisted to localStorage or IndexedDB)
+  const tokenCacheRef = useRef<Map<string, { token: string; fetchedAt: number; matchedPath?: string | null }>>(
+    new Map(),
+  )
+  const [stepTimeline, setStepTimeline] = useState<
+    Array<{ step: number; label: string; status: string; durationMs: number; ok: boolean }>
+  >([])
+  const [lastStderr, setLastStderr] = useState('')
+  const [lastPodLabel, setLastPodLabel] = useState<string | null>(null)
+
   // Result viewer
-  const [responseTab, setResponseTab] = useState<'body' | 'headers' | 'raw'>('body')
+  const [responseTab, setResponseTab] = useState<'body' | 'headers' | 'raw' | 'stderr' | 'history'>('body')
   const [wrapOutput, setWrapOutput] = useState(true)
   const [lastRaw, setLastRaw] = useState('')
   const [lastParsed, setLastParsed] = useState<ParsedCurlOutput | null>(null)
@@ -227,7 +377,8 @@ function BuildShellTabInner({
 
   useEffect(() => {
     if (initialDraftCommand) {
-      const detected = detectCommandKind(initialDraftCommand)
+      const detected =
+        mode === 'api-only' ? 'curl' : mode === 'shell-only' ? 'shell' : detectCommandKind(initialDraftCommand)
       setSelectedId(null)
       setDraftCommand(initialDraftCommand)
       setDraftKind(detected)
@@ -239,7 +390,7 @@ function BuildShellTabInner({
       setSelectedHistoryIdx(null)
       onConsumeInitialDraft?.()
     }
-  }, [initialDraftCommand, onConsumeInitialDraft, scopeFilter])
+  }, [initialDraftCommand, mode, onConsumeInitialDraft, scopeFilter])
 
   // Keep default cwd updated when profile changes on blank draft
   useEffect(() => {
@@ -248,9 +399,15 @@ function BuildShellTabInner({
     }
   }, [defaultCwd, draftCwd, selectedId])
 
+  const visibleCommands = useMemo(() => {
+    if (mode === 'api-only') return commands.filter((c) => c.kind === 'curl')
+    if (mode === 'shell-only') return commands.filter((c) => c.kind === 'shell')
+    return commands
+  }, [commands, mode])
+
   const selectedCmd = useMemo(
-    () => commands.find((c) => c.id === selectedId) ?? null,
-    [commands, selectedId],
+    () => visibleCommands.find((c) => c.id === selectedId) ?? null,
+    [visibleCommands, selectedId],
   )
 
   const canModifySelected = useMemo(() => {
@@ -260,23 +417,62 @@ function BuildShellTabInner({
   }, [currentUserId, isAdmin, selectedCmd])
 
   const personalCount = useMemo(
-    () => commands.filter((c) => c.scope === 'personal').length,
-    [commands],
+    () => visibleCommands.filter((c) => c.scope === 'personal').length,
+    [visibleCommands],
   )
   const sharedCount = useMemo(
-    () => commands.filter((c) => c.scope === 'shared').length,
-    [commands],
+    () => visibleCommands.filter((c) => c.scope === 'shared').length,
+    [visibleCommands],
   )
+
+  useEffect(() => {
+    if (mode !== 'api-only' || didAutoSelectScopeRef.current) return
+    if (visibleCommands.length === 0) return
+    didAutoSelectScopeRef.current = true
+    if (personalCount === 0 && sharedCount > 0) {
+      setScopeFilter('shared')
+    }
+  }, [mode, personalCount, sharedCount, visibleCommands.length])
+
+  const scopeCommands = useMemo(
+    () => visibleCommands.filter((c) => c.scope === scopeFilter),
+    [visibleCommands, scopeFilter],
+  )
+
+  const sitCount = useMemo(
+    () => scopeCommands.filter((c) => detectCommandEnv(c) === 'sit').length,
+    [scopeCommands],
+  )
+  const uatCount = useMemo(
+    () => scopeCommands.filter((c) => detectCommandEnv(c) === 'uat').length,
+    [scopeCommands],
+  )
+  const effectiveEnvFilter: 'ALL' | 'sit' | 'uat' =
+    mode === 'api-only' && (sitCount > 0 || uatCount > 0) ? envFilter : 'ALL'
+
+  const envFilteredCommands = useMemo(() => {
+    if (effectiveEnvFilter === 'ALL') return scopeCommands
+    return scopeCommands.filter((c) => detectCommandEnv(c) === effectiveEnvFilter)
+  }, [effectiveEnvFilter, scopeCommands])
 
   const availableGroups = useMemo(() => {
     const set = new Set<string>()
-    for (const c of commands) {
-      if (c.scope === scopeFilter && c.groupTag.trim()) {
+    for (const c of envFilteredCommands) {
+      if (c.groupTag.trim()) {
         set.add(c.groupTag.trim().toUpperCase())
       }
     }
     return Array.from(set).sort()
-  }, [commands, scopeFilter])
+  }, [envFilteredCommands])
+
+  const groupCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const c of envFilteredCommands) {
+      const g = c.groupTag.trim().toUpperCase()
+      if (g) counts.set(g, (counts.get(g) ?? 0) + 1)
+    }
+    return counts
+  }, [envFilteredCommands])
 
   useEffect(() => {
     if (groupFilter !== 'ALL' && !availableGroups.includes(groupFilter)) {
@@ -286,21 +482,73 @@ function BuildShellTabInner({
 
   const groupSuggestions = useMemo(() => {
     const set = new Set<string>(DEFAULT_GROUP_SUGGESTIONS)
-    for (const c of commands) {
+    for (const c of visibleCommands) {
       if (c.groupTag.trim()) set.add(c.groupTag.trim().toUpperCase())
     }
     return Array.from(set).sort()
-  }, [commands])
+  }, [visibleCommands])
 
-  const scopeCommands = useMemo(
-    () => commands.filter((c) => c.scope === scopeFilter),
-    [commands, scopeFilter],
+  const visibleQuickTemplates = useMemo(() => {
+    if (mode === 'api-only') return QUICK_TEMPLATES.filter((t) => t.kind === 'curl')
+    if (mode === 'shell-only') return QUICK_TEMPLATES.filter((t) => t.kind === 'shell')
+    return QUICK_TEMPLATES
+  }, [mode])
+
+  const tokenPresetMap = useMemo(
+    () => new Map(tokenPresets.map((p) => [p.id, p])),
+    [tokenPresets],
   )
+
+  const linkedCommandsByPresetId = useMemo(() => {
+    const map = new Map<string, CloudShellCommand[]>()
+    for (const c of scopeCommands) {
+      const pid = c.meta?.tokenPresetId
+      if (!pid) continue
+      const arr = map.get(pid)
+      if (arr) arr.push(c)
+      else map.set(pid, [c])
+    }
+    return map
+  }, [scopeCommands])
+
+  const tokenFilterOptions = useMemo(() => {
+    const withTokenCount = scopeCommands.filter((c) => Boolean(c.meta?.tokenPresetId)).length
+    const noTokenCount = scopeCommands.length - withTokenCount
+    const presetItems = tokenPresets
+      .filter((p) => {
+        if (effectiveEnvFilter === 'ALL') return true
+        return detectPresetEnv(p) === effectiveEnvFilter
+      })
+      .map((p) => ({
+        preset: p,
+        count: linkedCommandsByPresetId.get(p.id)?.length ?? 0,
+      }))
+      .sort((a, b) => b.count - a.count || a.preset.name.localeCompare(b.preset.name))
+    return [
+      { value: 'ALL', label: `Tất cả Token (${scopeCommands.length})` },
+      { value: '__WITH_TOKEN__', label: `🔑 Có gắn Token (${withTokenCount})` },
+      { value: '__NO_TOKEN__', label: `⚪ Không Token (${noTokenCount})` },
+      ...presetItems.map(({ preset, count }) => ({
+        value: preset.id,
+        label: `🔑 ${formatShortTokenPresetLabel(preset)} (${count})`,
+      })),
+    ]
+  }, [effectiveEnvFilter, linkedCommandsByPresetId, scopeCommands, tokenPresets])
 
   const filteredList = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return scopeCommands.filter((c) => {
+    return envFilteredCommands.filter((c) => {
       if (groupFilter !== 'ALL' && c.groupTag.trim().toUpperCase() !== groupFilter) return false
+      if (tokenFilter === '__WITH_TOKEN__' && !c.meta?.tokenPresetId) return false
+      if (tokenFilter === '__NO_TOKEN__' && c.meta?.tokenPresetId) return false
+      if (
+        tokenFilter !== 'ALL' &&
+        tokenFilter !== '__WITH_TOKEN__' &&
+        tokenFilter !== '__NO_TOKEN__' &&
+        c.meta?.tokenPresetId !== tokenFilter
+      ) {
+        return false
+      }
       if (!q) return true
       return (
         c.name.toLowerCase().includes(q) ||
@@ -308,7 +556,54 @@ function BuildShellTabInner({
         c.command.toLowerCase().includes(q)
       )
     })
-  }, [groupFilter, scopeCommands, search])
+  }, [envFilteredCommands, groupFilter, search, tokenFilter])
+
+  const returnToCommand = useMemo(
+    () => (returnToCmdId ? visibleCommands.find((c) => c.id === returnToCmdId) ?? null : null),
+    [returnToCmdId, visibleCommands],
+  )
+
+  const isCurrentTokenEndpoint = useMemo(
+    () =>
+      draftKind === 'curl' &&
+      isTokenEndpointCommand({ id: selectedCmd?.id, name: draftName, command: draftCommand }),
+    [draftCommand, draftKind, draftName, selectedCmd?.id],
+  )
+
+  const matchedTokenEndpointCommand = useMemo(
+    () =>
+      findMatchingTokenEndpointCommand({
+        preset: selectedTokenPresetId ? tokenPresetMap.get(selectedTokenPresetId) ?? null : null,
+        envId: targetMode === 'pod' ? podTarget.envId : effectiveEnvFilter !== 'ALL' ? effectiveEnvFilter : '',
+        commands: visibleCommands,
+      }),
+    [effectiveEnvFilter, podTarget.envId, selectedTokenPresetId, targetMode, tokenPresetMap, visibleCommands],
+  )
+
+  const suggestedPresets = useMemo(
+    () =>
+      suggestTokenPresetsForCommand({
+        command: draftCommand,
+        groupTag: draftGroup,
+        envId: targetMode === 'pod' ? podTarget.envId : effectiveEnvFilter !== 'ALL' ? effectiveEnvFilter : '',
+        presets: tokenPresets,
+      }),
+    [draftCommand, draftGroup, effectiveEnvFilter, podTarget.envId, targetMode, tokenPresets],
+  )
+
+  // Auto-select first visible API command on initial load in standalone Pod API tool
+  useEffect(() => {
+    if (mode !== 'api-only' || didAutoSelectInitialCmdRef.current) return
+    if (selectedId || draftCommand.trim()) {
+      didAutoSelectInitialCmdRef.current = true
+      return
+    }
+    if (filteredList.length > 0) {
+      didAutoSelectInitialCmdRef.current = true
+      loadCommandIntoEditor(filteredList[0], false)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filteredList, mode, selectedId, draftCommand])
 
   // Merge all 4 variable sources with exact precedence:
   // sharedEnv (lowest) < profileEnvVars < pathEnvMap < templateVars (highest)
@@ -356,12 +651,31 @@ function BuildShellTabInner({
     }
   }, [pathEnvMap, profileEnvVars, sharedEnv, templateVars])
 
+  const activeEnvForVars =
+    mode === 'api-only' && targetMode === 'pod'
+      ? (podTarget.envId || '').trim().toLowerCase()
+      : effectiveEnvFilter !== 'ALL'
+        ? effectiveEnvFilter
+        : ''
+
   const filteredVars = useMemo(() => {
-    if (varTab === 'all') return varMetaList
-    if (varTab === 'shared') return varMetaList.filter((v) => v.source === 'shared' || v.source === 'profile')
-    if (varTab === 'template') return varMetaList.filter((v) => v.source === 'template')
-    return varMetaList.filter((v) => v.source === 'path')
-  }, [varMetaList, varTab])
+    const bySource =
+      varTab === 'all'
+        ? varMetaList
+        : varTab === 'shared'
+          ? varMetaList.filter((v) => v.source === 'shared' || v.source === 'profile')
+          : varTab === 'template'
+            ? varMetaList.filter((v) => v.source === 'template')
+            : varMetaList.filter((v) => v.source === 'path')
+    if (mode !== 'api-only' || showAllEnvVars) return bySource
+    if (activeEnvForVars === 'sit') {
+      return bySource.filter((v) => !/_UAT$/i.test(v.key))
+    }
+    if (activeEnvForVars === 'uat') {
+      return bySource.filter((v) => !/_SIT$/i.test(v.key))
+    }
+    return bySource
+  }, [activeEnvForVars, mode, showAllEnvVars, varMetaList, varTab])
 
   const varCounts = useMemo(
     () => ({
@@ -395,6 +709,52 @@ function BuildShellTabInner({
     ? onlineAgents.find((a) => a.profileId === selectedRemoteProfileId) ?? null
     : null
   const hasActiveTarget = Boolean(activeRemoteAgent || localAgentConnected)
+  const k8sTransport: K8sLogTransport | null = useMemo(() => {
+    if (activeRemoteAgent) {
+      return {
+        kind: 'cloud-relay',
+        userId: currentUserId,
+        profileId: activeRemoteAgent.profileId,
+        machineName: activeRemoteAgent.machineName,
+        agentVersion: activeRemoteAgent.agentVersion ?? undefined,
+      }
+    }
+    if (localAgentConnected) {
+      return {
+        kind: 'local',
+        agentUrl: localAgentUrl,
+        token: localAgentToken,
+        agentVersion: localAgentVersion,
+      }
+    }
+    return null
+  }, [activeRemoteAgent, currentUserId, localAgentConnected, localAgentToken, localAgentUrl, localAgentVersion])
+  const effectiveAgentVersion = activeRemoteAgent?.agentVersion ?? localAgentVersion
+  const needsPodAgentUpgrade = Boolean(
+    hasActiveTarget && effectiveAgentVersion && !isAgentVersionAtLeast(effectiveAgentVersion, '2.4.0'),
+  )
+  const selectedTokenPreset = useMemo(
+    () => tokenPresets.find((p) => p.id === selectedTokenPresetId) ?? null,
+    [selectedTokenPresetId, tokenPresets],
+  )
+  const getTokenCacheKey = (preset: CloudApiTokenPreset) =>
+    [
+      preset.id,
+      preset.updatedAt,
+      preset.senderApp,
+      preset.receiverApp,
+      preset.config?.executeTarget === 'pc' ? 'pc' : targetMode,
+      targetMode === 'pod' ? `${podTarget.configId || ''}:${podTarget.envId || ''}:${podTarget.namespace || ''}:${podTarget.workload || podTarget.podName || ''}` : 'pc',
+    ].join('|')
+  const cachedTokenInfo = useMemo(() => {
+    void tokenCacheVersion
+    if (!selectedTokenPreset) return null
+    const hit = tokenCacheRef.current.get(getTokenCacheKey(selectedTokenPreset))
+    if (!hit) return null
+    const preview = hit.token.length > 12 ? `${hit.token.slice(0, 6)}…${hit.token.slice(-4)}` : '••••••'
+    return { tokenPreview: preview, fetchedAt: hit.fetchedAt, matchedPath: hit.matchedPath }
+  }, [podTarget.configId, podTarget.envId, podTarget.namespace, podTarget.podName, podTarget.workload, selectedTokenPreset, targetMode, tokenCacheVersion])
+
   const targetLabel = activeRemoteAgent
     ? `Remote: ${activeRemoteAgent.machineName}`
     : localAgentConnected
@@ -409,6 +769,34 @@ function BuildShellTabInner({
   const activeResultKind = lastKind ?? draftKind
   const hasResultContent = Boolean(running ? streamedRaw : lastRaw)
   const headerCount = lastParsed ? Object.keys(lastParsed.headers).length : 0
+  const isSideBySide = mode === 'api-only' && splitLayout === 'side'
+
+  function toggleSplitLayout() {
+    setSplitLayout((prev) => {
+      const next = prev === 'side' ? 'stack' : 'side'
+      try {
+        window.localStorage.setItem('tool-note:pod-api-layout', next)
+      } catch {
+        // ignore storage errors
+      }
+      return next
+    })
+  }
+
+  function scrollResultIntoViewIfNeeded() {
+    if (!isSideBySide || window.innerWidth < 1024) {
+      requestAnimationFrame(() => {
+        resultPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+      })
+    }
+  }
+  const extractedJson = useMemo(() => {
+    if (running) return { ok: false as const }
+    if (activeResultKind === 'curl' && lastParsed?.isJson) {
+      return tryExtractJsonPayload(lastParsed.body)
+    }
+    return tryExtractJsonPayload(lastRaw)
+  }, [activeResultKind, lastParsed, lastRaw, running])
   const isCurlNetworkError =
     activeResultKind === 'curl' &&
     lastExitCode !== null &&
@@ -437,10 +825,14 @@ function BuildShellTabInner({
     setLastKind(null)
     setLastDurationMs(null)
     setLastMachineName(null)
+    setLastStderr('')
+    setLastPodLabel(null)
+    setStepTimeline([])
     setSelectedHistoryIdx(null)
   }
 
-  function loadCommandIntoEditor(cmd: CloudShellCommand, switchMobile = true) {
+  function loadCommandIntoEditor(cmd: CloudShellCommand, switchMobile = true, preserveResult = false) {
+    loadedCmdSnapshotRef.current = cmd
     setSelectedId(cmd.id)
     setDraftScope(cmd.scope)
     setDraftName(cmd.name)
@@ -449,6 +841,22 @@ function BuildShellTabInner({
     setDraftCommand(cmd.command)
     setDraftCwd(cmd.cwdOverride || defaultCwd)
     setCurlInputMode('raw')
+    const meta = cmd.meta ?? {}
+    setTargetMode(cmd.kind === 'curl' && meta.targetMode === 'pod' ? 'pod' : 'pc')
+    setPodTarget(
+      meta.podTarget
+        ? { selectionMode: 'workload', ...meta.podTarget }
+        : {
+            configId: activeTemplateId,
+            envId: '',
+            namespace: '',
+            selectionMode: 'workload',
+            workload: '',
+            podName: '',
+            container: '',
+          },
+    )
+    setSelectedTokenPresetId(cmd.kind === 'curl' && meta.tokenPresetId ? meta.tokenPresetId : '')
     setVarTab(
       cmd.kind === 'curl'
         ? varCounts.shared > 0
@@ -458,23 +866,52 @@ function BuildShellTabInner({
           ? 'path'
           : 'all',
     )
-    clearResult()
+    if (!preserveResult) clearResult()
     if (switchMobile) setMobilePane('editor')
   }
 
+  // Upgrade clean editor state when fresh /api/build/bootstrap replaces stale IndexedDB SWR snapshot
+  useEffect(() => {
+    const snap = loadedCmdSnapshotRef.current
+    if (!selectedCmd || !snap) return
+    if (selectedCmd.id !== snap.id || selectedCmd.updatedAt === snap.updatedAt) return
+    const isClean = draftCommand === snap.command && draftName === snap.name
+    if (isClean) {
+      loadCommandIntoEditor(selectedCmd, false, running)
+    } else {
+      loadedCmdSnapshotRef.current = selectedCmd
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedCmd?.id, selectedCmd?.updatedAt])
+
   function handleNewDraft() {
+    loadedCmdSnapshotRef.current = null
     setSelectedId(null)
     setDraftScope(scopeFilter)
-    setDraftName('')
-    setDraftGroup(draftKind === 'curl' ? 'API' : 'SHELL')
+    const defaultEnv =
+      mode === 'api-only' && (envFilter === 'sit' || envFilter === 'uat') ? envFilter : ''
+    setDraftName(defaultEnv ? `[${defaultEnv.toUpperCase()}] ` : '')
+    setDraftGroup(mode === 'shell-only' ? 'SHELL' : draftKind === 'curl' ? 'API' : 'SHELL')
+    if (mode === 'api-only') setDraftKind('curl')
+    if (mode === 'shell-only') setDraftKind('shell')
     setDraftCommand('')
     setDraftCwd(defaultCwd)
     setCurlInputMode('raw')
+    setTargetMode(mode === 'api-only' ? 'pod' : 'pc')
+    if (mode === 'api-only' && defaultEnv) {
+      setPodTarget((prev) => ({
+        ...prev,
+        configId: prev.configId || activeTemplateId,
+        envId: defaultEnv,
+      }))
+    }
+    setSelectedTokenPresetId('')
     clearResult()
     setMobilePane('editor')
   }
 
   function handleDuplicateCommand(cmd: CloudShellCommand) {
+    loadedCmdSnapshotRef.current = null
     setSelectedId(null)
     setDraftScope('personal')
     setDraftName(`${cmd.name} (bản sao)`)
@@ -483,12 +920,17 @@ function BuildShellTabInner({
     setDraftCommand(cmd.command)
     setDraftCwd(cmd.cwdOverride || defaultCwd)
     setCurlInputMode('raw')
+    const meta = cmd.meta ?? {}
+    setTargetMode(cmd.kind === 'curl' && meta.targetMode === 'pod' ? 'pod' : 'pc')
+    if (meta.podTarget) setPodTarget({ selectionMode: 'workload', ...meta.podTarget })
+    setSelectedTokenPresetId(meta.tokenPresetId || '')
     clearResult()
     setMobilePane('editor')
     toast.success('Đã mở bản sao nháp — bấm "Lưu lệnh" để lưu vào ngăn Cá nhân.')
   }
 
   function handleApplyTemplate(tpl: QuickTemplate) {
+    loadedCmdSnapshotRef.current = null
     setSelectedId(null)
     setDraftScope(scopeFilter)
     setDraftName(tpl.name)
@@ -505,7 +947,7 @@ function BuildShellTabInner({
   function handleRawCommandChange(val: string) {
     const wasEmpty = !draftCommand.trim()
     setDraftCommand(val)
-    if (wasEmpty && val.trim()) {
+    if (mode === 'all' && wasEmpty && val.trim()) {
       const detected = detectCommandKind(val)
       setDraftKind(detected)
       if (detected === 'shell') {
@@ -575,6 +1017,15 @@ function BuildShellTabInner({
           ? `${baseName} (bản sao)`
           : baseName
       const finalGroup = (draftGroup.trim() || (draftKind === 'curl' ? 'API' : 'SHELL')).toUpperCase()
+      const meta: ShellCommandMeta =
+        draftKind === 'curl'
+          ? {
+              targetMode,
+              ...(targetMode === 'pod' ? { podTarget } : {}),
+              tokenMode: selectedTokenPresetId ? 'preset' : 'none',
+              ...(selectedTokenPresetId ? { tokenPresetId: selectedTokenPresetId } : {}),
+            }
+          : {}
 
       if (!forceAsNewPersonal && selectedCmd && canModifySelected) {
         const updated = await patchShellCommand(selectedCmd.id, {
@@ -584,6 +1035,7 @@ function BuildShellTabInner({
           kind: draftKind,
           command: cmdText,
           cwdOverride: draftCwd || null,
+          meta,
         })
         onCommandsChange(commandsRef.current.map((c) => (c.id === updated.id ? updated : c)))
         setScopeFilter(updated.scope)
@@ -596,6 +1048,7 @@ function BuildShellTabInner({
           kind: draftKind,
           command: cmdText,
           cwdOverride: draftCwd || undefined,
+          meta,
         })
         onCommandsChange([created, ...commandsRef.current])
         setSelectedId(created.id)
@@ -639,6 +1092,196 @@ function BuildShellTabInner({
     abortControllerRef.current = null
   }
 
+  function buildPodSourceRef(pt: ShellCommandPodTarget): K8sLogSourceRef | null {
+    const cfgId = pt.configId || activeTemplateId
+    const envId = pt.envId || ''
+    if (!cfgId || !envId) return null
+    const hasCloud = cloudK8sConfigs.some((c) => c.configId === cfgId && c.envId === envId)
+    if (hasCloud) {
+      return {
+        cloudK8sRef: { configId: cfgId, envId },
+        ...(pt.namespace ? { namespace: pt.namespace } : {}),
+      }
+    }
+    if (cfgId === activeTemplateId && localK8sConfigs[envId]) {
+      return {
+        envCfg: localK8sConfigs[envId],
+        ...(pt.namespace ? { namespace: pt.namespace } : {}),
+      }
+    }
+    return null
+  }
+
+  async function runSingleHttpRequest(opts: {
+    curlCommand: string
+    runInPod: boolean
+    pt: ShellCommandPodTarget
+    specOverride?: PodHttpRequestSpec
+    maskedValues: string[]
+    signal?: AbortSignal
+  }): Promise<{
+    rawOutput: string
+    stderr: string
+    exitCode: number
+    durationMs: number
+    machineName: string
+    podName?: string
+  }> {
+    if (opts.runInPod) {
+      if (!k8sTransport) throw new Error('Chưa kết nối PC Agent hoặc PC Online.')
+      const sourceRef = buildPodSourceRef(opts.pt)
+      if (!sourceRef) {
+        throw new Error('Chưa chọn cấu hình K8s (Môi trường SIT/UAT) để gọi trong Pod.')
+      }
+      if (opts.pt.selectionMode === 'pod' ? !opts.pt.podName : !opts.pt.workload && !opts.pt.podName) {
+        throw new Error('Hãy chọn Service/Workload hoặc Pod đích trước khi chạy.')
+      }
+      let spec = opts.specOverride
+      if (!spec) {
+        const compiled = compileCurlToPodHttpSpec(opts.curlCommand)
+        if (!compiled.ok) throw new Error(compiled.errorVi)
+        spec = compiled.spec
+      }
+      if (opts.pt.preferTool && !spec.preferTool) {
+        spec = { ...spec, preferTool: opts.pt.preferTool }
+      }
+      const targetOpts = {
+        ...(opts.pt.selectionMode === 'pod' && opts.pt.podName
+          ? { pod: opts.pt.podName }
+          : { workload: opts.pt.workload, pod: opts.pt.podName || undefined }),
+        ...(opts.pt.container ? { container: opts.pt.container } : {}),
+        maskedValues: opts.maskedValues,
+      }
+      const selfRewrite = rewriteSelfServicePodHttpSpec(spec, opts.pt)
+      let res = await executePodHttpRequest(k8sTransport, sourceRef, {
+        ...targetOpts,
+        request: selfRewrite ? selfRewrite.rewrittenSpec : spec,
+      })
+      if (
+        selfRewrite &&
+        (res.exitCode === 7 || /Connection refused/i.test(`${res.stderr || ''}\n${res.rawOutput || ''}`))
+      ) {
+        res = await executePodHttpRequest(k8sTransport, sourceRef, {
+          ...targetOpts,
+          request: spec,
+        })
+      }
+      return {
+        rawOutput: res.rawOutput,
+        stderr: res.stderr,
+        exitCode: res.exitCode,
+        durationMs: res.durationMs,
+        machineName: activeRemoteAgent?.machineName ?? activeProfileName,
+        podName: `${res.podName}${res.toolUsed ? ` · ${res.toolUsed}` : ''}`,
+      }
+    }
+
+    // Run on PC Agent via existing handler
+    let rawOut = ''
+    let exitCode = 0
+    let durationMs = 0
+    let machineName = activeRemoteAgent?.machineName ?? activeProfileName
+    await onRunCommand({
+      command: prepareCurlForMetadataCapture(opts.curlCommand),
+      cwd: (draftCwd || defaultCwd || '').trim(),
+      parseHttpMeta: true,
+      maskedValues: opts.maskedValues,
+      signal: opts.signal,
+      onOutputChunk: (chunk) => {
+        const maskedChunk = maskSecretsInText(chunk, opts.maskedValues)
+        if (streamedRawRef.current.length < 256 * 1024) {
+          streamedRawRef.current += maskedChunk.slice(0, 256 * 1024 - streamedRawRef.current.length)
+          setStreamedRaw(streamedRawRef.current)
+        }
+      },
+      onOutputComplete: (o, code, dur, mach) => {
+        rawOut = o
+        exitCode = code
+        durationMs = dur
+        machineName = mach
+      },
+    })
+    return { rawOutput: rawOut, stderr: '', exitCode, durationMs, machineName }
+  }
+
+  async function handleTestGetToken(draftPreset: TokenPresetDraft) {
+    if (running || testingToken) return
+    if (!hasActiveTarget) {
+      handleTargetClick()
+      return
+    }
+    const runInPod = draftPreset.config.executeTarget === 'pc' ? false : targetMode === 'pod'
+    const allSecrets = Array.from(
+      new Set([...secretValues, ...(draftPreset.secret.length >= 3 ? [draftPreset.secret] : [])]),
+    )
+    setTestingToken(true)
+    clearResult()
+    setLastKind('curl')
+    scrollResultIntoViewIfNeeded()
+    try {
+      const tokenCurl = buildTokenCurlFromTemplate({
+        method: draftPreset.config.method,
+        url: draftPreset.config.url,
+        placement: draftPreset.config.placement,
+        headers: draftPreset.config.headers,
+        bodyTemplate: draftPreset.config.bodyTemplate,
+        senderApp: draftPreset.senderApp,
+        receiverApp: draftPreset.receiverApp,
+        secret: draftPreset.secret,
+        vars: mergedVars,
+        insecure: draftPreset.config.insecure,
+      })
+      const res = await runSingleHttpRequest({
+        curlCommand: tokenCurl,
+        runInPod,
+        pt: podTarget,
+        maskedValues: allSecrets,
+      })
+      const parsed = parseCurlOutput(res.rawOutput, res.durationMs)
+      setLastParsed(parsed)
+      setLastExitCode(res.exitCode)
+      setLastDurationMs(res.durationMs)
+      setLastMachineName(res.machineName)
+      setLastStderr(res.stderr)
+      setLastPodLabel(res.podName ?? null)
+      const maskedBody = maskSecretsInText(res.rawOutput, allSecrets)
+      setLastRaw(maskedBody)
+      const extracted = extractTokenByPath(parsed.body, draftPreset.config.tokenJsonPath)
+      if (parsed.statusCode >= 200 && parsed.statusCode < 300 && extracted.token) {
+        const redactedToken = maskSecretsInText(maskedBody, [extracted.token])
+        setLastRaw(redactedToken)
+        setLastParsed(parseCurlOutput(redactedToken, res.durationMs))
+        setStepTimeline([
+          {
+            step: 1,
+            label: `Test Get Token (${extracted.matchedPath || 'ok'})`,
+            status: `${parsed.statusCode} ${parsed.statusText || 'OK'}`.trim(),
+            durationMs: res.durationMs,
+            ok: true,
+          },
+        ])
+        setResponseTab(parsed.isJson ? 'body' : 'raw')
+        toast.success(`Lấy token thành công! (đường dẫn: ${extracted.matchedPath})`)
+      } else {
+        setStepTimeline([
+          {
+            step: 1,
+            label: 'Test Get Token (thất bại)',
+            status: parsed.statusCode > 0 ? `${parsed.statusCode}` : `exit ${res.exitCode}`,
+            durationMs: res.durationMs,
+            ok: false,
+          },
+        ])
+        setResponseTab(parsed.isJson ? 'body' : 'raw')
+        toast.error(extracted.errorVi || `API Get Token trả lỗi HTTP ${parsed.statusCode || res.exitCode}`)
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Lỗi test lấy token')
+    } finally {
+      setTestingToken(false)
+    }
+  }
+
   async function handleExecute(targetCmd?: CloudShellCommand) {
     if (running) return
     const rawCmd = targetCmd ? targetCmd.command : draftCommand
@@ -653,12 +1296,16 @@ function BuildShellTabInner({
     }
 
     const kind = targetCmd ? targetCmd.kind : draftKind
-    const resolved = resolveCommandVariables(rawCmd, mergedVars, secretKeySet, secretValues)
-    const finalCommand =
-      kind === 'curl'
-        ? prepareCurlForMetadataCapture(resolved.execCommand)
-        : normalizeMultilineForExec(resolved.execCommand)
-    const cwd = (targetCmd?.cwdOverride || draftCwd || defaultCwd || '').trim()
+    const cmdMeta = targetCmd ? targetCmd.meta ?? {} : {}
+    const effectiveTargetMode: 'pc' | 'pod' =
+      kind === 'curl' ? (targetCmd ? (cmdMeta.targetMode === 'pod' ? 'pod' : 'pc') : targetMode) : 'pc'
+    const effectivePodTarget: ShellCommandPodTarget =
+      targetCmd && cmdMeta.podTarget ? { selectionMode: 'workload', ...cmdMeta.podTarget } : podTarget
+    const effectivePresetId = targetCmd ? cmdMeta.tokenPresetId || '' : selectedTokenPresetId
+    const effectivePreset =
+      kind === 'curl' && effectivePresetId
+        ? tokenPresets.find((p) => p.id === effectivePresetId) ?? null
+        : null
 
     if (targetCmd) {
       setMobilePane('editor')
@@ -676,18 +1323,241 @@ function BuildShellTabInner({
     setLastKind(kind)
     setLastDurationMs(null)
     setLastMachineName(activeRemoteAgent?.machineName ?? activeProfileName)
+    setLastStderr('')
+    setLastPodLabel(null)
+    setStepTimeline([])
     setSelectedHistoryIdx(null)
     setResponseTab('raw')
+    scrollResultIntoViewIfNeeded()
+
+    const runtimeSecretValues = Array.from(
+      new Set([
+        ...secretValues,
+        ...(effectivePreset?.secret && effectivePreset.secret.length >= 3 ? [effectivePreset.secret] : []),
+      ]),
+    )
+    const runtimeVars: Record<string, string> = { ...mergedVars }
+    const timeline: Array<{ step: number; label: string; status: string; durationMs: number; ok: boolean }> = []
 
     try {
+      // Step 1: Optional Auto Get Token (App gửi -> App nhận + Secret)
+      let fetchedTokenValue = ''
+      if (effectivePreset) {
+        const cacheKey = [
+          effectivePreset.id,
+          effectivePreset.updatedAt,
+          effectivePreset.senderApp,
+          effectivePreset.receiverApp,
+          effectivePreset.config?.executeTarget === 'pc' ? 'pc' : effectiveTargetMode,
+          effectiveTargetMode === 'pod'
+            ? `${effectivePodTarget.configId || ''}:${effectivePodTarget.envId || ''}:${effectivePodTarget.namespace || ''}:${effectivePodTarget.workload || effectivePodTarget.podName || ''}`
+            : 'pc',
+        ].join('|')
+        const cached = tokenCacheRef.current.get(cacheKey)
+        if (cached) {
+          fetchedTokenValue = cached.token
+          timeline.push({
+            step: 1,
+            label: `Get Token (${effectivePreset.name} · cache)`,
+            status: 'CACHED',
+            durationMs: 0,
+            ok: true,
+          })
+          setStepTimeline([...timeline])
+        } else {
+          const tokenRunInPod =
+            effectivePreset.config.executeTarget === 'pc' ? false : effectiveTargetMode === 'pod'
+          const tokenCurl = buildTokenCurlFromTemplate({
+            method: effectivePreset.config.method,
+            url: effectivePreset.config.url,
+            placement: effectivePreset.config.placement,
+            headers: effectivePreset.config.headers,
+            bodyTemplate: effectivePreset.config.bodyTemplate,
+            senderApp: effectivePreset.senderApp,
+            receiverApp: effectivePreset.receiverApp,
+            secret: effectivePreset.secret,
+            vars: mergedVars,
+            insecure: effectivePreset.config.insecure,
+          })
+          const tokenRes = await runSingleHttpRequest({
+            curlCommand: tokenCurl,
+            runInPod: tokenRunInPod,
+            pt: effectivePodTarget,
+            maskedValues: runtimeSecretValues,
+            signal: controller.signal,
+          })
+          const tokenParsed = parseCurlOutput(tokenRes.rawOutput, tokenRes.durationMs)
+          const extracted = extractTokenByPath(tokenParsed.body, effectivePreset.config.tokenJsonPath)
+          if (tokenParsed.statusCode < 200 || tokenParsed.statusCode >= 300 || !extracted.token) {
+            timeline.push({
+              step: 1,
+              label: `Get Token (${effectivePreset.name})`,
+              status: tokenParsed.statusCode > 0 ? `${tokenParsed.statusCode}` : `exit ${tokenRes.exitCode}`,
+              durationMs: tokenRes.durationMs,
+              ok: false,
+            })
+            setStepTimeline([...timeline])
+            const maskedErr = maskSecretsInText(tokenRes.rawOutput, runtimeSecretValues)
+            setLastRaw(maskedErr)
+            setLastParsed(tokenParsed)
+            setLastExitCode(tokenRes.exitCode || 1)
+            setLastDurationMs(tokenRes.durationMs)
+            setLastStderr(tokenRes.stderr)
+            setLastPodLabel(tokenRes.podName ?? null)
+            setResponseTab(tokenParsed.isJson ? 'body' : 'raw')
+            toast.error(extracted.errorVi || `Bước 1 Get Token thất bại (HTTP ${tokenParsed.statusCode || tokenRes.exitCode}).`)
+            return
+          }
+          fetchedTokenValue = extracted.token
+          tokenCacheRef.current.set(cacheKey, {
+            token: fetchedTokenValue,
+            fetchedAt: Date.now(),
+            matchedPath: extracted.matchedPath,
+          })
+          setTokenCacheVersion((n) => n + 1)
+          timeline.push({
+            step: 1,
+            label: `Get Token (${effectivePreset.name})`,
+            status: `${tokenParsed.statusCode} ${tokenParsed.statusText || 'OK'}`.trim(),
+            durationMs: tokenRes.durationMs,
+            ok: true,
+          })
+          setStepTimeline([...timeline])
+        }
+        runtimeVars.AUTO_TOKEN = fetchedTokenValue
+        if (fetchedTokenValue.length >= 3) runtimeSecretValues.push(fetchedTokenValue)
+      }
+
+      // Step 2: Execute Main API (Pod K8s or PC Agent) or Shell Command
+      const runtimeSecretKeys = new Set(secretKeySet)
+      if (fetchedTokenValue) runtimeSecretKeys.add('AUTO_TOKEN')
+      const resolved = resolveCommandVariables(
+        rawCmd,
+        runtimeVars,
+        runtimeSecretKeys,
+        runtimeSecretValues,
+      )
+
+      const recordRun = (
+        rawOut: string,
+        exitCode: number,
+        durationMs: number,
+        machineName: string,
+        parsed: ParsedCurlOutput | null,
+      ) => {
+        const savedTarget = targetCmd ?? selectedCmd
+        if (!savedTarget) return
+        const statusLabel =
+          kind === 'curl' && parsed && parsed.statusCode > 0
+            ? String(parsed.statusCode)
+            : `exit ${exitCode}`
+        void recordShellCommandRun(savedTarget.id, {
+          status: statusLabel,
+          durationMs,
+          machineName,
+          snippet: rawOut.slice(0, 4000),
+        })
+          .then((res) => {
+            onCommandsChange(
+              commandsRef.current.map((c) =>
+                c.id === savedTarget.id
+                  ? {
+                      ...c,
+                      lastStatus: res.lastStatus,
+                      lastDurationMs: res.lastDurationMs,
+                      lastRunAt: res.lastRunAt,
+                      history: res.history,
+                    }
+                  : c,
+              ),
+            )
+          })
+          .catch(() => undefined)
+      }
+
+      if (kind === 'curl' && effectiveTargetMode === 'pod') {
+        const compiled = compileCurlToPodHttpSpec(resolved.execCommand)
+        if (!compiled.ok) {
+          toast.error(compiled.errorVi)
+          setLastRaw(`⛔ Bị chặn bởi Rule Bảo mật Pod (${compiled.ruleCode}):\n${compiled.errorVi}`)
+          setLastExitCode(1)
+          return
+        }
+        const finalSpec =
+          effectivePreset && fetchedTokenValue
+            ? injectAuthHeaderIntoSpec(
+                compiled.spec,
+                effectivePreset.config.injectHeaderName || 'Authorization',
+                fetchedTokenValue,
+                effectivePreset.config.injectPrefix ?? 'Bearer ',
+              )
+            : compiled.spec
+        const podRes = await runSingleHttpRequest({
+          curlCommand: resolved.execCommand,
+          runInPod: true,
+          pt: effectivePodTarget,
+          specOverride: finalSpec,
+          maskedValues: runtimeSecretValues,
+          signal: controller.signal,
+        })
+        const maskedOut = maskSecretsInText(podRes.rawOutput, runtimeSecretValues)
+        const parsed = parseCurlOutput(maskedOut, podRes.durationMs)
+        const hasJson = parsed.isJson || tryExtractJsonPayload(maskedOut).ok
+        if (timeline.length > 0) {
+          timeline.push({
+            step: 2,
+            label: `Call API (Pod ${podRes.podName || ''})`,
+            status: parsed.statusCode > 0 ? `${parsed.statusCode}` : `exit ${podRes.exitCode}`,
+            durationMs: podRes.durationMs,
+            ok: podRes.exitCode === 0 && parsed.statusCode < 400,
+          })
+          setStepTimeline([...timeline])
+        }
+        setLastRaw(maskedOut)
+        setStreamedRaw(maskedOut)
+        setLastExitCode(podRes.exitCode)
+        setLastKind('curl')
+        setLastDurationMs(podRes.durationMs)
+        setLastMachineName(podRes.machineName)
+        setLastStderr(maskSecretsInText(podRes.stderr, runtimeSecretValues))
+        setLastPodLabel(podRes.podName ?? null)
+        setLastParsed(parsed)
+        setResponseTab(hasJson ? 'body' : 'raw')
+        recordRun(
+          maskedOut,
+          podRes.exitCode,
+          podRes.durationMs,
+          `${podRes.machineName}${podRes.podName ? ` → Pod ${podRes.podName}` : ''}`,
+          parsed,
+        )
+        return
+      }
+
+      // PC Agent execution path (cURL or Shell)
+      let commandForExec = resolved.execCommand
+      if (kind === 'curl' && effectivePreset && fetchedTokenValue) {
+        const hdrName = (effectivePreset.config.injectHeaderName || 'Authorization').trim()
+        const hdrPrefix = effectivePreset.config.injectPrefix ?? 'Bearer '
+        const alreadyInCmd = new RegExp(`-H\\s+['"]${hdrName}\\s*:`, 'i').test(commandForExec)
+        if (!alreadyInCmd && hdrName) {
+          const escapedVal = `${hdrName}: ${hdrPrefix}${fetchedTokenValue}`.replace(/"/g, '\\"')
+          commandForExec = `${normalizeMultilineForExec(commandForExec)} -H "${escapedVal}"`
+        }
+      }
+      const finalCommand =
+        kind === 'curl'
+          ? prepareCurlForMetadataCapture(commandForExec)
+          : normalizeMultilineForExec(commandForExec)
+      const cwd = (targetCmd?.cwdOverride || draftCwd || defaultCwd || '').trim()
+
       await onRunCommand({
         command: finalCommand,
         cwd,
         parseHttpMeta: kind === 'curl',
-        maskedValues: secretValues,
+        maskedValues: runtimeSecretValues,
         signal: controller.signal,
         onOutputChunk: (chunk) => {
-          const maskedChunk = maskSecretsInText(chunk, secretValues)
+          const maskedChunk = maskSecretsInText(chunk, runtimeSecretValues)
           const MAX_PREVIEW = 256 * 1024
           if (streamedRawRef.current.length < MAX_PREVIEW) {
             streamedRawRef.current += maskedChunk.slice(0, MAX_PREVIEW - streamedRawRef.current.length)
@@ -695,7 +1565,7 @@ function BuildShellTabInner({
           }
         },
         onOutputComplete: (rawOutput, exitCode, durationMs, machineName) => {
-          const maskedOut = maskSecretsInText(rawOutput, secretValues)
+          const maskedOut = maskSecretsInText(rawOutput, runtimeSecretValues)
           const effectiveDuration = durationMs || Date.now() - startedAt
           streamedRawRef.current = maskedOut
           setLastRaw(maskedOut)
@@ -706,40 +1576,19 @@ function BuildShellTabInner({
           setLastMachineName(machineName)
           const parsed = kind === 'curl' ? parseCurlOutput(maskedOut, effectiveDuration) : null
           setLastParsed(parsed)
-          if (kind === 'curl') setResponseTab(parsed?.isJson ? 'body' : 'raw')
-          else setResponseTab('raw')
-
-          const savedTarget = targetCmd ?? selectedCmd
-          if (savedTarget) {
-            const statusLabel =
-              kind === 'curl' && parsed && parsed.statusCode > 0
-                ? String(parsed.statusCode)
-                : `exit ${exitCode}`
-            void recordShellCommandRun(savedTarget.id, {
-              status: statusLabel,
+          const hasJson = Boolean(parsed?.isJson || tryExtractJsonPayload(maskedOut).ok)
+          setResponseTab(hasJson ? 'body' : 'raw')
+          if (timeline.length > 0) {
+            timeline.push({
+              step: 2,
+              label: `Call API (${machineName})`,
+              status: parsed && parsed.statusCode > 0 ? `${parsed.statusCode}` : `exit ${exitCode}`,
               durationMs: effectiveDuration,
-              machineName,
-              snippet: maskedOut.slice(0, 4000),
+              ok: exitCode === 0 && (!parsed || parsed.statusCode < 400),
             })
-              .then((res) => {
-                onCommandsChange(
-                  commandsRef.current.map((c) =>
-                    c.id === savedTarget.id
-                      ? {
-                          ...c,
-                          lastStatus: res.lastStatus,
-                          lastDurationMs: res.lastDurationMs,
-                          lastRunAt: res.lastRunAt,
-                          history: res.history,
-                        }
-                      : c,
-                  ),
-                )
-              })
-              .catch(() => {
-                // ignore history sync failure
-              })
+            setStepTimeline([...timeline])
           }
+          recordRun(maskedOut, exitCode, effectiveDuration, machineName, parsed)
         },
       })
     } catch (err) {
@@ -798,44 +1647,259 @@ function BuildShellTabInner({
     }
   }
 
+  const renderActionButtons = (compact = false) => (
+    <div className={cn('flex flex-wrap items-center gap-1.5', compact ? 'justify-end' : 'w-full justify-end gap-2 sm:w-auto')}>
+      {selectedCmd && !canModifySelected ? (
+        <button
+          type="button"
+          disabled={saving || !draftCommand.trim()}
+          onClick={() => void handleSave(true)}
+          className={cn(
+            'inline-flex items-center justify-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 font-semibold text-primary hover:bg-primary hover:text-white disabled:opacity-45',
+            compact ? 'h-8 px-2.5 text-[11px]' : 'min-h-[40px] flex-1 px-3 text-xs sm:h-9 sm:min-h-0 sm:flex-none',
+          )}
+          title="Lưu bản sao vào ngăn Cá nhân (Ctrl+S)"
+        >
+          {saving ? <Loader2 size={12} className="animate-spin" /> : <Copy size={12} />}
+          <span>{compact ? 'Lưu bản sao' : 'Lưu bản sao vào Cá nhân'}</span>
+        </button>
+      ) : (
+        <>
+          {selectedCmd && !compact && (
+            <button
+              type="button"
+              disabled={saving || !draftCommand.trim()}
+              onClick={() => void handleSave(true)}
+              className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-hairline bg-canvas px-3 text-xs font-semibold text-ink-body hover:border-primary/40 hover:text-primary disabled:opacity-45 sm:h-9 sm:min-h-0 dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+            >
+              <Copy size={13} />
+              <span>Lưu thành mới</span>
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={saving || !draftCommand.trim()}
+            onClick={() => void handleSave(false)}
+            className={cn(
+              'inline-flex items-center justify-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 font-semibold text-primary hover:bg-primary hover:text-white disabled:opacity-45',
+              compact ? 'h-8 px-2.5 text-[11px]' : 'min-h-[40px] flex-1 px-3 text-xs sm:h-9 sm:min-h-0 sm:flex-none',
+            )}
+            title="Lưu (Ctrl+S)"
+          >
+            {saving ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />}
+            <span>{selectedCmd ? 'Cập nhật' : 'Lưu lệnh'}</span>
+          </button>
+        </>
+      )}
+
+      {running ? (
+        <button
+          type="button"
+          onClick={handleStopRun}
+          className={cn(
+            'inline-flex items-center justify-center gap-1.5 rounded-lg bg-red-600 font-semibold text-white shadow-sm hover:bg-red-700',
+            compact ? 'h-8 px-3 text-[11px]' : 'min-h-[40px] flex-1 px-4 text-xs sm:h-9 sm:min-h-0 sm:flex-none',
+          )}
+        >
+          <Square size={11} className="fill-current" />
+          <span>Dừng</span>
+        </button>
+      ) : !hasActiveTarget ? (
+        <button
+          type="button"
+          onClick={handleTargetClick}
+          className={cn(
+            'inline-flex items-center justify-center gap-1.5 rounded-lg bg-amber-600 font-semibold text-white shadow-sm hover:bg-amber-700',
+            compact ? 'h-8 px-3 text-[11px]' : 'min-h-[40px] flex-1 px-4 text-xs sm:h-9 sm:min-h-0 sm:flex-none',
+          )}
+        >
+          <Wifi size={12} />
+          <span>{isMobileMode || onlineAgents.length > 0 ? 'Chọn PC Online' : 'Kết nối Agent'}</span>
+        </button>
+      ) : (
+        <button
+          type="button"
+          disabled={!draftCommand.trim()}
+          onClick={() => void handleExecute()}
+          title="Chạy (Ctrl+Enter)"
+          className={cn(
+            'inline-flex items-center justify-center gap-1.5 rounded-lg font-semibold text-white shadow-sm disabled:opacity-45',
+            compact ? 'h-8 px-3 text-[11px]' : 'min-h-[40px] flex-1 px-4 text-xs sm:h-9 sm:min-h-0 sm:flex-none',
+            draftKind === 'curl' && targetMode === 'pod'
+              ? 'bg-sky-600 hover:bg-sky-700'
+              : 'bg-emerald-600 hover:bg-emerald-700',
+          )}
+        >
+          <Play size={12} />
+          <span>
+            {draftKind === 'curl' && targetMode === 'pod'
+              ? compact
+                ? 'Chạy Pod'
+                : `Chạy trong Pod${resolvedPodName ? '' : ` (${(podTarget.envId || 'K8s').toUpperCase()})`}`
+              : compact
+                ? 'Chạy PC'
+                : 'Chạy trên PC'}
+          </span>
+        </button>
+      )}
+    </div>
+  )
+
+  function handleStartSidebarResize(e: ReactPointerEvent<HTMLDivElement>) {
+    e.preventDefault()
+    const startX = e.clientX
+    const startW = sidebarWidth
+    let latestW = startW
+    const onMove = (ev: PointerEvent) => {
+      latestW = Math.min(620, Math.max(320, startW + (ev.clientX - startX)))
+      setSidebarWidth(latestW)
+    }
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      try {
+        window.localStorage.setItem('tool-note:pod-api-sidebar-w', String(latestW))
+      } catch {
+        // ignore storage errors
+      }
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+  }
+
+  function handleToggleSidebarWidth() {
+    setSidebarWidth((prev) => {
+      const next = prev >= 450 ? 380 : 490
+      try {
+        window.localStorage.setItem('tool-note:pod-api-sidebar-w', String(next))
+      } catch {
+        // ignore storage errors
+      }
+      return next
+    })
+  }
+
+  function handleJumpToCommand(target: CloudShellCommand, rememberCurrent = false) {
+    if (rememberCurrent && selectedCmd && selectedCmd.id !== target.id) {
+      setReturnToCmdId(selectedCmd.id)
+    } else if (!rememberCurrent && target.id === returnToCmdId) {
+      setReturnToCmdId(null)
+    }
+    if (target.scope !== scopeFilter) setScopeFilter(target.scope)
+    loadCommandIntoEditor(target, true)
+  }
+
+  function handleFilterByPresetId(presetId: string) {
+    setTokenFilter((prev) => (prev === presetId ? 'ALL' : presetId))
+    setGroupFilter('ALL')
+  }
+
+  async function handleSelectAndPersistTokenPreset(nextPresetId: string) {
+    setSelectedTokenPresetId(nextPresetId)
+    if (!selectedCmd || !canModifySelected || draftKind !== 'curl') return
+    const nextMeta: ShellCommandMeta = {
+      targetMode,
+      ...(targetMode === 'pod' ? { podTarget } : {}),
+      tokenMode: nextPresetId ? 'preset' : 'none',
+      ...(nextPresetId ? { tokenPresetId: nextPresetId } : {}),
+    }
+    try {
+      const updated = await patchShellCommand(selectedCmd.id, { meta: nextMeta })
+      loadedCmdSnapshotRef.current = updated
+      onCommandsChange(commandsRef.current.map((c) => (c.id === updated.id ? updated : c)))
+      const preset = nextPresetId ? tokenPresetMap.get(nextPresetId) : null
+      toast.success(
+        preset
+          ? `Đã liên kết API với Token "${formatShortTokenPresetLabel(preset)}"!`
+          : 'Đã gỡ liên kết Token khỏi API.',
+      )
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Không lưu được liên kết Token')
+    }
+  }
+
+  const getStatusClass = (status: string) => {
+    const s = (status || '').trim()
+    if (/^2\d\d$/.test(s)) return 'text-emerald-600 dark:text-emerald-400'
+    if (/^[34]\d\d$/.test(s)) return 'text-amber-600 dark:text-amber-400'
+    if (/^5\d\d$/.test(s) || /^exit\s+[1-9]/i.test(s)) return 'text-red-500 dark:text-red-400'
+    return 'text-ink-muted'
+  }
+
   return (
-    <div className="flex min-w-0 flex-col gap-3" onKeyDown={handleEditorKeyDown}>
+    <div
+      className={cn(
+        'flex min-w-0 flex-col gap-2',
+        mode === 'api-only' && 'lg:h-full lg:min-h-0 lg:flex-1 lg:overflow-hidden',
+      )}
+      onKeyDown={handleEditorKeyDown}
+    >
       {/* Execution Bar (Mode + Target PC + Env shortcut) */}
-      <section className="rounded-2xl border border-hairline/80 bg-canvas-card/90 p-3 shadow-sm dark:border-gray-800 dark:bg-dark-elevated/90">
+      {!hideExecutionBar && (
+        <section className="shrink-0 rounded-2xl border border-hairline/80 bg-canvas-card/90 p-3 shadow-sm dark:border-gray-800 dark:bg-dark-elevated/90">
         <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex min-w-0 flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
-            <div className="grid grid-cols-2 rounded-xl border border-hairline bg-canvas p-0.5 sm:inline-flex dark:border-gray-700 dark:bg-dark">
-              <button
-                type="button"
-                onClick={() => switchEditorMode('curl')}
-                className={cn(
-                  'inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition sm:min-h-0',
-                  draftKind === 'curl'
-                    ? 'bg-primary text-white shadow-sm'
-                    : 'text-ink-muted hover:text-ink dark:hover:text-gray-200',
+            {mode === 'all' ? (
+              <div className="grid grid-cols-2 rounded-xl border border-hairline bg-canvas p-0.5 sm:inline-flex dark:border-gray-700 dark:bg-dark">
+                <button
+                  type="button"
+                  onClick={() => switchEditorMode('curl')}
+                  className={cn(
+                    'inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition sm:min-h-0',
+                    draftKind === 'curl'
+                      ? 'bg-primary text-white shadow-sm'
+                      : 'text-ink-muted hover:text-ink dark:hover:text-gray-200',
+                  )}
+                >
+                  <Globe size={14} />
+                  <span>Test API (cURL)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchEditorMode('shell')}
+                  className={cn(
+                    'inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition sm:min-h-0',
+                    draftKind === 'shell'
+                      ? 'bg-primary text-white shadow-sm'
+                      : 'text-ink-muted hover:text-ink dark:hover:text-gray-200',
+                  )}
+                >
+                  <TerminalIcon size={14} />
+                  <span>Lệnh Shell</span>
+                </button>
+              </div>
+            ) : mode === 'api-only' ? (
+              <span className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-sky-500/35 bg-sky-500/10 px-3 py-1.5 text-xs font-semibold text-sky-700 dark:text-sky-300">
+                <Server size={14} />
+                <span>Gọi API trực tiếp từ Pod Shell / PC</span>
+              </span>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-hairline bg-canvas px-3 py-1.5 text-xs font-semibold text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-100">
+                  <TerminalIcon size={14} className="text-primary" />
+                  <span>Kho Lệnh Terminal (Shell)</span>
+                </span>
+                {onOpenPodApiTool && (
+                  <button
+                    type="button"
+                    onClick={onOpenPodApiTool}
+                    className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/10 px-3 py-1.5 text-xs font-semibold text-sky-700 transition hover:bg-sky-600 hover:text-white sm:min-h-0 dark:text-sky-300"
+                  >
+                    <Globe size={13} />
+                    <span>
+                      Mở công cụ Pod API
+                      {typeof totalApiCommandsCount === 'number' ? ` (${totalApiCommandsCount})` : ''}
+                    </span>
+                  </button>
                 )}
-              >
-                <Globe size={14} />
-                <span>Test API (cURL)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => switchEditorMode('shell')}
-                className={cn(
-                  'inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition sm:min-h-0',
-                  draftKind === 'shell'
-                    ? 'bg-primary text-white shadow-sm'
-                    : 'text-ink-muted hover:text-ink dark:hover:text-gray-200',
-                )}
-              >
-                <TerminalIcon size={14} />
-                <span>Lệnh Shell</span>
-              </button>
-            </div>
+              </div>
+            )}
             <p className="text-[11px] leading-snug text-ink-muted">
-              {draftKind === 'curl'
-                ? 'Chạy cURL qua PC Agent (không bị CORS), tự tách Status, Headers & Pretty JSON.'
-                : 'Chạy lệnh terminal trong thư mục dự án trên PC và xem log trực tiếp.'}
+              {mode === 'api-only'
+                ? 'Chọn Pod K8s đích, tự động lấy IAM S2S Token, format JSON Tree và lưu + đặt tên tái sử dụng.'
+                : draftKind === 'curl'
+                  ? 'Chạy cURL qua PC Agent (không bị CORS), tự tách Status, Headers & Pretty JSON.'
+                  : 'Chạy lệnh terminal trong thư mục dự án trên PC và xem log trực tiếp.'}
             </p>
           </div>
 
@@ -878,6 +1942,7 @@ function BuildShellTabInner({
           </div>
         </div>
       </section>
+      )}
 
       {/* Mobile Pane Switcher (< lg) */}
       <div className="grid grid-cols-2 gap-1 rounded-xl border border-hairline bg-canvas-card p-1 lg:hidden dark:border-gray-800 dark:bg-dark-elevated">
@@ -891,7 +1956,7 @@ function BuildShellTabInner({
               : 'text-ink-muted hover:text-ink dark:hover:text-gray-200',
           )}
         >
-          <span>Kho lệnh ({commands.length})</span>
+          <span>Kho lệnh ({visibleCommands.length})</span>
         </button>
         <button
           type="button"
@@ -915,12 +1980,23 @@ function BuildShellTabInner({
         </button>
       </div>
 
-      {/* Main 2-Column Workspace */}
-      <div className="grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-12">
+      {/* Main Workspace: 3-column IDE split in api-only mode, 2-column in shell/all mode */}
+      <div
+        className={cn(
+          'min-w-0',
+          mode === 'api-only'
+            ? 'flex flex-col gap-2.5 lg:h-full lg:min-h-0 lg:flex-1 lg:flex-row lg:gap-0 lg:overflow-hidden'
+            : 'grid grid-cols-1 gap-3 lg:grid-cols-12',
+        )}
+      >
         {/* Left Library Column */}
         <aside
+          style={mode === 'api-only' ? ({ '--pod-sidebar-w': `${sidebarWidth}px` } as CSSProperties) : undefined}
           className={cn(
-            'min-w-0 flex-col gap-2.5 rounded-2xl border border-hairline/80 bg-canvas-card/90 p-3 shadow-sm lg:col-span-4 xl:col-span-3 dark:border-gray-800 dark:bg-dark-elevated/90',
+            'min-w-0 flex-col gap-2 rounded-2xl border border-hairline/80 bg-canvas-card/90 p-2.5 shadow-sm dark:border-gray-800 dark:bg-dark-elevated/90',
+            mode === 'api-only'
+              ? 'lg:h-full lg:min-h-0 lg:w-[var(--pod-sidebar-w)] lg:shrink-0'
+              : 'p-3 lg:col-span-4 xl:col-span-3',
             mobilePane === 'library' ? 'flex' : 'hidden lg:flex',
           )}
         >
@@ -947,14 +2023,52 @@ function BuildShellTabInner({
                 <Users size={12} /> Chung ({sharedCount})
               </button>
             </div>
-            <button
-              type="button"
-              onClick={handleNewDraft}
-              className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg bg-primary px-2.5 text-[11px] font-semibold text-white hover:bg-primary-hover sm:h-8 sm:min-h-0"
-            >
-              <Plus size={12} /> Mới
-            </button>
+            <div className="flex shrink-0 items-center gap-1">
+              {mode === 'api-only' && (
+                <button
+                  type="button"
+                  onClick={handleToggleSidebarWidth}
+                  className="hidden h-8 w-8 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink-muted transition hover:border-primary/50 hover:text-primary lg:inline-flex dark:border-gray-700 dark:bg-dark"
+                  title={sidebarWidth >= 450 ? 'Thu gọn cột trái (380px)' : 'Mở rộng cột trái (490px)'}
+                >
+                  <ArrowLeftRight size={13} />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleNewDraft}
+                className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg bg-primary px-2.5 text-[11px] font-semibold text-white hover:bg-primary-hover sm:h-8 sm:min-h-0"
+              >
+                <Plus size={12} /> Mới
+              </button>
+            </div>
           </div>
+
+          {mode === 'api-only' && (sitCount > 0 || uatCount > 0) && (
+            <div className="grid grid-cols-3 gap-1 rounded-xl border border-hairline bg-canvas p-0.5 dark:border-gray-700 dark:bg-dark">
+              {(
+                [
+                  { id: 'sit', label: `SIT (${sitCount})`, activeClass: 'bg-emerald-600 text-white shadow-sm' },
+                  { id: 'uat', label: `UAT (${uatCount})`, activeClass: 'bg-purple-600 text-white shadow-sm' },
+                  { id: 'ALL', label: `Tất cả (${scopeCommands.length})`, activeClass: 'bg-primary text-white shadow-sm' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setEnvFilter(opt.id)}
+                  className={cn(
+                    'inline-flex min-h-[30px] items-center justify-center rounded-lg px-2 text-[10px] font-bold transition',
+                    envFilter === opt.id
+                      ? opt.activeClass
+                      : 'text-ink-muted hover:text-ink dark:hover:text-gray-200',
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
 
           <div className="flex items-center gap-1.5 rounded-lg border border-hairline bg-canvas px-2.5 py-2 sm:py-1.5 dark:border-gray-700 dark:bg-dark">
             <Search size={13} className="shrink-0 text-ink-muted" />
@@ -967,39 +2081,109 @@ function BuildShellTabInner({
             />
           </div>
 
-          {availableGroups.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1">
-              <button
-                type="button"
-                onClick={() => setGroupFilter('ALL')}
-                className={cn(
-                  'rounded-md px-2 py-0.5 text-[10px] font-semibold transition',
-                  groupFilter === 'ALL'
-                    ? 'bg-primary text-white'
-                    : 'bg-canvas text-ink-muted hover:text-ink dark:bg-dark',
-                )}
-              >
-                Tất cả
-              </button>
-              {availableGroups.map((g) => (
+          {availableGroups.length > 0 &&
+            (mode === 'api-only' ? (
+              <div className="grid grid-cols-2 gap-1.5">
+                <CustomSelect
+                  size="sm"
+                  ariaLabel="Lọc theo nhóm API"
+                  value={groupFilter}
+                  onChange={setGroupFilter}
+                  options={[
+                    { value: 'ALL', label: `Tất cả nhóm (${envFilteredCommands.length})` },
+                    ...availableGroups.map((g) => ({
+                      value: g,
+                      label: `${g} (${groupCounts.get(g) ?? 0})`,
+                    })),
+                  ]}
+                  className="w-full min-w-0"
+                />
+                <CustomSelect
+                  size="sm"
+                  ariaLabel="Lọc theo Token liên kết"
+                  value={tokenFilter}
+                  onChange={setTokenFilter}
+                  options={tokenFilterOptions}
+                  className="w-full min-w-0"
+                />
+              </div>
+            ) : availableGroups.length > 6 ? (
+              <CustomSelect
+                size="sm"
+                ariaLabel="Lọc theo nhóm API"
+                value={groupFilter}
+                onChange={setGroupFilter}
+                options={[
+                  { value: 'ALL', label: `Tất cả nhóm (${envFilteredCommands.length})` },
+                  ...availableGroups.map((g) => ({
+                    value: g,
+                    label: `${g} (${groupCounts.get(g) ?? 0})`,
+                  })),
+                ]}
+                className="w-full"
+              />
+            ) : (
+              <div className="flex flex-wrap items-center gap-1">
                 <button
-                  key={g}
                   type="button"
-                  onClick={() => setGroupFilter(g)}
+                  onClick={() => setGroupFilter('ALL')}
                   className={cn(
-                    'rounded-md px-2 py-0.5 text-[10px] font-semibold uppercase transition',
-                    groupFilter === g
+                    'rounded-md px-2 py-0.5 text-[10px] font-semibold transition',
+                    groupFilter === 'ALL'
                       ? 'bg-primary text-white'
                       : 'bg-canvas text-ink-muted hover:text-ink dark:bg-dark',
                   )}
                 >
-                  {g}
+                  Tất cả
                 </button>
-              ))}
+                {availableGroups.map((g) => (
+                  <button
+                    key={g}
+                    type="button"
+                    onClick={() => setGroupFilter(g)}
+                    className={cn(
+                      'rounded-md px-2 py-0.5 text-[10px] font-semibold uppercase transition',
+                      groupFilter === g
+                        ? 'bg-primary text-white'
+                        : 'bg-canvas text-ink-muted hover:text-ink dark:bg-dark',
+                    )}
+                  >
+                    {g}
+                  </button>
+                ))}
+              </div>
+            ))}
+
+          {mode === 'api-only' && tokenFilter !== 'ALL' && (
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2 py-1 text-[10px] text-amber-900 dark:text-amber-200">
+              <span className="truncate font-semibold">
+                <Link2 size={10} className="mr-1 inline" />
+                {tokenFilter === '__WITH_TOKEN__'
+                  ? 'Đang lọc API có gắn Token'
+                  : tokenFilter === '__NO_TOKEN__'
+                    ? 'Đang lọc API không Token'
+                    : `Đang lọc Token: ${
+                        tokenPresetMap.get(tokenFilter)
+                          ? formatShortTokenPresetLabel(tokenPresetMap.get(tokenFilter)!)
+                          : tokenFilter
+                      }`}
+              </span>
+              <button
+                type="button"
+                onClick={() => setTokenFilter('ALL')}
+                className="inline-flex shrink-0 items-center gap-0.5 rounded px-1 font-semibold hover:bg-amber-500/20"
+              >
+                <X size={10} /> Bỏ
+              </button>
             </div>
           )}
 
-          <div className="max-h-[60vh] space-y-1.5 overflow-y-auto pr-0.5">
+          <div
+            className={cn(
+              'space-y-1.5 overflow-y-auto pr-0.5',
+              mode === 'api-only' ? 'max-h-[60vh] lg:min-h-0 lg:max-h-none lg:flex-1' : 'max-h-[60vh]',
+            )}
+          >
             {scopeCommands.length === 0 && !search.trim() ? (
               <div className="space-y-3 rounded-xl border border-dashed border-hairline bg-canvas/60 p-3.5 dark:border-gray-700 dark:bg-dark/40">
                 <div className="space-y-1 text-xs text-ink-muted">
@@ -1017,7 +2201,7 @@ function BuildShellTabInner({
                     <Sparkles size={11} /> Mẫu dùng thử 1-click
                   </p>
                   <div className="grid grid-cols-1 gap-1.5">
-                    {QUICK_TEMPLATES.map((tpl) => (
+                    {visibleQuickTemplates.map((tpl) => (
                       <button
                         key={tpl.label}
                         type="button"
@@ -1052,22 +2236,36 @@ function BuildShellTabInner({
                   cmd.scope === 'personal'
                     ? cmd.userId === currentUserId
                     : cmd.userId === currentUserId || isAdmin
+                let displayName = cmd.name
+                if (effectiveEnvFilter !== 'ALL') {
+                  displayName = displayName.replace(/^\[(SIT|UAT)\]\s*/i, '')
+                }
+                if (groupFilter !== 'ALL') {
+                  const escGrp = groupFilter.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+                  displayName = displayName.replace(new RegExp(`^\\[${escGrp}\\]\\s*`, 'i'), '')
+                }
+                const isTokEndpoint = cmd.kind === 'curl' && isTokenEndpointCommand(cmd)
+                const linkedPreset =
+                  cmd.kind === 'curl' && cmd.meta?.tokenPresetId
+                    ? tokenPresetMap.get(cmd.meta.tokenPresetId) ?? null
+                    : null
+                const endpointPath = mode === 'api-only' ? extractShortEndpointPath(cmd.command) : ''
                 return (
                   <div
                     key={cmd.id}
                     onClick={() => loadCommandIntoEditor(cmd)}
                     className={cn(
-                      'flex cursor-pointer flex-col gap-1.5 rounded-xl border p-2.5 transition',
+                      'group/card flex cursor-pointer flex-col gap-1 rounded-xl border p-2.5 transition',
                       isSelected
                         ? 'border-primary bg-primary/5 dark:bg-primary/10'
                         : 'border-hairline bg-canvas hover:border-primary/40 dark:border-gray-800 dark:bg-dark',
                     )}
                   >
-                    <div className="flex items-center justify-between gap-1.5">
-                      <div className="flex min-w-0 items-center gap-1.5">
+                    <div className="flex items-start justify-between gap-1.5">
+                      <div className="flex min-w-0 flex-1 items-start gap-1.5">
                         <span
                           className={cn(
-                            'shrink-0 rounded px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase',
+                            'mt-0.5 shrink-0 rounded px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase',
                             cmd.kind === 'curl'
                               ? METHOD_BADGE[method] || METHOD_BADGE.GET
                               : 'bg-gray-500/15 text-gray-700 dark:text-gray-300',
@@ -1075,77 +2273,131 @@ function BuildShellTabInner({
                         >
                           {method}
                         </span>
-                        <span className="truncate text-xs font-semibold text-ink dark:text-gray-100">
-                          {cmd.name}
+                        <span
+                          className={cn(
+                            'min-w-0 flex-1 break-words text-[12.5px] font-semibold leading-snug text-ink dark:text-gray-100',
+                            !isSelected && 'line-clamp-2',
+                          )}
+                          title={cmd.name}
+                        >
+                          {displayName}
                         </span>
                       </div>
-                      <div className="flex shrink-0 items-center gap-0.5">
-                        <button
-                          type="button"
-                          disabled={running}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            loadCommandIntoEditor(cmd)
-                            void handleExecute(cmd)
-                          }}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-md text-emerald-600 hover:bg-emerald-500/15 disabled:opacity-40 sm:h-6 sm:w-6"
-                          title="Chạy ngay"
-                        >
-                          <Play size={12} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            handleDuplicateCommand(cmd)
-                          }}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-muted hover:bg-primary/10 hover:text-primary sm:h-6 sm:w-6"
-                          title="Nhân bản vào Cá nhân"
-                        >
-                          <Copy size={11} />
-                        </button>
-                        {canEditItem && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                void handleTogglePin(cmd)
-                              }}
-                              className={cn(
-                                'inline-flex h-8 w-8 items-center justify-center rounded-md hover:text-primary sm:h-6 sm:w-6',
-                                cmd.isPinned ? 'text-primary' : 'text-ink-muted',
-                              )}
-                              title="Ghim"
-                            >
-                              <Pin size={11} />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                void handleDelete(cmd)
-                              }}
-                              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-muted hover:text-error sm:h-6 sm:w-6"
-                              title="Xoá"
-                            >
-                              <Trash2 size={11} />
-                            </button>
-                          </>
-                        )}
-                      </div>
+                      <button
+                        type="button"
+                        disabled={running}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          loadCommandIntoEditor(cmd)
+                          void handleExecute(cmd)
+                        }}
+                        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-emerald-600 hover:bg-emerald-500/15 disabled:opacity-40"
+                        title="Chạy ngay"
+                      >
+                        <Play size={13} />
+                      </button>
                     </div>
-                    <div className="flex items-center justify-between gap-2 text-[10px] text-ink-muted">
-                      <span className="truncate">
-                        {cmd.groupTag}
-                        {cmd.scope === 'shared' && cmd.ownerName ? ` · ${cmd.ownerName}` : ''}
-                      </span>
-                      {cmd.lastStatus && (
-                        <span className="shrink-0 font-mono">
-                          {cmd.lastStatus}
-                          {cmd.lastDurationMs ? ` · ${cmd.lastDurationMs}ms` : ''}
+
+                    {endpointPath && (
+                      <div
+                        className="truncate pl-9 font-mono text-[10.5px] text-ink-muted/85"
+                        title={endpointPath}
+                      >
+                        {endpointPath}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5 text-[10px] text-ink-muted">
+                      <div className="flex min-w-0 flex-wrap items-center gap-1">
+                        {cmd.meta?.targetMode === 'pod' && effectiveEnvFilter === 'ALL' && (
+                          <span className="shrink-0 rounded bg-sky-500/15 px-1 py-0 font-mono text-[9px] font-bold uppercase text-sky-700 dark:text-sky-300">
+                            POD{cmd.meta.podTarget?.envId ? `·${cmd.meta.podTarget.envId.toUpperCase()}` : ''}
+                          </span>
+                        )}
+                        {groupFilter === 'ALL' && (
+                          <span className="shrink-0 rounded bg-canvas-card px-1 py-0 font-semibold text-ink-muted dark:bg-dark-elevated">
+                            {cmd.groupTag}
+                          </span>
+                        )}
+                        {isTokEndpoint ? (
+                          <span className="inline-flex shrink-0 items-center gap-0.5 rounded border border-amber-500/35 bg-amber-500/15 px-1.5 py-0 font-semibold text-amber-800 dark:text-amber-200">
+                            🔑 API Cấp Token
+                          </span>
+                        ) : linkedPreset ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              handleFilterByPresetId(linkedPreset.id)
+                            }}
+                            className={cn(
+                              'inline-flex max-w-[190px] items-center gap-0.5 truncate rounded border px-1.5 py-0 font-semibold transition',
+                              tokenFilter === linkedPreset.id
+                                ? 'border-amber-500 bg-amber-500 text-white'
+                                : 'border-amber-500/30 bg-amber-500/10 text-amber-800 hover:bg-amber-500 hover:text-white dark:text-amber-200',
+                            )}
+                            title={`${linkedPreset.name} (${linkedPreset.senderApp} → ${linkedPreset.receiverApp}) — Bấm để lọc các API dùng chung Token này`}
+                          >
+                            <span className="truncate">🔑 {formatShortTokenPresetLabel(linkedPreset)}</span>
+                          </button>
+                        ) : null}
+                      </div>
+
+                      <div className="ml-auto flex shrink-0 items-center gap-1">
+                        {cmd.lastStatus && (
+                          <span className={cn('font-mono font-semibold', getStatusClass(cmd.lastStatus))}>
+                            {cmd.lastStatus}
+                            {cmd.lastDurationMs ? ` · ${cmd.lastDurationMs}ms` : ''}
+                          </span>
+                        )}
+                        <span
+                          className={cn(
+                            'items-center gap-0.5',
+                            isSelected ? 'inline-flex' : 'hidden group-hover/card:inline-flex',
+                          )}
+                        >
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              handleDuplicateCommand(cmd)
+                            }}
+                            className="inline-flex h-5 w-5 items-center justify-center rounded text-ink-muted hover:bg-primary/10 hover:text-primary"
+                            title="Nhân bản vào Cá nhân"
+                          >
+                            <Copy size={11} />
+                          </button>
+                          {canEditItem && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  void handleTogglePin(cmd)
+                                }}
+                                className={cn(
+                                  'inline-flex h-5 w-5 items-center justify-center rounded hover:text-primary',
+                                  cmd.isPinned ? 'text-primary' : 'text-ink-muted',
+                                )}
+                                title="Ghim"
+                              >
+                                <Pin size={11} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  void handleDelete(cmd)
+                                }}
+                                className="inline-flex h-5 w-5 items-center justify-center rounded text-ink-muted hover:text-error"
+                                title="Xoá"
+                              >
+                                <Trash2 size={11} />
+                              </button>
+                            </>
+                          )}
                         </span>
-                      )}
+                      </div>
                     </div>
                   </div>
                 )
@@ -1154,36 +2406,127 @@ function BuildShellTabInner({
           </div>
         </aside>
 
-        {/* Right Editor & Response Column */}
+        {mode === 'api-only' && (
+          <div
+            onPointerDown={handleStartSidebarResize}
+            title="Kéo để thay đổi độ rộng danh sách API"
+            className="hidden w-2.5 shrink-0 cursor-col-resize items-center justify-center transition hover:bg-primary/10 active:bg-primary/20 lg:flex"
+          >
+            <div className="h-12 w-0.5 rounded-full bg-hairline dark:bg-gray-700" />
+          </div>
+        )}
+
+        {/* Center Request + Right Response Area */}
         <section
           className={cn(
-            'min-w-0 flex-col gap-3 lg:col-span-8 xl:col-span-9',
+            'min-w-0 gap-2.5',
+            mode === 'api-only'
+              ? isSideBySide
+                ? 'flex-col lg:h-full lg:min-h-0 lg:flex-1 lg:flex-row lg:overflow-hidden'
+                : 'flex-col lg:h-full lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-0.5'
+              : 'flex-col gap-3 lg:col-span-8 xl:col-span-9',
             mobilePane === 'editor' ? 'flex' : 'hidden lg:flex',
           )}
         >
-          <div className="space-y-3 rounded-2xl border border-hairline/80 bg-canvas-card/90 p-3.5 shadow-sm sm:p-4 dark:border-gray-800 dark:bg-dark-elevated/90">
-            {/* Draft header */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline/60 pb-2 dark:border-gray-800">
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <span className="text-xs font-semibold text-ink dark:text-gray-100">
-                  {selectedCmd ? `Đang sửa: ${selectedCmd.name}` : 'Tạo lệnh mới'}
-                </span>
-                {selectedCmd && !canModifySelected && (
-                  <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-200">
-                    Chỉ xem · Lệnh dùng chung của {selectedCmd.ownerName || 'đồng nghiệp'}
+          <div
+            className={cn(
+              'rounded-2xl border border-hairline/80 bg-canvas-card/90 shadow-sm dark:border-gray-800 dark:bg-dark-elevated/90',
+              isSideBySide
+                ? 'flex min-w-0 flex-1 flex-col overflow-hidden lg:h-full lg:min-h-0'
+                : 'space-y-3 p-3.5 sm:p-4',
+            )}
+          >
+            {/* Top Bar: in api-only mode, surface Run & Save actions sticky at top */}
+            {mode === 'api-only' ? (
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-hairline/70 px-3 py-2 dark:border-gray-800">
+                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                  <div className="inline-flex rounded-lg border border-hairline bg-canvas p-0.5 dark:border-gray-700 dark:bg-dark">
+                    <button
+                      type="button"
+                      onClick={() => setTargetMode('pc')}
+                      className={cn(
+                        'inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-semibold transition',
+                        targetMode === 'pc' ? 'bg-emerald-600 text-white' : 'text-ink-muted hover:text-ink',
+                      )}
+                    >
+                      <Monitor size={11} /> PC
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTargetMode('pod')}
+                      className={cn(
+                        'inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-semibold transition',
+                        targetMode === 'pod' ? 'bg-sky-600 text-white' : 'text-ink-muted hover:text-ink',
+                      )}
+                    >
+                      <Server size={11} /> Pod K8s
+                    </button>
+                  </div>
+                  <div className="inline-flex rounded-lg border border-hairline bg-canvas p-0.5 dark:border-gray-700 dark:bg-dark">
+                    <button
+                      type="button"
+                      onClick={() => setCurlInputMode('raw')}
+                      className={cn(
+                        'rounded-md px-2 py-1 text-[10px] font-semibold transition',
+                        curlInputMode === 'raw' ? 'bg-primary text-white' : 'text-ink-muted hover:text-ink',
+                      )}
+                    >
+                      cURL
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCurlInputMode('form')}
+                      className={cn(
+                        'rounded-md px-2 py-1 text-[10px] font-semibold transition',
+                        curlInputMode === 'form' ? 'bg-primary text-white' : 'text-ink-muted hover:text-ink',
+                      )}
+                    >
+                      Form
+                    </button>
+                  </div>
+                  {selectedCmd && (
+                    <button
+                      type="button"
+                      onClick={handleNewDraft}
+                      className="inline-flex h-7 items-center gap-1 rounded-lg border border-hairline bg-canvas px-2 text-[10px] font-semibold text-ink-muted hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark"
+                      title="Tạo lệnh API mới"
+                    >
+                      <Plus size={11} /> Mới
+                    </button>
+                  )}
+                  {selectedCmd && !canModifySelected && (
+                    <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-200">
+                      Chỉ xem
+                    </span>
+                  )}
+                </div>
+                {renderActionButtons(true)}
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline/60 pb-2 dark:border-gray-800">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span className="text-xs font-semibold text-ink dark:text-gray-100">
+                    {selectedCmd ? `Đang sửa: ${selectedCmd.name}` : 'Tạo lệnh mới'}
                   </span>
+                  {selectedCmd && !canModifySelected && (
+                    <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-200">
+                      Chỉ xem · Lệnh dùng chung của {selectedCmd.ownerName || 'đồng nghiệp'}
+                    </span>
+                  )}
+                </div>
+                {selectedCmd && (
+                  <button
+                    type="button"
+                    onClick={handleNewDraft}
+                    className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-canvas px-2.5 py-1 text-[11px] font-semibold text-ink-muted hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark"
+                  >
+                    <Plus size={12} /> Lệnh mới
+                  </button>
                 )}
               </div>
-              {selectedCmd && (
-                <button
-                  type="button"
-                  onClick={handleNewDraft}
-                  className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-canvas px-2.5 py-1 text-[11px] font-semibold text-ink-muted hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark"
-                >
-                  <Plus size={12} /> Lệnh mới
-                </button>
-              )}
-            </div>
+            )}
+
+            <div className={cn('space-y-2.5', isSideBySide && 'min-h-0 flex-1 overflow-y-auto p-3')}>
 
             {/* Labeled metadata inputs */}
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
@@ -1244,32 +2587,75 @@ function BuildShellTabInner({
             {/* Adaptive Command Editor */}
             {draftKind === 'curl' ? (
               <div className="space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="inline-flex rounded-lg border border-hairline bg-canvas p-0.5 dark:border-gray-700 dark:bg-dark">
-                    <button
-                      type="button"
-                      onClick={() => setCurlInputMode('raw')}
-                      className={cn(
-                        'rounded-md px-2.5 py-1 text-[11px] font-semibold transition',
-                        curlInputMode === 'raw' ? 'bg-primary text-white' : 'text-ink-muted hover:text-ink',
-                      )}
-                    >
-                      cURL gốc
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCurlInputMode('form')}
-                      className={cn(
-                        'rounded-md px-2.5 py-1 text-[11px] font-semibold transition',
-                        curlInputMode === 'form' ? 'bg-primary text-white' : 'text-ink-muted hover:text-ink',
-                      )}
-                    >
-                      Form nhanh
-                    </button>
-                  </div>
+                {mode !== 'api-only' ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="inline-flex rounded-lg border border-hairline bg-canvas p-0.5 dark:border-gray-700 dark:bg-dark">
+                        <button
+                          type="button"
+                          onClick={() => setTargetMode('pc')}
+                          className={cn(
+                            'inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition',
+                            targetMode === 'pc' ? 'bg-emerald-600 text-white' : 'text-ink-muted hover:text-ink',
+                          )}
+                        >
+                          <Monitor size={12} /> Gọi từ PC
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTargetMode('pod')}
+                          className={cn(
+                            'inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition',
+                            targetMode === 'pod' ? 'bg-sky-600 text-white' : 'text-ink-muted hover:text-ink',
+                          )}
+                        >
+                          <Server size={12} /> Trong Pod K8s
+                        </button>
+                      </div>
 
-                  {curlSummary && (
-                    <div className="flex min-w-0 max-w-full items-center gap-1.5 rounded-lg bg-canvas px-2.5 py-1 dark:bg-dark">
+                      <div className="inline-flex rounded-lg border border-hairline bg-canvas p-0.5 dark:border-gray-700 dark:bg-dark">
+                        <button
+                          type="button"
+                          onClick={() => setCurlInputMode('raw')}
+                          className={cn(
+                            'rounded-md px-2.5 py-1 text-[11px] font-semibold transition',
+                            curlInputMode === 'raw' ? 'bg-primary text-white' : 'text-ink-muted hover:text-ink',
+                          )}
+                        >
+                          cURL gốc
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCurlInputMode('form')}
+                          className={cn(
+                            'rounded-md px-2.5 py-1 text-[11px] font-semibold transition',
+                            curlInputMode === 'form' ? 'bg-primary text-white' : 'text-ink-muted hover:text-ink',
+                          )}
+                        >
+                          Form nhanh
+                        </button>
+                      </div>
+                    </div>
+
+                    {curlSummary && (
+                      <div className="flex min-w-0 max-w-full items-center gap-1.5 rounded-lg bg-canvas px-2.5 py-1 dark:bg-dark">
+                        <span
+                          className={cn(
+                            'shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-bold',
+                            METHOD_BADGE[curlSummary.method] || METHOD_BADGE.GET,
+                          )}
+                        >
+                          {curlSummary.method}
+                        </span>
+                        <span className="truncate font-mono text-[11px] text-ink-muted">
+                          {curlSummary.url || '(chưa có URL)'}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  curlSummary && (
+                    <div className="flex min-w-0 max-w-full items-center gap-1.5 rounded-lg border border-hairline/70 bg-canvas px-2.5 py-1 dark:border-gray-800 dark:bg-dark">
                       <span
                         className={cn(
                           'shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-bold',
@@ -1278,17 +2664,75 @@ function BuildShellTabInner({
                       >
                         {curlSummary.method}
                       </span>
-                      <span className="truncate font-mono text-[11px] text-ink-muted">
+                      <span className="truncate font-mono text-[11px] text-ink-muted" title={curlSummary.url || undefined}>
                         {curlSummary.url || '(chưa có URL)'}
                       </span>
                     </div>
-                  )}
-                </div>
+                  )
+                )}
+
+                {targetMode === 'pod' && (
+                  <PodApiTargetBar
+                    activeTemplateId={activeTemplateId}
+                    activeTemplateTitle={activeTemplateTitle}
+                    allTemplateOptions={allTemplateOptions}
+                    cloudK8sConfigs={cloudK8sConfigs}
+                    localK8sConfigs={localK8sConfigs}
+                    transport={k8sTransport}
+                    needsAgentUpgrade={needsPodAgentUpgrade}
+                    onUpgradeAgent={() => onUpgradeAgent?.()}
+                    onOpenK8sSetup={onOpenK8sSetup}
+                    value={podTarget}
+                    onChange={setPodTarget}
+                    onResolvedPodChange={setResolvedPodName}
+                    onInsertUrlHint={(prefix) => {
+                      if (!draftCommand.trim()) {
+                        setDraftCommand(`curl -X GET "${prefix}actuator/health"`)
+                      } else if (curlInputMode === 'form' && parsedCurlStruct) {
+                        updateStructuredCurl({ url: prefix })
+                      } else {
+                        void navigator.clipboard
+                          .writeText(prefix)
+                          .then(() => toast.success(`Đã copy ${prefix}`))
+                      }
+                    }}
+                  />
+                )}
+
+                <ApiTokenPresetBar
+                  presets={tokenPresets}
+                  preferredEnvId={targetMode === 'pod' ? podTarget.envId : envFilter !== 'ALL' ? envFilter : ''}
+                  currentUserId={currentUserId}
+                  isAdmin={isAdmin}
+                  selectedPresetId={selectedTokenPresetId}
+                  onSelectPresetId={(id) => void handleSelectAndPersistTokenPreset(id)}
+                  onPresetsChange={(next) => onTokenPresetsChange?.(next)}
+                  cachedTokenInfo={cachedTokenInfo}
+                  testingToken={testingToken}
+                  onTestGetToken={(draftPreset) => void handleTestGetToken(draftPreset)}
+                  onClearCachedToken={() => {
+                    if (selectedTokenPreset) {
+                      tokenCacheRef.current.delete(getTokenCacheKey(selectedTokenPreset))
+                      setTokenCacheVersion((n) => n + 1)
+                      toast.success('Đã xoá cache token — lần chạy tới sẽ gọi lại API Get Token.')
+                    }
+                  }}
+                  isPodMode={targetMode === 'pod'}
+                  linkedCommandsByPresetId={linkedCommandsByPresetId}
+                  currentCommandId={selectedCmd?.id ?? null}
+                  isCurrentTokenEndpoint={isCurrentTokenEndpoint}
+                  tokenEndpointCommand={matchedTokenEndpointCommand}
+                  suggestedPresets={suggestedPresets}
+                  returnToCommand={returnToCommand}
+                  onClearReturnToCommand={() => setReturnToCmdId(null)}
+                  onJumpToCommand={handleJumpToCommand}
+                  onFilterByPresetId={handleFilterByPresetId}
+                />
 
                 {curlInputMode === 'raw' ? (
                   <textarea
                     ref={textareaRef}
-                    rows={6}
+                    rows={mode === 'api-only' ? 8 : 6}
                     value={draftCommand}
                     onChange={(e) => handleRawCommandChange(e.target.value)}
                     placeholder={
@@ -1470,35 +2914,37 @@ function BuildShellTabInner({
                   </div>
                 )}
 
-                {/* Collapsible optional CWD for API */}
-                <div className="space-y-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setShowApiCwd((v) => !v)}
-                    className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-muted hover:text-ink dark:hover:text-gray-200"
-                  >
-                    {showApiCwd ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                    <FolderOpen size={12} />
-                    <span>Thư mục chạy (tuỳ chọn): {activeCwdLabel}</span>
-                  </button>
-                  {showApiCwd && (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <CustomSelect
-                        size="sm"
-                        ariaLabel="Thư mục chạy lệnh"
-                        value={draftCwd}
-                        onChange={setDraftCwd}
-                        options={cwdOptions.length ? cwdOptions : [{ value: '', label: '(home)' }]}
-                        className="min-w-[200px] max-w-full"
-                      />
-                      {draftCwd && (
-                        <code className="truncate font-mono text-[11px] text-ink-muted" title={draftCwd}>
-                          {draftCwd}
-                        </code>
-                      )}
-                    </div>
-                  )}
-                </div>
+                {/* Collapsible optional CWD for API (hidden in Pod mode where PC CWD is irrelevant) */}
+                {targetMode !== 'pod' && (
+                  <div className="space-y-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowApiCwd((v) => !v)}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-muted hover:text-ink dark:hover:text-gray-200"
+                    >
+                      {showApiCwd ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                      <FolderOpen size={12} />
+                      <span>Thư mục chạy (tuỳ chọn): {activeCwdLabel}</span>
+                    </button>
+                    {showApiCwd && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <CustomSelect
+                          size="sm"
+                          ariaLabel="Thư mục chạy lệnh"
+                          value={draftCwd}
+                          onChange={setDraftCwd}
+                          options={cwdOptions.length ? cwdOptions : [{ value: '', label: '(home)' }]}
+                          className="min-w-[200px] max-w-full"
+                        />
+                        {draftCwd && (
+                          <code className="truncate font-mono text-[11px] text-ink-muted" title={draftCwd}>
+                            {draftCwd}
+                          </code>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             ) : (
               <div className="space-y-2.5">
@@ -1540,76 +2986,103 @@ function BuildShellTabInner({
               </div>
             )}
 
-            {/* Unified Variable Bar (all 4 Env sources) */}
+            {/* Unified Variable Bar (collapsible in api-only mode so 70 chips never crowd the editor) */}
             {varMetaList.length > 0 && (
-              <div className="space-y-1.5 rounded-xl border border-hairline/70 bg-canvas/50 p-2.5 dark:border-gray-800 dark:bg-dark/40">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1">
-                    <span className="mr-1 text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-                      Chèn biến:
-                    </span>
-                    {(
-                      [
-                        { id: 'all', label: `Tất cả (${varCounts.all})` },
-                        { id: 'shared', label: `Env chung (${varCounts.shared})` },
-                        { id: 'template', label: `Template (${varCounts.template})` },
-                        { id: 'path', label: `Đường dẫn (${varCounts.path})` },
-                      ] as const
-                    ).map((t) => (
-                      <button
-                        key={t.id}
-                        type="button"
-                        onClick={() => setVarTab(t.id)}
-                        className={cn(
-                          'rounded-md px-2 py-0.5 text-[10px] font-semibold transition',
-                          varTab === t.id
-                            ? 'bg-primary text-white'
-                            : 'text-ink-muted hover:bg-canvas-card hover:text-ink dark:hover:bg-dark-elevated',
-                        )}
-                      >
-                        {t.label}
-                      </button>
-                    ))}
-                  </div>
+              <div className="rounded-xl border border-hairline/70 bg-canvas/50 dark:border-gray-800 dark:bg-dark/40">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5">
                   <button
                     type="button"
-                    onClick={onGoToEnvTab}
-                    className="text-[10px] font-semibold text-primary hover:underline"
+                    onClick={() => setVarsExpanded((v) => !v)}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-ink-muted hover:text-ink dark:hover:text-gray-200"
                   >
-                    Quản lý ở tab Env →
+                    {varsExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                    <Variable size={12} className="text-primary" />
+                    <span>
+                      Chèn biến {'{{...}}'} ({filteredVars.length}
+                      {filteredVars.length !== varMetaList.length ? `/${varMetaList.length}` : ''})
+                    </span>
                   </button>
+                  <div className="flex items-center gap-2">
+                    {varsExpanded && mode === 'api-only' && (activeEnvForVars === 'sit' || activeEnvForVars === 'uat') && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAllEnvVars((v) => !v)}
+                        className="text-[10px] font-medium text-ink-muted hover:text-primary"
+                      >
+                        {showAllEnvVars ? `Chỉ ${activeEnvForVars.toUpperCase()}` : 'Hiện cả SIT+UAT'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={onGoToEnvTab}
+                      className="text-[10px] font-semibold text-primary hover:underline"
+                    >
+                      Quản lý Env →
+                    </button>
+                  </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1">
-                  {filteredVars.length === 0 ? (
-                    <span className="text-[11px] text-ink-muted">Không có biến trong nhóm này.</span>
-                  ) : (
-                    filteredVars.map((meta) => (
-                      <button
-                        key={meta.key}
-                        type="button"
-                        onClick={() => handleInsertVarAtCursor(meta.key)}
-                        title={
-                          meta.isSecret
-                            ? `${meta.key} = •••••• (Secret · ${meta.source})`
-                            : `${meta.key} = ${meta.value || '(trống)'} (${meta.source})`
-                        }
-                        className={cn(
-                          'rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold transition',
-                          meta.isSecret
-                            ? 'bg-amber-500/15 text-amber-800 hover:bg-amber-500 hover:text-white dark:text-amber-200'
-                            : meta.source === 'path'
-                              ? 'bg-emerald-500/15 text-emerald-700 hover:bg-emerald-600 hover:text-white dark:text-emerald-300'
-                              : meta.source === 'template'
-                                ? 'bg-sky-500/15 text-sky-700 hover:bg-sky-600 hover:text-white dark:text-sky-300'
-                                : 'bg-primary/10 text-primary hover:bg-primary hover:text-white',
-                        )}
-                      >
-                        {`{{${meta.key}}}`}
-                      </button>
-                    ))
-                  )}
-                </div>
+                {varsExpanded && (
+                  <div className="space-y-1.5 border-t border-hairline/60 px-2.5 pb-2.5 pt-2 dark:border-gray-800">
+                    {varCounts.template > 0 || varCounts.path > 0 ? (
+                      <div className="flex flex-wrap items-center gap-1">
+                        {(
+                          [
+                            { id: 'all', label: `Tất cả (${varCounts.all})` },
+                            { id: 'shared', label: `Env chung (${varCounts.shared})` },
+                            { id: 'template', label: `Template (${varCounts.template})` },
+                            { id: 'path', label: `Đường dẫn (${varCounts.path})` },
+                          ] as const
+                        ).map((t) => (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => setVarTab(t.id)}
+                            className={cn(
+                              'rounded-md px-2 py-0.5 text-[10px] font-semibold transition',
+                              varTab === t.id
+                                ? 'bg-primary text-white'
+                                : 'text-ink-muted hover:bg-canvas-card hover:text-ink dark:hover:bg-dark-elevated',
+                            )}
+                          >
+                            {t.label}
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
+
+                    <div className="flex max-h-28 flex-wrap items-center gap-1 overflow-y-auto pr-0.5">
+                      {filteredVars.length === 0 ? (
+                        <span className="text-[11px] text-ink-muted">Không có biến trong nhóm này.</span>
+                      ) : (
+                        filteredVars.map((meta) => (
+                          <button
+                            key={meta.key}
+                            type="button"
+                            onClick={() => handleInsertVarAtCursor(meta.key)}
+                            title={
+                              meta.isSecret
+                                ? `${meta.key} = •••••• (Secret · ${meta.source})`
+                                : `${meta.key} = ${meta.value || '(trống)'} (${meta.source})`
+                            }
+                            className={cn(
+                              'rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold transition',
+                              meta.isSecret
+                                ? 'bg-amber-500/15 text-amber-800 hover:bg-amber-500 hover:text-white dark:text-amber-200'
+                                : meta.source === 'path'
+                                  ? 'bg-emerald-500/15 text-emerald-700 hover:bg-emerald-600 hover:text-white dark:text-emerald-300'
+                                  : meta.source === 'template'
+                                    ? 'bg-sky-500/15 text-sky-700 hover:bg-sky-600 hover:text-white dark:text-sky-300'
+                                    : 'bg-primary/10 text-primary hover:bg-primary hover:text-white',
+                            )}
+                          >
+                            {`{{${meta.key}}}`}
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -1657,90 +3130,55 @@ function BuildShellTabInner({
               </div>
             )}
 
-            {/* Action buttons */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline/60 pt-2.5 dark:border-gray-800">
-              <span className="hidden text-[10px] text-ink-muted sm:inline">
-                Phím tắt: <code className="rounded bg-canvas px-1 dark:bg-dark">Ctrl+Enter</code> chạy ·{' '}
-                <code className="rounded bg-canvas px-1 dark:bg-dark">Ctrl+S</code> lưu
-              </span>
-              <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
-                {selectedCmd && !canModifySelected ? (
-                  <button
-                    type="button"
-                    disabled={saving || !draftCommand.trim()}
-                    onClick={() => void handleSave(true)}
-                    className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 text-xs font-semibold text-primary hover:bg-primary hover:text-white disabled:opacity-45 sm:h-9 sm:min-h-0 sm:flex-none"
-                  >
-                    {saving ? <Loader2 size={13} className="animate-spin" /> : <Copy size={13} />}
-                    <span>Lưu bản sao vào Cá nhân</span>
-                  </button>
-                ) : (
-                  <>
-                    {selectedCmd && (
-                      <button
-                        type="button"
-                        disabled={saving || !draftCommand.trim()}
-                        onClick={() => void handleSave(true)}
-                        className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-hairline bg-canvas px-3 text-xs font-semibold text-ink-body hover:border-primary/40 hover:text-primary disabled:opacity-45 sm:h-9 sm:min-h-0 dark:border-gray-700 dark:bg-dark dark:text-gray-200"
-                      >
-                        <Copy size={13} />
-                        <span>Lưu thành mới</span>
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      disabled={saving || !draftCommand.trim()}
-                      onClick={() => void handleSave(false)}
-                      className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 text-xs font-semibold text-primary hover:bg-primary hover:text-white disabled:opacity-45 sm:h-9 sm:min-h-0 sm:flex-none"
-                    >
-                      {saving ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
-                      <span>{selectedCmd ? 'Cập nhật' : 'Lưu lệnh'}</span>
-                    </button>
-                  </>
-                )}
-
-                {running ? (
-                  <button
-                    type="button"
-                    onClick={handleStopRun}
-                    className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-red-600 px-4 text-xs font-semibold text-white shadow-sm hover:bg-red-700 sm:h-9 sm:min-h-0 sm:flex-none"
-                  >
-                    <Square size={12} className="fill-current" />
-                    <span>Dừng</span>
-                  </button>
-                ) : !hasActiveTarget ? (
-                  <button
-                    type="button"
-                    onClick={handleTargetClick}
-                    className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-amber-600 px-4 text-xs font-semibold text-white shadow-sm hover:bg-amber-700 sm:h-9 sm:min-h-0 sm:flex-none"
-                  >
-                    <Wifi size={13} />
-                    <span>{isMobileMode || onlineAgents.length > 0 ? 'Chọn PC Online' : 'Kết nối Agent'}</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={!draftCommand.trim()}
-                    onClick={() => void handleExecute()}
-                    title="Chạy trên PC (Ctrl+Enter)"
-                    className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-45 sm:h-9 sm:min-h-0 sm:flex-none"
-                  >
-                    <Play size={13} />
-                    <span>Chạy trên PC</span>
-                  </button>
+            {/* Action buttons (kept at bottom in shell/all mode; already sticky in top bar for api-only) */}
+            {mode !== 'api-only' ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline/60 pt-2.5 dark:border-gray-800">
+                <span className="hidden text-[10px] text-ink-muted sm:inline">
+                  Phím tắt: <code className="rounded bg-canvas px-1 dark:bg-dark">Ctrl+Enter</code> chạy ·{' '}
+                  <code className="rounded bg-canvas px-1 dark:bg-dark">Ctrl+S</code> lưu
+                </span>
+                {renderActionButtons(false)}
+              </div>
+            ) : (
+              <div className="flex items-center justify-between text-[10px] text-ink-muted">
+                <span>
+                  Phím tắt: <code className="rounded bg-canvas px-1 dark:bg-dark">Ctrl+Enter</code> chạy ·{' '}
+                  <code className="rounded bg-canvas px-1 dark:bg-dark">Ctrl+S</code> lưu
+                </span>
+                {selectedCmd && (
+                  <span className="truncate font-mono" title={selectedCmd.name}>
+                    ID: {selectedCmd.id.slice(0, 28)}
+                  </span>
                 )}
               </div>
+            )}
             </div>
           </div>
 
           {/* Output / Response Viewer */}
-          <div className="overflow-hidden rounded-2xl border border-gray-800 bg-[#0d1117] text-gray-100 shadow-lg">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-800 bg-[#161b22] px-3 py-2">
+          <div
+            ref={resultPanelRef}
+            className={cn(
+              'flex flex-col overflow-hidden rounded-2xl border border-gray-800 bg-[#0d1117] text-gray-100 shadow-lg',
+              isSideBySide &&
+                cn(
+                  'min-h-[320px] lg:h-full lg:min-h-0 lg:shrink-0',
+                  wideResponse ? 'lg:w-[50%] xl:w-[52%]' : 'lg:w-[37%] xl:w-[40%]',
+                ),
+            )}
+          >
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-gray-800 bg-[#161b22] px-3 py-2">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
-                {running ? (
+                {running || testingToken ? (
                   <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
                     <Loader2 size={13} className="animate-spin" />
-                    <span className="truncate">Đang chạy trên {targetLabel}...</span>
+                    <span className="truncate">
+                      {testingToken
+                        ? 'Đang test lấy Token...'
+                        : targetMode === 'pod' && draftKind === 'curl'
+                          ? 'Đang gọi trong Pod K8s...'
+                          : `Đang chạy trên ${targetLabel}...`}
+                    </span>
                   </span>
                 ) : activeResultKind === 'curl' && lastParsed && lastParsed.statusCode > 0 ? (
                   <span
@@ -1769,20 +3207,21 @@ function BuildShellTabInner({
                     {lastExitCode === 130 ? 'Đã dừng (130)' : `exit ${lastExitCode}`}
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-gray-400">
-                    {draftKind === 'curl' ? <Globe size={13} /> : <TerminalIcon size={13} />}
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-300">
+                    {draftKind === 'curl' ? <Globe size={13} className="text-sky-400" /> : <TerminalIcon size={13} />}
                     Kết quả
                   </span>
                 )}
 
-                {!running && (lastDurationMs !== null || lastParsed || lastMachineName) && (
-                  <span className="font-mono text-[10px] text-gray-400">
+                {!running && !testingToken && (lastDurationMs !== null || lastParsed || lastMachineName || lastPodLabel) && (
+                  <span className="truncate font-mono text-[10px] text-gray-400">
                     {[
                       lastDurationMs !== null ? `${lastDurationMs}ms` : null,
                       activeResultKind === 'curl' && lastParsed && lastParsed.sizeBytes > 0
                         ? `${lastParsed.sizeBytes}B`
                         : null,
-                      lastMachineName || null,
+                      lastPodLabel ? `Pod: ${lastPodLabel}` : null,
+                      isSideBySide ? null : lastMachineName || null,
                     ]
                       .filter(Boolean)
                       .join(' · ')}
@@ -1791,8 +3230,16 @@ function BuildShellTabInner({
               </div>
 
               <div className="flex flex-wrap items-center gap-1">
-                {activeResultKind === 'curl' &&
-                  (['body', 'headers', 'raw'] as const).map((tab) => (
+                {(activeResultKind === 'curl' || extractedJson.ok || (isSideBySide && selectedCmd?.history.length)) &&
+                  (
+                    [
+                      ...(activeResultKind === 'curl' || extractedJson.ok ? (['body'] as const) : []),
+                      ...(activeResultKind === 'curl' ? (['headers'] as const) : []),
+                      ...(activeResultKind === 'curl' || extractedJson.ok ? (['raw'] as const) : []),
+                      ...(lastStderr ? (['stderr'] as const) : []),
+                      ...(isSideBySide && selectedCmd && selectedCmd.history.length > 0 ? (['history'] as const) : []),
+                    ] as Array<'body' | 'headers' | 'raw' | 'stderr' | 'history'>
+                  ).map((tab) => (
                     <button
                       key={tab}
                       type="button"
@@ -1803,10 +3250,16 @@ function BuildShellTabInner({
                       )}
                     >
                       {tab === 'body'
-                        ? 'Body (JSON)'
+                        ? extractedJson.ok
+                          ? 'Body (JSON)'
+                          : 'Body'
                         : tab === 'headers'
-                          ? `Headers (${headerCount})`
-                          : 'Raw'}
+                          ? `Hdr (${headerCount})`
+                          : tab === 'stderr'
+                            ? 'Stderr'
+                            : tab === 'history'
+                              ? `Lịch sử (${selectedCmd?.history.length ?? 0})`
+                              : 'Raw'}
                     </button>
                   ))}
                 <button
@@ -1841,43 +3294,160 @@ function BuildShellTabInner({
                     <Copy size={12} />
                   </button>
                 )}
+                {isSideBySide && (
+                  <button
+                    type="button"
+                    onClick={() => setWideResponse((v) => !v)}
+                    className="hidden rounded p-1.5 text-gray-400 hover:text-white lg:inline-flex"
+                    title={wideResponse ? 'Thu hẹp khung Kết quả' : 'Mở rộng khung Kết quả'}
+                  >
+                    {wideResponse ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
+                  </button>
+                )}
+                {mode === 'api-only' && (
+                  <button
+                    type="button"
+                    onClick={toggleSplitLayout}
+                    className="hidden rounded p-1.5 text-gray-400 hover:text-white lg:inline-flex"
+                    title={isSideBySide ? 'Chuyển sang bố cục Trên–Dưới' : 'Chuyển sang bố cục 3 cột Cạnh nhau'}
+                  >
+                    {isSideBySide ? <Rows2 size={12} /> : <Columns2 size={12} />}
+                  </button>
+                )}
               </div>
             </div>
 
-            {isCurlNetworkError && (
-              <div className="flex items-center gap-2 border-b border-red-500/30 bg-red-500/10 px-3 py-2 text-[11px] text-red-200">
+            {stepTimeline.length > 0 && (
+              <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-gray-800 bg-[#101620] px-3 py-1.5 text-[11px]">
+                {stepTimeline.map((st, idx) => (
+                  <div key={st.step} className="inline-flex items-center gap-1.5">
+                    {idx > 0 && <span className="text-gray-600">→</span>}
+                    <span
+                      className={cn(
+                        'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold',
+                        st.ok
+                          ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300'
+                          : 'border-red-500/35 bg-red-500/15 text-red-300',
+                      )}
+                    >
+                      <span>Bước {st.step}:</span>
+                      <span className="font-sans">{st.label}</span>
+                      <span>
+                        ({st.status}
+                        {st.durationMs > 0 ? ` · ${st.durationMs}ms` : ''})
+                      </span>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {isCurlNetworkError && responseTab !== 'history' && (
+              <div className="flex shrink-0 items-center gap-2 border-b border-red-500/30 bg-red-500/10 px-3 py-2 text-[11px] text-red-200">
                 <AlertTriangle size={13} className="shrink-0" />
                 <span>
-                  cURL không nhận được phản hồi HTTP — hãy kiểm tra URL, VPN/mạng nội bộ hoặc biến{' '}
+                  cURL không nhận được phản hồi HTTP — hãy kiểm tra URL, Pod đích hoặc biến{' '}
                   <code className="font-mono">{'{{...}}'}</code>.
                 </span>
               </div>
             )}
 
-            <pre
-              className={cn(
-                'min-h-[240px] max-h-[52vh] overflow-auto p-3 font-mono text-xs leading-relaxed text-gray-200 sm:min-h-[280px]',
-                wrapOutput ? 'whitespace-pre-wrap break-all' : 'whitespace-pre',
-              )}
-            >
-              {running
-                ? streamedRaw || 'Đang gửi lệnh tới PC Agent...'
-                : !lastRaw
-                  ? hasActiveTarget
-                    ? `Đã sẵn sàng trên ${targetLabel}. Bấm "Chạy trên PC" (hoặc Ctrl+Enter) để thực thi.`
-                    : 'Chưa kết nối PC Agent. Hãy bấm nút "Kết nối Agent / Chọn PC Online" ở phía trên rồi chạy lệnh.'
-                  : activeResultKind === 'curl' && responseTab === 'body' && lastParsed
-                    ? lastParsed.prettyBody
-                    : activeResultKind === 'curl' && responseTab === 'headers' && lastParsed
-                      ? Object.entries(lastParsed.headers)
-                          .map(([k, v]) => `${k}: ${v}`)
-                          .join('\n') || '(Không có headers)'
-                      : lastRaw}
-            </pre>
+            {responseTab === 'history' && isSideBySide && selectedCmd && selectedCmd.history.length > 0 ? (
+              <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-3">
+                {selectedCmd.history.slice(0, 10).map((entry, idx) => (
+                  <button
+                    key={`${entry.ranAt}-${idx}`}
+                    type="button"
+                    onClick={() => handleHistoryClick(entry, idx)}
+                    className={cn(
+                      'flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-[11px] transition',
+                      selectedHistoryIdx === idx
+                        ? 'border-primary bg-primary/15 text-white'
+                        : 'border-gray-800 bg-[#161b22] text-gray-300 hover:border-primary/50',
+                    )}
+                  >
+                    <span className="shrink-0 font-mono font-bold text-primary">{entry.status}</span>
+                    <span className="min-w-0 flex-1 truncate text-gray-400">
+                      {entry.machineName || entry.ranBy}
+                    </span>
+                    <span className="shrink-0 font-mono text-[10px] text-gray-400">
+                      {entry.durationMs}ms ·{' '}
+                      {new Date(entry.ranAt).toLocaleTimeString('vi-VN', { hour12: false })}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : !running && !testingToken && !lastRaw && mode === 'api-only' ? (
+              <div className="flex min-h-[220px] flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+                <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-sky-500/30 bg-sky-500/10 text-sky-400">
+                  <Globe size={20} />
+                </div>
+                <div className="max-w-sm space-y-1">
+                  <p className="text-sm font-semibold text-gray-100">Kết quả gọi API sẽ hiển thị tại đây</p>
+                  <p className="text-[11px] leading-relaxed text-gray-400">
+                    Bấm nút <strong className="text-emerald-400">▷</strong> ở danh sách bên trái hoặc{' '}
+                    <strong className="text-sky-300">Chạy Pod</strong> (<code className="rounded bg-gray-800 px-1 text-gray-200">Ctrl+Enter</code>).
+                    HTTP Status, bước tự lấy IAM Token và cây JSON sẽ hiện ngay ở cột này.
+                  </p>
+                </div>
+                {draftCommand.trim() && hasActiveTarget && (
+                  <button
+                    type="button"
+                    onClick={() => void handleExecute()}
+                    className={cn(
+                      'inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-xs font-semibold text-white shadow-sm transition',
+                      targetMode === 'pod'
+                        ? 'bg-sky-600 hover:bg-sky-700'
+                        : 'bg-emerald-600 hover:bg-emerald-700',
+                    )}
+                  >
+                    <Play size={13} />
+                    <span>{targetMode === 'pod' ? 'Chạy trong Pod ngay' : 'Chạy trên PC ngay'}</span>
+                  </button>
+                )}
+              </div>
+            ) : !running && responseTab === 'body' && extractedJson.ok ? (
+              <JsonResponseViewer
+                value={extractedJson.value}
+                pretty={extractedJson.pretty}
+                wrapOutput={wrapOutput}
+                prefixNote={extractedJson.prefixNote}
+                fillHeight={isSideBySide}
+              />
+            ) : (
+              <pre
+                className={cn(
+                  'overflow-auto p-3 font-mono text-xs leading-relaxed text-gray-200',
+                  isSideBySide ? 'min-h-0 flex-1' : 'min-h-[240px] max-h-[52vh] sm:min-h-[280px]',
+                  wrapOutput ? 'whitespace-pre-wrap break-all' : 'whitespace-pre',
+                )}
+              >
+                {running || testingToken
+                  ? streamedRaw ||
+                    (testingToken
+                      ? 'Đang gọi API lấy Token...'
+                      : targetMode === 'pod' && draftKind === 'curl'
+                        ? 'Đang gửi lệnh an toàn vào Pod K8s...'
+                        : 'Đang gửi lệnh tới PC Agent...')
+                  : responseTab === 'stderr'
+                    ? lastStderr || '(Không có stderr)'
+                    : !lastRaw
+                      ? hasActiveTarget
+                        ? `Đã sẵn sàng trên ${targetLabel}. Bấm "${draftKind === 'curl' && targetMode === 'pod' ? 'Chạy trong Pod' : 'Chạy trên PC'}" (hoặc Ctrl+Enter) để thực thi.`
+                        : 'Chưa kết nối PC Agent. Hãy bấm nút "Kết nối Agent / Chọn PC Online" ở phía trên rồi chạy lệnh.'
+                      : activeResultKind === 'curl' && responseTab === 'body' && lastParsed
+                        ? lastParsed.prettyBody
+                        : activeResultKind === 'curl' && responseTab === 'headers' && lastParsed
+                          ? Object.entries(lastParsed.headers)
+                              .map(([k, v]) => `${k}: ${v}`)
+                              .join('\n') || '(Không có headers)'
+                          : lastRaw}
+              </pre>
+            )}
           </div>
 
-          {/* Last 10 Runs History */}
-          {selectedCmd && selectedCmd.history.length > 0 && (
+          {/* Last 10 Runs History (below response in stacked mode; tab inside response in side-by-side mode) */}
+          {!isSideBySide && selectedCmd && selectedCmd.history.length > 0 && (
             <div className="rounded-xl border border-hairline/80 bg-canvas-card/85 p-3 dark:border-gray-800 dark:bg-dark-elevated/85">
               <h4 className="mb-2 inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
                 <Clock size={12} /> Lịch sử gần nhất ({selectedCmd.history.length}/10)

@@ -1,4 +1,5 @@
 import { Monitor, RefreshCw, Terminal, Wifi, WifiOff, X } from 'lucide-react'
+import { Dialog, DialogContent, DialogTitle } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 import type { CloudBuildProfile, OnlinePcAgent } from '../buildApiClient'
 
@@ -41,24 +42,25 @@ export default function OnlinePcPickerModal({
   onSelectRemote,
   onClose,
 }: OnlinePcPickerModalProps) {
-  if (!open) return null
-
   const onlineIds = new Set(onlineAgents.map((a) => a.profileId))
   const offlineProfiles = allProfiles.filter((p) => !onlineIds.has(p.id))
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-sm sm:items-center sm:p-4"
-      onClick={onClose}
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose()
+      }}
     >
-      <div
-        className="w-full max-w-md overflow-hidden rounded-t-2xl border border-hairline bg-canvas-card shadow-2xl sm:rounded-2xl dark:border-gray-800 dark:bg-dark-elevated"
-        onClick={(e) => e.stopPropagation()}
+      <DialogContent
+        size="md"
+        hideCloseButton
+        className="bg-canvas-card dark:bg-dark-elevated"
       >
         <div className="flex items-center justify-between border-b border-hairline px-4 py-3 dark:border-gray-800">
           <div className="flex items-center gap-2">
             <Wifi size={16} className="text-emerald-500" />
-            <h3 className="font-sans text-sm font-semibold text-ink dark:text-gray-100">{title}</h3>
+            <DialogTitle className="font-sans text-sm font-semibold text-ink dark:text-gray-100">{title}</DialogTitle>
           </div>
           <div className="flex items-center gap-1">
             {onRefresh && (
@@ -133,6 +135,8 @@ export default function OnlinePcPickerModal({
             ) : (
               onlineAgents.map((agent) => {
                 const active = selectedProfileId === agent.profileId
+                const displayName =
+                  allProfiles.find((p) => p.id === agent.profileId)?.name || agent.machineName
                 return (
                   <button
                     key={agent.profileId}
@@ -154,7 +158,7 @@ export default function OnlinePcPickerModal({
                       </div>
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-ink dark:text-gray-100">
-                          {agent.machineName}
+                          {displayName}
                         </p>
                         <p className="truncate font-mono text-[11px] text-ink-muted">
                           {[agent.hostname, agent.platform, agent.defaultShell].filter(Boolean).join(' · ') ||
@@ -167,9 +171,13 @@ export default function OnlinePcPickerModal({
                         <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
                         Online
                       </span>
-                      {agent.agentVersion && (
+                      {agent.activeRuns && agent.activeRuns > 0 ? (
+                        <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 dark:text-amber-200">
+                          {agent.activeRuns} đang chạy
+                        </span>
+                      ) : agent.agentVersion ? (
                         <span className="font-mono text-[9px] text-ink-muted">v{agent.agentVersion}</span>
-                      )}
+                      ) : null}
                     </div>
                   </button>
                 )
@@ -209,7 +217,7 @@ export default function OnlinePcPickerModal({
             </div>
           )}
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   )
 }

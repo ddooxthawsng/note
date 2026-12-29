@@ -1,11 +1,16 @@
 import {
   JIRA_EXTENSIONS_BUILT_AT,
   JIRA_EXTENSIONS_META,
+  SONAR_TOOL_META,
+  type CliToolBuildMeta,
   type ExtensionBuildMeta,
 } from './extensionsMeta.generated'
 
+export type ToolCategory = 'all' | 'extensions' | 'cli'
 export type BrowserTarget = 'all' | 'chrome' | 'firefox'
+export type InstallTab = 'chrome' | 'firefox' | 'sonar'
 export type JiraToolId = 'exporter' | 'bulkUpdater'
+export type UsageToolId = JiraToolId | 'sonarPull'
 
 export interface JiraToolDef {
   id: JiraToolId
@@ -18,9 +23,35 @@ export interface JiraToolDef {
   firefox: ExtensionBuildMeta
 }
 
+export interface SonarModuleSummary {
+  module: string
+  projects: string[]
+  branch: string
+  scope: 'new' | 'overall'
+}
+
+export interface CliCommandExample {
+  label: string
+  command: string
+  note: string
+}
+
+export interface CliToolDef {
+  id: 'sonarPull'
+  name: string
+  subtitle: string
+  badge: string
+  runtime: string
+  targetUrl: string
+  tokenUrl: string
+  highlights: string[]
+  modules: SonarModuleSummary[]
+  archive: CliToolBuildMeta
+}
+
 export interface BrowserShortcut {
   id: string
-  browser: 'chrome' | 'edge' | 'firefox'
+  browser: 'chrome' | 'edge' | 'firefox' | 'sonar'
   label: string
   url: string
   note: string
@@ -40,6 +71,8 @@ export interface GuideStep {
 }
 
 export interface FaqItem {
+  category: 'extensions' | 'cli'
+  categoryLabel: string
   question: string
   answer: string
 }
@@ -61,6 +94,7 @@ export const JIRA_TOOLS: JiraToolDef[] = [
       'Tải toàn bộ attachments, ảnh inline, ảnh MinIO & Lightshot (prnt.sc) với 4–64 luồng song song.',
       'Xuất đầy đủ index.html (có tìm kiếm & Lightbox ảnh), issues.csv (UTF-8 BOM), issues.json và tách lẻ từng project/issue (.html/.md/.json).',
       'Giao diện 2 cột theo dõi trực tiếp các luồng đang chạy & nhật ký (live telemetry), kèm timeout/watchdog, hedged GET chống treo và tự mở rộng luồng tải song song.',
+      'Mặc định tạm dừng sau khi tải xong dữ liệu nội bộ để chờ tắt VPN trước khi tải ảnh Lightshot (prnt.sc), hỗ trợ thử tải lại ảnh lỗi hoặc bỏ qua xuất ngay.',
       'Firefox MV3: tự động ẩn/khóa chế độ ghi thư mục trực tiếp (chỉ dùng .ZIP) và nhắc cấp quyền trang web nếu thiếu.',
     ],
     chrome: JIRA_EXTENSIONS_META.exporter.chrome,
@@ -218,7 +252,7 @@ export const EXPORTER_USAGE_STEPS: GuideStep[] = [
   },
   {
     title: '4. Chọn Đích xuất dữ liệu & Tùy chọn',
-    detail: '• Trên Firefox: chọn "Tải 1 tệp .ZIP" (hệ thống tự khóa tùy chọn thư mục vì Firefox không có showDirectoryPicker).\n• Trên Chrome / Edge: có thể chọn .ZIP hoặc "Ghi trực tiếp vào thư mục" để chạy incremental, bỏ qua file đã hợp lệ và chỉ tải lại file lỗi.\n• Chọn số luồng tải (mặc định 32 luồng) rồi bấm "Bắt đầu Export".',
+    detail: '• Trên Firefox: chọn "Tải 1 tệp .ZIP" (hệ thống tự khóa tùy chọn thư mục vì Firefox không có showDirectoryPicker).\n• Trên Chrome / Edge: có thể chọn .ZIP hoặc "Ghi trực tiếp vào thư mục" để chạy incremental, bỏ qua file đã hợp lệ và chỉ tải lại file lỗi.\n• Chọn số luồng tải (mặc định 32 luồng) rồi bấm "Bắt đầu Export".\n• Mặc định bật "Tạm dừng trước khi tải Lightshot": kéo xong toàn bộ dữ liệu/đính kèm nội bộ rồi tạm dừng để bạn tắt VPN trước khi tải ảnh Lightshot (hoặc bỏ qua để xuất ngay).',
   },
   {
     title: '5. Xem báo cáo offline sau khi tải',
@@ -263,21 +297,210 @@ export const BULK_UPDATER_USAGE_STEPS: GuideStep[] = [
   },
 ]
 
+export const SONAR_TOOL: CliToolDef = {
+  id: 'sonarPull',
+  name: 'SonarQube Report Puller',
+  subtitle: 'Kéo Security Hotspots, Bugs, Vulnerabilities & Code Smells từ SonarQube cho 4 module (8 projects BE + FE) về local dạng Markdown + JSON kèm snippet code để sửa nhanh.',
+  badge: 'Node.js 20+ CLI · Windows .bat · Zero Dependencies',
+  runtime: 'Node.js >= 20.11 (ESM thuần)',
+  targetUrl: 'https://sonarqube.viettelsoftware.com',
+  tokenUrl: 'https://sonarqube.viettelsoftware.com/account/security',
+  highlights: [
+    'Tự động phân trang toàn bộ issues (OPEN, CONFIRMED) & Security Hotspots (TO_REVIEW) kèm Quality Gate metrics.',
+    'Trích xuất snippet code đúng dòng lỗi từ repo local đặt cạnh thư mục tool (../BE/<module> và ../<module>-fe).',
+    'Xuất báo cáo tổng hợp reports/SUMMARY.md + summary.json và checklist Markdown/JSON tách lẻ theo từng project.',
+    'Chạy 1 click qua pull-sonar.bat trên Windows hoặc tùy biến linh hoạt với --only, --scope, --branch, --dry-run, --open-token.',
+    'Gói ZIP đã lọc sạch secret: chỉ kèm .env.sonar.example mẫu (không chứa token thật, không kèm reports/).',
+  ],
+  modules: [
+    {
+      module: 'qldtxdcb',
+      projects: ['vn.com.viettel.vtit:qldtxdcb', 'qldtxdcb-fe'],
+      branch: 'sit',
+      scope: 'new',
+    },
+    {
+      module: 'qlksgtc',
+      projects: ['vn.com.viettel.vtit:qlksgtc', 'qlksgtc-fe'],
+      branch: 'sit',
+      scope: 'overall',
+    },
+    {
+      module: 'qlnvkhsk',
+      projects: ['vn.com.viettel.vtit:qlnvkhsk', 'qlnvkhsk-fe'],
+      branch: 'sit',
+      scope: 'overall',
+    },
+    {
+      module: 'qldmtc',
+      projects: ['vn.com.viettel.vtit:qldmtc', 'qldmtc-fe'],
+      branch: 'sit',
+      scope: 'new',
+    },
+  ],
+  archive: SONAR_TOOL_META,
+}
+
+export const SONAR_QUICK_SHORTCUTS: BrowserShortcut[] = [
+  {
+    id: 'sonar-token',
+    browser: 'sonar',
+    label: 'Trang tạo User Token',
+    url: 'https://sonarqube.viettelsoftware.com/account/security',
+    note: 'Tạo token loại User Token (prefix squ_)',
+  },
+  {
+    id: 'sonar-node',
+    browser: 'sonar',
+    label: 'Kiểm tra phiên bản Node.js',
+    url: 'node -v',
+    note: 'Yêu cầu Node.js >= 20.11 (fetch & parseArgs gốc)',
+  },
+  {
+    id: 'sonar-dryrun',
+    browser: 'sonar',
+    label: 'Xem trước URL API (Dry run)',
+    url: 'node sonar-pull.mjs --dry-run',
+    note: 'Không gửi request mạng, không cần token',
+  },
+]
+
+export const SONAR_INSTALL_STEPS: GuideStep[] = [
+  {
+    title: 'Bước 1 — Tải và giải nén gói SonarQube Pull Tool (.zip)',
+    detail: 'Giải nén vào một thư mục cố định đặt ngang hàng với các repo source code (ví dụ D:\\Work\\sonar-pull, cạnh BE/ và *-fe/) để tool tự đọc được snippet code đúng dòng lỗi.',
+  },
+  {
+    title: 'Bước 2 — Kiểm tra Node.js 20+',
+    detail: 'Tool chạy bằng ESM thuần, không cần npm install hay thư viện ngoài. Mở PowerShell hoặc CMD chạy node -v để đảm bảo phiên bản >= 20.11.',
+    code: 'node -v',
+  },
+  {
+    title: 'Bước 3 — Tạo SonarQube User Token',
+    detail: 'Đăng nhập SonarQube → mở trang Account Security → tạo User Token mới và copy chuỗi squ_... (chỉ hiển thị 1 lần).',
+    code: 'node sonar-pull.mjs --open-token',
+  },
+  {
+    title: 'Bước 4 — Tạo file .env.sonar chứa token cá nhân',
+    detail: 'Copy file .env.sonar.example thành .env.sonar ngay trong thư mục tool và thay placeholder bằng token thật của bạn. Tuyệt đối không commit hoặc gửi file .env.sonar lên git.',
+    code: 'SONAR_TOKEN=squ_xxxxxxxxxxxxxxxxxxxx',
+  },
+  {
+    title: 'Bước 5 — Kiểm tra cấu hình repo trong projects.json',
+    detail: 'Nếu bạn để repo BE/FE ở vị trí khác mặc định (../BE/<module>, ../<module>-fe), sửa trường localPath trong projects.json cho khớp; hoặc giữ nguyên nếu chỉ cần báo cáo không kèm snippet.',
+  },
+]
+
+export const SONAR_USAGE_STEPS: GuideStep[] = [
+  {
+    title: '1. Chạy nhanh toàn bộ 4 module (8 projects)',
+    detail: 'Trên Windows, double-click file pull-sonar.bat. Script sẽ tự kiểm tra file .env.sonar (nếu thiếu sẽ mở sẵn trang tạo token), kéo đủ 8 targets BE + FE và in bảng tổng hợp ngay trên cửa sổ.',
+    code: 'pull-sonar.bat',
+  },
+  {
+    title: '2. Kéo riêng 1 hoặc vài module / project',
+    detail: 'Dùng cờ --only với danh sách phân cách bằng dấu phẩy (chấp nhận tên module, <module>-<side>, hoặc project key đầy đủ).',
+    code: 'node sonar-pull.mjs --only qldtxdcb-fe,qldmtc',
+  },
+  {
+    title: '3. Ghi đè scope (new / overall) hoặc branch',
+    detail: 'Dùng --scope overall để kéo toàn bộ lịch sử lỗi thay vì New Code Period, hoặc --branch <tên> để đổi nhánh quét tạm thời mà không phải sửa projects.json.',
+    code: 'node sonar-pull.mjs --only qldtxdcb --scope overall --branch sit',
+  },
+  {
+    title: '4. Kiểm tra URL API trước khi kéo (Dry run)',
+    detail: 'Chạy --dry-run để in danh sách target đã lọc và URL API (issues, hotspots, measures) mà không gọi mạng thật.',
+    code: 'node sonar-pull.mjs --dry-run',
+  },
+  {
+    title: '5. Mở báo cáo Markdown / JSON để review & giao AI sửa lỗi',
+    detail: 'Mở reports/SUMMARY.md để xem bảng tổng quan Quality Gate và số lượng lỗi từng module; mở reports/<module>/<module>-<side>.md để xem checklist từng file kèm dòng code và link review trực tiếp trên SonarQube.',
+  },
+]
+
+export const SONAR_CLI_COMMANDS: CliCommandExample[] = [
+  {
+    label: 'Kéo toàn bộ 4 module',
+    command: 'node sonar-pull.mjs',
+    note: 'Đọc cấu hình mặc định trong projects.json',
+  },
+  {
+    label: 'Chỉ kéo 1 module (cả BE & FE)',
+    command: 'node sonar-pull.mjs --only qldtxdcb',
+    note: 'Có thể ghép nhiều mục: --only qldtxdcb-fe,qldmtc',
+  },
+  {
+    label: 'Ghi đè scope sang overall',
+    command: 'node sonar-pull.mjs --only qldtxdcb --scope overall',
+    note: 'Hữu ích khi cần rà lại toàn bộ lỗi cũ',
+  },
+  {
+    label: 'Đổi branch & thư mục output',
+    command: 'node sonar-pull.mjs --branch sit --out reports-sit',
+    note: 'Mặc định xuất ra thư mục reports/',
+  },
+  {
+    label: 'Dry run kiểm tra URL API',
+    command: 'node sonar-pull.mjs --dry-run',
+    note: 'Không gửi HTTP request',
+  },
+  {
+    label: 'Mở nhanh trang tạo token',
+    command: 'node sonar-pull.mjs --open-token',
+    note: 'Mở /account/security trên trình duyệt mặc định',
+  },
+]
+
+export const SONAR_OUTPUT_TREE = `reports/
+├── SUMMARY.md                   # Bảng tổng hợp Quality Gate & đếm lỗi toàn bộ module
+├── summary.json                 # Dữ liệu tổng hợp JSON (fetchedAt, targets, counts, error)
+└── <module>/                    # qldtxdcb | qlksgtc | qlnvkhsk | qldmtc
+    ├── <module>-be.md           # Checklist Hotspots / Bugs / Vulns / Code Smells (BE)
+    ├── <module>-be.json         # Chi tiết JSON kèm snippet dòng lỗi (BE)
+    ├── <module>-fe.md           # Checklist Hotspots / Bugs / Vulns / Code Smells (FE)
+    └── <module>-fe.json         # Chi tiết JSON kèm snippet dòng lỗi (FE)`
+
 export const JIRA_FAQ: FaqItem[] = [
   {
+    category: 'extensions',
+    categoryLabel: 'Jira Extensions',
     question: 'Firefox báo lỗi CORS / 403 / "Firefox chưa cấp quyền truy cập..." khi chạy tool?',
     answer: 'Firefox MV3 mặc định để host_permissions ở trạng thái chưa cấp. Với Bulk Updater, bấm nút "Cấp quyền" màu vàng ở đầu Sidebar. Với Full Exporter, bấm trực tiếp vào icon Extension trên thanh công cụ Firefox hoặc vào about:addons → chọn Extension → tab Quyền hạn (Permissions) và bật tất cả domain vietelsoftware.com.',
   },
   {
+    category: 'extensions',
+    categoryLabel: 'Jira Extensions',
     question: 'Bấm "Quét & Xem trước" trên DPM Workhub báo chưa bắt được token?',
     answer: 'DPM Workhub lưu JWT trong bộ nhớ ứng dụng/header request. Hãy mở tab dpm.viettelsoftware.com đã đăng nhập, bấm nút "Lọc" một lần (hoặc nhấn F5 tải lại trang), extension sẽ tự bắt Bearer token và bộ lọc JSON ngay lập tức.',
   },
   {
+    category: 'extensions',
+    categoryLabel: 'Jira Extensions',
     question: 'Mở index.html trong file ZIP sau khi export không thấy ảnh?',
     answer: 'Windows cho phép xem trước file bên trong .zip nhưng trình duyệt không load được ảnh tương đối từ attachments/ khi chưa giải nén. Hãy chuột phải vào tệp .zip → Extract All (Giải nén toàn bộ) rồi mới mở index.html.',
   },
   {
+    category: 'extensions',
+    categoryLabel: 'Jira Extensions',
     question: 'Trên Firefox bị mất extension sau khi tắt và mở lại trình duyệt?',
     answer: 'Do Firefox bản chuẩn chỉ cho phép nạp extension chưa ký qua about:debugging dưới dạng Temporary Add-on cho phiên hiện tại. Để cài vĩnh viễn, hãy dùng Firefox Developer Edition hoặc Firefox ESR và đặt xpinstall.signatures.required = false trong about:config.',
+  },
+  {
+    category: 'cli',
+    categoryLabel: 'SonarQube CLI',
+    question: 'Chạy pull-sonar.bat báo HTTP 401 hoặc "Missing SONAR_TOKEN"?',
+    answer: 'Kiểm tra đã copy .env.sonar.example thành .env.sonar chưa và chuỗi token bắt đầu bằng squ_ còn hạn sử dụng. Có thể chạy node sonar-pull.mjs --open-token để tạo token mới, hoặc truyền tạm qua biến môi trường $env:SONAR_TOKEN.',
+  },
+  {
+    category: 'cli',
+    categoryLabel: 'SonarQube CLI',
+    question: 'Báo cáo Markdown không hiển thị dòng "Code:" snippet dưới mỗi issue?',
+    answer: 'Tool đọc snippet từ đường dẫn localPath trong projects.json (mặc định ../BE/<module> và ../<module>-fe tính từ thư mục giải nén tool). Hãy đặt thư mục sonar-pull ngang hàng với repo code hoặc cập nhật localPath cho khớp đường dẫn máy bạn.',
+  },
+  {
+    category: 'cli',
+    categoryLabel: 'SonarQube CLI',
+    question: 'Nên gửi file .zip tải về hay chia sẻ cả thư mục đã có .env.sonar cho đồng đội?',
+    answer: 'Chỉ chia sẻ file .zip tải từ Dev Toolkit (đã làm sạch token và reports/). File .env.sonar chứa User Token cá nhân của bạn — mỗi người cần tự tạo token riêng trên sonarqube.viettelsoftware.com/account/security.',
   },
 ]

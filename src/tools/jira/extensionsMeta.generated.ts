@@ -7,31 +7,36 @@ export interface ExtensionBuildMeta {
   sha256: string
 }
 
+export interface CliToolBuildMeta extends ExtensionBuildMeta {
+  files: string[]
+}
+
 export interface ExtensionPairMeta {
   chrome: ExtensionBuildMeta
   firefox: ExtensionBuildMeta
 }
 
-export const JIRA_EXTENSIONS_BUILT_AT = '2026-12-22T07:11:54.768Z'
+export const JIRA_EXTENSIONS_BUILT_AT = '2026-12-29T01:49:32.654Z'
 
 export const JIRA_EXTENSIONS_META: {
   exporter: ExtensionPairMeta
   bulkUpdater: ExtensionPairMeta
+  sonarPull: CliToolBuildMeta
 } = {
   "exporter": {
     "chrome": {
       "filename": "jira-full-exporter-chrome.zip",
       "downloadPath": "/extensions/jira-full-exporter-chrome.zip",
-      "version": "2.2.0",
-      "sizeBytes": 62446,
-      "sha256": "b866bb8f6ede6653b2129447b338dea2ae60f3e17d3411ceb6a2132b6743be29"
+      "version": "2.3.0",
+      "sizeBytes": 65737,
+      "sha256": "5417a64f272f4c73f98f19a327d840be802f69ae4a3e98ac09fe25943bb67b1b"
     },
     "firefox": {
       "filename": "jira-full-exporter-firefox.zip",
       "downloadPath": "/extensions/jira-full-exporter-firefox.zip",
-      "version": "2.2.0",
-      "sizeBytes": 62503,
-      "sha256": "c5e3653d8ec3acc4671d7185d66b3be3ea9710a1cfbf94a4880e97fb4bcc2446"
+      "version": "2.3.0",
+      "sizeBytes": 65794,
+      "sha256": "c8140bc463e02e6530401762353af7a867fba1fa32ad52c8f19f7d67331831ff"
     }
   },
   "bulkUpdater": {
@@ -49,5 +54,22 @@ export const JIRA_EXTENSIONS_META: {
       "sizeBytes": 84837,
       "sha256": "eacbdde91d1330f3dd1073f4bac2480e24d442f5a88fddb33cf367e60db78936"
     }
+  },
+  "sonarPull": {
+    "filename": "sonar-pull-tool.zip",
+    "downloadPath": "/extensions/sonar-pull-tool.zip",
+    "version": "1.0.0",
+    "sizeBytes": 8239,
+    "sha256": "d9b07429c47019eb4beabf37f15abc955f77719ee27a91b0e833177484086556",
+    "files": [
+      ".env.sonar.example",
+      ".gitignore",
+      "README.md",
+      "projects.json",
+      "pull-sonar.bat",
+      "sonar-pull.mjs"
+    ]
   }
 }
+
+export const SONAR_TOOL_META: CliToolBuildMeta = JIRA_EXTENSIONS_META.sonarPull

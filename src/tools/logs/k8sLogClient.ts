@@ -186,6 +186,13 @@ export function startK8sPodLogs(
       }
     }
     unsub = connectBuildHub(transport.userId, {
+      onConnectionChange: (connected) => {
+        if (!connected && !closed) {
+          closed = true
+          cleanup()
+          callbacks.onError?.(new Error('Mất kết nối Build Hub WebSocket khi đang stream log.'))
+        }
+      },
       onK8sLogEvent: (msg: RelayedK8sLogEvent) => {
         if (closed || msg.event.streamId !== streamId) return
         const evt = msg.event

@@ -254,6 +254,7 @@
     const defaultCreds = hasAuth ? 'omit' : 'include';
     const method = String(init.method || 'GET').toUpperCase();
     const isBinary = Boolean(init._binary);
+    const skipAuthCheck = Boolean(init._skipAuthCheck);
     const timeoutMs = Number(init._timeoutMs) > 0 ? Number(init._timeoutMs) : (isBinary ? 45000 : 20000);
     const rawHedge = init._hedgeAfterMs;
     const hedgeAfterMs =
@@ -265,6 +266,7 @@
     const baseInit = Object.assign({ credentials: defaultCreds }, init);
     delete baseInit._onEvent;
     delete baseInit._hedgeAfterMs;
+    delete baseInit._skipAuthCheck;
 
     async function runSingleAttempt(attemptTimeoutMs, linked) {
       const reqInit = Object.assign({}, baseInit, {
@@ -294,7 +296,7 @@
           throw createTimeoutError((err && err.message) || `Request timeout after ${Math.round(attemptTimeoutMs / 1000)}s`);
         }
         if (err && err.name === 'AbortError') {
-          throw err;
+          throw new Error('Kết nối bị ngắt (Aborted)');
         }
         throw err;
       } finally {
@@ -406,7 +408,7 @@
 
           if (outcome.kind === 'response') {
             const res = outcome.res;
-            if (res.status === 401 || res.status === 403) {
+            if (!skipAuthCheck && (res.status === 401 || res.status === 403)) {
               throw new Error(`Phiên đăng nhập hết hạn hoặc không đủ quyền (HTTP ${res.status}). Hãy tải lại trang và đăng nhập lại.`);
             }
             return res;
@@ -428,7 +430,7 @@
             return res;
           }
         } catch (err) {
-          if (err && err.name === 'AbortError') throw err;
+          if (signal && signal.aborted && err && err.name === 'AbortError') throw err;
           if (String((err && err.message) || '').includes('Phiên đăng nhập')) throw err;
           lastErr = err;
           if (attempt < retries) {
@@ -447,7 +449,7 @@
       const linked = createLinkedAbortController(signal, timeoutMs);
       try {
         const res = await runSingleAttempt(timeoutMs, linked);
-        if (res.status === 401 || res.status === 403) {
+        if (!skipAuthCheck && (res.status === 401 || res.status === 403)) {
           throw new Error(`Phiên đăng nhập hết hạn hoặc không đủ quyền (HTTP ${res.status}). Hãy tải lại trang và đăng nhập lại.`);
         }
         if ((res.status === 429 || res.status >= 500) && attempt < retries) {
@@ -463,7 +465,7 @@
         }
         return res;
       } catch (err) {
-        if (err && err.name === 'AbortError') throw err;
+        if (signal && signal.aborted && err && err.name === 'AbortError') throw err;
         lastErr = err;
         if (attempt < retries && !String(err.message || '').includes('Phiên đăng nhập')) {
           if (onEvent) {
@@ -2451,6 +2453,15 @@
     const totalCount = tasks.length;
     const externalFetch = options.fetchExternalViaBackground || customFetch;
     let lastCurrentPath = '';
+    const internalTasks = tasks.filter((t) => !t.record.isLightshot);
+    const lightshotTasks = tasks.filter((t) => t.record.isLightshot);
+    const shouldPauseForLightshot =
+      options.pauseForLightshot !== false && typeof options.onWaitForLightshot === 'function';
+    const lightshotConcurrency = Math.max(1, Math.min(options.concurrency || 32, 6));
+
+    function isPermanentLightshotError(msg) {
+      return /đã bị xóa hoặc không tồn tại/i.test(String(msg || ''));
+    }
 
     class HttpDownloadError extends Error {
       constructor(status, host) {
@@ -2460,7 +2471,7 @@
       }
     }
 
-    async function downloadBinary(url, fetchOpts, fetchImpl, allowBgFallback, taskHandle, label) {
+    async function downloadBinary(url, fetchOpts, fetchImpl, allowBgFallback, taskHandle, label, phaseLabel = 'Tải tệp đính kèm') {
       const displayUrl = formatUrlForDisplay(url);
       try {
         const optsWithEv = Object.assign({}, fetchOpts, {
@@ -2471,7 +2482,7 @@
             if (onProgress) {
               onProgress({
                 phase: 'attachments',
-                phaseLabel: 'Tải tệp đính kèm',
+                phaseLabel,
                 lastLog: {
                   level: 'warn',
                   text: `${label}: ${ev.type === 'hedge' ? 'chờ lâu, tải song song' : `retry (${ev.reason})`} -> ${displayUrl}`,
@@ -2492,11 +2503,14 @@
         const buf = await res.arrayBuffer();
         return { bytes: new Uint8Array(buf), contentType };
       } catch (err) {
-        if (err && err.name === 'AbortError') throw err;
+        if (signal && signal.aborted && err && err.name === 'AbortError') throw err;
         if (!(err instanceof HttpDownloadError) && options.fetchBinaryViaBackground && allowBgFallback) {
           const bgRes = await options.fetchBinaryViaBackground(url, 45000, signal);
           if (bgRes && bgRes.aborted) {
-            throw new DOMException('Aborted', 'AbortError');
+            if (signal && signal.aborted) {
+              throw new DOMException('Aborted', 'AbortError');
+            }
+            throw new Error((bgRes && bgRes.error) || 'Kết nối bị ngắt (Aborted)');
           }
           if (!bgRes || !bgRes.ok || !bgRes.base64) {
             throw new Error((bgRes && bgRes.error) || err.message || 'Download failed');
@@ -2507,307 +2521,526 @@
       }
     }
 
-    await runPool(
-      tasks,
-      options.concurrency || 32,
-      async (task, _idx, taskHandle) => {
-        const { issueKey, record, usedNames } = task;
-        const label = `${issueKey}/${record.filename}`;
-        lastCurrentPath = record.localPath;
-        if (taskHandle) {
-          taskHandle.update({ label, path: record.localPath, detail: 'Chuẩn bị tải' });
+    async function trySkipExistingValid(task, taskHandle) {
+      if (!skipExistingValid) return false;
+      const { issueKey, record } = task;
+      const label = `${issueKey}/${record.filename}`;
+      if (taskHandle) {
+        taskHandle.update({ label, path: record.localPath, detail: 'Kiểm tra file có sẵn' });
+      }
+      const expectImg = isImageAttachment(record) || record.isLightshot;
+      const candidates = [{ path: record.localPath, fixedName: null }];
+      if (!isImageFilename(record.uniqueName)) {
+        for (const ext of ['png', 'jpg', 'gif', 'webp']) {
+          const candidateName = sanitizeFilename(`${record.uniqueName}.${ext}`);
+          candidates.push({
+            path: `${record.issueBaseDir}/attachments/${candidateName}`,
+            fixedName: candidateName,
+          });
         }
-        try {
-          if (skipExistingValid) {
+      }
+      for (const cand of candidates) {
+        const check = await sink.hasValidFile(cand.path, record.size, expectImg);
+        if (check && check.valid) {
+          if (cand.fixedName) {
+            record.uniqueName = cand.fixedName;
+            record.relativeToIssuePath = `attachments/${cand.fixedName}`;
+            record.localPath = cand.path;
+            updatePathMappings(issueKey, record);
+          }
+          if (!record.size && check.size) record.size = check.size;
+          record.downloadStatus = 'ok';
+          record.skippedExisting = true;
+          bytesDownloaded += check.size || 0;
+          okCount++;
+          skippedCount++;
+          return true;
+        }
+      }
+      return false;
+    }
+
+    async function processTask(task, _idx, taskHandle, phaseLabel = 'Tải tệp đính kèm') {
+      const { issueKey, record, usedNames } = task;
+      const label = `${issueKey}/${record.filename}`;
+      lastCurrentPath = record.localPath;
+      if (taskHandle) {
+        taskHandle.update({ label, path: record.localPath, detail: 'Chuẩn bị tải' });
+      }
+      try {
+        if (await trySkipExistingValid(task, taskHandle)) {
+          return;
+        }
+
+        let bytes;
+        let contentType = '';
+
+        if (record.inlineBytes) {
+          bytes = record.inlineBytes;
+          contentType = record.mimeType;
+        } else {
+          let targetUrl = record.sourceUrl;
+          let isWorkhubPresigned = false;
+          let dlDebugSample = '';
+
+          if (record.workhubAttachmentId && record.workhubIssueId) {
+            const dlMetaUrl = `${workhubApiBase}/api/v1/vtit-workhub/issues/${encodeURIComponent(record.workhubIssueId)}/attachments/${encodeURIComponent(record.workhubAttachmentId)}/download-url`;
+            const dlMetaDisplay = formatUrlForDisplay(dlMetaUrl);
+            lastCurrentPath = dlMetaDisplay;
             if (taskHandle) {
-              taskHandle.update({ label, path: record.localPath, detail: 'Kiểm tra file có sẵn' });
+              taskHandle.update({ label, path: dlMetaDisplay, detail: 'Lấy link tải Workhub' });
             }
-            const expectImg = isImageAttachment(record) || record.isLightshot;
-            const candidates = [{ path: record.localPath, fixedName: null }];
-            if (!isImageFilename(record.uniqueName)) {
-              for (const ext of ['png', 'jpg', 'gif', 'webp']) {
-                const candidateName = sanitizeFilename(`${record.uniqueName}.${ext}`);
-                candidates.push({
-                  path: `${record.issueBaseDir}/attachments/${candidateName}`,
-                  fixedName: candidateName,
-                });
+            const dlMetaRes = await fetchWithRetry(
+              dlMetaUrl,
+              {
+                method: 'GET',
+                headers: workhubAuthHeaders,
+                _onEvent: (ev) => {
+                  if (taskHandle) {
+                    taskHandle.addRetry(ev.type === 'hedge' ? 'Chờ lâu -> gửi song song' : `Retry ${ev.attempt}/${ev.retries}`);
+                  }
+                  if (onProgress) {
+                    onProgress({
+                      phase: 'attachments',
+                      phaseLabel,
+                      lastLog: {
+                        level: 'warn',
+                        text: `${label}: ${ev.type === 'hedge' ? 'chờ lâu, lấy link song song' : `retry (${ev.reason})`} -> ${dlMetaDisplay}`,
+                      },
+                    });
+                  }
+                },
+              },
+              2,
+              signal,
+              customFetch
+            );
+            if (!dlMetaRes.ok) {
+              throw new Error(`Không lấy được link tải Workhub (HTTP ${dlMetaRes.status})`);
+            }
+            const rawDlText = await dlMetaRes.text();
+            dlDebugSample = rawDlText.slice(0, 120);
+            const resolvedUrl = findFirstUrl(rawDlText, workhubApiBase);
+            targetUrl = resolvedUrl || record.sourceUrl;
+            isWorkhubPresigned = Boolean(resolvedUrl);
+          } else if (record.isLightshotPage) {
+            const lsDisplay = formatUrlForDisplay(record.sourceUrl);
+            lastCurrentPath = lsDisplay;
+            if (taskHandle) {
+              taskHandle.update({ label, path: lsDisplay, detail: 'Mở trang Lightshot' });
+            }
+            const pageRes = await fetchWithRetry(
+              record.sourceUrl,
+              { method: 'GET', credentials: 'omit', _skipAuthCheck: true },
+              1,
+              signal,
+              externalFetch
+            );
+            if (!pageRes.ok) {
+              const pageHtml = typeof pageRes.text === 'function' ? await pageRes.text().catch(() => '') : '';
+              if (/Just a moment|cf-browser-verification|Attention Required! \| Cloudflare/i.test(String(pageHtml || ''))) {
+                throw new Error(`Lightshot bị chặn bởi Cloudflare verification (HTTP ${pageRes.status})`);
               }
+              throw new Error(`Không mở được trang Lightshot (HTTP ${pageRes.status})`);
             }
-            for (const cand of candidates) {
-              const check = await sink.hasValidFile(cand.path, record.size, expectImg);
-              if (check && check.valid) {
-                if (cand.fixedName) {
-                  record.uniqueName = cand.fixedName;
-                  record.relativeToIssuePath = `attachments/${cand.fixedName}`;
-                  record.localPath = cand.path;
-                  updatePathMappings(issueKey, record);
-                }
-                if (!record.size && check.size) record.size = check.size;
-                record.downloadStatus = 'ok';
-                record.skippedExisting = true;
-                bytesDownloaded += check.size || 0;
-                okCount++;
-                skippedCount++;
-                return;
-              }
+            const pageHtml = await pageRes.text();
+            const extracted = extractLightshotImageUrl(pageHtml);
+            if (extracted.error) {
+              throw new Error(extracted.error);
             }
+            targetUrl = extracted.url;
           }
 
-          let bytes;
-          let contentType = '';
+          if (!targetUrl) {
+            throw new Error(
+              `Missing attachment URL (issueId=${record.workhubIssueId || 'NONE'}, attId=${record.workhubAttachmentId || 'NONE'}, attKeys=${record.rawAttKeys || '-'}, detailKeys=${record.rawDetailKeys || '-'}, dl=${dlDebugSample || 'NOT_CALLED'})`
+            );
+          }
 
-          if (record.inlineBytes) {
-            bytes = record.inlineBytes;
-            contentType = record.mimeType;
-          } else {
-            let targetUrl = record.sourceUrl;
-            let isWorkhubPresigned = false;
-            let dlDebugSample = '';
+          const isMinio = isWorkhubPresigned || targetUrl.includes('minio.viettelsoftware.com');
+          const useExternalFetch = record.isLightshot;
+          const fetchImpl = useExternalFetch ? externalFetch : customFetch;
+          const fetchOpts = useExternalFetch
+            ? { method: 'GET', credentials: 'omit', _binary: true, _skipAuthCheck: true }
+            : isMinio
+            ? { method: 'GET', credentials: 'omit', _binary: true }
+            : record.needsWorkhubAuth
+            ? { method: 'GET', headers: workhubAuthHeaders, _binary: true }
+            : { method: 'GET', headers: { 'X-Atlassian-Token': 'no-check' }, _binary: true };
 
-            if (record.workhubAttachmentId && record.workhubIssueId) {
-              const dlMetaUrl = `${workhubApiBase}/api/v1/vtit-workhub/issues/${encodeURIComponent(record.workhubIssueId)}/attachments/${encodeURIComponent(record.workhubAttachmentId)}/download-url`;
-              const dlMetaDisplay = formatUrlForDisplay(dlMetaUrl);
-              lastCurrentPath = dlMetaDisplay;
-              if (taskHandle) {
-                taskHandle.update({ label, path: dlMetaDisplay, detail: 'Lấy link tải Workhub' });
-              }
-              const dlMetaRes = await fetchWithRetry(
-                dlMetaUrl,
-                {
-                  method: 'GET',
-                  headers: workhubAuthHeaders,
-                  _onEvent: (ev) => {
-                    if (taskHandle) {
-                      taskHandle.addRetry(ev.type === 'hedge' ? 'Chờ lâu -> gửi song song' : `Retry ${ev.attempt}/${ev.retries}`);
-                    }
-                    if (onProgress) {
-                      onProgress({
-                        phase: 'attachments',
-                        phaseLabel: 'Tải tệp đính kèm',
-                        lastLog: {
-                          level: 'warn',
-                          text: `${label}: ${ev.type === 'hedge' ? 'chờ lâu, lấy link song song' : `retry (${ev.reason})`} -> ${dlMetaDisplay}`,
-                        },
-                      });
-                    }
-                  },
-                },
-                2,
-                signal,
-                customFetch
-              );
-              if (!dlMetaRes.ok) {
-                throw new Error(`Không lấy được link tải Workhub (HTTP ${dlMetaRes.status})`);
-              }
-              const rawDlText = await dlMetaRes.text();
-              dlDebugSample = rawDlText.slice(0, 120);
-              const resolvedUrl = findFirstUrl(rawDlText, workhubApiBase);
-              targetUrl = resolvedUrl || record.sourceUrl;
-              isWorkhubPresigned = Boolean(resolvedUrl);
-            } else if (record.isLightshotPage) {
-              const lsDisplay = formatUrlForDisplay(record.sourceUrl);
-              lastCurrentPath = lsDisplay;
-              if (taskHandle) {
-                taskHandle.update({ label, path: lsDisplay, detail: 'Mở trang Lightshot' });
-              }
-              const pageRes = await fetchWithRetry(
-                record.sourceUrl,
-                { method: 'GET', credentials: 'omit' },
-                1,
-                signal,
-                externalFetch
-              );
-              if (!pageRes.ok) {
-                throw new Error(`Không mở được trang Lightshot (HTTP ${pageRes.status})`);
-              }
-              const pageHtml = await pageRes.text();
-              const extracted = extractLightshotImageUrl(pageHtml);
-              if (extracted.error) {
-                throw new Error(extracted.error);
-              }
-              targetUrl = extracted.url;
+          const targetDisplay = formatUrlForDisplay(targetUrl);
+          lastCurrentPath = `${record.localPath} <- ${targetDisplay}`;
+          if (taskHandle) {
+            taskHandle.update({ label, path: `${record.localPath} <- ${targetDisplay}`, detail: 'Đang tải file' });
+          }
+
+          try {
+            const dl = await downloadBinary(targetUrl, fetchOpts, fetchImpl, isMinio || useExternalFetch, taskHandle, label, phaseLabel);
+            bytes = dl.bytes;
+            contentType = dl.contentType;
+          } catch (primaryErr) {
+            const fallbackUrls = [];
+            if (record.fallbackJiraUrl) fallbackUrls.push(record.fallbackJiraUrl);
+            if (isMinio && record.workhubAttachmentId) {
+              const guessed = `https://jira.viettelsoftware.com/secure/attachment/${encodeURIComponent(record.workhubAttachmentId)}/${encodeURIComponent(record.filename)}`;
+              if (!fallbackUrls.includes(guessed)) fallbackUrls.push(guessed);
             }
 
-            if (!targetUrl) {
-              throw new Error(
-                `Missing attachment URL (issueId=${record.workhubIssueId || 'NONE'}, attId=${record.workhubAttachmentId || 'NONE'}, attKeys=${record.rawAttKeys || '-'}, detailKeys=${record.rawDetailKeys || '-'}, dl=${dlDebugSample || 'NOT_CALLED'})`
-              );
-            }
+            if (primaryErr instanceof HttpDownloadError && primaryErr.status === 404 && fallbackUrls.length > 0) {
+              let rescuedOk = false;
+              let needsJiraLogin = false;
 
-            const isMinio = isWorkhubPresigned || targetUrl.includes('minio.viettelsoftware.com');
-            const useExternalFetch = record.isLightshot;
-            const fetchImpl = useExternalFetch ? externalFetch : customFetch;
-            const fetchOpts = useExternalFetch || isMinio
-              ? { method: 'GET', credentials: 'omit', _binary: true }
-              : record.needsWorkhubAuth
-              ? { method: 'GET', headers: workhubAuthHeaders, _binary: true }
-              : { method: 'GET', headers: { 'X-Atlassian-Token': 'no-check' }, _binary: true };
-
-            const targetDisplay = formatUrlForDisplay(targetUrl);
-            lastCurrentPath = `${record.localPath} <- ${targetDisplay}`;
-            if (taskHandle) {
-              taskHandle.update({ label, path: `${record.localPath} <- ${targetDisplay}`, detail: 'Đang tải file' });
-            }
-
-            try {
-              const dl = await downloadBinary(targetUrl, fetchOpts, fetchImpl, isMinio || useExternalFetch, taskHandle, label);
-              bytes = dl.bytes;
-              contentType = dl.contentType;
-            } catch (primaryErr) {
-              const fallbackUrls = [];
-              if (record.fallbackJiraUrl) fallbackUrls.push(record.fallbackJiraUrl);
-              if (isMinio && record.workhubAttachmentId) {
-                const guessed = `https://jira.viettelsoftware.com/secure/attachment/${encodeURIComponent(record.workhubAttachmentId)}/${encodeURIComponent(record.filename)}`;
-                if (!fallbackUrls.includes(guessed)) fallbackUrls.push(guessed);
-              }
-
-              if (primaryErr instanceof HttpDownloadError && primaryErr.status === 404 && fallbackUrls.length > 0) {
-                let rescuedOk = false;
-                let needsJiraLogin = false;
-
-                for (const fallbackUrl of fallbackUrls) {
-                  try {
-                    if (taskHandle) {
-                      taskHandle.update({ label, path: formatUrlForDisplay(fallbackUrl), detail: 'Cứu file từ Jira cũ' });
-                    }
-                    const rescued = await downloadBinary(
-                      fallbackUrl,
-                      { method: 'GET', headers: { 'X-Atlassian-Token': 'no-check' }, _binary: true },
-                      customFetch,
-                      false,
-                      taskHandle,
-                      label
-                    );
-                    if (/text\/html/i.test(rescued.contentType) || looksLikeHtmlOrJson(rescued.bytes)) {
-                      needsJiraLogin = true;
-                      continue;
-                    }
-                    bytes = rescued.bytes;
-                    contentType = rescued.contentType;
-                    rescuedOk = true;
-                    break;
-                  } catch (rescueErr) {
-                    if (rescueErr && rescueErr.name === 'AbortError') throw rescueErr;
-                    const msg = String((rescueErr && rescueErr.message) || '');
-                    if (msg.includes('Phiên đăng nhập') || msg.includes('cần đăng nhập Jira cũ')) {
-                      needsJiraLogin = true;
-                    }
+              for (const fallbackUrl of fallbackUrls) {
+                try {
+                  if (taskHandle) {
+                    taskHandle.update({ label, path: formatUrlForDisplay(fallbackUrl), detail: 'Cứu file từ Jira cũ' });
+                  }
+                  const rescued = await downloadBinary(
+                    fallbackUrl,
+                    { method: 'GET', headers: { 'X-Atlassian-Token': 'no-check' }, _binary: true },
+                    customFetch,
+                    false,
+                    taskHandle,
+                    label,
+                    phaseLabel
+                  );
+                  if (/text\/html/i.test(rescued.contentType) || looksLikeHtmlOrJson(rescued.bytes)) {
+                    needsJiraLogin = true;
+                    continue;
+                  }
+                  bytes = rescued.bytes;
+                  contentType = rescued.contentType;
+                  rescuedOk = true;
+                  break;
+                } catch (rescueErr) {
+                  if (signal && signal.aborted && rescueErr && rescueErr.name === 'AbortError') throw rescueErr;
+                  const msg = String((rescueErr && rescueErr.message) || '');
+                  if (msg.includes('Phiên đăng nhập') || msg.includes('cần đăng nhập Jira cũ')) {
+                    needsJiraLogin = true;
                   }
                 }
+              }
 
-                if (!rescuedOk) {
-                  if (needsJiraLogin) {
-                    throw new Error('MinIO 404; thử cứu từ jira.viettelsoftware.com cần đăng nhập Jira cũ (hoặc file đã xóa)');
-                  }
-                  if (isMinio) {
-                    throw new Error('HTTP 404 (minio.viettelsoftware.com — đã thử cứu từ Jira cũ nhưng cũng 404/không có file)');
-                  }
-                  throw primaryErr;
+              if (!rescuedOk) {
+                if (needsJiraLogin) {
+                  throw new Error('MinIO 404; thử cứu từ jira.viettelsoftware.com cần đăng nhập Jira cũ (hoặc file đã xóa)');
                 }
-              } else {
+                if (isMinio) {
+                  throw new Error('HTTP 404 (minio.viettelsoftware.com — đã thử cứu từ Jira cũ nhưng cũng 404/không có file)');
+                }
                 throw primaryErr;
               }
+            } else {
+              throw primaryErr;
             }
-          }
-
-          // Sniff image magic bytes; auto-fix extensionless names & reject HTML/JSON error pages
-          const sniffed = detectImageFormatFromBytes(bytes);
-          if (sniffed) {
-            record.mimeType = sniffed.mimeType;
-            if (!isImageFilename(record.uniqueName)) {
-              let fixedName = sanitizeFilename(`${record.uniqueName}.${sniffed.ext}`);
-              if (usedNames.has(fixedName.toLowerCase())) {
-                fixedName = sanitizeFilename(`${record.id || Date.now()}_${fixedName}`);
-              }
-              usedNames.add(fixedName.toLowerCase());
-              record.uniqueName = fixedName;
-              record.relativeToIssuePath = `attachments/${fixedName}`;
-              record.localPath = `${record.issueBaseDir}/${record.relativeToIssuePath}`;
-              updatePathMappings(issueKey, record);
-            }
-          } else if (
-            (isImageAttachment(record) || record.isLightshot) &&
-            (/text\/html|application\/json/i.test(contentType) || looksLikeHtmlOrJson(bytes))
-          ) {
-            throw new Error('File tải về là HTML/JSON lỗi, không phải ảnh hợp lệ');
-          }
-
-          if (taskHandle) {
-            taskHandle.update({ label, path: record.localPath, detail: 'Đang ghi file' });
-          }
-          const mtime = record.created ? new Date(record.created) : new Date();
-          await sink.writeFile(record.localPath, bytes, mtime);
-          if (!record.size) record.size = bytes.byteLength;
-          record.downloadStatus = 'ok';
-          bytesDownloaded += bytes.byteLength;
-          okCount++;
-        } catch (err) {
-          if (err && err.name === 'AbortError') throw err;
-          record.downloadStatus = 'error';
-          record.error = err ? err.message : 'Download failed';
-          failCount++;
-          errors.push({
-            issueKey,
-            filename: record.filename,
-            url: record.sourceUrl,
-            reason: record.error,
-          });
-          if (onProgress) {
-            onProgress({
-              phase: 'attachments',
-              phaseLabel: 'Tải tệp đính kèm',
-              lastLog: { level: 'error', text: `${label}: ${record.error}` },
-            });
-          }
-        } finally {
-          completed++;
-          if (onProgress) {
-            onProgress({
-              phase: 'attachments',
-              phaseLabel: 'Tải tệp đính kèm',
-              phaseDone: completed,
-              phaseTotal: totalCount,
-              currentPath: record.localPath,
-              message: `Đang tải đính kèm (${completed}/${totalCount}${skippedCount ? `, bỏ qua ${skippedCount} đã hợp lệ` : ''})...`,
-              attachmentsDone: completed,
-              attachmentsTotal: totalCount,
-              attachmentsSkipped: skippedCount,
-              bytesDownloaded,
-              ...(taskHandle ? taskHandle.getSnapshot() : {}),
-            });
           }
         }
-      },
-      signal,
-      {
-        slowThresholdMs: 5000,
-        onHeartbeat: (snap) => {
+
+        // Sniff image magic bytes; auto-fix extensionless names & reject HTML/JSON error pages
+        const sniffed = detectImageFormatFromBytes(bytes);
+        if (sniffed) {
+          record.mimeType = sniffed.mimeType;
+          if (!isImageFilename(record.uniqueName)) {
+            let fixedName = sanitizeFilename(`${record.uniqueName}.${sniffed.ext}`);
+            if (usedNames.has(fixedName.toLowerCase())) {
+              fixedName = sanitizeFilename(`${record.id || Date.now()}_${fixedName}`);
+            }
+            usedNames.add(fixedName.toLowerCase());
+            record.uniqueName = fixedName;
+            record.relativeToIssuePath = `attachments/${fixedName}`;
+            record.localPath = `${record.issueBaseDir}/${record.relativeToIssuePath}`;
+            updatePathMappings(issueKey, record);
+          }
+        } else if (
+          (isImageAttachment(record) || record.isLightshot) &&
+          (/text\/html|application\/json/i.test(contentType) || looksLikeHtmlOrJson(bytes))
+        ) {
+          throw new Error('File tải về là HTML/JSON lỗi, không phải ảnh hợp lệ');
+        }
+
+        if (taskHandle) {
+          taskHandle.update({ label, path: record.localPath, detail: 'Đang ghi file' });
+        }
+        const mtime = record.created ? new Date(record.created) : new Date();
+        await sink.writeFile(record.localPath, bytes, mtime);
+        if (!record.size) record.size = bytes.byteLength;
+        record.downloadStatus = 'ok';
+        bytesDownloaded += bytes.byteLength;
+        okCount++;
+      } catch (err) {
+        if (signal && signal.aborted && err && err.name === 'AbortError') throw err;
+        record.downloadStatus = 'error';
+        record.error = err ? err.message : 'Download failed';
+        failCount++;
+        const errEntry = {
+          issueKey,
+          filename: record.filename,
+          url: record.sourceUrl,
+          reason: record.error,
+        };
+        task._lastErrorEntry = errEntry;
+        errors.push(errEntry);
+        if (onProgress) {
+          onProgress({
+            phase: 'attachments',
+            phaseLabel,
+            lastLog: { level: 'error', text: `${label}: ${record.error}` },
+          });
+        }
+      } finally {
+        completed++;
+        if (onProgress) {
+          onProgress({
+            phase: 'attachments',
+            phaseLabel,
+            phaseDone: completed,
+            phaseTotal: totalCount,
+            currentPath: record.localPath,
+            message: `${phaseLabel === 'Tải ảnh Lightshot' ? 'Đang tải ảnh Lightshot' : 'Đang tải đính kèm'} (${completed}/${totalCount}${skippedCount ? `, bỏ qua ${skippedCount} đã hợp lệ` : ''})...`,
+            attachmentsDone: completed,
+            attachmentsTotal: totalCount,
+            attachmentsSkipped: skippedCount,
+            bytesDownloaded,
+            ...(taskHandle ? taskHandle.getSnapshot() : {}),
+          });
+        }
+      }
+    }
+
+    function createPoolOptions(phaseLabel, extra = {}) {
+      return Object.assign(
+        {
+          slowThresholdMs: 5000,
+          onHeartbeat: (snap) => {
+            if (onProgress) {
+              onProgress({
+                phase: 'attachments',
+                phaseLabel,
+                phaseDone: completed,
+                phaseTotal: totalCount,
+                currentPath: (snap.activeTasks[0] && snap.activeTasks[0].path) || lastCurrentPath,
+                attachmentsDone: completed,
+                attachmentsTotal: totalCount,
+                attachmentsSkipped: skippedCount,
+                bytesDownloaded,
+                ...snap,
+              });
+            }
+          },
+          onEvent: (ev) => {
+            if (onProgress && ev.message) {
+              onProgress({
+                phase: 'attachments',
+                phaseLabel,
+                lastLog: { level: 'warn', text: ev.message },
+              });
+            }
+          },
+        },
+        extra
+      );
+    }
+
+    // Stage 1: Internal attachments (Jira, Workhub MinIO, Workhub API, inline data-URIs)
+    if (internalTasks.length > 0) {
+      await runPool(
+        internalTasks,
+        options.concurrency || 32,
+        (t, idx, h) => processTask(t, idx, h, 'Tải tệp đính kèm'),
+        signal,
+        createPoolOptions('Tải tệp đính kèm')
+      );
+    }
+
+    // Stage 2: Lightshot attachments (optional pause so user can turn off VPN before downloading)
+    if (lightshotTasks.length > 0) {
+      let pendingLightshot = lightshotTasks.slice();
+
+      if (skipExistingValid && sink.mode === 'directory') {
+        const remaining = [];
+        let preSkipped = 0;
+        for (const task of lightshotTasks) {
+          if (signal && signal.aborted) {
+            throw new DOMException('Aborted', 'AbortError');
+          }
+          if (await trySkipExistingValid(task, null)) {
+            completed++;
+            preSkipped++;
+          } else {
+            remaining.push(task);
+          }
+        }
+        pendingLightshot = remaining;
+        if (preSkipped > 0 && onProgress) {
+          onProgress({
+            phase: 'attachments',
+            phaseLabel: 'Kiểm tra ảnh Lightshot có sẵn',
+            phaseDone: completed,
+            phaseTotal: totalCount,
+            attachmentsDone: completed,
+            attachmentsTotal: totalCount,
+            attachmentsSkipped: skippedCount,
+            bytesDownloaded,
+            lastLog: { level: 'info', text: `Đã bỏ qua ${preSkipped} ảnh Lightshot đã có & hợp lệ.` },
+          });
+        }
+      }
+
+      let lightshotRound = 0;
+      while (pendingLightshot.length > 0) {
+        if (signal && signal.aborted) {
+          throw new DOMException('Aborted', 'AbortError');
+        }
+
+        if (shouldPauseForLightshot) {
+          const stage = lightshotRound === 0 ? 'initial' : 'retry';
+          const pauseLabel = stage === 'initial' ? 'Chờ tắt VPN để tải Lightshot' : 'Chờ thử lại ảnh Lightshot lỗi';
+          const pauseMessage =
+            stage === 'initial'
+              ? `Đã tải xong đính kèm nội bộ. Hãy tắt VPN rồi bấm tiếp để tải ${pendingLightshot.length} ảnh Lightshot.`
+              : `Còn ${pendingLightshot.length} ảnh Lightshot bị lỗi. Kiểm tra VPN đã tắt hẳn rồi thử lại hoặc bỏ qua.`;
+          const queuedTasksPreview = pendingLightshot.slice(0, 12).map((t, i) => ({
+            id: `ls_${i}`,
+            label: `${t.issueKey}/${t.record.filename}`,
+            path: formatUrlForDisplay(t.record.sourceUrl),
+            detail: 'Chờ tắt VPN',
+            startedAt: Date.now(),
+            elapsedMs: 0,
+            isSlow: false,
+            retries: 0,
+            status: 'paused',
+          }));
+
           if (onProgress) {
             onProgress({
               phase: 'attachments',
-              phaseLabel: 'Tải tệp đính kèm',
+              paused: true,
+              pauseStage: stage,
+              phaseLabel: pauseLabel,
               phaseDone: completed,
               phaseTotal: totalCount,
-              currentPath: (snap.activeTasks[0] && snap.activeTasks[0].path) || lastCurrentPath,
               attachmentsDone: completed,
               attachmentsTotal: totalCount,
               attachmentsSkipped: skippedCount,
               bytesDownloaded,
-              ...snap,
+              activeCount: 0,
+              slowCount: 0,
+              activeTasks: queuedTasksPreview,
+              currentPath: `Chờ tắt VPN (${pendingLightshot.length} ảnh Lightshot)`,
+              message: pauseMessage,
+              lastLog: { level: 'warn', text: pauseMessage },
             });
           }
-        },
-        onEvent: (ev) => {
-          if (onProgress && ev.message) {
-            onProgress({
-              phase: 'attachments',
-              phaseLabel: 'Tải tệp đính kèm',
-              lastLog: { level: 'warn', text: ev.message },
-            });
+
+          const action = await options.onWaitForLightshot({
+            stage,
+            pendingCount: pendingLightshot.length,
+            totalLightshot: lightshotTasks.length,
+            internalOk: okCount,
+            internalFailed: failCount,
+            sampleErrors:
+              stage === 'retry'
+                ? pendingLightshot.slice(0, 5).map((t) => `${t.issueKey}/${t.record.filename}: ${t.record.error || ''}`)
+                : [],
+          });
+
+          if (signal && signal.aborted) {
+            throw new DOMException('Aborted', 'AbortError');
           }
-        },
+
+          if (action === 'skip') {
+            if (stage === 'initial') {
+              for (const task of pendingLightshot) {
+                task.record.downloadStatus = 'error';
+                task.record.error = 'Đã bỏ qua tải Lightshot theo lựa chọn người dùng';
+                failCount++;
+                completed++;
+                const skipErr = {
+                  issueKey: task.issueKey,
+                  filename: task.record.filename,
+                  url: task.record.sourceUrl,
+                  reason: task.record.error,
+                };
+                task._lastErrorEntry = skipErr;
+                errors.push(skipErr);
+              }
+            }
+            if (onProgress) {
+              onProgress({
+                phase: 'attachments',
+                paused: false,
+                phaseLabel: 'Bỏ qua ảnh Lightshot',
+                phaseDone: completed,
+                phaseTotal: totalCount,
+                attachmentsDone: completed,
+                attachmentsTotal: totalCount,
+                attachmentsSkipped: skippedCount,
+                bytesDownloaded,
+                activeCount: 0,
+                slowCount: 0,
+                activeTasks: [],
+                lastLog: {
+                  level: 'warn',
+                  text: `Đã bỏ qua ${pendingLightshot.length} ảnh Lightshot, chuyển sang đóng gói báo cáo...`,
+                },
+              });
+            }
+            break;
+          }
+
+          if (stage === 'retry') {
+            const toRemove = new Set(pendingLightshot.map((t) => t._lastErrorEntry).filter(Boolean));
+            if (toRemove.size > 0) {
+              for (let i = errors.length - 1; i >= 0; i--) {
+                if (toRemove.has(errors[i])) errors.splice(i, 1);
+              }
+            }
+            failCount = Math.max(0, failCount - pendingLightshot.length);
+            completed = Math.max(0, completed - pendingLightshot.length);
+            for (const task of pendingLightshot) {
+              task.record.downloadStatus = 'pending';
+              task.record.error = null;
+              task._lastErrorEntry = null;
+            }
+          }
+        }
+
+        if (onProgress) {
+          onProgress({
+            phase: 'attachments',
+            paused: false,
+            phaseLabel: 'Tải ảnh Lightshot',
+            phaseDone: completed,
+            phaseTotal: totalCount,
+            attachmentsDone: completed,
+            attachmentsTotal: totalCount,
+            attachmentsSkipped: skippedCount,
+            bytesDownloaded,
+            lastLog: {
+              level: 'info',
+              text: `Bắt đầu tải ${pendingLightshot.length} ảnh Lightshot (${lightshotConcurrency} luồng)...`,
+            },
+          });
+        }
+
+        await runPool(
+          pendingLightshot,
+          lightshotConcurrency,
+          (t, idx, h) => processTask(t, idx, h, 'Tải ảnh Lightshot'),
+          signal,
+          createPoolOptions('Tải ảnh Lightshot', { maxExtraWorkers: 2 })
+        );
+
+        lightshotRound++;
+        const retryable = pendingLightshot.filter(
+          (t) => t.record.downloadStatus === 'error' && !isPermanentLightshotError(t.record.error)
+        );
+        if (!shouldPauseForLightshot || retryable.length === 0) {
+          break;
+        }
+        pendingLightshot = retryable;
       }
-    );
+    }
 
     return {
       attachmentRecordsByKey,

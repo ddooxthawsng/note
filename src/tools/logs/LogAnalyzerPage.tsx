@@ -61,6 +61,23 @@ import {
   startK8sPodLogs,
   type K8sLogTransport,
 } from './k8sLogClient'
+import {
+  addPinnedWorkload,
+  clearRecentK8sTargets,
+  findPinRank,
+  loadK8sPickerHistory,
+  makeEnvHistoryKey,
+  makeRecentTargetId,
+  recordRecentK8sTarget,
+  removeRecentK8sTarget,
+  resetPinnedWorkloadsToDefault,
+  resolvePreferredPod,
+  saveLastK8sPickerState,
+  setShowOnlyPinnedPods,
+  togglePinnedWorkload,
+  type K8sPickerHistoryStore,
+  type RecentK8sLogTarget,
+} from './k8sPickerHistory'
 import K8sPodPickerBar from './components/K8sPodPickerBar'
 import LogViewerPanel from './components/LogViewerPanel'
 import AiDiagnosisDrawer, { makeModelKey } from './components/AiDiagnosisDrawer'
@@ -123,11 +140,19 @@ export default function LogAnalyzerPage() {
   const hasAiPerm = hasFeaturePermission(user, 'ai')
   const hasBuildToolPerm = hasFeaturePermission(user, 'buildTool')
 
-  const initialMode: 'paste' | 'k8s' =
-    searchParams.get('configId') || searchParams.get('envId') ? 'k8s' : 'paste'
-  const [sourceMode, setSourceMode] = useState<'paste' | 'k8s'>(
-    initialMode === 'k8s' && hasBuildToolPerm ? 'k8s' : 'paste',
-  )
+  const hasUrlK8sParams = Boolean(searchParams.get('configId') || searchParams.get('envId'))
+  const initialHistoryRef = useRef<K8sPickerHistoryStore | null>(null)
+  if (initialHistoryRef.current === null) {
+    initialHistoryRef.current = loadK8sPickerHistory(user?.uid)
+  }
+  const initialHistory = initialHistoryRef.current
+  const initialLastState = !hasUrlK8sParams && hasBuildToolPerm ? initialHistory.lastState : null
+
+  const [sourceMode, setSourceMode] = useState<'paste' | 'k8s'>(() => {
+    if (hasUrlK8sParams && hasBuildToolPerm) return 'k8s'
+    if (initialLastState?.sourceMode === 'k8s' && hasBuildToolPerm) return 'k8s'
+    return 'paste'
+  })
   const [mobilePane, setMobilePane] = useState<'logs' | 'ai'>('logs')
 
   // Raw log state
@@ -155,10 +180,15 @@ export default function LogAnalyzerPage() {
   const [selectedClusterFp, setSelectedClusterFp] = useState<string | null>(null)
   const [focusEntryId, setFocusEntryId] = useState<number | null>(null)
 
-  // K8s state
+  // K8s state & history
+  const [k8sHistory, setK8sHistory] = useState<K8sPickerHistoryStore>(initialHistory)
   const [k8sConfigs, setK8sConfigs] = useState<CloudK8sConfigMeta[]>([])
-  const [selectedConfigId, setSelectedConfigId] = useState(searchParams.get('configId') || '')
-  const [selectedEnvId, setSelectedEnvId] = useState(searchParams.get('envId') || '')
+  const [selectedConfigId, setSelectedConfigId] = useState(
+    () => searchParams.get('configId') || initialLastState?.configId || '',
+  )
+  const [selectedEnvId, setSelectedEnvId] = useState(
+    () => searchParams.get('envId') || initialLastState?.envId || '',
+  )
   const [onlineAgents, setOnlineAgents] = useState<OnlinePcAgent[]>([])
   const [selectedRelayProfileId, setSelectedRelayProfileId] = useState('')
   const [localAgentHealth, setLocalAgentHealth] = useState<{
@@ -169,13 +199,16 @@ export default function LogAnalyzerPage() {
   }>({ connected: false, agentUrl: 'http://127.0.0.1:17420', token: '' })
   const [needsAgentUpgrade, setNeedsAgentUpgrade] = useState(false)
   const [namespaces, setNamespaces] = useState<string[]>([])
-  const [selectedNamespace, setSelectedNamespace] = useState(searchParams.get('ns') || '')
+  const [selectedNamespace, setSelectedNamespace] = useState(
+    () => searchParams.get('ns') || initialLastState?.namespace || '',
+  )
+  const [resolvedNamespace, setResolvedNamespace] = useState('')
   const [pods, setPods] = useState<K8sPodSummary[]>([])
   const [selectedPodName, setSelectedPodName] = useState('')
   const [selectedContainer, setSelectedContainer] = useState('')
-  const [tailLines, setTailLines] = useState(500)
-  const [sinceSeconds, setSinceSeconds] = useState(0)
-  const [previous, setPrevious] = useState(false)
+  const [tailLines, setTailLines] = useState(() => initialLastState?.tailLines ?? 500)
+  const [sinceSeconds, setSinceSeconds] = useState(() => initialLastState?.sinceSeconds ?? 0)
+  const [previous, setPrevious] = useState(() => initialLastState?.previous ?? false)
   const [loadingPods, setLoadingPods] = useState(false)
   const [loadingEvents, setLoadingEvents] = useState(false)
   const [podsError, setPodsError] = useState<string | null>(null)
@@ -184,7 +217,26 @@ export default function LogAnalyzerPage() {
   const activeStreamRef = useRef<{ streamId: string; stop: () => void } | null>(null)
   const rawBufferRef = useRef('')
   const flushTimerRef = useRef<number | null>(null)
-  const autoAppliedWorkloadRef = useRef(searchParams.get('workload') || '')
+  const podsFetchSeqRef = useRef(0)
+  const didHydrateHistoryUidRef = useRef<string>(user?.uid || 'anon')
+  const pendingPodHintRef = useRef<{
+    podName?: string
+    workload?: string
+    container?: string
+    autoNotifyFallback?: boolean
+  } | null>(
+    hasUrlK8sParams
+      ? searchParams.get('workload')
+        ? { workload: searchParams.get('workload') || '' }
+        : null
+      : initialLastState && (initialLastState.podName || initialLastState.workload)
+        ? {
+            podName: initialLastState.podName,
+            workload: initialLastState.workload,
+            container: initialLastState.container,
+          }
+        : null,
+  )
 
   // AI state
   const [modelOptions, setModelOptions] = useState<AiModelInfo[]>(() =>
@@ -258,10 +310,32 @@ export default function LogAnalyzerPage() {
     }
   }, [hasAiPerm])
 
-  // Refresh recent analyses on user switch
+  // Refresh recent analyses & K8s history on user switch
   useEffect(() => {
     setRecentAnalyses(loadRecentLogAnalyses(user?.uid))
-  }, [user?.uid])
+    const nextUid = user?.uid || 'anon'
+    if (didHydrateHistoryUidRef.current === nextUid) return
+    didHydrateHistoryUidRef.current = nextUid
+    const loaded = loadK8sPickerHistory(user?.uid)
+    setK8sHistory(loaded)
+    if (!hasUrlK8sParams && hasBuildToolPerm && loaded.lastState) {
+      if (loaded.lastState.sourceMode) setSourceMode(loaded.lastState.sourceMode)
+      if (loaded.lastState.configId) setSelectedConfigId(loaded.lastState.configId)
+      if (loaded.lastState.envId) setSelectedEnvId(loaded.lastState.envId)
+      setSelectedNamespace(loaded.lastState.namespace || '')
+      setTailLines(loaded.lastState.tailLines)
+      setSinceSeconds(loaded.lastState.sinceSeconds)
+      setPrevious(loaded.lastState.previous)
+      pendingPodHintRef.current =
+        loaded.lastState.podName || loaded.lastState.workload
+          ? {
+              podName: loaded.lastState.podName,
+              workload: loaded.lastState.workload,
+              container: loaded.lastState.container,
+            }
+          : null
+    }
+  }, [hasBuildToolPerm, hasUrlK8sParams, user?.uid])
 
   // Load Build Tool K8s configs + Hub WS when user has buildTool permission
   const connectLocal = useCallback(async () => {
@@ -290,9 +364,9 @@ export default function LogAnalyzerPage() {
 
     const applyConfigs = (configs: CloudK8sConfigMeta[]) => {
       setK8sConfigs(configs)
-      if (!selectedConfigId && configs.length > 0) {
-        setSelectedConfigId(configs[0].configId)
-      }
+      setSelectedConfigId((prev) =>
+        prev && configs.some((c) => c.configId === prev) ? prev : configs[0]?.configId || '',
+      )
     }
 
     void getCachedBuildBootstrap(user.uid).then((cached) => {
@@ -340,7 +414,7 @@ export default function LogAnalyzerPage() {
       cancelled = true
       unsubHub()
     }
-  }, [hasBuildToolPerm, selectedConfigId, user])
+  }, [hasBuildToolPerm, user])
 
   // Stop active stream on unmount / unload
   const stopActiveStream = useCallback(() => {
@@ -375,6 +449,20 @@ export default function LogAnalyzerPage() {
     }))
   }, [k8sConfigs, storeNotes])
 
+  const envCountsByConfig = useMemo(() => {
+    const counts: Record<string, number> = {}
+    for (const c of k8sConfigs) {
+      counts[c.configId] = (counts[c.configId] ?? 0) + 1
+    }
+    return counts
+  }, [k8sConfigs])
+
+  const configLabelById = useMemo(() => {
+    const map: Record<string, string> = {}
+    for (const o of configOptions) map[o.value] = o.label
+    return map
+  }, [configOptions])
+
   const envOptions = useMemo(
     () => k8sConfigs.filter((c) => c.configId === selectedConfigId),
     [k8sConfigs, selectedConfigId],
@@ -386,6 +474,11 @@ export default function LogAnalyzerPage() {
       setSelectedEnvId(envOptions[0].envId)
     }
   }, [envOptions, selectedEnvId])
+
+  const recentNamespaces = useMemo(() => {
+    if (!selectedConfigId || !selectedEnvId) return []
+    return k8sHistory.recentNamespacesByKey[makeEnvHistoryKey(selectedConfigId, selectedEnvId)] ?? []
+  }, [k8sHistory.recentNamespacesByKey, selectedConfigId, selectedEnvId])
 
   const transport: K8sLogTransport | null = useMemo(() => {
     if (localAgentHealth.connected) {
@@ -416,6 +509,75 @@ export default function LogAnalyzerPage() {
     [pods, selectedPodName],
   )
 
+  const activeRecentTargetId = useMemo(() => {
+    if (!selectedConfigId || !selectedEnvId || !activePod) return null
+    return makeRecentTargetId({
+      configId: selectedConfigId,
+      envId: selectedEnvId,
+      namespace: activePod.namespace || selectedNamespace,
+      workload: activePod.ownerWorkload,
+      podName: activePod.name,
+      container: selectedContainer,
+    })
+  }, [activePod, selectedConfigId, selectedContainer, selectedEnvId, selectedNamespace])
+
+  const recordTargetForPod = useCallback(
+    (pod: K8sPodSummary, containerOverride?: string) => {
+      if (!selectedConfigId || !selectedEnvId) return
+      const container =
+        containerOverride !== undefined
+          ? containerOverride
+          : selectedContainer || pod.containers[0]?.name || ''
+      const next = recordRecentK8sTarget(user?.uid, {
+        configId: selectedConfigId,
+        configLabel: configLabelById[selectedConfigId] || `Config ${selectedConfigId.slice(0, 8)}`,
+        envId: selectedEnvId,
+        namespace: pod.namespace || selectedNamespace || '',
+        podName: pod.name,
+        workload: pod.ownerWorkload || '',
+        container,
+      })
+      setK8sHistory(next)
+    },
+    [configLabelById, selectedConfigId, selectedContainer, selectedEnvId, selectedNamespace, user?.uid],
+  )
+
+  // Persist lastState whenever user updates picker options (after configs exist)
+  useEffect(() => {
+    if (!hasBuildToolPerm) return
+    if (sourceMode === 'k8s' && !selectedConfigId && !selectedEnvId) return
+    const next = saveLastK8sPickerState(user?.uid, {
+      sourceMode,
+      ...(selectedConfigId ? { configId: selectedConfigId } : {}),
+      ...(selectedEnvId ? { envId: selectedEnvId } : {}),
+      ...(selectedConfigId && selectedEnvId ? { namespace: selectedNamespace } : {}),
+      ...(activePod
+        ? {
+            podName: activePod.name,
+            workload: activePod.ownerWorkload || '',
+            container: selectedContainer || activePod.containers[0]?.name || '',
+          }
+        : {}),
+      tailLines,
+      sinceSeconds,
+      previous,
+    })
+    setK8sHistory(next)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    hasBuildToolPerm,
+    previous,
+    selectedConfigId,
+    selectedContainer,
+    selectedEnvId,
+    selectedNamespace,
+    selectedPodName,
+    sinceSeconds,
+    sourceMode,
+    tailLines,
+    user?.uid,
+  ])
+
   useEffect(() => {
     if (!activePod) {
       setSelectedContainer('')
@@ -429,6 +591,7 @@ export default function LogAnalyzerPage() {
 
   const handleRefreshPods = useCallback(async () => {
     if (!transport || !selectedConfigId || !selectedEnvId) return
+    const seq = ++podsFetchSeqRef.current
     setLoadingPods(true)
     setPodsError(null)
     try {
@@ -436,46 +599,73 @@ export default function LogAnalyzerPage() {
         cloudK8sRef: { configId: selectedConfigId, envId: selectedEnvId },
         ...(selectedNamespace ? { namespace: selectedNamespace } : {}),
       })
-      setPods(res.pods || [])
-      if (res.namespaces?.length) setNamespaces(res.namespaces)
-      const desiredWl = autoAppliedWorkloadRef.current.toLowerCase()
-      let chosen = res.pods?.[0]?.name || ''
-      if (desiredWl && res.pods?.length) {
-        const wlBase = desiredWl.split('/').pop() || desiredWl
-        const hit = res.pods.find(
-          (p) =>
-            p.ownerWorkload.toLowerCase().includes(wlBase) ||
-            p.name.toLowerCase().includes(wlBase),
-        )
-        if (hit) {
-          chosen = hit.name
-          autoAppliedWorkloadRef.current = ''
-        }
+      if (seq !== podsFetchSeqRef.current) return
+      const nextPods = res.pods || []
+      setPods(nextPods)
+      setResolvedNamespace(res.namespace || '')
+      if (res.namespaces?.length) {
+        setNamespaces((prev) => Array.from(new Set([...prev, ...res.namespaces])).sort())
       }
-      setSelectedPodName((prev) => (res.pods?.some((p) => p.name === prev) ? prev : chosen))
+
+      const pending = pendingPodHintRef.current
+      const activeTargets = k8sHistory.recentTargets.filter(
+        (t) => t.configId === selectedConfigId && t.envId === selectedEnvId,
+      )
+      const recentPodNames = activeTargets.map((t) => t.podName).filter(Boolean)
+      const recentWorkloads = activeTargets.map((t) => t.workload).filter(Boolean)
+
+      const { pod: chosen, matchedBy } = resolvePreferredPod(nextPods, {
+        podName: pending?.podName || selectedPodName,
+        workload: pending?.workload,
+        recentPodNames,
+        recentWorkloads,
+        pinnedWorkloads: k8sHistory.pinnedWorkloads,
+      })
+
+      if (chosen) {
+        setSelectedPodName(chosen.name)
+        const allContainers = [...chosen.initContainers, ...chosen.containers]
+        if (pending?.container && allContainers.some((c) => c.name === pending.container)) {
+          setSelectedContainer(pending.container)
+        }
+        if (
+          pending?.autoNotifyFallback &&
+          matchedBy === 'workload' &&
+          pending.podName &&
+          chosen.name !== pending.podName
+        ) {
+          toast(`Pod cũ đã restart — tự động chọn pod mới: ${chosen.name}`, { icon: 'ℹ️' })
+        }
+      } else {
+        setSelectedPodName('')
+        setSelectedContainer('')
+      }
+      pendingPodHintRef.current = null
     } catch (err) {
+      if (seq !== podsFetchSeqRef.current) return
       const msg = (err as Error).message
       if (err instanceof K8sLogAgentError && err.code === 'AGENT_UPGRADE_REQUIRED') {
         setNeedsAgentUpgrade(true)
       }
       setPodsError(msg)
     } finally {
-      setLoadingPods(false)
+      if (seq === podsFetchSeqRef.current) setLoadingPods(false)
     }
-  }, [selectedConfigId, selectedEnvId, selectedNamespace, transport])
+  }, [k8sHistory.pinnedWorkloads, k8sHistory.recentTargets, selectedConfigId, selectedEnvId, selectedNamespace, selectedPodName, transport])
 
-  // Auto-load pods when transport & config/env ready in k8s mode
+  // Auto-load pods when transport, config, env, or namespace changes in k8s mode
   const didAutoFetchPodsRef = useRef('')
   useEffect(() => {
     if (sourceMode !== 'k8s' || !transport || !selectedConfigId || !selectedEnvId) return
-    const key = `${selectedConfigId}::${selectedEnvId}::${transport.kind}`
+    const key = `${selectedConfigId}::${selectedEnvId}::${selectedNamespace}::${transport.kind}`
     if (didAutoFetchPodsRef.current === key) return
     didAutoFetchPodsRef.current = key
     void handleRefreshPods()
-  }, [handleRefreshPods, selectedConfigId, selectedEnvId, sourceMode, transport])
+  }, [handleRefreshPods, selectedConfigId, selectedEnvId, selectedNamespace, sourceMode, transport])
 
   const handleLoadEvents = useCallback(async () => {
     if (!transport || !selectedConfigId || !selectedEnvId || !activePod) return
+    recordTargetForPod(activePod)
     setLoadingEvents(true)
     try {
       const res = await fetchK8sPodEvents(
@@ -493,11 +683,12 @@ export default function LogAnalyzerPage() {
     } finally {
       setLoadingEvents(false)
     }
-  }, [activePod, selectedConfigId, selectedEnvId, selectedNamespace, transport])
+  }, [activePod, recordTargetForPod, selectedConfigId, selectedEnvId, selectedNamespace, transport])
 
   const runLogStream = useCallback(
     (follow: boolean) => {
       if (!transport || !selectedConfigId || !selectedEnvId || !activePod) return
+      recordTargetForPod(activePod)
       stopActiveStream()
       rawBufferRef.current = ''
       setRawText('')
@@ -570,6 +761,7 @@ export default function LogAnalyzerPage() {
     [
       activePod,
       previous,
+      recordTargetForPod,
       selectedConfigId,
       selectedContainer,
       selectedEnvId,
@@ -933,15 +1125,43 @@ export default function LogAnalyzerPage() {
         <K8sPodPickerBar
           hasBuildToolPerm={hasBuildToolPerm}
           configOptions={configOptions}
+          envCountsByConfig={envCountsByConfig}
           selectedConfigId={selectedConfigId}
           onSelectConfigId={(id) => {
+            if (id === selectedConfigId) return
+            stopActiveStream()
+            const recentForCfg = k8sHistory.recentTargets.find((t) => t.configId === id)
+            const nextEnvs = k8sConfigs.filter((c) => c.configId === id)
+            const nextEnvId =
+              recentForCfg && nextEnvs.some((e) => e.envId === recentForCfg.envId)
+                ? recentForCfg.envId
+                : nextEnvs[0]?.envId || ''
             setSelectedConfigId(id)
+            setSelectedEnvId(nextEnvId)
+            setSelectedNamespace('')
+            setResolvedNamespace('')
+            setNamespaces([])
+            setPods([])
+            setSelectedPodName('')
+            setSelectedContainer('')
+            setEvents([])
+            setPodsError(null)
             didAutoFetchPodsRef.current = ''
           }}
           envOptions={envOptions}
           selectedEnvId={selectedEnvId}
           onSelectEnvId={(envId) => {
+            if (envId === selectedEnvId) return
+            stopActiveStream()
             setSelectedEnvId(envId)
+            setSelectedNamespace('')
+            setResolvedNamespace('')
+            setNamespaces([])
+            setPods([])
+            setSelectedPodName('')
+            setSelectedContainer('')
+            setEvents([])
+            setPodsError(null)
             didAutoFetchPodsRef.current = ''
           }}
           transportMode={transportMode}
@@ -961,16 +1181,28 @@ export default function LogAnalyzerPage() {
           needsAgentUpgrade={needsAgentUpgrade}
           namespaces={namespaces}
           selectedNamespace={selectedNamespace}
-          onSelectNamespace={(ns) => setSelectedNamespace(ns)}
+          resolvedNamespace={resolvedNamespace}
+          onSelectNamespace={(ns) => {
+            if (ns === selectedNamespace) return
+            stopActiveStream()
+            setSelectedNamespace(ns)
+            setEvents([])
+            setPodsError(null)
+          }}
           pods={pods}
           selectedPodName={selectedPodName}
           onSelectPodName={(name) => {
             stopActiveStream()
             setSelectedPodName(name)
             setEvents([])
+            const hit = pods.find((p) => p.name === name)
+            if (hit) recordTargetForPod(hit)
           }}
           selectedContainer={selectedContainer}
-          onSelectContainer={setSelectedContainer}
+          onSelectContainer={(cName) => {
+            setSelectedContainer(cName)
+            if (activePod) recordTargetForPod(activePod, cName)
+          }}
           tailLines={tailLines}
           onChangeTailLines={setTailLines}
           sinceSeconds={sinceSeconds}
@@ -986,6 +1218,97 @@ export default function LogAnalyzerPage() {
           onStartTail={() => runLogStream(true)}
           onStopTail={stopActiveStream}
           onLoadEvents={() => void handleLoadEvents()}
+          recentTargets={k8sHistory.recentTargets}
+          recentConfigIds={k8sHistory.recentConfigIds}
+          recentNamespaces={recentNamespaces}
+          activeRecentTargetId={activeRecentTargetId}
+          onSelectRecentTarget={(target: RecentK8sLogTarget) => {
+            stopActiveStream()
+            const hint = {
+              podName: target.podName,
+              workload: target.workload,
+              container: target.container,
+              autoNotifyFallback: true,
+            }
+            pendingPodHintRef.current = hint
+
+            const sameTargetScope =
+              target.configId === selectedConfigId &&
+              target.envId === selectedEnvId &&
+              target.namespace === selectedNamespace
+
+            if (sameTargetScope && pods.length > 0) {
+              const { pod: chosen, matchedBy } = resolvePreferredPod(pods, {
+                podName: target.podName,
+                workload: target.workload,
+              })
+              if (chosen && (matchedBy === 'exact' || matchedBy === 'workload')) {
+                setSelectedPodName(chosen.name)
+                setEvents([])
+                const allContainers = [...chosen.initContainers, ...chosen.containers]
+                const nextContainer =
+                  target.container && allContainers.some((c) => c.name === target.container)
+                    ? target.container
+                    : chosen.containers[0]?.name || allContainers[0]?.name || ''
+                setSelectedContainer(nextContainer)
+                recordTargetForPod(chosen, nextContainer)
+                pendingPodHintRef.current = null
+                if (matchedBy === 'workload' && target.podName && chosen.name !== target.podName) {
+                  toast(`Pod cũ đã restart — tự động chọn pod mới: ${chosen.name}`, { icon: 'ℹ️' })
+                }
+                return
+              }
+              void handleRefreshPods()
+              return
+            }
+
+            const configOrEnvChanged =
+              target.configId !== selectedConfigId || target.envId !== selectedEnvId
+            if (configOrEnvChanged) {
+              setNamespaces([])
+              setResolvedNamespace('')
+            }
+            setPods([])
+            setSelectedPodName('')
+            setSelectedContainer('')
+            setEvents([])
+            setPodsError(null)
+            setSelectedConfigId(target.configId)
+            setSelectedEnvId(target.envId)
+            setSelectedNamespace(target.namespace)
+            didAutoFetchPodsRef.current = ''
+          }}
+          onRemoveRecentTarget={(id) => {
+            setK8sHistory(removeRecentK8sTarget(user?.uid, id))
+          }}
+          onClearRecentTargets={() => {
+            setK8sHistory(clearRecentK8sTargets(user?.uid))
+          }}
+          pinnedWorkloads={k8sHistory.pinnedWorkloads}
+          showOnlyPinnedPods={k8sHistory.showOnlyPinnedPods}
+          onTogglePinWorkload={(wl) => {
+            setK8sHistory(togglePinnedWorkload(user?.uid, wl))
+          }}
+          onAddPinWorkload={(wl) => {
+            setK8sHistory(addPinnedWorkload(user?.uid, wl))
+          }}
+          onResetPinnedWorkloads={() => {
+            setK8sHistory(resetPinnedWorkloadsToDefault(user?.uid))
+            toast.success('Đã khôi phục 8 pod ghim mặc định')
+          }}
+          onToggleShowOnlyPinnedPods={(onlyPinned) => {
+            setK8sHistory(setShowOnlyPinnedPods(user?.uid, onlyPinned))
+            if (onlyPinned && !streaming && activePod && findPinRank(activePod, k8sHistory.pinnedWorkloads) < 0) {
+              const firstPinned = pods
+                .map((pod) => ({ pod, rank: findPinRank(pod, k8sHistory.pinnedWorkloads) }))
+                .filter((x) => x.rank >= 0)
+                .sort((a, b) => a.rank - b.rank || a.pod.name.localeCompare(b.pod.name))[0]?.pod
+              if (firstPinned) {
+                setSelectedPodName(firstPinned.name)
+                setEvents([])
+              }
+            }
+          }}
         />
       )}
 

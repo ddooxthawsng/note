@@ -402,6 +402,7 @@
         .live-dot { width: 9px; height: 9px; border-radius: 50%; background: #36b37e; flex: 0 0 auto; }
         .live-dot.running { animation: whPulse 1.2s ease-in-out infinite; }
         .live-dot.slow { background: #ff991f; }
+        .live-dot.paused { background: #ff991f; animation: whPulse 1.8s ease-in-out infinite; }
         .live-dot.done { background: #00875a; animation: none; }
         .live-dot.error { background: #de350b; animation: none; }
         @keyframes whPulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.35; transform: scale(0.8); } }
@@ -410,6 +411,7 @@
         .elapsed-badge { font-family: monospace; font-size: 12px; color: #42526e; background: #ebecf0; padding: 2px 6px; border-radius: 4px; }
         .bar-track { height: 9px; background: #dfe1e6; border-radius: 5px; overflow: hidden; margin: 8px 0 6px; }
         .bar-fill { height: 100%; width: 0%; background: #0052cc; transition: width 0.2s ease; }
+        .bar-fill.paused { background: #ff991f; animation: none; }
         .bar-fill.running { background-image: linear-gradient(45deg, rgba(255,255,255,0.22) 25%, transparent 25%, transparent 50%, rgba(255,255,255,0.22) 50%, rgba(255,255,255,0.22) 75%, transparent 75%, transparent); background-size: 18px 18px; animation: whStripes 0.9s linear infinite; }
         @keyframes whStripes { 0% { background-position: 0 0; } 100% { background-position: 18px 0; } }
         .phase-meta { font-size: 11.5px; color: #42526e; margin-bottom: 6px; font-variant-numeric: tabular-nums; }
@@ -429,6 +431,7 @@
         .task-row:last-child { border-bottom: none; }
         .task-badge { font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 3px; flex: 0 0 auto; background: #deebff; color: #0747a6; }
         .task-badge.slow { background: #fffae6; color: #b65c02; border: 1px solid #ffe380; }
+        .task-badge.paused { background: #fffae6; color: #b65c02; border: 1px solid #ffe380; }
         .task-badge.retry { background: #ffebe6; color: #bf2600; }
         .task-key { font-weight: 600; flex: 0 0 auto; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .task-path { font-family: monospace; color: #5e6c84; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -438,14 +441,21 @@
         .log-line.warn { color: #ffab00; }
         .log-line.error { color: #ff8f73; }
         .empty-note { color: #6b778c; font-size: 11px; padding: 4px 6px; font-style: italic; }
+        .pause-box { margin-top: 10px; padding: 10px 12px; background: #fff7e6; border: 1px solid #ffbb55; border-radius: 6px; color: #172b4d; font-size: 12.5px; display: none; }
+        .pause-box.active { display: block; }
+        .pause-title { font-weight: 700; color: #974f0c; margin-bottom: 4px; font-size: 13px; }
+        .pause-desc { margin-bottom: 8px; line-height: 1.45; color: #42526e; }
+        .pause-actions { display: flex; flex-wrap: wrap; gap: 8px; }
         .err-box { margin-top: 8px; padding: 8px; background: #ffebe6; border: 1px solid #ffbdad; border-radius: 4px; color: #bf2600; font-size: 12px; display: none; max-height: 120px; overflow-y: auto; }
         .err-box.active { display: block; }
         .ff-warn { background: #fffae6; border: 1px solid #ffe380; border-radius: 6px; padding: 10px 12px; margin-bottom: 12px; font-size: 12px; color: #172b4d; display: none; flex-shrink: 0; }
         .ff-warn.active { display: block; }
         .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid #ebecf0; flex-shrink: 0; }
-        .btn { padding: 8px 14px; border-radius: 4px; border: 1px solid #c1c7d0; background: #fff; font-size: 13px; font-weight: 600; cursor: pointer; }
+        .btn { padding: 8px 14px; border-radius: 4px; border: 1px solid #c1c7d0; background: #fff; color: #172b4d; font-size: 13px; font-weight: 600; cursor: pointer; }
         .btn-primary { background: #0052cc; color: #fff; border-color: #0052cc; }
         .btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
+        .btn-success { background: #00875a; color: #fff; border-color: #00875a; }
+        .btn-success:hover { background: #006644; border-color: #006644; }
         .btn-danger { background: #de350b; color: #fff; border-color: #de350b; display: none; }
       </style>
       <div class="backdrop" id="backdrop">
@@ -505,6 +515,7 @@
                 <label><input type="checkbox" id="optJson" checked /> Dữ liệu JSON (issues.json)</label>
                 <label><input type="checkbox" id="optPerIssue" checked /> Tách lẻ từng issue (HTML/MD/JSON)</label>
                 <label><input type="checkbox" id="optGroupProject" checked /> Chia thư mục theo từng dự án</label>
+                <label style="grid-column: 1 / -1;"><input type="checkbox" id="optPauseLightshot" checked /> Tạm dừng trước khi tải Lightshot (chờ tắt VPN rồi bấm tiếp)</label>
               </div>
               <div class="row">
                 <label for="optConcurrency">Luồng tải chi tiết &amp; đính kèm:</label>
@@ -540,6 +551,14 @@
                   <div class="stat-cell"><div class="stat-val" id="stComments">0</div><div>Comments</div></div>
                   <div class="stat-cell"><div class="stat-val" id="stAtts">0/0</div><div>Files</div></div>
                   <div class="stat-cell"><div class="stat-val" id="stMb">0 MB</div><div>Đã tải</div></div>
+                </div>
+                <div class="pause-box" id="pauseBox">
+                  <div class="pause-title" id="pauseTitle">Chờ tắt VPN để tải ảnh Lightshot</div>
+                  <div class="pause-desc" id="pauseDesc"></div>
+                  <div class="pause-actions">
+                    <button class="btn btn-success" id="resumeLightshotBtn" type="button">Đã tắt VPN — Tiếp tục tải Lightshot</button>
+                    <button class="btn" id="skipLightshotBtn" type="button">Bỏ qua Lightshot &amp; Xuất ngay</button>
+                  </div>
                 </div>
                 <div class="err-box" id="errBox"></div>
               </div>
@@ -779,6 +798,12 @@
     const activeThreadsBadge = shadow.getElementById('activeThreadsBadge');
     const activeTasksList = shadow.getElementById('activeTasksList');
     const activityLogEl = shadow.getElementById('activityLog');
+    const pauseBox = shadow.getElementById('pauseBox');
+    const pauseTitle = shadow.getElementById('pauseTitle');
+    const pauseDesc = shadow.getElementById('pauseDesc');
+    const resumeLightshotBtn = shadow.getElementById('resumeLightshotBtn');
+    const skipLightshotBtn = shadow.getElementById('skipLightshotBtn');
+    const optPauseLightshot = shadow.getElementById('optPauseLightshot');
     const errBox = shadow.getElementById('errBox');
     const stIssues = shadow.getElementById('stIssues');
     const stComments = shadow.getElementById('stComments');
@@ -787,6 +812,7 @@
 
     errBox.classList.remove('active');
     errBox.textContent = '';
+    pauseBox.classList.remove('active');
 
     let dirHandle = null;
     if (outputMode === 'directory') {
@@ -819,6 +845,7 @@
       overflowWorkers: 0,
       slowCount: 0,
       retryCount: 0,
+      paused: false,
       activeTasks: [],
       lastUpdateAt: startedAtMs,
       logs: [],
@@ -852,18 +879,31 @@
       const threadPart = `Luồng: ${liveState.activeCount}/${liveState.concurrencyLimit}${overflowPart}`;
       const slowPart = liveState.slowCount > 0 ? ` • Chờ lâu: ${liveState.slowCount}` : '';
       const retryPart = liveState.retryCount > 0 ? ` • Retry: ${liveState.retryCount}` : '';
-      phaseMeta.textContent = `${phasePart} • ${threadPart}${slowPart}${retryPart} • Cập nhật: ${staleSec}s trước`;
+      phaseMeta.textContent = liveState.paused
+        ? `${phasePart} • Đang tạm dừng chờ tắt VPN`
+        : `${phasePart} • ${threadPart}${slowPart}${retryPart} • Cập nhật: ${staleSec}s trước`;
 
       if (!liveDot.classList.contains('done') && !liveDot.classList.contains('error')) {
-        liveDot.classList.toggle('slow', liveState.slowCount > 0);
+        if (liveState.paused) {
+          liveDot.className = 'live-dot paused';
+          barFill.className = 'bar-fill paused';
+        } else {
+          liveDot.className = liveState.slowCount > 0 ? 'live-dot running slow' : 'live-dot running';
+          barFill.className = 'bar-fill running';
+        }
       }
 
       if (activeThreadsBadge) {
-        activeThreadsBadge.textContent =
-          liveState.slowCount > 0
-            ? `${liveState.activeCount} luồng (${liveState.slowCount} chờ lâu)`
-            : `${liveState.activeCount} luồng`;
-        activeThreadsBadge.classList.toggle('slow', liveState.slowCount > 0);
+        if (liveState.paused) {
+          activeThreadsBadge.textContent = 'Đang chờ tắt VPN';
+          activeThreadsBadge.classList.add('slow');
+        } else {
+          activeThreadsBadge.textContent =
+            liveState.slowCount > 0
+              ? `${liveState.activeCount} luồng (${liveState.slowCount} chờ lâu)`
+              : `${liveState.activeCount} luồng`;
+          activeThreadsBadge.classList.toggle('slow', liveState.slowCount > 0);
+        }
       }
 
       if (liveState.activeTasks.length === 0) {
@@ -873,16 +913,17 @@
 
       activeTasksList.innerHTML = liveState.activeTasks
         .map((t) => {
-          const ageSec = ((now - (t.startedAt || now)) / 1000).toFixed(1);
-          const isSlow = t.isSlow || now - (t.startedAt || now) >= 5000;
-          const badgeCls = t.retries > 0 ? 'task-badge retry' : isSlow ? 'task-badge slow' : 'task-badge';
-          const badgeTxt = t.retries > 0 ? `Retry #${t.retries}` : isSlow ? 'Chờ lâu' : 'Chạy';
+          const isPausedTask = t.status === 'paused';
+          const ageTxt = isPausedTask ? '-' : `${((now - (t.startedAt || now)) / 1000).toFixed(1)}s`;
+          const isSlow = !isPausedTask && (t.isSlow || now - (t.startedAt || now) >= 5000);
+          const badgeCls = isPausedTask ? 'task-badge paused' : t.retries > 0 ? 'task-badge retry' : isSlow ? 'task-badge slow' : 'task-badge';
+          const badgeTxt = isPausedTask ? 'Chờ VPN' : t.retries > 0 ? `Retry #${t.retries}` : isSlow ? 'Chờ lâu' : 'Chạy';
           const pathText = t.path || t.detail || '-';
           return `<div class="task-row">
             <span class="${badgeCls}">${badgeTxt}</span>
             <span class="task-key" title="${escapeHtmlText(t.label)}">${escapeHtmlText(t.label)}</span>
             <span class="task-path" title="${escapeHtmlText(pathText)}">${escapeHtmlText(pathText)}</span>
-            <span class="task-age">${ageSec}s</span>
+            <span class="task-age">${ageTxt}</span>
           </div>`;
         })
         .join('');
@@ -936,6 +977,67 @@
           includeJson: shadow.getElementById('optJson').checked,
           includePerIssueFiles: shadow.getElementById('optPerIssue').checked,
           groupByProject: shadow.getElementById('optGroupProject').checked,
+          pauseForLightshot: optPauseLightshot.checked,
+          onWaitForLightshot: (ctx) =>
+            new Promise((resolve, reject) => {
+              const signal = currentAbortController && currentAbortController.signal;
+              if (signal && signal.aborted) {
+                reject(new DOMException('Aborted', 'AbortError'));
+                return;
+              }
+              liveState.paused = true;
+              if (ctx.stage === 'retry') {
+                pauseTitle.textContent = `Còn ${ctx.pendingCount} ảnh Lightshot tải lỗi`;
+                const sample = ctx.sampleErrors && ctx.sampleErrors.length ? ` (${ctx.sampleErrors[0]})` : '';
+                pauseDesc.textContent = `Một số ảnh Lightshot chưa tải được${sample}. Hãy kiểm tra VPN đã tắt hẳn chưa rồi bấm thử lại, hoặc bỏ qua để xuất báo cáo ngay.`;
+                resumeLightshotBtn.textContent = `Thử tải lại ảnh Lightshot (${ctx.pendingCount})`;
+                skipLightshotBtn.textContent = 'Bỏ qua lỗi & Xuất ngay';
+              } else {
+                pauseTitle.textContent = `Tạm dừng: Chờ tắt VPN để tải ${ctx.pendingCount} ảnh Lightshot`;
+                pauseDesc.textContent = `Đã kéo xong toàn bộ dữ liệu issue, comment và đính kèm nội bộ (${ctx.internalOk} file). Vui lòng tắt VPN rồi bấm "Tiếp tục" để tải nốt ${ctx.pendingCount} ảnh Lightshot và hoàn tất đóng gói.`;
+                resumeLightshotBtn.textContent = `Đã tắt VPN — Tiếp tục tải Lightshot (${ctx.pendingCount})`;
+                skipLightshotBtn.textContent = 'Bỏ qua Lightshot & Xuất ngay';
+              }
+              pauseBox.classList.add('active');
+              renderLiveTelemetry();
+              if (typeof pauseBox.scrollIntoView === 'function') {
+                try {
+                  pauseBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                } catch (_e) {}
+              }
+
+              let settled = false;
+              const cleanup = () => {
+                resumeLightshotBtn.removeEventListener('click', onResume);
+                skipLightshotBtn.removeEventListener('click', onSkip);
+                if (signal) signal.removeEventListener('abort', onAbort);
+                pauseBox.classList.remove('active');
+                liveState.paused = false;
+                renderLiveTelemetry();
+              };
+              const onResume = () => {
+                if (settled) return;
+                settled = true;
+                cleanup();
+                resolve('continue');
+              };
+              const onSkip = () => {
+                if (settled) return;
+                settled = true;
+                cleanup();
+                resolve('skip');
+              };
+              const onAbort = () => {
+                if (settled) return;
+                settled = true;
+                cleanup();
+                reject(new DOMException('Aborted', 'AbortError'));
+              };
+
+              resumeLightshotBtn.addEventListener('click', onResume);
+              skipLightshotBtn.addEventListener('click', onSkip);
+              if (signal) signal.addEventListener('abort', onAbort, { once: true });
+            }),
           concurrency: concurrencyCfg,
           fetchFn: (workhubMode || effectivePlatform === 'both') ? proxyFetch : undefined,
           fetchExternalViaBackground: proxyFetch,
@@ -968,6 +1070,7 @@
           if (info.overflowWorkers !== undefined) liveState.overflowWorkers = info.overflowWorkers;
           if (info.slowCount !== undefined) liveState.slowCount = info.slowCount;
           if (info.retryCount !== undefined) liveState.retryCount = info.retryCount;
+          if (info.paused !== undefined) liveState.paused = Boolean(info.paused);
           if (Array.isArray(info.activeTasks)) liveState.activeTasks = info.activeTasks;
 
           if (info.lastLog && info.lastLog.text) {
@@ -1039,6 +1142,8 @@
       renderLiveTelemetry();
     } finally {
       clearInterval(uiTickTimer);
+      liveState.paused = false;
+      pauseBox.classList.remove('active');
       currentAbortController = null;
       startBtn.disabled = false;
       cancelBtn.style.display = 'none';

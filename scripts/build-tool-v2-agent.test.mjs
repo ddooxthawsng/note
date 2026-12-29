@@ -17,6 +17,7 @@ import {
   createNodeWsClient,
   createOutputBatcher,
   createRunBufferStore,
+  createSleepWakeDetector,
   encodeWsClientFrame,
   isAllowedOrigin,
   isValidCloudApiBase,
@@ -30,8 +31,8 @@ import {
   updateWorkloadImageDirectApi,
 } from '../public/tool-build-agent.mjs'
 
-test('TC-AGENT-VER: version is 2.2.0 and strict origins/host/cloud-api/env guards work', () => {
-  assert.equal(AGENT_VERSION, '2.2.0')
+test('TC-AGENT-VER: version is 2.4.0 and strict origins/host/cloud-api/env guards work', () => {
+  assert.equal(AGENT_VERSION, '2.4.0')
   assert.equal(isAllowedOrigin('https://thangdo-note.pages.dev'), true)
   assert.equal(isAllowedOrigin('https://preview-123.thangdo-note.pages.dev'), true)
   assert.equal(isAllowedOrigin('tauri://localhost'), true)
@@ -462,4 +463,170 @@ test('createRunBufferStore tracks metadata via start/complete/list and prunes ex
   const afterTtl = store.list(1700)
   assert.equal(afterTtl.length, 1)
   assert.equal(afterTtl[0].runId, 'r2')
+})
+
+test('createSleepWakeDetector fires on wall-clock jump and ignores normal ticks', () => {
+  let fakeNow = 1000
+  const jumps = []
+  const detector = createSleepWakeDetector({
+    intervalMs: 60000,
+    jumpThresholdMs: 15000,
+    nowFn: () => fakeNow,
+    onWake: (elapsed) => jumps.push(elapsed),
+  })
+  try {
+    fakeNow += 5000
+    assert.equal(detector.checkNow(), false)
+    assert.equal(jumps.length, 0)
+
+    fakeNow += 25000
+    assert.equal(detector.checkNow(), true)
+    assert.deepEqual(jumps, [25000])
+
+    fakeNow += 4000
+    assert.equal(detector.checkNow(), false)
+    assert.equal(jumps.length, 1)
+  } finally {
+    detector.stop()
+  }
+})
+
+test('createRunBufferStore tracks steps and getAttachPayload caps serialized line bytes', () => {
+  const store = createRunBufferStore({ maxLines: 500, ttlMs: 10000, maxRuns: 5 })
+  store.start('r-cap', { title: 'Big Output', cwd: '/work', shell: 'bash', isExec: false, startedAt: 100 }, 100)
+  store.setSteps('r-cap', [
+    { id: 's1', label: 'Build', status: 'pending' },
+    { id: 's2', label: 'Push', status: 'pending' },
+  ], 100)
+  store.updateStep('r-cap', 's1', { status: 'success', durationMs: 250 }, 350)
+  store.updateStep('r-cap', 's2', { status: 'running' }, 360)
+
+  for (let i = 0; i < 100; i += 1) {
+    store.append('r-cap', 'stdout', `LINE-${String(i).padStart(3, '0')}: ${'x'.repeat(120)}\n`, 400 + i)
+  }
+  const attached = store.getAttachPayload('r-cap', { maxBytes: 2000, now: 600 })
+  assert.ok(attached)
+  assert.equal(attached.linesTruncated, true)
+  assert.ok(attached.lines.length > 0 && attached.lines.length < 100)
+  assert.ok(attached.lines[attached.lines.length - 1].data.startsWith('LINE-099:'))
+  const totalBytes = attached.lines.reduce((s, l) => s + Buffer.byteLength(JSON.stringify(l), 'utf8') + 1, 0)
+  assert.ok(totalBytes <= 2000)
+  assert.deepEqual(attached.steps, [
+    { id: 's1', label: 'Build', status: 'success', durationMs: 250 },
+    { id: 's2', label: 'Push', status: 'running' },
+  ])
+})
+
+test('createNodeWsClient handles fragmented UTF-8 with interleaved ping, bundled 101+frame, immediate close in onOpen, and pingNow timeout', async () => {
+  const encodeServerFrame = (fin, opcode, buf) => {
+    const first = (fin ? 0x80 : 0x00) | (opcode & 0x0f)
+    const len = buf.length
+    if (len < 126) return Buffer.concat([Buffer.from([first, len]), buf])
+    const hdr = Buffer.alloc(4)
+    hdr[0] = first
+    hdr[1] = 126
+    hdr.writeUInt16BE(len, 2)
+    return Buffer.concat([hdr, buf])
+  }
+
+  let mode = 'bundled-frag'
+  let receivedPong = false
+  const server = http.createServer()
+  server.on('upgrade', (req, socket) => {
+    const key = req.headers['sec-websocket-key']
+    const accept = crypto
+      .createHash('sha1')
+      .update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+      .digest('base64')
+    const headers = `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`
+
+    if (mode === 'bundled-frag') {
+      // Bundle HTTP 101 + fragmented UTF-8 message interrupted by server Ping
+      const part1 = Buffer.from('xin chào ', 'utf8')
+      const part2 = Buffer.from('realtime 🚀', 'utf8')
+      const combined = Buffer.concat([
+        Buffer.from(headers, 'utf8'),
+        encodeServerFrame(false, 0x1, part1),
+        encodeServerFrame(true, 0x9, Buffer.from('p1')),
+        encodeServerFrame(true, 0x0, part2),
+      ])
+      socket.write(combined)
+      socket.on('data', (chunk) => {
+        const { frames } = parseWsFrames(chunk)
+        for (const f of frames) {
+          if (f.opcode === 0xa && f.payload.toString('utf8') === 'p1') {
+            receivedPong = true
+          }
+        }
+      })
+      return
+    }
+
+    socket.write(headers)
+  })
+
+  await new Promise((r) => server.listen(0, '127.0.0.1', r))
+  const { port } = server.address()
+
+  try {
+    // 1. Bundled 101 + fragmented UTF-8 + interleaved ping
+    const gotText = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('frag timeout')), 3000)
+      const ws = createNodeWsClient(`ws://127.0.0.1:${port}/ws`, {}, {
+        onMessage: (text) => {
+          clearTimeout(timer)
+          ws.close(1000)
+          resolve(text)
+        },
+        onError: (err) => {
+          clearTimeout(timer)
+          reject(err)
+        },
+      })
+    })
+    await new Promise((r) => setTimeout(r, 30))
+    assert.equal(gotText, 'xin chào realtime 🚀')
+    assert.equal(receivedPong, true)
+
+    // 2. Closing immediately inside onOpen does not throw or leak timers
+    mode = 'immediate-close'
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('immediate-close timeout')), 3000)
+      const ws = createNodeWsClient(`ws://127.0.0.1:${port}/ws`, {}, {
+        pingMs: 20,
+        onOpen: () => {
+          ws.close(1000, 'bye')
+        },
+        onClose: (code) => {
+          clearTimeout(timer)
+          assert.equal(code, 1000)
+          resolve()
+        },
+      })
+    })
+
+    // 3. pingNow() times out and closes dead socket when peer never sends Pong
+    mode = 'no-pong'
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('pingNow timeout test hung')), 3000)
+      let sawTimeoutErr = false
+      const ws = createNodeWsClient(`ws://127.0.0.1:${port}/ws`, {}, {
+        pingMs: 60000,
+        onOpen: () => {
+          assert.equal(ws.pingNow(60), true)
+        },
+        onError: (err) => {
+          if (/pong timeout/i.test(err.message)) sawTimeoutErr = true
+        },
+        onClose: (code) => {
+          clearTimeout(timer)
+          assert.equal(code, 1006)
+          assert.equal(sawTimeoutErr, true)
+          resolve()
+        },
+      })
+    })
+  } finally {
+    server.close()
+  }
 })

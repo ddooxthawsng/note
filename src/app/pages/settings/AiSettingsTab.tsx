@@ -14,6 +14,7 @@ import {
 import toast from 'react-hot-toast'
 import { useAuth } from '@/shared/hooks/useAuth'
 import { notifyDataChanged } from '@/shared/lib/localCache'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/ui'
 import {
   AI_PROVIDER_LIST,
   FREE_AI_MODELS,
@@ -657,18 +658,25 @@ export default function AiSettingsTab() {
                         </button>
                         {isAdmin && (
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <select
-                              aria-label="Số model tối đa mỗi lượt ping"
-                              value={quickPingLimit}
+                            <Select
+                              value={String(quickPingLimit)}
                               disabled={quickPingRunning}
-                              onChange={(e) => setQuickPingLimit(Number(e.target.value))}
-                              className="rounded-lg border border-hairline bg-canvas px-2 py-1 text-xs text-ink outline-none focus:border-primary disabled:opacity-50 dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                              onValueChange={(v) => setQuickPingLimit(Number(v))}
                             >
-                              <option value={10}>Ping 10</option>
-                              <option value={20}>Ping 20</option>
-                              <option value={40}>Ping 40</option>
-                              <option value={0}>Ping tất cả</option>
-                            </select>
+                              <SelectTrigger
+                                size="xs"
+                                aria-label="Số model tối đa mỗi lượt ping"
+                                className="min-w-[96px]"
+                              >
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="10">Ping 10</SelectItem>
+                                <SelectItem value="20">Ping 20</SelectItem>
+                                <SelectItem value="40">Ping 40</SelectItem>
+                                <SelectItem value="0">Ping tất cả</SelectItem>
+                              </SelectContent>
+                            </Select>
                             {quickPingRunning && quickPingTarget === 'loaded' ? (
                               <button
                                 type="button"

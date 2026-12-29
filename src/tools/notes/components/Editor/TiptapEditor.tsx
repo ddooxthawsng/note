@@ -6,6 +6,15 @@ import { useEffect, useRef, useState } from 'react'
 import { escapeHtml } from '@/shared/utils/format'
 import { sanitizeRichHtml } from '@/shared/utils/sanitizeHtml'
 import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  FloatingPopover,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/shared/ui'
+import {
   Bold,
   Italic,
   Strikethrough,
@@ -841,65 +850,69 @@ export default function TiptapEditor({
               <Bot size={18} className="text-primary" />
             </ToolbarButton>
 
-            {/* AI History Dropdown */}
+            {/* AI History Popover */}
             {aiHistory.length > 0 && (
-              <div className="relative" onClick={(e) => e.stopPropagation()}>
-                <ToolbarButton
-                  label="AI History"
-                  active={historyOpen}
-                  onClick={() => setHistoryOpen(!historyOpen)}
-                >
-                  <History size={18} className="text-primary" />
-                </ToolbarButton>
-                
-                {historyOpen && (
-                  <div className="absolute right-0 top-full mt-1.5 z-30 w-72 rounded-xl border border-hairline bg-canvas/95 p-2 shadow-2xl backdrop-blur-md dark:border-gray-800 dark:bg-dark-elevated/95 select-none text-ink">
-                    <div className="flex items-center justify-between mb-1.5 px-1">
-                      <span className="text-[10px] font-bold text-ink-muted uppercase tracking-wider">AI History ({aiHistory.length}/10)</span>
-                      <button
-                        onClick={() => { setAiHistory([]); setHistoryOpen(false); }}
-                        className="text-[10px] text-error hover:underline font-semibold"
+              <Popover modal={false} open={historyOpen} onOpenChange={setHistoryOpen}>
+                <PopoverTrigger asChild>
+                  <span className="inline-flex" onClick={(e) => e.stopPropagation()}>
+                    <ToolbarButton
+                      label="AI History"
+                      active={historyOpen}
+                      onClick={() => setHistoryOpen((prev) => !prev)}
+                    >
+                      <History size={18} className="text-primary" />
+                    </ToolbarButton>
+                  </span>
+                </PopoverTrigger>
+                <PopoverContent align="end" className="w-72 p-2 select-none text-ink">
+                  <div className="mb-1.5 flex items-center justify-between px-1">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">AI History ({aiHistory.length}/10)</span>
+                    <button
+                      type="button"
+                      onClick={() => { setAiHistory([]); setHistoryOpen(false) }}
+                      className="text-[10px] font-semibold text-error hover:underline"
+                    >
+                      Clear All
+                    </button>
+                  </div>
+                  <div className="flex max-h-48 flex-col gap-1 overflow-y-auto pr-0.5">
+                    {aiHistory.map((item) => (
+                      <div
+                        key={item.id}
+                        className="flex items-center justify-between gap-2 rounded border border-hairline bg-canvas-soft/60 p-1.5 text-xs dark:border-gray-800 dark:bg-dark/40"
                       >
-                        Clear All
-                      </button>
-                    </div>
-                    <div className="max-h-48 overflow-y-auto flex flex-col gap-1 pr-0.5">
-                      {aiHistory.map((item) => (
-                        <div
-                          key={item.id}
-                          className="flex items-center justify-between gap-2 rounded border border-hairline bg-canvas-soft/60 p-1.5 text-xs dark:border-gray-855 dark:bg-dark/40"
-                        >
-                          <div className="flex-1 min-w-0">
-                            <div className="text-[9px] text-ink-muted font-semibold">
-                              {new Date(item.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
-                            </div>
-                            <div className="truncate text-ink-body dark:text-gray-300 font-mono text-[10px]">
-                              {item.content.replace(/<[^>]*>/g, '')}
-                            </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[9px] font-semibold text-ink-muted">
+                            {new Date(item.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
                           </div>
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              onClick={() => {
-                                handleCompareHistory(item.content)
-                                setHistoryOpen(false)
-                              }}
-                              className="rounded bg-primary/10 px-1.5 py-0.5 text-[9px] font-semibold text-primary hover:bg-primary/20"
-                            >
-                              Compare
-                            </button>
-                            <button
-                              onClick={() => setAiHistory((prev) => prev.filter((h) => h.id !== item.id))}
-                              className="rounded p-0.5 text-ink-muted hover:bg-error/15 hover:text-error transition"
-                            >
-                              <X size={10} />
-                            </button>
+                          <div className="truncate font-mono text-[10px] text-ink-body dark:text-gray-300">
+                            {item.content.replace(/<[^>]*>/g, '')}
                           </div>
                         </div>
-                      ))}
-                    </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handleCompareHistory(item.content)
+                              setHistoryOpen(false)
+                            }}
+                            className="rounded bg-primary/10 px-1.5 py-0.5 text-[9px] font-semibold text-primary hover:bg-primary/20"
+                          >
+                            Compare
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAiHistory((prev) => prev.filter((h) => h.id !== item.id))}
+                            className="rounded p-0.5 text-ink-muted transition hover:bg-error/15 hover:text-error"
+                          >
+                            <X size={10} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                )}
-              </div>
+                </PopoverContent>
+              </Popover>
             )}
           </div>
 
@@ -1021,13 +1034,15 @@ export default function TiptapEditor({
         <EditorContent editor={editor} />
       </div>
 
-      {editorMenuCoords && (
-        <div
-          style={{ top: editorMenuCoords.y, left: editorMenuCoords.x }}
-          onClick={(e) => e.stopPropagation()}
-          className="fixed z-50 w-52 animate-fade-in rounded-xl border border-hairline bg-canvas/95 p-1.5 shadow-xl backdrop-blur-md dark:border-gray-855 dark:bg-dark-elevated/95 select-none text-ink"
-        >
-          <div className="flex flex-col gap-0.5">
+      <FloatingPopover
+        open={Boolean(editorMenuCoords)}
+        point={editorMenuCoords ? { x: editorMenuCoords.x, y: editorMenuCoords.y } : null}
+        onOpenChange={(open) => {
+          if (!open) setEditorMenuCoords(null)
+        }}
+        className="w-52 select-none text-ink"
+      >
+        <div className="flex flex-col gap-0.5">
             <button
               onClick={handleCut}
               disabled={editor.state.selection.empty}
@@ -1155,86 +1170,90 @@ export default function TiptapEditor({
                 <span>AI Summarize</span>
               </div>
             </button>
-          </div>
         </div>
-      )}
+      </FloatingPopover>
 
       {/* Comparison Modal Overlay */}
-      {comparisonData && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div
-            onClick={() => setComparisonData(null)}
-            className="absolute inset-0 bg-black/55 backdrop-blur-[1px] transition-opacity animate-fade-in"
-          />
-
-          <div className="relative z-10 flex h-[80vh] w-full max-w-4xl flex-col rounded-2xl border border-hairline bg-canvas p-6 shadow-2xl backdrop-blur-md dark:border-gray-800 dark:bg-dark-elevated/95 animate-scale-in">
-            <div className="mb-4 flex items-center justify-between border-b border-hairline pb-3 dark:border-gray-800">
-              <h3 className="font-serif text-lg font-medium text-ink dark:text-gray-100 flex items-center gap-1.5">
-                <Sparkles size={20} className="text-primary" /> Compare AI Changes
-              </h3>
-              <button
-                onClick={() => setComparisonData(null)}
-                className="rounded-full p-1 text-ink-muted hover:bg-canvas-card dark:hover:bg-dark"
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <div className="flex flex-1 flex-col sm:flex-row gap-4 overflow-hidden min-h-0 mb-5">
-              {/* Before Column */}
-              <div className="flex flex-1 flex-col rounded-xl border border-hairline bg-canvas-soft p-4 dark:border-gray-855 dark:bg-dark/40 overflow-hidden">
-                <span className="text-[10px] font-bold text-ink-muted uppercase tracking-wider mb-2 select-none">Before (Original)</span>
-                <div className="flex-1 overflow-y-auto pr-1">
-                  {comparisonData.isSelectionOnly ? (
-                    <div className="text-sm text-ink-body dark:text-gray-300 font-mono whitespace-pre-wrap break-all">
-                      {comparisonData.oldText}
-                    </div>
-                  ) : (
-                    <div
-                      className="prose dark:prose-invert max-w-none text-xs text-ink-body dark:text-gray-300 pr-1 break-words"
-                      dangerouslySetInnerHTML={{
-                        __html: sanitizeRichHtml(comparisonData.oldText || '<p class="italic text-ink-muted/50">Empty document</p>'),
-                      }}
-                    />
-                  )}
-                </div>
-              </div>
-
-              {/* After Column */}
-              <div className="flex flex-1 flex-col rounded-xl border border-primary/20 bg-primary/5 p-4 dark:border-primary/10 dark:bg-primary/5 overflow-hidden">
-                <span className="text-[10px] font-bold text-primary uppercase tracking-wider mb-2 select-none font-semibold">After (AI Proposal)</span>
-                <div className="flex-1 overflow-y-auto pr-1">
-                  {comparisonData.isSelectionOnly ? (
-                    <div className="text-sm text-ink-body dark:text-gray-300 font-mono whitespace-pre-wrap break-all font-semibold">
-                      {comparisonData.newText}
-                    </div>
-                  ) : (
-                    <div
-                      className="prose dark:prose-invert max-w-none text-xs text-ink-body dark:text-gray-300 pr-1 break-words font-semibold"
-                      dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(comparisonData.newText) }}
-                    />
-                  )}
-                </div>
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-3 border-t border-hairline pt-4 dark:border-gray-800">
-              <button
-                onClick={() => setComparisonData(null)}
-                className="rounded-lg bg-canvas-card px-4 py-2 text-sm font-semibold text-ink-body hover:bg-canvas-card-hover dark:bg-dark dark:text-gray-300 transition"
-              >
-                Discard Suggestion
-              </button>
-              <button
-                onClick={() => handleApplyAiEditor(comparisonData.newText, comparisonData.isSelectionOnly, comparisonData.from, comparisonData.to)}
-                className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary-hover active:scale-95 shadow-md transition"
-              >
-                Apply Changes
-              </button>
-            </div>
+      <Dialog
+        open={Boolean(comparisonData)}
+        onOpenChange={(open) => {
+          if (!open) setComparisonData(null)
+        }}
+      >
+        <DialogContent size="4xl" hideCloseButton className="h-[80vh] max-h-[80vh] p-6">
+          <div className="mb-4 flex items-center justify-between border-b border-hairline pb-3 dark:border-gray-800">
+            <DialogTitle className="flex items-center gap-1.5 font-serif text-lg font-medium text-ink dark:text-gray-100">
+              <Sparkles size={20} className="text-primary" /> Compare AI Changes
+            </DialogTitle>
+            <button
+              type="button"
+              onClick={() => setComparisonData(null)}
+              className="rounded-full p-1 text-ink-muted hover:bg-canvas-card dark:hover:bg-dark"
+            >
+              <X size={20} />
+            </button>
           </div>
-        </div>
-      )}
+
+          {comparisonData && (
+            <>
+              <div className="mb-5 flex min-h-0 flex-1 flex-col gap-4 overflow-hidden sm:flex-row">
+                {/* Before Column */}
+                <div className="flex flex-1 flex-col overflow-hidden rounded-xl border border-hairline bg-canvas-soft p-4 dark:border-gray-800 dark:bg-dark/40">
+                  <span className="mb-2 select-none text-[10px] font-bold uppercase tracking-wider text-ink-muted">Before (Original)</span>
+                  <div className="flex-1 overflow-y-auto pr-1">
+                    {comparisonData.isSelectionOnly ? (
+                      <div className="whitespace-pre-wrap break-all font-mono text-sm text-ink-body dark:text-gray-300">
+                        {comparisonData.oldText}
+                      </div>
+                    ) : (
+                      <div
+                        className="prose max-w-none break-words pr-1 text-xs text-ink-body dark:prose-invert dark:text-gray-300"
+                        dangerouslySetInnerHTML={{
+                          __html: sanitizeRichHtml(comparisonData.oldText || '<p class="italic text-ink-muted/50">Empty document</p>'),
+                        }}
+                      />
+                    )}
+                  </div>
+                </div>
+
+                {/* After Column */}
+                <div className="flex flex-1 flex-col overflow-hidden rounded-xl border border-primary/20 bg-primary/5 p-4 dark:border-primary/10 dark:bg-primary/5">
+                  <span className="mb-2 select-none text-[10px] font-bold uppercase tracking-wider text-primary">After (AI Proposal)</span>
+                  <div className="flex-1 overflow-y-auto pr-1">
+                    {comparisonData.isSelectionOnly ? (
+                      <div className="whitespace-pre-wrap break-all font-mono text-sm font-semibold text-ink-body dark:text-gray-300">
+                        {comparisonData.newText}
+                      </div>
+                    ) : (
+                      <div
+                        className="prose max-w-none break-words pr-1 text-xs font-semibold text-ink-body dark:prose-invert dark:text-gray-300"
+                        dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(comparisonData.newText) }}
+                      />
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-3 border-t border-hairline pt-4 dark:border-gray-800">
+                <button
+                  type="button"
+                  onClick={() => setComparisonData(null)}
+                  className="rounded-lg bg-canvas-card px-4 py-2 text-sm font-semibold text-ink-body transition hover:bg-canvas-strong dark:bg-dark dark:text-gray-300"
+                >
+                  Discard Suggestion
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleApplyAiEditor(comparisonData.newText, comparisonData.isSelectionOnly, comparisonData.from, comparisonData.to)}
+                  className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white shadow-md transition hover:bg-primary-hover active:scale-95"
+                >
+                  Apply Changes
+                </button>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

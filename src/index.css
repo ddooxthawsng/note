@@ -4,6 +4,504 @@
 
 :root {
   color-scheme: light dark;
+  --color-primary: 204 120 92;
+  --color-primary-hover: 169 88 62;
+  --color-accent-a: 93 184 166;
+  --color-accent-b: 232 165 90;
+  --color-canvas: 250 249 245;
+  --color-canvas-soft: 245 240 232;
+  --color-canvas-card: 239 233 222;
+  --color-canvas-strong: 232 224 210;
+  --color-dark: 24 23 21;
+  --color-dark-elevated: 37 35 32;
+  --color-dark-soft: 31 30 27;
+  --color-hairline: 230 223 216;
+  --color-hairline-soft: 235 230 223;
+  --seasonal-glow-a: transparent;
+  --seasonal-glow-b: transparent;
+  --seasonal-glow-c: transparent;
+  --seasonal-strip: none;
+  --seasonal-glow-opacity: 1;
+}
+
+html[data-season-intensity='off'] {
+  --seasonal-glow-opacity: 0;
+}
+html[data-season-intensity='subtle'] {
+  --seasonal-glow-opacity: 0.45;
+}
+html[data-season-intensity='balanced'] {
+  --seasonal-glow-opacity: 0.9;
+}
+html[data-season-intensity='festive'] {
+  --seasonal-glow-opacity: 1.3;
+}
+
+/* ============================================================================
+   Seasonal Theme Accent Palettes (11 Seasons / Holidays + Default)
+   ============================================================================ */
+html[data-season='noel'] {
+  --color-primary: 196 60 60;
+  --color-primary-hover: 162 42 42;
+  --color-accent-a: 46 139 103;
+  --color-accent-b: 218 165 32;
+  --seasonal-glow-a: rgba(196, 60, 60, 0.11);
+  --seasonal-glow-b: rgba(46, 139, 103, 0.11);
+  --seasonal-glow-c: rgba(218, 165, 32, 0.08);
+  --seasonal-strip: linear-gradient(90deg, #c43c3c 0%, #2e8b67 35%, #daa520 65%, #c43c3c 100%);
+}
+html.dark[data-season='noel'] {
+  --color-primary: 226 88 88;
+  --color-primary-hover: 200 62 62;
+  --color-accent-a: 66 176 132;
+  --color-accent-b: 238 190 64;
+  --seasonal-glow-a: rgba(226, 88, 88, 0.14);
+  --seasonal-glow-b: rgba(46, 139, 103, 0.16);
+  --seasonal-glow-c: rgba(238, 190, 64, 0.08);
+  --seasonal-strip: linear-gradient(90deg, #e25858 0%, #42b084 35%, #eebe40 65%, #e25858 100%);
+}
+
+html[data-season='new-year'] {
+  --color-primary: 196 146 32;
+  --color-primary-hover: 162 118 22;
+  --color-accent-a: 59 130 246;
+  --color-accent-b: 245 208 97;
+  --seasonal-glow-a: rgba(229, 184, 66, 0.13);
+  --seasonal-glow-b: rgba(59, 130, 246, 0.1);
+  --seasonal-glow-c: rgba(245, 208, 97, 0.09);
+  --seasonal-strip: linear-gradient(90deg, #e5b842 0%, #3b82f6 50%, #f5d061 100%);
+}
+html.dark[data-season='new-year'] {
+  --color-primary: 236 188 70;
+  --color-primary-hover: 208 160 44;
+  --color-accent-a: 96 165 250;
+  --seasonal-glow-a: rgba(236, 188, 70, 0.14);
+  --seasonal-glow-b: rgba(59, 130, 246, 0.14);
+  --seasonal-glow-c: rgba(246, 223, 130, 0.09);
+  --seasonal-strip: linear-gradient(90deg, #ecbc46 0%, #60a5fa 50%, #f6df82 100%);
+}
+
+html[data-season='tet'] {
+  --color-primary: 204 46 46;
+  --color-primary-hover: 170 32 32;
+  --color-accent-a: 217 155 30;
+  --color-accent-b: 232 121 150;
+  --seasonal-glow-a: rgba(204, 46, 46, 0.12);
+  --seasonal-glow-b: rgba(217, 155, 30, 0.12);
+  --seasonal-glow-c: rgba(232, 121, 150, 0.09);
+  --seasonal-strip: linear-gradient(90deg, #cc2e2e 0%, #d99b1e 50%, #e87996 100%);
+}
+html.dark[data-season='tet'] {
+  --color-primary: 234 78 78;
+  --color-primary-hover: 208 54 54;
+  --color-accent-a: 242 184 52;
+  --color-accent-b: 244 140 168;
+  --seasonal-glow-a: rgba(234, 78, 78, 0.16);
+  --seasonal-glow-b: rgba(242, 184, 52, 0.12);
+  --seasonal-glow-c: rgba(244, 140, 168, 0.08);
+  --seasonal-strip: linear-gradient(90deg, #ea4e4e 0%, #f2b834 50%, #f48ca8 100%);
+}
+
+html[data-season='valentine'] {
+  --color-primary: 200 62 108;
+  --color-primary-hover: 168 44 86;
+  --color-accent-a: 229 140 168;
+  --color-accent-b: 245 184 200;
+  --seasonal-glow-a: rgba(200, 62, 108, 0.1);
+  --seasonal-glow-b: rgba(229, 140, 168, 0.1);
+  --seasonal-glow-c: rgba(245, 184, 200, 0.08);
+  --seasonal-strip: linear-gradient(90deg, #c83e6c 0%, #e58ca8 50%, #c83e6c 100%);
+}
+html.dark[data-season='valentine'] {
+  --color-primary: 232 96 140;
+  --color-primary-hover: 206 70 116;
+  --color-accent-a: 244 156 184;
+  --color-accent-b: 249 202 216;
+  --seasonal-glow-a: rgba(232, 96, 140, 0.14);
+  --seasonal-glow-b: rgba(244, 156, 184, 0.11);
+  --seasonal-glow-c: rgba(249, 202, 216, 0.06);
+  --seasonal-strip: linear-gradient(90deg, #e8608c 0%, #f49cb8 50%, #e8608c 100%);
+}
+
+html[data-season='spring'] {
+  --color-primary: 204 92 126;
+  --color-primary-hover: 172 68 100;
+  --color-accent-a: 79 166 130;
+  --color-accent-b: 240 170 185;
+  --seasonal-glow-a: rgba(204, 92, 126, 0.09);
+  --seasonal-glow-b: rgba(79, 166, 130, 0.09);
+  --seasonal-glow-c: rgba(240, 170, 185, 0.08);
+  --seasonal-strip: linear-gradient(90deg, #cc5c7e 0%, #f0aab9 50%, #4fa682 100%);
+}
+html.dark[data-season='spring'] {
+  --color-primary: 228 118 150;
+  --color-primary-hover: 204 92 126;
+  --color-accent-a: 98 188 150;
+  --color-accent-b: 244 182 196;
+  --seasonal-glow-a: rgba(228, 118, 150, 0.12);
+  --seasonal-glow-b: rgba(98, 188, 150, 0.1);
+  --seasonal-glow-c: rgba(244, 182, 196, 0.06);
+  --seasonal-strip: linear-gradient(90deg, #e47696 0%, #f4b6c4 50%, #62bc96 100%);
+}
+
+html[data-season='summer'] {
+  --color-primary: 15 139 141;
+  --color-primary-hover: 12 112 114;
+  --color-accent-a: 56 163 218;
+  --color-accent-b: 232 165 56;
+  --seasonal-glow-a: rgba(15, 139, 141, 0.1);
+  --seasonal-glow-b: rgba(56, 163, 218, 0.1);
+  --seasonal-glow-c: rgba(232, 165, 56, 0.07);
+  --seasonal-strip: linear-gradient(90deg, #0f8b8d 0%, #38a3da 50%, #e8a538 100%);
+}
+html.dark[data-season='summer'] {
+  --color-primary: 45 190 185;
+  --color-primary-hover: 30 158 155;
+  --color-accent-a: 86 184 234;
+  --color-accent-b: 242 182 78;
+  --seasonal-glow-a: rgba(45, 190, 185, 0.13);
+  --seasonal-glow-b: rgba(86, 184, 234, 0.12);
+  --seasonal-glow-c: rgba(242, 182, 78, 0.06);
+  --seasonal-strip: linear-gradient(90deg, #2dbeb9 0%, #56b8ea 50%, #f2b64e 100%);
+}
+
+html[data-season='national-day'] {
+  --color-primary: 198 40 40;
+  --color-primary-hover: 162 28 28;
+  --color-accent-a: 230 184 0;
+  --color-accent-b: 245 208 66;
+  --seasonal-glow-a: rgba(198, 40, 40, 0.12);
+  --seasonal-glow-b: rgba(230, 184, 0, 0.12);
+  --seasonal-glow-c: rgba(245, 208, 66, 0.08);
+  --seasonal-strip: linear-gradient(90deg, #c62828 0%, #e6b800 50%, #c62828 100%);
+}
+html.dark[data-season='national-day'] {
+  --color-primary: 228 66 66;
+  --color-primary-hover: 198 44 44;
+  --color-accent-a: 242 200 42;
+  --color-accent-b: 250 220 96;
+  --seasonal-glow-a: rgba(228, 66, 66, 0.16);
+  --seasonal-glow-b: rgba(242, 200, 42, 0.13);
+  --seasonal-glow-c: rgba(250, 220, 96, 0.07);
+  --seasonal-strip: linear-gradient(90deg, #e44242 0%, #f2c82a 50%, #e44242 100%);
+}
+
+html[data-season='mid-autumn'] {
+  --color-primary: 198 134 24;
+  --color-primary-hover: 164 108 16;
+  --color-accent-a: 214 90 54;
+  --color-accent-b: 244 196 92;
+  --seasonal-glow-a: rgba(198, 134, 24, 0.11);
+  --seasonal-glow-b: rgba(214, 90, 54, 0.09);
+  --seasonal-glow-c: rgba(244, 196, 92, 0.09);
+  --seasonal-strip: linear-gradient(90deg, #d65a36 0%, #c68618 50%, #f4c45c 100%);
+}
+html.dark[data-season='mid-autumn'] {
+  --color-primary: 234 172 60;
+  --color-primary-hover: 206 144 36;
+  --color-accent-a: 230 112 74;
+  --color-accent-b: 250 210 112;
+  --seasonal-glow-a: rgba(234, 172, 60, 0.14);
+  --seasonal-glow-b: rgba(230, 112, 74, 0.11);
+  --seasonal-glow-c: rgba(250, 210, 112, 0.08);
+  --seasonal-strip: linear-gradient(90deg, #e6704a 0%, #eaac3c 50%, #fad270 100%);
+}
+
+html[data-season='autumn'] {
+  --color-primary: 194 94 52;
+  --color-primary-hover: 162 72 36;
+  --color-accent-a: 106 150 112;
+  --color-accent-b: 212 160 23;
+  --seasonal-glow-a: rgba(194, 94, 52, 0.1);
+  --seasonal-glow-b: rgba(212, 160, 23, 0.09);
+  --seasonal-glow-c: rgba(106, 150, 112, 0.06);
+  --seasonal-strip: linear-gradient(90deg, #c25e34 0%, #d4a017 50%, #6a9670 100%);
+}
+html.dark[data-season='autumn'] {
+  --color-primary: 222 122 74;
+  --color-primary-hover: 196 96 52;
+  --color-accent-a: 126 172 132;
+  --color-accent-b: 232 182 48;
+  --seasonal-glow-a: rgba(222, 122, 74, 0.12);
+  --seasonal-glow-b: rgba(232, 182, 48, 0.09);
+  --seasonal-glow-c: rgba(126, 172, 132, 0.06);
+  --seasonal-strip: linear-gradient(90deg, #de7a4a 0%, #e8b630 50%, #7eac84 100%);
+}
+
+html[data-season='halloween'] {
+  --color-primary: 212 96 28;
+  --color-primary-hover: 176 74 18;
+  --color-accent-a: 139 92 246;
+  --color-accent-b: 234 179 8;
+  --seasonal-glow-a: rgba(212, 96, 28, 0.11);
+  --seasonal-glow-b: rgba(139, 92, 246, 0.13);
+  --seasonal-glow-c: rgba(234, 179, 8, 0.07);
+  --seasonal-strip: linear-gradient(90deg, #d4601c 0%, #8b5cf6 55%, #eab308 100%);
+}
+html.dark[data-season='halloween'] {
+  --color-primary: 244 126 48;
+  --color-primary-hover: 214 98 28;
+  --color-accent-a: 162 120 252;
+  --color-accent-b: 244 198 40;
+  --seasonal-glow-a: rgba(244, 126, 48, 0.14);
+  --seasonal-glow-b: rgba(139, 92, 246, 0.17);
+  --seasonal-glow-c: rgba(244, 198, 40, 0.07);
+  --seasonal-strip: linear-gradient(90deg, #f47e30 0%, #a278fc 55%, #f4c628 100%);
+}
+
+html[data-season='winter'] {
+  --color-primary: 62 122 178;
+  --color-primary-hover: 46 98 148;
+  --color-accent-a: 94 174 204;
+  --color-accent-b: 148 163 184;
+  --seasonal-glow-a: rgba(62, 122, 178, 0.1);
+  --seasonal-glow-b: rgba(94, 174, 204, 0.1);
+  --seasonal-glow-c: rgba(186, 230, 253, 0.08);
+  --seasonal-strip: linear-gradient(90deg, #3e7ab2 0%, #5eaecc 55%, #94a3b8 100%);
+}
+html.dark[data-season='winter'] {
+  --color-primary: 102 168 228;
+  --color-primary-hover: 74 140 202;
+  --color-accent-a: 120 198 226;
+  --color-accent-b: 176 190 208;
+  --seasonal-glow-a: rgba(102, 168, 228, 0.14);
+  --seasonal-glow-b: rgba(120, 198, 226, 0.11);
+  --seasonal-glow-c: rgba(186, 230, 253, 0.07);
+  --seasonal-strip: linear-gradient(90deg, #66a8e4 0%, #78c6e2 55%, #b0bed0 100%);
+}
+
+/* ============================================================================
+   Full Tinted Surfaces (Light + Dark) — toggleable via data-season-tinted
+   ============================================================================ */
+html[data-season-tinted='true'][data-season='noel'] {
+  --color-canvas: 247 250 248;
+  --color-canvas-soft: 238 244 241;
+  --color-canvas-card: 229 239 234;
+  --color-canvas-strong: 217 230 223;
+  --color-hairline: 210 224 216;
+  --color-hairline-soft: 224 234 228;
+}
+html.dark[data-season-tinted='true'][data-season='noel'] {
+  --color-dark: 17 25 23;
+  --color-dark-elevated: 25 37 34;
+  --color-dark-soft: 20 30 27;
+}
+
+html[data-season-tinted='true'][data-season='new-year'] {
+  --color-canvas: 250 249 245;
+  --color-canvas-soft: 243 239 228;
+  --color-canvas-card: 235 228 210;
+  --color-canvas-strong: 224 215 194;
+  --color-hairline: 222 214 196;
+}
+html.dark[data-season-tinted='true'][data-season='new-year'] {
+  --color-dark: 18 21 31;
+  --color-dark-elevated: 27 32 48;
+  --color-dark-soft: 22 26 38;
+}
+
+html[data-season-tinted='true'][data-season='tet'] {
+  --color-canvas: 253 248 240;
+  --color-canvas-soft: 248 238 223;
+  --color-canvas-card: 242 227 204;
+  --color-canvas-strong: 234 214 186;
+  --color-hairline: 230 210 184;
+}
+html.dark[data-season-tinted='true'][data-season='tet'] {
+  --color-dark: 28 19 19;
+  --color-dark-elevated: 41 28 27;
+  --color-dark-soft: 34 23 22;
+}
+
+html[data-season-tinted='true'][data-season='valentine'] {
+  --color-canvas: 253 246 248;
+  --color-canvas-soft: 247 234 240;
+  --color-canvas-card: 241 221 230;
+  --color-canvas-strong: 232 206 218;
+  --color-hairline: 230 206 216;
+}
+html.dark[data-season-tinted='true'][data-season='valentine'] {
+  --color-dark: 28 20 25;
+  --color-dark-elevated: 41 29 36;
+  --color-dark-soft: 34 24 30;
+}
+
+html[data-season-tinted='true'][data-season='spring'] {
+  --color-canvas: 253 248 250;
+  --color-canvas-soft: 246 236 240;
+  --color-canvas-card: 239 224 231;
+  --color-canvas-strong: 228 210 219;
+  --color-hairline: 226 208 217;
+}
+html.dark[data-season-tinted='true'][data-season='spring'] {
+  --color-dark: 24 21 27;
+  --color-dark-elevated: 36 31 41;
+  --color-dark-soft: 30 26 34;
+}
+
+html[data-season-tinted='true'][data-season='summer'] {
+  --color-canvas: 244 251 251;
+  --color-canvas-soft: 232 245 246;
+  --color-canvas-card: 220 238 240;
+  --color-canvas-strong: 204 228 232;
+  --color-hairline: 202 224 228;
+}
+html.dark[data-season-tinted='true'][data-season='summer'] {
+  --color-dark: 16 25 30;
+  --color-dark-elevated: 24 37 44;
+  --color-dark-soft: 20 31 37;
+}
+
+html[data-season-tinted='true'][data-season='national-day'] {
+  --color-canvas: 253 248 242;
+  --color-canvas-soft: 247 238 226;
+  --color-canvas-card: 240 226 207;
+  --color-canvas-strong: 230 212 188;
+  --color-hairline: 228 210 186;
+}
+html.dark[data-season-tinted='true'][data-season='national-day'] {
+  --color-dark: 27 20 19;
+  --color-dark-elevated: 40 29 26;
+  --color-dark-soft: 33 24 22;
+}
+
+html[data-season-tinted='true'][data-season='mid-autumn'] {
+  --color-canvas: 252 249 240;
+  --color-canvas-soft: 245 237 216;
+  --color-canvas-card: 237 226 196;
+  --color-canvas-strong: 226 212 178;
+  --color-hairline: 222 208 176;
+}
+html.dark[data-season-tinted='true'][data-season='mid-autumn'] {
+  --color-dark: 18 21 34;
+  --color-dark-elevated: 27 32 52;
+  --color-dark-soft: 22 26 42;
+}
+
+html[data-season-tinted='true'][data-season='autumn'] {
+  --color-canvas: 251 247 240;
+  --color-canvas-soft: 243 234 220;
+  --color-canvas-card: 234 220 200;
+  --color-canvas-strong: 224 206 182;
+  --color-hairline: 220 204 182;
+}
+html.dark[data-season-tinted='true'][data-season='autumn'] {
+  --color-dark: 26 21 18;
+  --color-dark-elevated: 38 31 26;
+  --color-dark-soft: 32 26 22;
+}
+
+html[data-season-tinted='true'][data-season='halloween'] {
+  --color-canvas: 249 246 252;
+  --color-canvas-soft: 239 232 247;
+  --color-canvas-card: 229 218 242;
+  --color-canvas-strong: 215 200 234;
+  --color-hairline: 214 202 230;
+}
+html.dark[data-season-tinted='true'][data-season='halloween'] {
+  --color-dark: 21 17 29;
+  --color-dark-elevated: 32 25 44;
+  --color-dark-soft: 26 21 36;
+}
+
+html[data-season-tinted='true'][data-season='winter'] {
+  --color-canvas: 245 249 252;
+  --color-canvas-soft: 234 242 248;
+  --color-canvas-card: 221 233 244;
+  --color-canvas-strong: 205 220 236;
+  --color-hairline: 202 216 232;
+}
+html.dark[data-season-tinted='true'][data-season='winter'] {
+  --color-dark: 17 23 32;
+  --color-dark-elevated: 25 34 48;
+  --color-dark-soft: 21 28 40;
+}
+
+/* Multi-stop Aurora ambient backdrop */
+html[data-season]:not([data-season='default']) body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: var(--seasonal-glow-opacity);
+  background:
+    radial-gradient(62% 45% at 10% 0%, var(--seasonal-glow-a), transparent 68%),
+    radial-gradient(58% 48% at 92% 100%, var(--seasonal-glow-b), transparent 72%),
+    radial-gradient(45% 35% at 55% 15%, var(--seasonal-glow-c), transparent 70%);
+}
+
+.seasonal-navbar-strip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--seasonal-strip);
+  pointer-events: none;
+}
+
+@keyframes seasonalTwinkle {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}
+
+@keyframes seasonalSway {
+  0%, 100% {
+    transform: rotate(-4deg);
+  }
+  50% {
+    transform: rotate(4deg);
+  }
+}
+
+.animate-seasonal-twinkle {
+  animation: seasonalTwinkle 2.4s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.animate-seasonal-sway {
+  animation: seasonalSway 4.2s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: top center;
+}
+
+/* Seasonal Card Trims (Frosted Snow Rim / Gold Foil Sheen / Spectral Glow) */
+html[data-season-decor='true']:not([data-season-intensity='subtle']):not([data-season-intensity='off'])[data-season='noel'] .glass-card-pro,
+html[data-season-decor='true']:not([data-season-intensity='subtle']):not([data-season-intensity='off'])[data-season='winter'] .glass-card-pro {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    inset 0 4px 12px -6px rgba(186, 230, 253, 0.35),
+    0 4px 18px -10px rgba(15, 23, 42, 0.25);
+}
+html.dark[data-season-decor='true']:not([data-season-intensity='subtle']):not([data-season-intensity='off'])[data-season='noel'] .glass-card-pro,
+html.dark[data-season-decor='true']:not([data-season-intensity='subtle']):not([data-season-intensity='off'])[data-season='winter'] .glass-card-pro {
+  box-shadow:
+    inset 0 1px 0 rgba(226, 244, 255, 0.28),
+    inset 0 6px 14px -8px rgba(186, 230, 253, 0.25),
+    0 6px 22px -12px rgba(0, 0, 0, 0.55);
+}
+
+html[data-season-decor='true']:not([data-season-intensity='subtle']):not([data-season-intensity='off'])[data-season='tet'] .glass-card-pro,
+html[data-season-decor='true']:not([data-season-intensity='subtle']):not([data-season-intensity='off'])[data-season='new-year'] .glass-card-pro,
+html[data-season-decor='true']:not([data-season-intensity='subtle']):not([data-season-intensity='off'])[data-season='mid-autumn'] .glass-card-pro,
+html[data-season-decor='true']:not([data-season-intensity='subtle']):not([data-season-intensity='off'])[data-season='national-day'] .glass-card-pro {
+  box-shadow:
+    inset 0 1px 0 rgba(245, 208, 97, 0.42),
+    inset 0 4px 14px -8px rgba(235, 178, 46, 0.22);
+}
+
+html[data-season-decor='true']:not([data-season-intensity='subtle']):not([data-season-intensity='off'])[data-season='halloween'] .glass-card-pro:hover {
+  box-shadow:
+    0 0 0 1px rgba(244, 126, 48, 0.35),
+    0 8px 26px -10px rgba(139, 92, 246, 0.38);
 }
 
 html,
@@ -274,7 +772,7 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(204, 120, 92, 0.65);
+  background-color: rgb(var(--color-primary) / 0.65);
 }
 
 .dark ::-webkit-scrollbar-thumb {
@@ -282,7 +780,7 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 .dark ::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(204, 120, 92, 0.65);
+  background-color: rgb(var(--color-primary) / 0.65);
 }
 
 /* Interactive Glass Card Pro with pointer spotlight & 3D tilt */
@@ -305,8 +803,8 @@ h1, h2, h3, h4, h5, h6 {
   opacity: 0;
   background: radial-gradient(
     360px circle at var(--mx, 50%) var(--my, 50%),
-    rgba(204, 120, 92, 0.16),
-    rgba(93, 184, 166, 0.08) 42%,
+    rgb(var(--color-primary) / 0.16),
+    rgb(var(--color-accent-a) / 0.08) 42%,
     transparent 72%
   );
   transition: opacity 0.35s cubic-bezier(0.22, 1, 0.36, 1);
@@ -323,7 +821,7 @@ h1, h2, h3, h4, h5, h6 {
 
 /* Accessible focus-visible ring */
 :where(a, button, input, select, textarea, [tabindex]):focus-visible {
-  outline: 2px solid #cc785c;
+  outline: 2px solid rgb(var(--color-primary));
   outline-offset: 2px;
 }
 
@@ -355,8 +853,8 @@ h1, h2, h3, h4, h5, h6 {
 
 /* Custom Highlights/Marks style matching theme */
 mark {
-  background-color: rgba(204, 120, 92, 0.15);
-  color: #cc785c;
+  background-color: rgb(var(--color-primary) / 0.15);
+  color: rgb(var(--color-primary));
   border-radius: 4px;
   padding: 0 4px;
 }
@@ -410,7 +908,7 @@ mark.purple {
 
 .check-item input[type='checkbox'] {
   margin-top: 0.35rem;
-  accent-color: #cc785c;
+  accent-color: rgb(var(--color-primary));
 }
 
 .ProseMirror .check-item input[type='checkbox'] {
@@ -425,8 +923,8 @@ mark.purple {
 
 /* Dark mode overrides for marks */
 .dark mark {
-  background-color: rgba(204, 120, 92, 0.25);
-  color: #ff9e7d;
+  background-color: rgb(var(--color-primary) / 0.25);
+  color: rgb(var(--color-primary));
 }
 .dark mark.red {
   background-color: rgba(198, 69, 69, 0.25);

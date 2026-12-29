@@ -28,6 +28,7 @@ import {
 import CustomSelect from '@/shared/components/CustomSelect'
 import { useAuth } from '@/shared/hooks/useAuth'
 import { useUiStore } from '@/shared/store/uiStore'
+import { Sheet, SheetContent, SheetTitle } from '@/shared/ui'
 import {
   FREE_AI_MODELS,
   FREE_AI_MODEL_OPTIONS,
@@ -800,27 +801,22 @@ export default function AiChatToolPage() {
         </aside>
 
         {/* Mobile Drawer Sidebar */}
-        {mobileSidebarOpen && (
-          <div
-            className="fixed inset-0 z-40 flex bg-black/50 backdrop-blur-xs md:hidden"
-            onMouseDown={(e) => {
-              if (e.target === e.currentTarget) setMobileSidebarOpen(false)
-            }}
-          >
-            <aside className="flex h-full w-72 max-w-[85vw] flex-col border-r border-hairline bg-canvas dark:border-gray-800 dark:bg-dark-elevated">
-              <div className="flex items-center justify-end border-b border-hairline/60 px-3 py-2 dark:border-gray-800">
-                <button
-                  type="button"
-                  onClick={() => setMobileSidebarOpen(false)}
-                  className="rounded-lg p-1 text-ink-muted hover:text-ink"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-              {sidebarList}
-            </aside>
-          </div>
-        )}
+        <Sheet open={mobileSidebarOpen} onOpenChange={setMobileSidebarOpen}>
+          <SheetContent side="left" hideCloseButton className="flex w-72 max-w-[85vw] flex-col p-0 md:hidden">
+            <SheetTitle className="sr-only">Danh sách hội thoại AI</SheetTitle>
+            <div className="flex items-center justify-end border-b border-hairline/60 px-3 py-2 dark:border-gray-800">
+              <button
+                type="button"
+                onClick={() => setMobileSidebarOpen(false)}
+                aria-label="Đóng"
+                className="rounded-lg p-1 text-ink-muted hover:text-ink"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            {sidebarList}
+          </SheetContent>
+        </Sheet>
 
         {/* Main Workspace */}
         <section className="flex min-w-0 flex-1 flex-col">

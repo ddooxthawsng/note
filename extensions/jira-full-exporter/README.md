@@ -20,7 +20,7 @@ Extension Chrome hỗ trợ export toàn bộ danh sách issue từ cả **Jira 
 4. Chọn **Đích xuất dữ liệu**:
    - *Tải 1 tệp .ZIP*
    - *Ghi trực tiếp vào thư mục*: ghi thẳng ra thư mục trên máy (không cần giải nén), tự bỏ qua ảnh/file đã hợp lệ và chỉ tải lại + ghi đè các file bị lỗi/thiếu ở lần chạy lại.
-5. Kiểm tra tùy chọn và nhấn **Bắt đầu Export**.
+5. Kiểm tra tùy chọn (mặc định bật **Tạm dừng trước khi tải Lightshot (chờ tắt VPN rồi bấm tiếp)** để kéo xong toàn bộ issue/comment/đính kèm nội bộ trước khi tắt VPN tải ảnh Lightshot hoặc bỏ qua) và nhấn **Bắt đầu Export**.
 
 ## Cấu trúc tệp ZIP đầu ra
 

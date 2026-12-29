@@ -1,4 +1,5 @@
 import { Edit3, Trash2, Wrench, X } from 'lucide-react'
+import { Dialog, DialogContent, DialogTitle } from '@/shared/ui'
 import type { SkillItem } from '../types'
 
 interface ManageCustomSkillsModalProps {
@@ -20,22 +21,20 @@ export default function ManageCustomSkillsModal({
   onEdit,
   onDelete,
 }: ManageCustomSkillsModalProps) {
-  if (!open) return null
-
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-5 backdrop-blur-sm animate-fade-in"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose()
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose()
       }}
     >
-      <div className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-hairline bg-canvas shadow-2xl dark:border-gray-800 dark:bg-dark-elevated animate-scale-in">
+      <DialogContent size="2xl" hideCloseButton className="max-h-[85vh]">
         <div className="flex items-center justify-between border-b border-hairline px-5 py-3.5 dark:border-gray-800">
           <div className="flex items-center gap-2">
             <Wrench size={17} className="text-primary" />
-            <h2 className="font-serif text-xl font-normal text-ink dark:text-gray-100">
+            <DialogTitle className="font-serif text-xl font-normal text-ink dark:text-gray-100">
               Quản lý Skill tùy chỉnh ({customSkills.length})
-            </h2>
+            </DialogTitle>
           </div>
           <div className="flex items-center gap-2">
             {hasDeletedSeeded && (
@@ -106,7 +105,7 @@ export default function ManageCustomSkillsModal({
             ))
           )}
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   )
 }

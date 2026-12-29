@@ -6,7 +6,7 @@ import {
   type DragEvent,
   type MouseEvent as ReactMouseEvent,
 } from 'react'
-import { createPortal } from 'react-dom'
+import { Portal } from '@/shared/ui'
 import { formatDateTime } from '@/shared/utils/format'
 import DriveDetailsDrawer from './DriveDetailsDrawer'
 import DriveModals from './DriveModals'
@@ -2122,9 +2122,8 @@ export default function StorageDriveView({
         onSubmitMoveFiles={() => void submitMoveFiles()}
       />
 
-      {marqueeRect &&
-        typeof document !== 'undefined' &&
-        createPortal(
+      {marqueeRect && typeof document !== 'undefined' && (
+        <Portal>
           <div
             aria-hidden="true"
             style={{
@@ -2134,9 +2133,9 @@ export default function StorageDriveView({
               height: marqueeRect.height,
             }}
             className="pointer-events-none fixed z-50 rounded-lg border-2 border-primary bg-primary/15 shadow-sm"
-          />,
-          document.body,
-        )}
+          />
+        </Portal>
+      )}
     </div>
   )
 }

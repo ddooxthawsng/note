@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
 import { Download, Eye, FolderInput, Sparkles, Star, X } from 'lucide-react'
+import { useMediaQuery } from '@/shared/hooks/useMediaQuery'
 import { getFileDownloadUrl } from '@/shared/lib/apiClient'
+import { Sheet, SheetContent, SheetTitle } from '@/shared/ui'
 import { formatDateTime } from '@/shared/utils/format'
 import { formatStorageBytes, isPreviewableStorageFile } from '../storageService'
 import type { StorageFile } from '../types'
@@ -32,10 +34,11 @@ export default function DriveDetailsDrawer({
   onToggleStar,
   onMove,
 }: DriveDetailsDrawerProps) {
+  const isXl = useMediaQuery('(min-width: 1280px)')
   if (!file) return null
 
-  return (
-    <aside className="fixed inset-y-0 right-0 z-30 w-80 max-w-[90vw] overflow-y-auto border-l border-hairline bg-canvas p-4 shadow-2xl dark:border-gray-800 dark:bg-dark-elevated xl:static xl:z-auto xl:w-80 xl:shrink-0 xl:rounded-2xl xl:border xl:shadow-sm">
+  const drawerBody = (
+    <>
       <div className="flex items-center justify-between gap-2 border-b border-hairline pb-3 dark:border-gray-800">
         <span className="font-serif text-base text-ink dark:text-gray-100">
           Chi tiết tệp
@@ -172,6 +175,28 @@ export default function DriveDetailsDrawer({
           )}
         </div>
       </div>
-    </aside>
+    </>
+  )
+
+  if (isXl) {
+    return (
+      <aside className="w-80 shrink-0 overflow-y-auto rounded-2xl border border-hairline bg-canvas p-4 shadow-sm dark:border-gray-800 dark:bg-dark-elevated">
+        {drawerBody}
+      </aside>
+    )
+  }
+
+  return (
+    <Sheet
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose()
+      }}
+    >
+      <SheetContent side="right" hideCloseButton className="w-80 max-w-[90vw] overflow-y-auto p-4">
+        <SheetTitle className="sr-only">Chi tiết tệp</SheetTitle>
+        {drawerBody}
+      </SheetContent>
+    </Sheet>
   )
 }

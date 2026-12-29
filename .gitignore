@@ -60,3 +60,7 @@ service-account*.json
 extensions/jira-bulk-updater/.angular/
 extensions/jira-bulk-updater/dist/
 extensions/jira-bulk-updater/dist-test/
+
+# sonar pull tool local secrets & reports
+.env.sonar
+tools/sonar-pull/reports/

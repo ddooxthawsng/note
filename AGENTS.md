@@ -53,3 +53,39 @@ npm.cmd run build
   - **NEVER** apply `cloudflare/migrations/0003_*.sql` (gitignored historical Firestore dump).
   - **NEVER** rotate `JWT_SECRET` while `BUILD_K8S_ENC_KEY` is unset if `v1:` encrypted secrets exist in D1.
   - **NEVER** execute a live remote production deploy without explicit user confirmation; default to `--dry-run` or `--verify-only` when validating changes.
+
+## 4. Frontend UI Core Library & No-Raw-HTML Rule (`src/shared/ui/`)
+- **Canonical core library:** **`radix-ui` + `class-variance-authority` (`@/shared/ui`)** (details: `docs/wiki/rules-ui-core.md`).
+- **Mandatory primitives mapping (never hand-roll raw HTML equivalents):**
+  - Modals -> `Dialog` (`@/shared/ui`)
+  - Drawers / Mobile sheets -> `Sheet` (`@/shared/ui`)
+  - Confirm / Prompt dialogs -> `confirmDialog` / `promptDialog` (`@/shared/utils/dialog`, backed by `GlobalDialogHost` Radix `AlertDialog` + `Dialog`) — **NEVER** `window.confirm`, `window.prompt`, or `document.createElement('dialog')`
+  - Dropdown menus -> `DropdownMenu` (`@/shared/ui`)
+  - Popovers / Floating / Cursor context menus -> `Popover` / `FloatingPopover` (`@/shared/ui`)
+  - Select inputs -> `Select` (`@/shared/ui`) for non-empty enums, `CustomSelect` (`@/shared/components/CustomSelect`) for searchable/rich/empty-option selects — **NEVER** native `<select>`
+  - Toggle switches -> `Switch` (`@/shared/ui`) — **NEVER** manual `role="switch"` `<button>`
+  - Tooltips / Tabs / Buttons / Inputs / Badges -> `Tooltip`, `Tabs`, `Button`, `Input`, `Textarea`, `Badge` (`@/shared/ui`)
+  - Non-overlay portals -> `Portal` (`@/shared/ui`) — **NEVER** raw `createPortal` outside `src/shared/ui/`
+- **Forbidden patterns outside `src/shared/ui/`:**
+  - Native `<select>` elements
+  - Raw `fixed inset-0` modal/drawer backdrops (`bg-black/...`)
+  - Non-portaled `absolute` dropdowns/popovers (`top-full` or `bottom-full` with `z-*` in the same className)
+  - `document.createElement('dialog')`
+  - Direct `createPortal(...)` calls
+  - Manual `role="dialog"` or `role="switch"` attributes
+- **Standardized Z-Index Layer Ladder (strictly enforced):**
+  - `z-0`: Background (`ThreeBackground`)
+  - `z-10`: App shell wrapper
+  - `z-20`: Sticky/relative in-page toolbars & bulk action bars
+  - `z-30`: Top `Navbar`
+  - `z-40`: Floating in-page widgets (`NotesQuickChat` FAB, `MobileLiveRunBar`)
+  - `z-[60]`: Portaled `Dialog` & `Sheet`
+  - `z-[70]`: Portaled `DropdownMenu`, `Popover`, `FloatingPopover`, `Select`, `CustomSelect`
+  - `z-[80]`: Portaled `Tooltip`
+  - `z-[90]`: Global imperative `AlertDialog` / `promptDialog` (`GlobalDialogHost`)
+  - `9999`: `react-hot-toast` (`<Toaster>`)
+- **Mandatory Verification After Any UI Component Change:**
+```powershell
+node --test scripts/ui-core-convention.test.mjs
+npm.cmd run build
+```
