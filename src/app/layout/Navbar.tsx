@@ -62,6 +62,17 @@ function isPathActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`)
 }
 
+function getUserInitials(displayName?: string | null, email?: string | null): string {
+  const base = (displayName || '').trim() || (email || '').split('@')[0] || ''
+  const parts = base.split(/[\s._-]+/).filter(Boolean)
+  if (parts.length >= 2) {
+    return `${Array.from(parts[0])[0]}${Array.from(parts[parts.length - 1])[0]}`.toUpperCase()
+  }
+  const chars = Array.from(base)
+  if (chars.length >= 2) return `${chars[0]}${chars[1]}`.toUpperCase()
+  return chars.length === 1 ? chars[0].toUpperCase() : 'U'
+}
+
 export default function Navbar() {
   const navigate = useNavigate()
   const location = useLocation()
@@ -107,6 +118,12 @@ export default function Navbar() {
   const isAdminActive =
     isPathActive(location.pathname, '/users') ||
     isPathActive(location.pathname, '/admin/cloudflare')
+  const isSettingsActive = isPathActive(location.pathname, '/settings')
+  const displayName = user?.displayName?.trim() || user?.email?.split('@')[0] || 'Tài khoản'
+  const userInitials = useMemo(
+    () => getUserInitials(user?.displayName, user?.email),
+    [user?.displayName, user?.email],
+  )
 
   useEffect(() => {
     setOpenMenu(null)
@@ -252,7 +269,7 @@ export default function Navbar() {
                       (isOpen || hasActiveTool) && 'bg-primary/15 text-primary dark:bg-primary/20',
                     )}
                   >
-                    <span className="max-w-[130px] truncate">{group.name}</span>
+                    <span className="max-w-[170px] truncate">{group.name}</span>
                     <ChevronDown
                       size={13}
                       className="shrink-0 transition-transform group-data-[state=open]:rotate-180"
@@ -333,14 +350,6 @@ export default function Navbar() {
             <RefreshCw size={13} className="animate-spin" />
             <span className="hidden sm:inline">Đang đồng bộ...</span>
           </span>
-        ) : syncStatus === 'synced' ? (
-          <span
-            title="Dữ liệu đã đồng bộ lên cloud"
-            className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-600 dark:text-emerald-400"
-          >
-            <Check size={13} />
-            <span className="hidden sm:inline">Đã đồng bộ</span>
-          </span>
         ) : hasPendingWrites ? (
           <button
             type="button"
@@ -351,6 +360,15 @@ export default function Navbar() {
             <RefreshCw size={13} />
             <span className="hidden sm:inline">Chờ đồng bộ</span>
           </button>
+        ) : syncStatus === 'synced' ? (
+          <span
+            role="status"
+            title="Dữ liệu đã đồng bộ lên cloud"
+            aria-label="Dữ liệu đã đồng bộ lên cloud"
+            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full"
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+          </span>
         ) : null}
 
         {/* Admin dropdown */}
@@ -409,30 +427,6 @@ export default function Navbar() {
           </DropdownMenu>
         )}
 
-        <NavLink
-          to="/settings"
-          title="Cài đặt"
-          aria-label="Cài đặt"
-          className={({ isActive }) =>
-            cn(
-              'hidden md:inline-flex rounded-lg p-2 text-ink-body transition-colors hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark-elevated',
-              isActive && 'bg-primary/15 text-primary dark:bg-primary/20',
-            )
-          }
-        >
-          <Settings size={17} />
-        </NavLink>
-
-        <button
-          type="button"
-          onClick={openConfigModal}
-          title="Tùy chỉnh nhóm & ẩn/hiện công cụ"
-          aria-label="Tùy chỉnh nhóm và ẩn hiện công cụ"
-          className="rounded-lg p-2 text-ink-body transition-colors hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark-elevated"
-        >
-          <SlidersHorizontal size={17} />
-        </button>
-
         <DropdownMenu
           modal={false}
           open={openMenu === 'season'}
@@ -444,16 +438,13 @@ export default function Navbar() {
               title={`Chủ đề theo mùa: ${activeSeasonMeta.label}${seasonalMode === 'auto' ? ' (Tự động theo lịch)' : ''}`}
               aria-label="Chủ đề theo mùa"
               className={cn(
-                'inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium transition hover:bg-canvas-card dark:hover:bg-dark-elevated',
+                'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg p-0 transition hover:bg-canvas-card dark:hover:bg-dark-elevated',
                 activeSeason !== 'default'
                   ? 'bg-primary/10 text-primary'
                   : 'text-ink-body dark:text-gray-300',
               )}
             >
               <SeasonIcon season={activeSeason} size={16} />
-              {activeSeason !== 'default' && (
-                <span className="hidden xl:inline">{activeSeasonMeta.shortLabel}</span>
-              )}
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="min-w-[250px]">
@@ -599,29 +590,96 @@ export default function Navbar() {
           </DropdownMenuContent>
         </DropdownMenu>
 
-        <button
-          type="button"
-          onClick={toggleTheme}
-          aria-label="Toggle theme"
-          className="rounded-lg p-2 text-ink-body transition-colors hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark-elevated"
+        {/* Unified Account & Preferences dropdown */}
+        <DropdownMenu
+          modal={false}
+          open={openMenu === 'account'}
+          onOpenChange={(next) => setOpenMenu(next ? 'account' : null)}
         >
-          {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
-        </button>
-
-        <div className="hidden items-center gap-2 2xl:flex">
-          <span className="max-w-[140px] truncate text-sm font-medium text-ink-muted dark:text-gray-400">
-            {user?.displayName || user?.email}
-          </span>
-        </div>
-
-        <button
-          type="button"
-          onClick={handleLogout}
-          aria-label="Sign out"
-          className="rounded-lg p-2 text-ink-muted transition-colors hover:bg-canvas-card hover:text-error dark:text-gray-400 dark:hover:bg-dark-elevated"
-        >
-          <LogOut size={18} />
-        </button>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              aria-label="Tài khoản và tùy chọn"
+              title={displayName}
+              className={cn(
+                'group inline-flex shrink-0 items-center gap-1.5 rounded-full border border-hairline/80 bg-canvas-card/70 py-1 pl-1 pr-2 text-xs font-medium text-ink transition hover:bg-canvas-card dark:border-gray-800 dark:bg-dark-elevated/70 dark:text-gray-200 dark:hover:bg-dark-elevated',
+                (openMenu === 'account' || isSettingsActive) &&
+                  'border-primary/40 bg-primary/10 text-primary dark:border-primary/40 dark:bg-primary/15',
+              )}
+            >
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[10px] font-semibold uppercase text-primary">
+                {userInitials}
+              </span>
+              <span className="hidden max-w-[120px] truncate lg:inline">{displayName}</span>
+              <ChevronDown
+                size={13}
+                className="shrink-0 text-ink-muted transition-transform group-data-[state=open]:rotate-180"
+              />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="min-w-[230px]">
+            <DropdownMenuLabel className="py-1.5 normal-case tracking-normal">
+              <div className="truncate text-xs font-semibold text-ink dark:text-gray-100">
+                {displayName}
+              </div>
+              {user?.email && (
+                <div className="truncate text-[11px] font-normal text-ink-muted">
+                  {user.email}
+                </div>
+              )}
+            </DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onSelect={() => {
+                toggleTheme()
+                setOpenMenu(null)
+              }}
+            >
+              {theme === 'dark' ? (
+                <Sun size={15} className="shrink-0 text-ink-muted" />
+              ) : (
+                <Moon size={15} className="shrink-0 text-ink-muted" />
+              )}
+              <span>{theme === 'dark' ? 'Chế độ Sáng' : 'Chế độ Tối'}</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() => {
+                setOpenMenu(null)
+                openConfigModal()
+              }}
+            >
+              <SlidersHorizontal size={15} className="shrink-0 text-ink-muted" />
+              <span>Tùy chỉnh thanh công cụ &amp; nhóm</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem asChild>
+              <Link
+                to="/settings"
+                onClick={() => setOpenMenu(null)}
+                className={cn(
+                  isSettingsActive &&
+                    'bg-primary/15 text-primary data-[highlighted]:bg-primary/20 data-[highlighted]:text-primary',
+                )}
+              >
+                <Settings
+                  size={15}
+                  className={cn('shrink-0', isSettingsActive ? 'text-primary' : 'text-ink-muted')}
+                />
+                <span>Cài đặt hệ thống</span>
+              </Link>
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onSelect={() => {
+                setOpenMenu(null)
+                void handleLogout()
+              }}
+              className="text-red-600 hover:bg-red-500/10 hover:text-red-600 data-[highlighted]:bg-red-500/10 data-[highlighted]:text-red-600 dark:text-red-400 dark:hover:bg-red-500/15 dark:hover:text-red-400 dark:data-[highlighted]:bg-red-500/15 dark:data-[highlighted]:text-red-400"
+            >
+              <LogOut size={15} className="shrink-0" />
+              <span>Đăng xuất</span>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </header>
   )
