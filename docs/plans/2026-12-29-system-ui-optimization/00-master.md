@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: done
 module: ui-system
 tags: [plan, ui, radix, ux, sdd]
 updated: 2026-12-29
@@ -8,9 +8,11 @@ updated: 2026-12-29
 # System-Wide UI Optimization Epic (`tool-note`)
 
 > [!IMPORTANT] Resume Here
-> - Branch: `feat/system-ui-optimization`
-> - Current wave: **Wave 6** (AI Chat, Realtime Chat, Storage & AI Settings)
-> - Completed: Wave 0 (Gọi API Pod), Wave 1 (`0add466c..77a71c26`), Wave 2 (`77a71c26..d5ef69b2`), Wave 3 (`d5ef69b2..044eb26c`), Wave 4 (`044eb26c..b8024c27`), Wave 5 (`b8024c27..9c23d090`).
+> - Branch: `feat/system-ui-optimization` (`0add466c..69580a92`, plus this plan commit)
+> - Status: **ALL 6 WAVES + FINAL WHOLE-BRANCH REVIEW COMPLETE & APPROVED**
+> - Completed: Wave 0 (Gọi API Pod), Wave 1 (`0add466c..77a71c26`), Wave 2 (`77a71c26..d5ef69b2`), Wave 3 (`d5ef69b2..044eb26c`), Wave 4 (`044eb26c..b8024c27`), Wave 5 (`b8024c27..9c23d090`), Wave 6 (`9c23d090..d75a1043`), Final Fix Wave (`d75a1043..69580a92`).
+> - Verification (`69580a92`): `ui-core-convention.test.mjs` **8/8 pass**, `scripts/*.test.mjs` **211/211 pass**, `npm.cmd run build` **pass (6.11s)**.
+> - Deploy note: External mid-session commit `784310ba chore: build and sync` sits on this branch and includes `cloudflare/migrations/0015_user_preferences_and_perf_indexes.sql` + Rust Worker changes — apply D1 migration `0015` before deploying Worker if shipping this branch as-is.
 
 ## Global Constraints (Binding on Every Wave)
 - **GC-1 (Radix UI Core — `docs/wiki/rules-ui-core.md`):** All popovers, dropdowns, context menus, tabs, switches, dialogs, and tooltips MUST use `@/shared/ui` (`Popover`, `DropdownMenu`, `FloatingPopover`, `Tabs`, `Switch`, `Dialog`, `Sheet`, `Tooltip`) and `@/shared/components/CustomSelect`. Zero native `<select>`, zero `createPortal`, zero `fixed inset-0 ... bg-black/`, zero non-portaled `absolute top-full/bottom-full z-*`, zero manual `role="dialog"` or `role="switch"`. Always pass `modal={false}` on `Popover`, `DropdownMenu`, and `FloatingPopover`.
@@ -31,8 +33,8 @@ updated: 2026-12-29
 - [x] Wave 3 — Global Navbar declutter (`d5ef69b2..044eb26c`)
 - [x] Wave 4 — Build Tool v2 declutter & card right-click (`044eb26c..b8024c27`)
 - [x] Wave 5 — Skills Vault, GitHub Trending & Jira Hub (`b8024c27..9c23d090`)
-- [ ] Wave 6 — AI Chat, Realtime Chat, Storage & AI Settings
-- [ ] Final Whole-Branch Review & Verification
+- [x] Wave 6 — AI Chat, Realtime Chat, Storage & AI Settings (`9c23d090..d75a1043`)
+- [x] Final Whole-Branch Review & Verification (`d75a1043..69580a92`, approved)
 
 ## Task 1 — Wave 1: K8s Pod Log & Stack Trace Analyzer AI
 **Files:**
