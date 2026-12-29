@@ -1,6 +1,5 @@
 import { useRef, useState } from 'react'
 import {
-  CheckCircle2,
   ChevronDown,
   ChevronUp,
   ClipboardPaste,
@@ -9,6 +8,7 @@ import {
   Eye,
   EyeOff,
   Loader2,
+  MoreHorizontal,
   Pencil,
   Plus,
   Power,
@@ -20,6 +20,13 @@ import {
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import CustomSelect from '@/shared/components/CustomSelect'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 import type { Note } from '@/tools/notes/types/note'
 import {
@@ -136,6 +143,15 @@ export default function LocalAgentTab({
     }
   }
 
+  async function handleCopyCliCommand() {
+    try {
+      await navigator.clipboard.writeText('npm.cmd run build-agent')
+      toast.success('Đã copy lệnh!')
+    } catch {
+      toast.error('Không copy được')
+    }
+  }
+
   function handleSubmitCreate(e: React.FormEvent) {
     e.preventDefault()
     const clean = newProfileName.trim()
@@ -157,17 +173,25 @@ export default function LocalAgentTab({
   return (
     <section className="space-y-5">
       {/* Hero: 1-Click Open & Auto-Connect */}
-      <div className="rounded-2xl border border-primary/30 bg-gradient-to-br from-primary/10 via-canvas-card to-canvas-card p-5 shadow-sm dark:from-primary/15 dark:via-dark-elevated dark:to-dark-elevated">
+      <div className="rounded-2xl border border-hairline/80 bg-canvas-card/90 p-5 shadow-sm dark:border-gray-800/80 dark:bg-dark-elevated/90">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="space-y-1">
+          <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2.5 py-0.5 text-[11px] font-semibold text-primary">
-                <Zap size={12} /> Không cần copy-paste Token
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-canvas px-2.5 py-0.5 text-[11px] font-medium text-ink-body dark:border-gray-700 dark:bg-dark dark:text-gray-300">
+                <span className="h-1.5 w-1.5 rounded-full bg-sky-500" />
+                <Zap size={11} className="text-ink-muted" />
+                Không cần copy-paste Token
               </span>
               {agentHealth && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
-                  <CheckCircle2 size={12} />
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-canvas px-2.5 py-0.5 text-[11px] font-medium text-ink dark:bg-dark dark:text-gray-100">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                   {agentHealth.hostname} ({agentHealth.platform}) · {agentHealth.defaultShell}
+                </span>
+              )}
+              {cloudOnline && (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-canvas px-2.5 py-0.5 text-[11px] font-medium text-ink dark:bg-dark dark:text-gray-100">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                  Cloud Online
                 </span>
               )}
             </div>
@@ -175,16 +199,20 @@ export default function LocalAgentTab({
               Mở Terminal Local chỉ với 1 click
             </h2>
             <p className="max-w-2xl text-xs leading-relaxed text-ink-muted">
-              Cài file <code className="rounded bg-primary/10 px-1 text-primary">.bat</code> <strong>1 lần duy nhất</strong> (không cần quyền Admin) để đăng ký giao thức <code className="rounded bg-primary/10 px-1 text-primary">toolnote-agent://</code> và tự chạy ẩn cùng Windows. Khi PC đã kết nối, hệ thống <strong>tự động ghép nối Cloud</strong> để điện thoại đăng nhập cùng account thao tác ngay.
+              Cài file <code className="rounded border border-hairline bg-canvas px-1 font-mono text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200">.bat</code> <strong>1 lần duy nhất</strong> (không cần quyền Admin) để đăng ký giao thức <code className="rounded border border-hairline bg-canvas px-1 font-mono text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200">toolnote-agent://</code> và tự chạy ẩn cùng Windows. Khi PC đã kết nối, hệ thống <strong>tự động ghép nối Cloud</strong> để điện thoại đăng nhập cùng account thao tác ngay.
             </p>
             {agentHealth && !/^([2-9]|\d{2,})\./.test((agentHealth.version || '').trim()) && (
-              <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs font-medium text-amber-800 dark:text-amber-200">
-                Agent hiện tại là <strong>v{agentHealth.version || '?'}</strong> (cũ). Hãy tải và chạy lại <strong>Cài 1-click Windows (.bat)</strong> / <strong>macOS-Linux (.sh)</strong> để lên <strong>v2.3.0</strong> và bật điều khiển từ điện thoại.
+              <p className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-canvas px-2.5 py-1.5 text-xs text-ink-body dark:bg-dark dark:text-gray-200">
+                <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" />
+                <span>
+                  Agent hiện tại là <strong>v{agentHealth.version || '?'}</strong> (cũ). Hãy tải và chạy lại <strong>Cài 1-click Windows (.bat)</strong> / <strong>macOS-Linux (.sh)</strong> để lên <strong>v2.3.0</strong> và bật điều khiển từ điện thoại.
+                </span>
               </p>
             )}
             {agentHealth?.cloudError && (
-              <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs font-medium text-amber-800 dark:text-amber-200">
-                Cloud Relay: {agentHealth.cloudError}
+              <p className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-canvas px-2.5 py-1.5 text-xs text-ink-body dark:bg-dark dark:text-gray-200">
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" />
+                <span>Cloud Relay: {agentHealth.cloudError}</span>
               </p>
             )}
             {agentError && !agentHealth && (
@@ -193,11 +221,12 @@ export default function LocalAgentTab({
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {/* Single Primary CTA */}
             <button
               type="button"
               disabled={openingAgent || checkingAgent}
               onClick={onOpenLocalAgent}
-              className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-white shadow-md transition hover:bg-primary-hover active:scale-95 disabled:opacity-55"
+              className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-primary-hover active:scale-95 disabled:opacity-55"
             >
               {openingAgent || checkingAgent ? (
                 <Loader2 size={15} className="animate-spin" />
@@ -212,17 +241,7 @@ export default function LocalAgentTab({
                     : 'Bật lại kết nối Terminal'}
               </span>
             </button>
-            {(agentHealth || agentEnabled) && (
-              <button
-                type="button"
-                onClick={onDisconnectAgent}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs font-semibold text-red-600 transition hover:bg-red-600 hover:text-white dark:text-red-300"
-                title="Ngắt kết nối Terminal Build & tắt tự động kết nối"
-              >
-                <Power size={14} />
-                <span>Tắt kết nối</span>
-              </button>
-            )}
+
             {onCloudPair && (
               <button
                 type="button"
@@ -236,54 +255,97 @@ export default function LocalAgentTab({
                   }
                 }}
                 className={cn(
-                  'inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-xs font-semibold transition disabled:opacity-50',
-                  cloudOnline
-                    ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                    : 'border-sky-500/40 bg-sky-500/10 text-sky-700 hover:bg-sky-600 hover:text-white dark:text-sky-300',
+                  'inline-flex items-center gap-1.5 rounded-xl border bg-canvas px-3 py-2.5 text-xs font-medium text-ink transition hover:border-primary/40 disabled:opacity-50 dark:bg-dark dark:text-gray-100',
+                  cloudOnline ? 'border-emerald-500/40' : 'border-hairline dark:border-gray-700',
                 )}
                 title="Ghép nối PC này lên Cloud Relay v2.0 để điều khiển Build từ Android"
               >
-                {cloudBusy ? <Loader2 size={14} className="animate-spin" /> : <Wifi size={14} />}
-                <span>{cloudOnline ? 'Cloud Online · Ghép lại' : 'Ghép nối Cloud (Android)'}</span>
+                <span
+                  className={cn(
+                    'h-1.5 w-1.5 shrink-0 rounded-full',
+                    cloudOnline ? 'bg-emerald-500' : 'bg-sky-500',
+                  )}
+                />
+                {cloudBusy ? (
+                  <Loader2 size={13} className="animate-spin text-ink-muted" />
+                ) : (
+                  <Wifi size={13} className="text-ink-muted" />
+                )}
+                <span>{cloudOnline ? 'Ghép lại Cloud' : 'Ghép nối Cloud'}</span>
               </button>
             )}
-            {cloudPaired && onCloudRevoke && (
-              <button
-                type="button"
-                disabled={cloudBusy}
-                onClick={async () => {
-                  setCloudBusy(true)
-                  try {
-                    await onCloudRevoke()
-                  } finally {
-                    setCloudBusy(false)
-                  }
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-xs font-semibold text-amber-800 hover:bg-amber-600 hover:text-white disabled:opacity-50 dark:text-amber-200"
-                title="Thu hồi machine token & ngắt kết nối PC khỏi Cloud Relay"
-              >
-                <Power size={13} />
-                <span>Thu hồi token</span>
-              </button>
-            )}
+
             <button
               type="button"
               disabled={installingOs !== null}
               onClick={() => void handleDownloadInstaller('win')}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-primary/40 bg-canvas px-3.5 py-2.5 text-xs font-semibold text-primary transition hover:bg-primary/10 disabled:opacity-50 dark:bg-dark"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-hairline bg-canvas px-3 py-2.5 text-xs font-medium text-ink-body transition hover:border-primary/40 hover:text-ink disabled:opacity-50 dark:border-gray-700 dark:bg-dark dark:text-gray-200 dark:hover:text-gray-100"
             >
-              {installingOs === 'win' ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
-              <span>Cài 1-click Windows (.bat)</span>
+              {installingOs === 'win' ? (
+                <Loader2 size={13} className="animate-spin text-ink-muted" />
+              ) : (
+                <Download size={13} className="text-ink-muted" />
+              )}
+              <span>Cài Windows (.bat)</span>
             </button>
-            <button
-              type="button"
-              disabled={installingOs !== null}
-              onClick={() => void handleDownloadInstaller('unix')}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-hairline bg-canvas px-3 py-2.5 text-xs font-semibold text-ink-body transition hover:border-primary/40 hover:text-primary disabled:opacity-50 dark:border-gray-700 dark:bg-dark dark:text-gray-200"
-            >
-              {installingOs === 'unix' ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
-              <span>macOS / Linux (.sh)</span>
-            </button>
+
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  aria-label="Thêm tiện ích Agent"
+                  title="Tải bản khác, copy lệnh & ngắt kết nối"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-hairline bg-canvas text-ink-muted transition hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:bg-dark dark:hover:text-gray-100"
+                >
+                  <MoreHorizontal size={15} />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuItem
+                  disabled={installingOs !== null}
+                  onSelect={() => void handleDownloadInstaller('unix')}
+                >
+                  <Download size={13} className="text-ink-muted" />
+                  <span>Cài macOS / Linux (.sh)</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <a href="/tool-build-agent.mjs" download="tool-build-agent.mjs">
+                    <Download size={13} className="text-ink-muted" />
+                    <span>Tải file .mjs gốc</span>
+                  </a>
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => void handleCopyCliCommand()}>
+                  <Copy size={13} className="text-ink-muted" />
+                  <span>Copy lệnh build-agent</span>
+                </DropdownMenuItem>
+                {(agentHealth || agentEnabled || (cloudPaired && onCloudRevoke)) && (
+                  <>
+                    <DropdownMenuSeparator />
+                    {cloudPaired && onCloudRevoke && (
+                      <DropdownMenuItem
+                        disabled={cloudBusy}
+                        onSelect={() => {
+                          setCloudBusy(true)
+                          void onCloudRevoke().finally(() => setCloudBusy(false))
+                        }}
+                      >
+                        <Power size={13} className="text-amber-500" />
+                        <span>Thu hồi token Cloud</span>
+                      </DropdownMenuItem>
+                    )}
+                    {(agentHealth || agentEnabled) && (
+                      <DropdownMenuItem
+                        onSelect={onDisconnectAgent}
+                        className="text-error data-[highlighted]:text-error"
+                      >
+                        <Power size={13} />
+                        <span>Tắt kết nối</span>
+                      </DropdownMenuItem>
+                    )}
+                  </>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </div>
       </div>
@@ -296,10 +358,10 @@ export default function LocalAgentTab({
               Profiles máy / Đường dẫn ({profiles.length})
             </h2>
             <p className="text-xs text-ink-muted">
-              Mỗi máy/workspace giữ riêng <code className="rounded bg-primary/10 px-1 text-primary">workspaceRoot</code>, đường dẫn từng service và shell. Xuất JSON tự lược bỏ Token.
+              Mỗi máy/workspace giữ riêng <code className="rounded border border-hairline bg-canvas px-1 font-mono text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200">workspaceRoot</code>, đường dẫn từng service và shell. Xuất JSON tự lược bỏ Token.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <input
               ref={importFileRef}
               type="file"
@@ -313,35 +375,43 @@ export default function LocalAgentTab({
             />
             <button
               type="button"
-              onClick={() => importFileRef.current?.click()}
-              className="inline-flex items-center gap-1 rounded-xl border border-hairline bg-canvas-soft px-3 py-1.5 text-xs font-semibold text-ink-body hover:border-primary/50 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
-            >
-              <Upload size={13} /> Nhập JSON
-            </button>
-            <button
-              type="button"
-              onClick={onExportProfiles}
-              className="inline-flex items-center gap-1 rounded-xl border border-hairline bg-canvas-soft px-3 py-1.5 text-xs font-semibold text-ink-body hover:border-primary/50 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
-            >
-              <Download size={13} /> Xuất JSON
-            </button>
-            <button
-              type="button"
               onClick={() => {
                 setCreatingProfile(true)
                 setNewProfileName('')
               }}
-              className="inline-flex items-center gap-1 rounded-xl bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-hover"
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-hairline bg-canvas px-2.5 text-xs font-medium text-ink transition hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
             >
               <Plus size={13} /> Thêm profile
             </button>
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  aria-label="Nhập / Xuất JSON profile"
+                  title="Nhập / Xuất JSON profile"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink-muted transition hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:bg-dark dark:hover:text-gray-100"
+                >
+                  <MoreHorizontal size={14} />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-44">
+                <DropdownMenuItem onSelect={() => importFileRef.current?.click()}>
+                  <Upload size={13} className="text-ink-muted" />
+                  <span>Nhập JSON</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={onExportProfiles}>
+                  <Download size={13} className="text-ink-muted" />
+                  <span>Xuất JSON</span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </div>
 
         {creatingProfile && (
           <form
             onSubmit={handleSubmitCreate}
-            className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-primary/30 bg-primary/5 p-3 dark:bg-primary/10"
+            className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-hairline bg-canvas p-3 dark:border-gray-700 dark:bg-dark"
           >
             <input
               type="text"
@@ -349,7 +419,7 @@ export default function LocalAgentTab({
               value={newProfileName}
               onChange={(e) => setNewProfileName(e.target.value)}
               placeholder="Tên profile mới (vd: Máy nhà, Linux Server)"
-              className="min-w-[200px] flex-1 rounded-xl border border-hairline bg-canvas px-2.5 py-1.5 text-xs text-ink outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+              className="min-w-[200px] flex-1 rounded-lg border border-hairline bg-canvas-card px-2.5 py-1.5 text-xs text-ink outline-none focus:border-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
             />
             <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-ink-body dark:text-gray-300">
               <input
@@ -362,14 +432,14 @@ export default function LocalAgentTab({
             </label>
             <button
               type="submit"
-              className="rounded-xl bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-hover"
+              className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-hover"
             >
               Tạo
             </button>
             <button
               type="button"
               onClick={() => setCreatingProfile(false)}
-              className="rounded-xl border border-hairline bg-canvas px-2.5 py-1.5 text-xs text-ink-muted dark:border-gray-700 dark:bg-dark"
+              className="rounded-lg border border-hairline bg-canvas-card px-2.5 py-1.5 text-xs text-ink-muted hover:text-ink dark:border-gray-700 dark:bg-dark-elevated"
             >
               Huỷ
             </button>
@@ -386,10 +456,10 @@ export default function LocalAgentTab({
               <div
                 key={p.id}
                 className={cn(
-                  'flex flex-col gap-2 rounded-xl border p-3.5 transition',
+                  'flex flex-col gap-2 rounded-xl border bg-canvas p-3.5 transition dark:bg-dark',
                   isActive
-                    ? 'border-primary bg-primary/5 shadow-sm dark:bg-primary/10'
-                    : 'border-hairline bg-canvas dark:border-gray-800 dark:bg-dark',
+                    ? 'border-emerald-500/45 shadow-sm'
+                    : 'border-hairline dark:border-gray-800',
                 )}
               >
                 <div className="min-w-0">
@@ -409,7 +479,7 @@ export default function LocalAgentTab({
                         onKeyDown={(e) => {
                           if (e.key === 'Escape') setRenamingId(null)
                         }}
-                        className="min-w-0 flex-1 rounded-md border border-primary/50 bg-canvas px-1.5 py-0.5 text-xs font-semibold text-ink outline-none dark:bg-dark-elevated dark:text-gray-100"
+                        className="min-w-0 flex-1 rounded-md border border-primary/50 bg-canvas-card px-1.5 py-0.5 text-xs font-semibold text-ink outline-none dark:bg-dark-elevated dark:text-gray-100"
                       />
                       <button
                         type="submit"
@@ -419,13 +489,51 @@ export default function LocalAgentTab({
                       </button>
                     </form>
                   ) : (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="truncate text-sm font-semibold text-ink dark:text-gray-100">{p.name}</span>
-                      {isActive && (
-                        <span className="rounded-full bg-primary px-1.5 py-0.5 text-[9px] font-bold uppercase text-white">
-                          Đang dùng
-                        </span>
-                      )}
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <span className="truncate text-sm font-semibold text-ink dark:text-gray-100">{p.name}</span>
+                        {isActive && (
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/35 bg-canvas-card px-1.5 py-0.5 text-[10px] font-medium text-ink dark:bg-dark-elevated dark:text-gray-200">
+                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                            Đang dùng
+                          </span>
+                        )}
+                      </div>
+                      <DropdownMenu modal={false}>
+                        <DropdownMenuTrigger asChild>
+                          <button
+                            type="button"
+                            aria-label={`Tác vụ profile ${p.name}`}
+                            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-hairline bg-canvas-card text-ink-muted transition hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:bg-dark-elevated dark:hover:text-gray-100"
+                          >
+                            <MoreHorizontal size={13} />
+                          </button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-40">
+                          <DropdownMenuItem onSelect={() => onCloneProfile(p)}>
+                            <Copy size={12} className="text-ink-muted" />
+                            <span>Nhân bản</span>
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            onSelect={() => {
+                              setRenameDraft(p.name)
+                              setRenamingId(p.id)
+                            }}
+                          >
+                            <Pencil size={12} className="text-ink-muted" />
+                            <span>Đổi tên</span>
+                          </DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            disabled={profiles.length <= 1}
+                            onSelect={() => onDeleteProfile(p)}
+                            className="text-error data-[highlighted]:text-error"
+                          >
+                            <Trash2 size={12} />
+                            <span>Xoá</span>
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     </div>
                   )}
                   {(p.hostname || p.platform) && (
@@ -445,45 +553,17 @@ export default function LocalAgentTab({
                   </p>
                 </div>
 
-                <div className="mt-auto flex flex-wrap items-center gap-1.5 border-t border-hairline/50 pt-2 dark:border-gray-800">
-                  {!isActive && (
+                {!isActive && (
+                  <div className="mt-auto border-t border-hairline/50 pt-2 dark:border-gray-800">
                     <button
                       type="button"
                       onClick={() => onSelectProfile(p.id)}
-                      className="rounded-lg bg-primary/15 px-2.5 py-1 text-[11px] font-semibold text-primary hover:bg-primary hover:text-white"
+                      className="rounded-lg border border-hairline bg-canvas-card px-2.5 py-1 text-[11px] font-medium text-ink transition hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-200"
                     >
-                      Chọn
+                      Chọn profile này
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => onCloneProfile(p)}
-                    className="rounded-lg border border-hairline px-2 py-1 text-[11px] text-ink-muted hover:text-primary dark:border-gray-700"
-                    title="Nhân bản profile"
-                  >
-                    <Copy size={11} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRenameDraft(p.name)
-                      setRenamingId(p.id)
-                    }}
-                    className="rounded-lg border border-hairline px-2 py-1 text-[11px] text-ink-muted hover:text-primary dark:border-gray-700"
-                    title="Đổi tên"
-                  >
-                    <Pencil size={11} />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={profiles.length <= 1}
-                    onClick={() => onDeleteProfile(p)}
-                    className="rounded-lg border border-hairline px-2 py-1 text-[11px] text-ink-muted hover:text-error disabled:opacity-35 dark:border-gray-700"
-                    title="Xoá profile"
-                  >
-                    <Trash2 size={11} />
-                  </button>
-                </div>
+                  </div>
+                )}
               </div>
             )
           })}
@@ -548,7 +628,7 @@ export default function LocalAgentTab({
             className="rounded border-hairline text-primary focus:ring-primary"
           />
           <span>
-            Bật <code className="rounded bg-primary/10 px-1 text-primary">BUILDKIT_PROGRESS=plain</code> để log Docker BuildKit hiển thị rõ từng bước
+            Bật <code className="rounded border border-hairline bg-canvas px-1 font-mono text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200">BUILDKIT_PROGRESS=plain</code> để log Docker BuildKit hiển thị rõ từng bước
           </span>
         </label>
       </div>
@@ -614,7 +694,7 @@ export default function LocalAgentTab({
                         toast.error('Không đọc được clipboard')
                       }
                     }}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-hairline bg-canvas-soft px-3 py-2 text-xs font-semibold text-ink-body hover:border-primary/50 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-hairline bg-canvas px-3 py-2 text-xs font-medium text-ink-body hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200"
                   >
                     <ClipboardPaste size={13} /> Dán
                   </button>
@@ -627,35 +707,38 @@ export default function LocalAgentTab({
                 type="button"
                 disabled={checkingAgent}
                 onClick={onProbeAgent}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-semibold text-white hover:bg-primary-hover disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-hairline bg-canvas px-3.5 py-2 text-xs font-medium text-ink transition hover:border-primary/40 hover:text-primary disabled:opacity-50 dark:border-gray-700 dark:bg-dark dark:text-gray-100"
               >
-                {checkingAgent ? <Loader2 size={13} className="animate-spin" /> : <Wifi size={13} />}
+                {checkingAgent ? <Loader2 size={13} className="animate-spin" /> : <Wifi size={13} className="text-ink-muted" />}
                 <span>Kiểm tra kết nối</span>
               </button>
-              <a
-                href="/tool-build-agent.mjs"
-                download="tool-build-agent.mjs"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-hairline bg-canvas-soft px-3 py-2 text-xs font-semibold text-ink-body hover:border-primary/50 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
-              >
-                <Download size={13} /> Tải file .mjs gốc
-              </a>
-              <button
-                type="button"
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText('npm.cmd run build-agent')
-                    toast.success('Đã copy lệnh!')
-                  } catch {
-                    toast.error('Không copy được')
-                  }
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-hairline bg-canvas-soft px-3 py-2 text-xs font-semibold text-ink-body hover:border-primary/50 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
-              >
-                <Copy size={13} /> Copy <code className="font-mono">npm.cmd run build-agent</code>
-              </button>
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-hairline bg-canvas px-3 py-2 text-xs font-medium text-ink-body transition hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                  >
+                    <Download size={13} className="text-ink-muted" />
+                    <span>Tải &amp; CLI</span>
+                    <ChevronDown size={12} className="text-ink-muted" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="w-56">
+                  <DropdownMenuItem asChild>
+                    <a href="/tool-build-agent.mjs" download="tool-build-agent.mjs">
+                      <Download size={13} className="text-ink-muted" />
+                      <span>Tải file .mjs gốc</span>
+                    </a>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => void handleCopyCliCommand()}>
+                    <Copy size={13} className="text-ink-muted" />
+                    <span>Copy npm.cmd run build-agent</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
             <p className="text-[11px] text-ink-muted">
-              Domain riêng ngoài Cloudflare Pages / Firebase: thêm cờ <code className="rounded bg-primary/10 px-1 text-primary">--origin https://domain</code>. Muốn tắt auto-pair: thêm <code className="rounded bg-primary/10 px-1 text-primary">--strict-pair</code>.
+              Domain riêng ngoài Cloudflare Pages / Firebase: thêm cờ <code className="rounded border border-hairline bg-canvas px-1 font-mono text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200">--origin https://domain</code>. Muốn tắt auto-pair: thêm <code className="rounded border border-hairline bg-canvas px-1 font-mono text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200">--strict-pair</code>.
             </p>
           </div>
         )}

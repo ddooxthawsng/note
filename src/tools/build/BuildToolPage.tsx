@@ -1,4 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
+import { useUserPrefsStore } from '@/shared/store/userPrefsStore'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   FileEdit,
@@ -217,11 +219,11 @@ export default function BuildToolPage() {
   const navigate = useNavigate()
   const isAdmin = user?.role === 'admin'
   const [searchParams, setSearchParams] = useSearchParams()
-  const storeNotes = useNoteStore((s) => s.notes)
-  const buildTemplates = useMemo(
-    () => storeNotes.filter((n) => !n.isDeleted && isBuildTemplateNote(n)),
-    [storeNotes],
+  const buildTemplates = useNoteStore(
+    useShallow((s) => s.notes.filter((n) => !n.isDeleted && isBuildTemplateNote(n))),
   )
+  const remoteBuildPrefs = useUserPrefsStore((s) => s.prefs.build)
+  const prefsHydratedUid = useUserPrefsStore((s) => s.hydratedUid)
 
   useEffect(() => {
     if (!user) return
@@ -4204,6 +4206,51 @@ export default function BuildToolPage() {
     }
   }
 
+  const handleDeleteProject = useCallback(
+    async (project: TemplateProject) => {
+      if (!canEditNote || !isStructured || !note) {
+        toast.error('Bạn không có quyền xoá service trong template này.')
+        return
+      }
+      const ok = await confirmDialog(
+        'Xoá service?',
+        `Xoá "${project.name}" khỏi template "${note.title || 'Build'}"?`,
+        'Xoá',
+      )
+      if (!ok) return
+      try {
+        const fresh = await getNote(activeNoteId, { bypassCache: true })
+        if (!fresh) throw new Error('Không tìm thấy template')
+        const baseSchema = parseStructuredTemplateJson(fresh.content || '') ?? schema
+        const nextProjects = baseSchema.projects.filter((p) => p.id !== project.id)
+        if (nextProjects.length === baseSchema.projects.length) return
+        const nextSchema: BuildTemplateSchema = {
+          ...baseSchema,
+          projects: nextProjects,
+        }
+        const saved = await updateNote(
+          activeNoteId,
+          {
+            content: serializeBuildTemplateSchema(nextSchema),
+            lastEditedBy: user?.email ?? user?.displayName ?? null,
+          },
+          {
+            expectedUpdatedAt: fresh.updatedAt ?? undefined,
+            notifyBuildTemplate: true,
+            reason: 'project-deleted',
+          },
+        )
+        versionsEtagRef.current = null
+        if (saved) setNote(saved)
+        else await loadNote(activeNoteId, true, true)
+        toast.success(`Đã xoá service "${project.name}"`)
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : 'Không thể xoá service')
+      }
+    },
+    [activeNoteId, canEditNote, isStructured, loadNote, note, schema, user?.displayName, user?.email],
+  )
+
   async function handleUpdateShare(next: ShareSelectionChange) {
     if (!note || !isOwner) return
     try {
@@ -4282,18 +4329,53 @@ export default function BuildToolPage() {
   }, [activeProfile.envVars, effectiveProfile.envVars])
 
   const persistUiPrefs = useCallback(
-    (nextLayout: BuildLayoutMode, nextDensity: BuildCardDensity) => {
+    (nextLayout: BuildLayoutMode, nextDensity: BuildCardDensity, nextActiveNoteId?: string) => {
       try {
         localStorage.setItem(UI_PREFS_STORAGE_KEY, JSON.stringify({ layoutMode: nextLayout, cardDensity: nextDensity }))
       } catch {
         // ignore
       }
+      const noteIdToSave = nextActiveNoteId ?? activeNoteId
+      useUserPrefsStore.getState().patchPrefs('build', {
+        layoutMode: nextLayout,
+        cardDensity: nextDensity,
+        ...(noteIdToSave ? { activeNoteId: noteIdToSave } : {}),
+      })
       void patchCloudProfile(activeProfile.id, {
-        uiPrefs: { layoutMode: nextLayout, cardDensity: nextDensity, activeNoteId },
+        uiPrefs: { layoutMode: nextLayout, cardDensity: nextDensity, activeNoteId: noteIdToSave },
       }).catch(() => {})
     },
     [activeNoteId, activeProfile.id],
   )
+
+  useEffect(() => {
+    if (!user?.uid || prefsHydratedUid !== user.uid || !remoteBuildPrefs) return
+    if (remoteBuildPrefs.layoutMode === 'vertical' || remoteBuildPrefs.layoutMode === 'horizontal') {
+      setLayoutMode(remoteBuildPrefs.layoutMode)
+    }
+    if (remoteBuildPrefs.cardDensity === 'compact' || remoteBuildPrefs.cardDensity === 'full') {
+      setCardDensity(remoteBuildPrefs.cardDensity)
+    }
+    if (
+      remoteBuildPrefs.versionStrategy === 'bump-then-build' ||
+      remoteBuildPrefs.versionStrategy === 'build-then-bump'
+    ) {
+      updateStore((prev) =>
+        prev.versionStrategy === remoteBuildPrefs.versionStrategy
+          ? prev
+          : { ...prev, versionStrategy: remoteBuildPrefs.versionStrategy! },
+      )
+    }
+    if (
+      !queryNoteId &&
+      remoteBuildPrefs.activeNoteId &&
+      buildTemplates.some((t) => t.id === remoteBuildPrefs.activeNoteId)
+    ) {
+      updateStore((prev) =>
+        prev.noteId ? prev : { ...prev, noteId: remoteBuildPrefs.activeNoteId! },
+      )
+    }
+  }, [buildTemplates, prefsHydratedUid, queryNoteId, remoteBuildPrefs, updateStore, user?.uid])
 
   const handleToggleAutoDeployK8s = useCallback(
     (checked: boolean) => {
@@ -4804,10 +4886,10 @@ export default function BuildToolPage() {
                     type="button"
                     onClick={() => setSubTab(id)}
                     className={cn(
-                      'inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-1.5 text-[11px] font-semibold transition sm:py-1',
+                      'inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-1.5 text-[11px] font-medium transition sm:py-1',
                       subTab === id
-                        ? 'bg-primary text-white shadow-sm'
-                        : 'text-ink-body hover:text-ink dark:text-gray-300 dark:hover:text-white',
+                        ? 'border border-hairline/80 bg-canvas-card text-ink shadow-sm dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100'
+                        : 'border border-transparent text-ink-muted hover:text-ink dark:text-gray-400 dark:hover:text-white',
                     )}
                   >
                     <Icon size={12} />
@@ -4834,7 +4916,7 @@ export default function BuildToolPage() {
                     setNewTemplatePreset(!isStructured && note ? 'convert-current' : 'dual-docker')
                     setCreatingTemplate((v) => !v)
                   }}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-white transition hover:bg-primary-hover"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink-body transition hover:border-primary/50 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
                   title="Tạo Cấu hình mới"
                 >
                   <Plus size={14} />
@@ -5018,9 +5100,10 @@ export default function BuildToolPage() {
                 setCardDensity(density)
                 persistUiPrefs(layoutMode, density)
               }}
-              onChangeVersionStrategy={(strategy) =>
+              onChangeVersionStrategy={(strategy) => {
                 updateStore((prev) => ({ ...prev, versionStrategy: strategy }))
-              }
+                useUserPrefsStore.getState().patchPrefs('build', { versionStrategy: strategy })
+              }}
               onChangeMaxConcurrentRuns={(maxConcurrentRuns) =>
                 updateActiveProfile({ maxConcurrentRuns })
               }
@@ -5082,10 +5165,10 @@ export default function BuildToolPage() {
                       type="button"
                       onClick={() => setKindFilter('all')}
                       className={cn(
-                        'rounded-lg border px-2 py-0.5 text-[11px] font-semibold transition',
+                        'rounded-lg border px-2 py-0.5 text-[11px] font-medium transition',
                         kindFilter === 'all'
-                          ? 'border-primary bg-primary text-white'
-                          : 'border-hairline bg-canvas text-ink-body hover:border-primary/40 dark:border-gray-700 dark:bg-dark dark:text-gray-300',
+                          ? 'border-primary/40 bg-canvas-card text-ink shadow-sm dark:bg-dark-elevated dark:text-gray-100'
+                          : 'border-hairline bg-canvas text-ink-muted hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-300',
                       )}
                     >
                       Tất cả ({homeProjects.length})
@@ -5101,21 +5184,21 @@ export default function BuildToolPage() {
                           type="button"
                           onClick={() => setKindFilter(tab.id)}
                           className={cn(
-                            'inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-semibold transition',
+                            'inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-medium transition',
                             active
-                              ? 'border-primary bg-primary text-white'
-                              : 'border-hairline bg-canvas text-ink-body hover:border-primary/40 dark:border-gray-700 dark:bg-dark dark:text-gray-300',
+                              ? 'border-primary/40 bg-canvas-card text-ink shadow-sm dark:bg-dark-elevated dark:text-gray-100'
+                              : 'border-hairline bg-canvas text-ink-muted hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-300',
                           )}
                           title={`Loại config: ${tab.configType}`}
                         >
                           <span
                             className={cn(
                               'h-1.5 w-1.5 rounded-full',
-                              active ? 'bg-white' : ENV_COLOR_STYLES[tab.color].dot,
+                              ENV_COLOR_STYLES[tab.color].dot,
                             )}
                           />
                           <span>{tab.label}</span>
-                          <span className={cn('text-[10px]', active ? 'opacity-90' : 'text-ink-muted')}>
+                          <span className="text-[10px] text-ink-muted">
                             {count}
                           </span>
                         </button>
@@ -5223,6 +5306,12 @@ export default function BuildToolPage() {
                           onRunEnv={(p, envId) => void handleRunProjectEnv(p, envId)}
                           onRunCombo={(p, combo) => void handleRunProjectCombo(p, combo)}
                           onCopyText={(text, label) => void handleCopyText(text, label)}
+                          onEditProject={canEditNote ? () => setSubTab('editor') : undefined}
+                          onDeleteProject={
+                            canEditNote && isStructured
+                              ? (p) => void handleDeleteProject(p)
+                              : undefined
+                          }
                         />
                       )
                     })}
@@ -5267,7 +5356,7 @@ export default function BuildToolPage() {
                     collapsed={terminalCollapsed}
                     onToggleCollapsed={() => setTerminalCollapsed((v) => !v)}
                     maxConcurrentRuns={activeProfile.maxConcurrentRuns}
-                    className="max-h-[80vh] lg:max-h-none"
+                    className="max-h-[80dvh] lg:max-h-none"
                   />
                 )
                 if (isLg) {
@@ -5293,7 +5382,7 @@ export default function BuildToolPage() {
                     <SheetContent
                       side="bottom"
                       hideCloseButton
-                      className="max-h-[82vh] border-none bg-transparent px-1 pb-1 shadow-none"
+                      className="max-h-[85dvh] border-none bg-transparent px-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] shadow-none"
                     >
                       <SheetTitle className="sr-only">Terminal output</SheetTitle>
                       {terminalNode}
