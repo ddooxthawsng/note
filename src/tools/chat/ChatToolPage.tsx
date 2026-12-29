@@ -651,7 +651,7 @@ export default function ChatToolPage() {
     try {
       const updated = await updateRoom(room.id, trimmed)
       setRooms((prev) => prev.map((r) => (r.id === updated.id ? updated : r)))
-      if (room.id === activeRoomId) setManageRoomName(updated.name)
+      if (room.id === activeRoomIdRef.current) setManageRoomName(updated.name)
       toast.success('Đã đổi tên phòng chat')
     } catch (err) {
       toast.error((err as Error).message || 'Không thể đổi tên phòng')
@@ -671,12 +671,15 @@ export default function ChatToolPage() {
     setRoomActionBusy(true)
     try {
       await deleteRoom(room.id)
-      const nextRooms = rooms.filter((r) => r.id !== room.id)
-      setRooms(nextRooms)
-      if (activeRoomId === room.id) {
+      const nextRooms = roomsRef.current.filter((r) => r.id !== room.id)
+      roomsRef.current = nextRooms
+      setRooms((prev) => prev.filter((r) => r.id !== room.id))
+      if (activeRoomIdRef.current === room.id) {
         const fallbackRoom =
           nextRooms.find((r) => r.type === 'quick_drop') ?? nextRooms[0] ?? null
-        setActiveRoomId(fallbackRoom?.id ?? '')
+        const fallbackId = fallbackRoom?.id ?? ''
+        activeRoomIdRef.current = fallbackId
+        setActiveRoomId(fallbackId)
         setManageRoomOpen(false)
       }
       toast.success('Đã xóa phòng chat')

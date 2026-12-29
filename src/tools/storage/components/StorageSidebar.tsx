@@ -646,6 +646,7 @@ export default function StorageSidebar({
                   onClick={() => {
                     const target = folderCtxMenu.folder
                     setFolderCtxMenu(null)
+                    onCloseMobile()
                     onRequestCreateFolder(target.id)
                   }}
                   className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
@@ -658,6 +659,7 @@ export default function StorageSidebar({
                   onClick={() => {
                     const target = folderCtxMenu.folder
                     setFolderCtxMenu(null)
+                    onCloseMobile()
                     onRequestRenameFolder(target)
                   }}
                   className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"

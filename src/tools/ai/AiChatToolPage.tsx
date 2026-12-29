@@ -184,6 +184,8 @@ export default function AiChatToolPage() {
   const userMutatedModelRef = useRef(false)
   const activeIdRef = useRef(activeId)
   activeIdRef.current = activeId
+  const sessionsRef = useRef(sessions)
+  sessionsRef.current = sessions
 
   useEffect(() => {
     if (!user?.uid || prefsHydratedUid !== user.uid || !remoteAiPrefs) return
@@ -443,12 +445,16 @@ export default function AiChatToolPage() {
   async function handleTrashSession(id: string) {
     try {
       await trashAiSession(id)
-      const removed = sessions.find((s) => s.id === id)
-      setSessions((prev) => {
-        const next = prev.filter((s) => s.id !== id)
-        if (activeId === id) setActiveId(next[0]?.id ?? '')
-        return next
-      })
+      const currentSessions = sessionsRef.current
+      const removed = currentSessions.find((s) => s.id === id)
+      const next = currentSessions.filter((s) => s.id !== id)
+      sessionsRef.current = next
+      setSessions((prev) => prev.filter((s) => s.id !== id))
+      if (activeIdRef.current === id) {
+        const nextActiveId = next[0]?.id ?? ''
+        activeIdRef.current = nextActiveId
+        setActiveId(nextActiveId)
+      }
       if (removed) {
         setTrashedSessions((prev) => [
           {
@@ -466,11 +472,14 @@ export default function AiChatToolPage() {
       }
       toast.success('Đã chuyển vào Thùng rác (chỉ giữ text).')
     } catch {
-      setSessions((prev) => {
-        const next = prev.filter((s) => s.id !== id)
-        if (activeId === id) setActiveId(next[0]?.id ?? '')
-        return next
-      })
+      const next = sessionsRef.current.filter((s) => s.id !== id)
+      sessionsRef.current = next
+      setSessions((prev) => prev.filter((s) => s.id !== id))
+      if (activeIdRef.current === id) {
+        const nextActiveId = next[0]?.id ?? ''
+        activeIdRef.current = nextActiveId
+        setActiveId(nextActiveId)
+      }
     }
   }
 

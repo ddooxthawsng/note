@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type MouseEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { escapeHtml } from '@/shared/utils/format'
@@ -286,8 +286,17 @@ export default function TrendingToolPage() {
     }
   }, [bookmarkStorageKey])
 
+  const hydratedTrendingUidRef = useRef<string | null>(null)
+
   useEffect(() => {
-    if (!user?.uid || prefsHydratedUid !== user.uid || !remoteTrendingPrefs) return
+    if (!user?.uid) {
+      hydratedTrendingUidRef.current = null
+      return
+    }
+    if (prefsHydratedUid !== user.uid) return
+    if (hydratedTrendingUidRef.current === user.uid) return
+    hydratedTrendingUidRef.current = user.uid
+    if (!remoteTrendingPrefs) return
     if (
       remoteTrendingPrefs.since === 'daily' ||
       remoteTrendingPrefs.since === 'weekly' ||
@@ -1564,9 +1573,11 @@ export default function TrendingToolPage() {
                           {repo.language && (
                             <button
                               type="button"
-                              onClick={() =>
-                                setLanguage(language === repo.language ? '' : (repo.language ?? ''))
-                              }
+                              onClick={() => {
+                                const next = language === repo.language ? '' : (repo.language ?? '')
+                                setLanguage(next)
+                                useUserPrefsStore.getState().patchPrefs('trending', { language: next })
+                              }}
                               title={`Lọc theo ngôn ngữ ${repo.language}`}
                               className="inline-flex items-center gap-1.5 rounded-full border border-hairline/80 bg-canvas/75 px-2.5 py-0.5 text-[11px] font-medium text-ink-body transition hover:border-primary/40 dark:border-gray-700 dark:bg-dark/60 dark:text-gray-300"
                             >
