@@ -1067,7 +1067,7 @@ export default function AiChatToolPage() {
             <div className="flex shrink-0 items-center gap-1.5">
               <CustomSelect
                 ariaLabel="Chọn model AI"
-                size="xs"
+                size="sm"
                 value={`${provider}::${model}`}
                 onChange={(val) => {
                   const found = availableModelOptions.find((o) => o.compositeKey === val)

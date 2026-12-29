@@ -13,6 +13,7 @@ import {
   Laptop,
   Layers,
   Lock,
+  MoreHorizontal,
   Plus,
   Settings,
   Star,
@@ -24,7 +25,9 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
+  FloatingPopover,
   Sheet,
   SheetContent,
   SheetTitle,
@@ -106,6 +109,11 @@ export default function StorageSidebar({
 }: StorageSidebarProps) {
   const [newMenuOpen, setNewMenuOpen] = useState(false)
   const [dragTargetFolderId, setDragTargetFolderId] = useState<string | null | 'none'>('none')
+  const [folderCtxMenu, setFolderCtxMenu] = useState<{
+    folder: StorageFolder
+    x: number
+    y: number
+  } | null>(null)
 
   const folderById = new Map<string, StorageFolder>()
   for (const folder of folders) {
@@ -415,6 +423,10 @@ export default function StorageSidebar({
                     onDragOver={(e) => handleFolderDragOver(e, folder.id)}
                     onDragLeave={() => setDragTargetFolderId('none')}
                     onDrop={(e) => handleFolderDrop(e, folder.id)}
+                    onContextMenu={(e) => {
+                      e.preventDefault()
+                      setFolderCtxMenu({ folder, x: e.clientX, y: e.clientY })
+                    }}
                     className={cn(
                       'group flex min-h-[38px] items-center gap-1 rounded-xl pr-1 transition',
                       isSelected
@@ -457,34 +469,50 @@ export default function StorageSidebar({
                       <span className="shrink-0 text-[11px] text-ink-muted">{count}</span>
                     </button>
 
-                    {canUpload && (
-                      <div className="flex items-center gap-0.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100">
+                    <DropdownMenu modal={false}>
+                      <DropdownMenuTrigger asChild>
                         <button
                           type="button"
-                          title="Tạo thư mục con"
-                          onClick={() => onRequestCreateFolder(folder.id)}
-                          className="rounded p-1 text-ink-muted transition hover:bg-canvas hover:text-primary dark:hover:bg-dark-soft"
+                          aria-label={`Tùy chọn thư mục ${folder.name}`}
+                          onClick={(e) => e.stopPropagation()}
+                          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-ink-muted opacity-100 transition hover:bg-canvas hover:text-ink sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 dark:hover:bg-dark-soft dark:hover:text-gray-100"
                         >
-                          <FolderPlus size={12} />
+                          <MoreHorizontal size={13} />
                         </button>
-                        <button
-                          type="button"
-                          title="Đổi tên thư mục"
-                          onClick={() => onRequestRenameFolder(folder)}
-                          className="rounded p-1 text-ink-muted transition hover:bg-canvas hover:text-ink dark:hover:bg-dark-soft dark:hover:text-gray-100"
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="min-w-[180px]">
+                        <DropdownMenuItem
+                          onSelect={() => {
+                            onSelectView('all', folder.id)
+                            onCloseMobile()
+                          }}
                         >
-                          <Edit3 size={12} />
-                        </button>
-                        <button
-                          type="button"
-                          title="Xóa thư mục"
-                          onClick={() => onDeleteFolder(folder)}
-                          className="rounded p-1 text-ink-muted transition hover:bg-error/10 hover:text-error"
-                        >
-                          <Trash2 size={12} />
-                        </button>
-                      </div>
-                    )}
+                          <FolderOpen size={13} className="text-ink-muted" />
+                          <span>Mở thư mục</span>
+                        </DropdownMenuItem>
+                        {canUpload && (
+                          <>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem onSelect={() => onRequestCreateFolder(folder.id)}>
+                              <FolderPlus size={13} className="text-ink-muted" />
+                              <span>Tạo thư mục con</span>
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onSelect={() => onRequestRenameFolder(folder)}>
+                              <Edit3 size={13} className="text-ink-muted" />
+                              <span>Đổi tên...</span>
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                              className="text-error data-[highlighted]:bg-error/10 data-[highlighted]:text-error"
+                              onSelect={() => onDeleteFolder(folder)}
+                            >
+                              <Trash2 size={13} />
+                              <span>Xóa thư mục...</span>
+                            </DropdownMenuItem>
+                          </>
+                        )}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   </div>
                 )
               })}
@@ -584,6 +612,77 @@ export default function StorageSidebar({
           <div className="min-h-0 flex-1 overflow-y-auto">{sidebarContent}</div>
         </SheetContent>
       </Sheet>
+
+      {/* Right-click context menu for sidebar custom folders */}
+      <FloatingPopover
+        open={Boolean(folderCtxMenu)}
+        onOpenChange={(open) => {
+          if (!open) setFolderCtxMenu(null)
+        }}
+        point={folderCtxMenu ? { x: folderCtxMenu.x, y: folderCtxMenu.y } : null}
+        modal={false}
+        className="min-w-[184px] p-1"
+      >
+        {folderCtxMenu && (
+          <div className="flex flex-col text-xs">
+            <button
+              type="button"
+              onClick={() => {
+                const target = folderCtxMenu.folder
+                setFolderCtxMenu(null)
+                onSelectView('all', target.id)
+                onCloseMobile()
+              }}
+              className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+            >
+              <FolderOpen size={13} className="text-ink-muted" />
+              <span>Mở thư mục</span>
+            </button>
+            {canUpload && (
+              <>
+                <div className="my-1 h-px bg-hairline/80 dark:bg-gray-800/80" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = folderCtxMenu.folder
+                    setFolderCtxMenu(null)
+                    onRequestCreateFolder(target.id)
+                  }}
+                  className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                >
+                  <FolderPlus size={13} className="text-ink-muted" />
+                  <span>Tạo thư mục con</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = folderCtxMenu.folder
+                    setFolderCtxMenu(null)
+                    onRequestRenameFolder(target)
+                  }}
+                  className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                >
+                  <Edit3 size={13} className="text-ink-muted" />
+                  <span>Đổi tên...</span>
+                </button>
+                <div className="my-1 h-px bg-hairline/80 dark:bg-gray-800/80" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = folderCtxMenu.folder
+                    setFolderCtxMenu(null)
+                    onDeleteFolder(target)
+                  }}
+                  className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-error transition hover:bg-error/10"
+                >
+                  <Trash2 size={13} />
+                  <span>Xóa thư mục...</span>
+                </button>
+              </>
+            )}
+          </div>
+        )}
+      </FloatingPopover>
     </>
   )
 }

@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Check,
   FlaskConical,
+  KeyRound,
   Loader2,
+  MoreHorizontal,
   Plus,
   RefreshCw,
   Send,
@@ -13,8 +15,24 @@ import {
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { useAuth } from '@/shared/hooks/useAuth'
+import { apiRequest } from '@/shared/lib/apiClient'
 import { notifyDataChanged } from '@/shared/lib/localCache'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch } from '@/shared/ui'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  FloatingPopover,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Switch,
+} from '@/shared/ui'
+import { confirmDialog } from '@/shared/utils/dialog'
 import {
   AI_PROVIDER_LIST,
   FREE_AI_MODELS,
@@ -124,6 +142,11 @@ export default function AiSettingsTab() {
   const [testPrompt, setTestPrompt] = useState('Tóm tắt ngắn gọn: Hệ thống hỗ trợ nhiều nhà cung cấp AI & Telegram fallback.')
   const [testOutput, setTestOutput] = useState('')
   const [testingAi, setTestingAi] = useState(false)
+  const [providerCtxMenu, setProviderCtxMenu] = useState<{
+    info: (typeof AI_PROVIDER_LIST)[number]
+    x: number
+    y: number
+  } | null>(null)
 
   useEffect(() => {
     return () => {
@@ -358,6 +381,61 @@ export default function AiSettingsTab() {
     await runQuickPingPool(enabledModels, { autoAdd: false, target: 'enabled' })
   }
 
+  function selectProvider(providerId: AiProvider) {
+    setAiProvider(providerId)
+    setLoadedModels([])
+    if (!isModelLikelyForProvider(providerId, aiModel)) {
+      setAiModel(PROVIDER_DEFAULT_MODELS[providerId][0])
+    }
+  }
+
+  function resolveProviderTargetModel(providerId: AiProvider): string {
+    if (aiProvider === providerId && aiModel.trim()) return aiModel.trim()
+    const enabledForProvider = enabledModels.find((m) => m.provider === providerId)
+    return enabledForProvider?.id || PROVIDER_DEFAULT_MODELS[providerId][0]
+  }
+
+  async function handleRemoveEnabledModelWithConfirm(item: AiModelInfo) {
+    const confirmed = await confirmDialog(
+      'Gỡ model khỏi Chat AI?',
+      `Model "${item.id}" (${item.provider.toUpperCase()}) sẽ bị gỡ khỏi danh sách hiển thị trong Chat AI.`,
+      'Gỡ',
+    )
+    if (!confirmed) return
+    toggleEnabledModel(item)
+  }
+
+  async function handleClearProviderKey(providerId: AiProvider, title: string) {
+    if (!isAdmin) return
+    const hasServerKey = Boolean(hasKeyByProvider[providerId])
+    const confirmed = await confirmDialog(
+      `Xóa API Key của ${title}?`,
+      hasServerKey
+        ? 'API Key đã lưu trên máy chủ sẽ bị gỡ khỏi cấu hình AI.'
+        : 'API Key đang nhập nháp sẽ bị xóa.',
+      'Xóa Key',
+    )
+    if (!confirmed) return
+    try {
+      if (hasServerKey) {
+        await apiRequest('/api/config/ai', {
+          method: 'PATCH',
+          body: JSON.stringify({ clearProviders: [providerId] }),
+        })
+        notifyDataChanged('config:ai')
+      }
+      setAiProviderKeys((prev) => {
+        const next = { ...prev }
+        delete next[providerId]
+        return next
+      })
+      setHasKeyByProvider((prev) => ({ ...prev, [providerId]: false }))
+      toast.success(`Đã xóa API Key của ${title}.`)
+    } catch (err) {
+      toast.error((err as Error).message || `Không thể xóa API Key của ${title}.`)
+    }
+  }
+
   async function handleRemoveFailedEnabled() {
     if (!isAdmin || quickPingRunning) return
     const kept = enabledModels.filter(
@@ -365,6 +443,12 @@ export default function AiSettingsTab() {
     )
     const removedCount = enabledModels.length - kept.length
     if (removedCount === 0) return
+    const confirmed = await confirmDialog(
+      `Gỡ ${removedCount} model lỗi?`,
+      'Các model kiểm tra thất bại sẽ bị gỡ khỏi danh sách Chat AI và lưu lại.',
+      'Gỡ model lỗi',
+    )
+    if (!confirmed) return
     setEnabledModels(kept)
     try {
       const activeKey = aiProviderKeys[aiProvider]?.trim() || null
@@ -411,18 +495,29 @@ export default function AiSettingsTab() {
     }
   }
 
-  async function handleLoadAllProviderModels() {
+  async function handleLoadProviderModelsFor(targetProvider: AiProvider) {
+    if (targetProvider !== aiProvider) {
+      setAiProvider(targetProvider)
+      setLoadedModels([])
+      if (!isModelLikelyForProvider(targetProvider, aiModel)) {
+        setAiModel(PROVIDER_DEFAULT_MODELS[targetProvider][0])
+      }
+    }
     setLoadingModels(true)
     try {
-      const rawKey = aiProviderKeys[aiProvider]?.trim()
-      const list = await fetchProviderModels(aiProvider, rawKey)
+      const rawKey = aiProviderKeys[targetProvider]?.trim()
+      const list = await fetchProviderModels(targetProvider, rawKey)
       setLoadedModels(list)
-      toast.success(`Đã tải ${list.length} model từ ${aiProvider.toUpperCase()}`)
+      toast.success(`Đã tải ${list.length} model từ ${targetProvider.toUpperCase()}`)
     } catch (err) {
       toast.error((err as Error).message || 'Không thể tải danh sách model.')
     } finally {
       setLoadingModels(false)
     }
+  }
+
+  async function handleLoadAllProviderModels() {
+    await handleLoadProviderModelsFor(aiProvider)
   }
 
   async function handleSaveRetention() {
@@ -546,37 +641,156 @@ export default function AiSettingsTab() {
                     {AI_PROVIDER_LIST.map((info) => {
                       const selected = aiProvider === info.id
                       const hasSavedKey = Boolean(hasKeyByProvider[info.id] || aiProviderKeys[info.id]?.trim())
+                      const targetModel = resolveProviderTargetModel(info.id)
+                      const providerTestKey = modelCompositeKey(info.id, targetModel)
+                      const providerTestRes = modelTestResults[providerTestKey]
+                      const isTestingProvider = testingModelKey === providerTestKey
+                      const isConfigured = !info.needsKey || hasSavedKey
+                      const targetEnabled = isModelEnabled(info.id, targetModel)
                       return (
-                        <button
+                        <div
                           key={info.id}
-                          type="button"
-                          onClick={() => {
-                            setAiProvider(info.id)
-                            setLoadedModels([])
-                            if (!isModelLikelyForProvider(info.id, aiModel)) {
-                              setAiModel(PROVIDER_DEFAULT_MODELS[info.id][0])
-                            }
+                          role="group"
+                          onContextMenu={(e) => {
+                            e.preventDefault()
+                            setProviderCtxMenu({ info, x: e.clientX, y: e.clientY })
                           }}
                           className={cn(
-                            'rounded-xl border p-3 text-left transition',
+                            'group relative rounded-xl border p-3 text-left transition',
                             selected
-                              ? 'border-primary bg-primary/10 shadow-sm'
-                              : 'border-hairline bg-canvas/70 hover:border-primary/40 dark:border-gray-800 dark:bg-dark/60',
+                              ? 'border-primary/60 bg-primary/5 ring-1 ring-primary/20'
+                              : 'border-hairline bg-canvas/70 hover:border-primary/35 dark:border-gray-800 dark:bg-dark/60',
                           )}
                         >
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="text-xs font-semibold text-ink dark:text-gray-100">{info.title}</span>
-                            {info.needsKey && hasSavedKey && (
-                              <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-500">
-                                Có Key
-                              </span>
-                            )}
+                          <div className="flex items-start justify-between gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => selectProvider(info.id)}
+                              className="min-w-0 flex-1 text-left"
+                            >
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className={cn(
+                                    'h-1.5 w-1.5 shrink-0 rounded-full',
+                                    providerTestRes
+                                      ? providerTestRes.ok
+                                        ? 'bg-emerald-500'
+                                        : 'bg-error'
+                                      : isConfigured
+                                        ? 'bg-emerald-500'
+                                        : 'bg-gray-300 dark:bg-gray-600',
+                                  )}
+                                />
+                                <span className="truncate text-xs font-semibold text-ink dark:text-gray-100">
+                                  {info.title}
+                                </span>
+                              </div>
+                              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                                <span className="rounded-full border border-hairline bg-canvas-soft px-2 py-0.5 text-[10px] font-medium text-ink-muted dark:border-gray-700 dark:bg-dark-elevated">
+                                  {info.badge}
+                                </span>
+                                {info.needsKey && hasSavedKey && (
+                                  <span className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+                                    Có Key
+                                  </span>
+                                )}
+                                {providerTestRes && (
+                                  <span
+                                    className={cn(
+                                      'text-[10px] font-medium',
+                                      providerTestRes.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-error',
+                                    )}
+                                  >
+                                    {providerTestRes.ok ? `${providerTestRes.latencyMs}ms` : 'Lỗi'}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="mt-1.5 text-[11px] leading-snug text-ink-muted">{info.desc}</p>
+                            </button>
+
+                            <DropdownMenu modal={false}>
+                              <DropdownMenuTrigger asChild>
+                                <button
+                                  type="button"
+                                  aria-label={`Tùy chọn nhà cung cấp ${info.title}`}
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-ink-muted transition hover:bg-canvas-card hover:text-ink dark:hover:bg-dark-elevated"
+                                >
+                                  {isTestingProvider ? (
+                                    <Loader2 size={13} className="animate-spin text-primary" />
+                                  ) : (
+                                    <MoreHorizontal size={14} />
+                                  )}
+                                </button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end" className="min-w-[204px]">
+                                <DropdownMenuLabel className="truncate">{info.title}</DropdownMenuLabel>
+                                <DropdownMenuItem onSelect={() => selectProvider(info.id)}>
+                                  <Sparkles size={13} className="text-ink-muted" />
+                                  <span>Chọn &amp; cấu hình</span>
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  disabled={loadingModels}
+                                  onSelect={() => void handleLoadProviderModelsFor(info.id)}
+                                >
+                                  <RefreshCw size={13} className="text-ink-muted" />
+                                  <span>Tải danh sách model</span>
+                                </DropdownMenuItem>
+                                {isAdmin && (
+                                  <>
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuItem
+                                      onSelect={() => {
+                                        setAiProvider(info.id)
+                                        setAiModel(targetModel)
+                                        toast.success(`Đã chọn mặc định: ${info.title}`)
+                                      }}
+                                    >
+                                      <Check size={13} className={selected ? 'text-primary' : 'text-ink-muted'} />
+                                      <span>Đặt làm mặc định</span>
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem
+                                      disabled={isTestingProvider}
+                                      onSelect={() => void handleTestSingleModel(info.id, targetModel)}
+                                    >
+                                      <FlaskConical size={13} className="text-ink-muted" />
+                                      <span>Test kết nối</span>
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem
+                                      onSelect={() =>
+                                        toggleEnabledModel(buildQuickModelInfo(info.id, targetModel))
+                                      }
+                                    >
+                                      {targetEnabled ? (
+                                        <>
+                                          <Trash2 size={13} className="text-ink-muted" />
+                                          <span>Tắt model khỏi Chat</span>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Plus size={13} className="text-ink-muted" />
+                                          <span>Bật model trong Chat</span>
+                                        </>
+                                      )}
+                                    </DropdownMenuItem>
+                                    {info.needsKey && hasSavedKey && (
+                                      <>
+                                        <DropdownMenuSeparator />
+                                        <DropdownMenuItem
+                                          className="text-error data-[highlighted]:bg-error/10 data-[highlighted]:text-error"
+                                          onSelect={() => void handleClearProviderKey(info.id, info.title)}
+                                        >
+                                          <KeyRound size={13} />
+                                          <span>Xóa API Key...</span>
+                                        </DropdownMenuItem>
+                                      </>
+                                    )}
+                                  </>
+                                )}
+                              </DropdownMenuContent>
+                            </DropdownMenu>
                           </div>
-                          <div className="mt-1 inline-block rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-semibold text-primary">
-                            {info.badge}
-                          </div>
-                          <p className="mt-1.5 text-[11px] leading-snug text-ink-muted">{info.desc}</p>
-                        </button>
+                        </div>
                       )
                     })}
                   </div>
@@ -693,7 +907,7 @@ export default function AiSettingsTab() {
                                 type="button"
                                 disabled={quickPingRunning || filteredLoadedModels.length === 0}
                                 onClick={() => void handleQuickPingLoadedAndAdd()}
-                                className="inline-flex items-center gap-1 rounded-lg bg-primary px-2.5 py-1 text-xs font-semibold text-white transition hover:bg-primary-hover disabled:opacity-50"
+                                className="inline-flex items-center gap-1 rounded-lg border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary transition hover:bg-primary/15 disabled:opacity-50"
                                 title="Ping lần lượt model chưa bật và tự thêm + lưu model phản hồi OK vào Chat AI"
                               >
                                 <Zap size={12} />
@@ -790,10 +1004,10 @@ export default function AiSettingsTab() {
                                   type="button"
                                   onClick={() => toggleEnabledModel(m)}
                                   className={cn(
-                                    'inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-semibold transition',
+                                    'inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition',
                                     inChat
-                                      ? 'bg-primary text-white hover:bg-primary-hover'
-                                      : 'border border-primary/40 bg-primary/10 text-primary hover:bg-primary hover:text-white',
+                                      ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-400'
+                                      : 'border-hairline bg-canvas text-ink-body hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-300',
                                   )}
                                 >
                                   {inChat ? <Check size={10} /> : <Plus size={10} />}
@@ -821,7 +1035,7 @@ export default function AiSettingsTab() {
                         className={cn(
                           'rounded-lg border px-2.5 py-1 text-xs font-mono transition',
                           aiModel === m
-                            ? 'border-primary bg-primary text-white'
+                            ? 'border-primary/60 bg-primary/10 font-semibold text-primary'
                             : 'border-hairline bg-canvas text-ink-body hover:border-primary/40 dark:border-gray-800 dark:bg-dark dark:text-gray-300',
                         )}
                       >
@@ -857,10 +1071,10 @@ export default function AiSettingsTab() {
                           disabled={!aiModel.trim()}
                           onClick={() => toggleEnabledModel(buildQuickModelInfo(aiProvider, aiModel))}
                           className={cn(
-                            'inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition disabled:opacity-50',
+                            'inline-flex items-center gap-1.5 rounded-md border px-3 py-2 text-xs font-medium transition disabled:opacity-50',
                             isModelEnabled(aiProvider, aiModel)
-                              ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                              : 'border border-primary/50 bg-primary/10 text-primary hover:bg-primary hover:text-white',
+                              ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-400'
+                              : 'border-hairline bg-canvas text-ink-body hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200',
                           )}
                         >
                           {isModelEnabled(aiProvider, aiModel) ? <Check size={13} /> : <Plus size={13} />}
@@ -973,23 +1187,35 @@ export default function AiSettingsTab() {
                         return (
                           <div
                             key={key}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-hairline bg-canvas px-3 py-2 dark:border-gray-800 dark:bg-dark"
+                            className="flex items-center justify-between gap-2 rounded-lg border border-hairline bg-canvas px-3 py-2 dark:border-gray-800 dark:bg-dark"
                           >
                             <div className="min-w-0 flex-1">
                               <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-bold uppercase text-primary">
+                                <span
+                                  className={cn(
+                                    'h-1.5 w-1.5 shrink-0 rounded-full',
+                                    res
+                                      ? res.ok
+                                        ? 'bg-emerald-500'
+                                        : 'bg-error'
+                                      : isDefault
+                                        ? 'bg-amber-500'
+                                        : 'bg-gray-300 dark:bg-gray-600',
+                                  )}
+                                />
+                                <span className="rounded border border-hairline bg-canvas-soft px-1.5 py-0.5 text-[10px] font-medium uppercase text-ink-muted dark:border-gray-700 dark:bg-dark-elevated">
                                   {em.provider}
                                 </span>
-                                <span className="break-all font-mono text-xs font-semibold text-ink dark:text-gray-100">
+                                <span className="break-all font-mono text-xs font-medium text-ink dark:text-gray-100">
                                   {em.id}
                                 </span>
                                 {em.free && (
-                                  <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold text-emerald-500">
-                                    FREE
+                                  <span className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+                                    Free
                                   </span>
                                 )}
                                 {isDefault && (
-                                  <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-amber-600 dark:text-amber-300">
+                                  <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
                                     Mặc định
                                   </span>
                                 )}
@@ -997,51 +1223,60 @@ export default function AiSettingsTab() {
                                   <span
                                     title={res.error || res.reply || ''}
                                     className={cn(
-                                      'max-w-[220px] truncate rounded px-1.5 py-0.5 text-[10px] font-semibold',
-                                      res.ok
-                                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                                        : 'bg-error/15 text-error',
+                                      'max-w-[200px] truncate text-[10px] font-medium',
+                                      res.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-error',
                                     )}
                                   >
-                                    {res.ok ? `✓ OK (${res.latencyMs}ms)` : `✕ ${res.error || 'Lỗi'}`}
+                                    {res.ok ? `${res.latencyMs}ms` : res.error || 'Lỗi'}
                                   </span>
                                 )}
                               </div>
                             </div>
 
                             {isAdmin && (
-                              <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => void handleTestSingleModel(em.provider, em.id)}
-                                  disabled={isTesting}
-                                  className="inline-flex items-center gap-1 rounded-md border border-hairline px-2 py-1 text-[11px] font-medium text-ink-body hover:border-primary hover:text-primary disabled:opacity-50 dark:border-gray-700 dark:text-gray-300"
-                                >
-                                  {isTesting ? <Loader2 size={11} className="animate-spin" /> : <FlaskConical size={11} />}
-                                  <span>Test</span>
-                                </button>
-                                {!isDefault && (
+                              <DropdownMenu modal={false}>
+                                <DropdownMenuTrigger asChild>
                                   <button
                                     type="button"
-                                    onClick={() => {
-                                      setAiProvider(em.provider)
-                                      setAiModel(em.id)
-                                    }}
-                                    className="rounded-md border border-hairline px-2 py-1 text-[11px] text-ink-muted hover:border-primary hover:text-primary dark:border-gray-700"
+                                    aria-label={`Tùy chọn model ${em.id}`}
+                                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-hairline bg-canvas text-ink-muted transition hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:bg-dark dark:hover:text-gray-100"
                                   >
-                                    Đặt mặc định
+                                    {isTesting ? (
+                                      <Loader2 size={13} className="animate-spin text-primary" />
+                                    ) : (
+                                      <MoreHorizontal size={14} />
+                                    )}
                                   </button>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => toggleEnabledModel(em)}
-                                  className="inline-flex items-center gap-1 rounded-md border border-error/30 px-2 py-1 text-[11px] text-error hover:bg-error/10"
-                                  title="Bỏ khỏi Chat"
-                                >
-                                  <Trash2 size={11} />
-                                  <span>Gỡ</span>
-                                </button>
-                              </div>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end" className="min-w-[180px]">
+                                  <DropdownMenuItem
+                                    disabled={isTesting}
+                                    onSelect={() => void handleTestSingleModel(em.provider, em.id)}
+                                  >
+                                    <FlaskConical size={13} className="text-ink-muted" />
+                                    <span>Test kết nối</span>
+                                  </DropdownMenuItem>
+                                  {!isDefault && (
+                                    <DropdownMenuItem
+                                      onSelect={() => {
+                                        setAiProvider(em.provider)
+                                        setAiModel(em.id)
+                                      }}
+                                    >
+                                      <Check size={13} className="text-ink-muted" />
+                                      <span>Đặt mặc định</span>
+                                    </DropdownMenuItem>
+                                  )}
+                                  <DropdownMenuSeparator />
+                                  <DropdownMenuItem
+                                    className="text-error data-[highlighted]:bg-error/10 data-[highlighted]:text-error"
+                                    onSelect={() => void handleRemoveEnabledModelWithConfirm(em)}
+                                  >
+                                    <Trash2 size={13} />
+                                    <span>Gỡ khỏi Chat...</span>
+                                  </DropdownMenuItem>
+                                </DropdownMenuContent>
+                              </DropdownMenu>
                             )}
                           </div>
                         )
@@ -1092,7 +1327,7 @@ export default function AiSettingsTab() {
                       className={cn(
                         'rounded-lg border px-2.5 py-1.5 text-xs font-medium transition disabled:opacity-60',
                         aiRetention.autoDeleteHours === opt.value
-                          ? 'border-primary bg-primary text-white'
+                          ? 'border-primary/60 bg-primary/10 font-semibold text-primary'
                           : 'border-hairline bg-canvas text-ink-body hover:border-primary/40 dark:border-gray-800 dark:bg-dark dark:text-gray-300',
                       )}
                     >
@@ -1118,7 +1353,7 @@ export default function AiSettingsTab() {
                       className={cn(
                         'rounded-lg border px-3 py-1.5 text-xs font-medium transition disabled:opacity-60',
                         aiRetention.trashRetentionDays === days
-                          ? 'border-primary bg-primary text-white'
+                          ? 'border-primary/60 bg-primary/10 font-semibold text-primary'
                           : 'border-hairline bg-canvas text-ink-body hover:border-primary/40 dark:border-gray-800 dark:bg-dark dark:text-gray-300',
                       )}
                     >
@@ -1194,6 +1429,124 @@ export default function AiSettingsTab() {
               </div>
             )}
           </section>
+
+          {/* Right-click context menu for provider cards */}
+          <FloatingPopover
+            open={Boolean(providerCtxMenu)}
+            onOpenChange={(open) => {
+              if (!open) setProviderCtxMenu(null)
+            }}
+            point={providerCtxMenu ? { x: providerCtxMenu.x, y: providerCtxMenu.y } : null}
+            modal={false}
+            className="min-w-[208px] p-1"
+          >
+            {providerCtxMenu && (() => {
+              const info = providerCtxMenu.info
+              const hasSavedKey = Boolean(
+                hasKeyByProvider[info.id] || aiProviderKeys[info.id]?.trim(),
+              )
+              const targetModel = resolveProviderTargetModel(info.id)
+              const targetEnabled = isModelEnabled(info.id, targetModel)
+              const isTestingProvider =
+                testingModelKey === modelCompositeKey(info.id, targetModel)
+              return (
+                <div className="flex flex-col text-xs">
+                  <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                    {info.title}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProviderCtxMenu(null)
+                      selectProvider(info.id)
+                    }}
+                    className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                  >
+                    <Sparkles size={13} className="text-ink-muted" />
+                    <span>Chọn &amp; cấu hình</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={loadingModels}
+                    onClick={() => {
+                      setProviderCtxMenu(null)
+                      void handleLoadProviderModelsFor(info.id)
+                    }}
+                    className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink disabled:opacity-50 dark:text-gray-200 dark:hover:bg-dark"
+                  >
+                    <RefreshCw size={13} className="text-ink-muted" />
+                    <span>Tải danh sách model</span>
+                  </button>
+                  {isAdmin && (
+                    <>
+                      <div className="my-1 h-px bg-hairline/80 dark:bg-gray-800/80" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProviderCtxMenu(null)
+                          setAiProvider(info.id)
+                          setAiModel(targetModel)
+                          toast.success(`Đã chọn mặc định: ${info.title}`)
+                        }}
+                        className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                      >
+                        <Check size={13} className="text-ink-muted" />
+                        <span>Đặt làm mặc định</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isTestingProvider}
+                        onClick={() => {
+                          setProviderCtxMenu(null)
+                          void handleTestSingleModel(info.id, targetModel)
+                        }}
+                        className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink disabled:opacity-50 dark:text-gray-200 dark:hover:bg-dark"
+                      >
+                        <FlaskConical size={13} className="text-ink-muted" />
+                        <span>Test kết nối</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProviderCtxMenu(null)
+                          toggleEnabledModel(buildQuickModelInfo(info.id, targetModel))
+                        }}
+                        className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                      >
+                        {targetEnabled ? (
+                          <>
+                            <Trash2 size={13} className="text-ink-muted" />
+                            <span>Tắt model khỏi Chat</span>
+                          </>
+                        ) : (
+                          <>
+                            <Plus size={13} className="text-ink-muted" />
+                            <span>Bật model trong Chat</span>
+                          </>
+                        )}
+                      </button>
+                      {info.needsKey && hasSavedKey && (
+                        <>
+                          <div className="my-1 h-px bg-hairline/80 dark:bg-gray-800/80" />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setProviderCtxMenu(null)
+                              void handleClearProviderKey(info.id, info.title)
+                            }}
+                            className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-error transition hover:bg-error/10"
+                          >
+                            <KeyRound size={13} />
+                            <span>Xóa API Key...</span>
+                          </button>
+                        </>
+                      )}
+                    </>
+                  )}
+                </div>
+              )
+            })()}
+          </FloatingPopover>
         </div>
   )
 }

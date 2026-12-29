@@ -3,20 +3,33 @@ import { useSearchParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import {
   AlertTriangle,
-  Cloud,
   Copy,
   Download,
+  FolderPlus,
   HardDrive,
   Loader2,
   Menu,
+  MoreHorizontal,
   RefreshCw,
   Settings,
+  Trash2,
+  UploadCloud,
   X,
 } from 'lucide-react'
 import { useAuth } from '@/shared/hooks/useAuth'
 import { invalidateApiCachePrefix } from '@/shared/lib/apiClient'
 import { useUserPrefsStore } from '@/shared/store/userPrefsStore'
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/shared/ui'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 import { confirmDialog } from '@/shared/utils/dialog'
 import { ensureSafePdfBlob, ensureSafeRasterImageBlob } from '@/shared/utils/download'
@@ -141,11 +154,14 @@ export default function StorageToolPage() {
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null)
   const savedScope = useUserPrefsStore((s) => s.prefs.storage?.storageScope)
   const prefsHydratedUid = useUserPrefsStore((s) => s.hydratedUid)
+  const storagePrefsHydratedRef = useRef<string | null>(null)
   const [storageScope, setStorageScope] = useState<'all' | 'manual' | 'sync'>(() =>
     savedScope === 'manual' || savedScope === 'sync' ? savedScope : 'all',
   )
   useEffect(() => {
     if (!user?.uid || prefsHydratedUid !== user.uid) return
+    if (storagePrefsHydratedRef.current === user.uid) return
+    storagePrefsHydratedRef.current = user.uid
     if (savedScope === 'all' || savedScope === 'manual' || savedScope === 'sync') {
       setStorageScope(savedScope)
     }
@@ -875,6 +891,7 @@ export default function StorageToolPage() {
     try {
       await mergeStorageMachine(machineId, null)
       setStorageScope('all')
+      useUserPrefsStore.getState().patchPrefs('storage', { storageScope: 'all' })
       setSelectedMachineId(null)
       await loadStorageData(true)
       toast.success(`Đã gộp dữ liệu "${machineName}" vào Kho chung.`)
@@ -1199,84 +1216,148 @@ export default function StorageToolPage() {
         }}
       />
 
-      {/* Clean Drive Header */}
-      <header className="glass-card-pro flex flex-col gap-3 rounded-2xl border border-hairline bg-canvas-soft/85 px-4 py-3.5 shadow-xs dark:border-gray-800 dark:bg-dark-elevated/85 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-        <div className="flex flex-wrap items-center gap-2.5">
+      {/* Calm Drive Header */}
+      <header className="glass-card-pro flex min-h-[54px] flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-hairline bg-canvas-soft/85 px-3.5 py-2.5 shadow-xs dark:border-gray-800 dark:bg-dark-elevated/85 sm:px-5">
+        <div className="flex min-w-0 items-center gap-2.5">
           {activeTab === 'drive' && (
             <button
               type="button"
               aria-label="Mở menu thư mục"
               onClick={() => setMobileSidebarOpen(true)}
-              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-hairline bg-canvas text-ink-body hover:bg-canvas-card lg:hidden dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink-body hover:bg-canvas-card lg:hidden dark:border-gray-700 dark:bg-dark dark:text-gray-200"
             >
-              <Menu size={18} />
+              <Menu size={17} />
             </button>
           )}
 
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/15 text-primary">
-            <HardDrive size={20} />
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+            <HardDrive size={18} />
           </div>
 
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="font-serif text-xl font-normal tracking-tight text-ink dark:text-gray-100 sm:text-2xl">
-                Kho lưu trữ Cloudflare
-              </h1>
+          <div className="flex min-w-0 items-center gap-2">
+            <h1 className="truncate font-serif text-lg font-normal tracking-tight text-ink sm:text-xl dark:text-gray-100">
+              Kho lưu trữ Cloudflare
+            </h1>
+            <span
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-hairline bg-canvas px-2 py-0.5 text-[11px] font-medium text-ink-muted dark:border-gray-700 dark:bg-dark"
+            >
               <span
                 className={cn(
-                  'inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium',
-                  quota.backend === 'r2'
-                    ? 'border-accent-teal/30 bg-accent-teal/15 text-accent-teal'
-                    : 'border-warning/30 bg-warning/15 text-warning',
+                  'h-1.5 w-1.5 rounded-full',
+                  quota.usedPercent >= 95
+                    ? 'bg-error'
+                    : quota.usedPercent >= 80
+                      ? 'bg-amber-500'
+                      : quota.backend === 'r2'
+                        ? 'bg-accent-teal'
+                        : 'bg-warning',
                 )}
-              >
-                <Cloud size={12} />
-                {quota.backend === 'r2' ? 'R2' : 'D1'}
-              </span>
-            </div>
+              />
+              <span>{quota.backend === 'r2' ? 'R2' : 'D1'}</span>
+            </span>
           </div>
         </div>
 
-        {/* Tab Switcher + Refresh */}
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center rounded-xl border border-hairline bg-canvas p-1 dark:border-gray-700 dark:bg-dark">
+        {/* Calm Tab Switcher + Secondary Actions Menu */}
+        <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex items-center rounded-xl border border-hairline bg-canvas/80 p-0.5 dark:border-gray-700 dark:bg-dark">
             <button
               type="button"
               onClick={() => switchTab('drive')}
               className={cn(
-                'inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition',
+                'inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition',
                 activeTab === 'drive'
-                  ? 'bg-primary text-white shadow-xs'
-                  : 'text-ink-body hover:text-ink dark:text-gray-300 dark:hover:text-gray-100',
+                  ? 'bg-primary/10 font-semibold text-primary'
+                  : 'text-ink-muted hover:text-ink dark:text-gray-300 dark:hover:text-gray-100',
               )}
             >
-              <HardDrive size={14} />
+              <HardDrive size={13} />
               <span>Drive</span>
             </button>
             <button
               type="button"
               onClick={() => switchTab('settings')}
               className={cn(
-                'inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition',
+                'inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition',
                 activeTab === 'settings'
-                  ? 'bg-primary text-white shadow-xs'
-                  : 'text-ink-body hover:text-ink dark:text-gray-300 dark:hover:text-gray-100',
+                  ? 'bg-primary/10 font-semibold text-primary'
+                  : 'text-ink-muted hover:text-ink dark:text-gray-300 dark:hover:text-gray-100',
               )}
             >
-              <Settings size={14} />
-              <span>Cấu hình &amp; Đồng bộ</span>
+              <Settings size={13} />
+              <span className="hidden sm:inline">Cấu hình &amp; Đồng bộ</span>
+              <span className="sm:hidden">Cấu hình</span>
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => void loadStorageData(true)}
-            disabled={refreshing || loading}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-hairline bg-canvas px-3 py-1.5 text-xs font-medium text-ink-body transition hover:bg-canvas-card disabled:opacity-50 dark:border-gray-700 dark:bg-dark dark:text-gray-200"
-          >
-            <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} />
-            <span className="hidden sm:inline">Làm mới</span>
-          </button>
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                aria-label="Tùy chọn kho lưu trữ"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink-body transition hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+              >
+                {refreshing ? (
+                  <Loader2 size={15} className="animate-spin text-primary" />
+                ) : (
+                  <MoreHorizontal size={16} />
+                )}
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-[210px]">
+              <DropdownMenuItem
+                disabled={refreshing || loading}
+                onSelect={() => void loadStorageData(true)}
+              >
+                <RefreshCw size={14} className={cn('text-ink-muted', refreshing && 'animate-spin')} />
+                <span>Làm mới dữ liệu</span>
+              </DropdownMenuItem>
+              {activeTab === 'drive' && canUpload && quota.usedPercent < 95 && (
+                <>
+                  <DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>
+                    <UploadCloud size={14} className="text-ink-muted" />
+                    <span>Tải tệp lên</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onSelect={() =>
+                      setCreateFolderSignal({ parentId: selectedFolderId, nonce: Date.now() })
+                    }
+                  >
+                    <FolderPlus size={14} className="text-ink-muted" />
+                    <span>Tạo thư mục mới</span>
+                  </DropdownMenuItem>
+                </>
+              )}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onSelect={() => switchTab(activeTab === 'drive' ? 'settings' : 'drive')}
+              >
+                {activeTab === 'drive' ? (
+                  <>
+                    <Settings size={14} className="text-ink-muted" />
+                    <span>Cấu hình &amp; Đồng bộ</span>
+                  </>
+                ) : (
+                  <>
+                    <HardDrive size={14} className="text-ink-muted" />
+                    <span>Quay về Drive</span>
+                  </>
+                )}
+              </DropdownMenuItem>
+              {activeTab === 'drive' && canUpload && viewCounts.trash > 0 && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    className="text-error data-[highlighted]:bg-error/10 data-[highlighted]:text-error"
+                    onSelect={() => void handleEmptyTrash()}
+                  >
+                    <Trash2 size={14} />
+                    <span>Dọn sạch thùng rác ({viewCounts.trash})...</span>
+                  </DropdownMenuItem>
+                </>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </header>
 
