@@ -21,7 +21,7 @@ import os from 'node:os'
 import { StringDecoder } from 'node:string_decoder'
 import { pathToFileURL } from 'node:url'
 
-export const AGENT_VERSION = '2.5.2'
+export const AGENT_VERSION = '2.5.3'
 export const DANGEROUS_ENV_KEYS = new Set([
   'BASH_ENV',
   'ENV',
@@ -1579,7 +1579,327 @@ function buildSpawnEnv(shellSpec, extraEnv) {
   return env
 }
 
+function stripOuterQuotes(value) {
+  const trimmed = String(value || '').trim()
+  if (
+    trimmed.length >= 2 &&
+    ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+      (trimmed.startsWith("'") && trimmed.endsWith("'")))
+  ) {
+    return trimmed.slice(1, -1).trim()
+  }
+  return trimmed
+}
+
+export function normalizeDockerRegistryHost(rawServer) {
+  const stripped = stripOuterQuotes(rawServer)
+  if (!stripped) return ''
+  return stripped.replace(/^https?:\/\//i, '').replace(/\/.*$/, '').trim()
+}
+
+function splitShellSegments(command) {
+  const segments = []
+  let current = ''
+  let quote = ''
+  for (let i = 0; i < command.length; i += 1) {
+    const ch = command[i]
+    if (quote === "'") {
+      current += ch
+      if (ch === "'") quote = ''
+      continue
+    }
+    if (quote === '"') {
+      current += ch
+      if (ch === '\\' && i + 1 < command.length) {
+        i += 1
+        current += command[i]
+      } else if (ch === '"') {
+        quote = ''
+      }
+      continue
+    }
+    if (ch === '\\' && i + 1 < command.length) {
+      current += ch + command[i + 1]
+      i += 1
+      continue
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch
+      current += ch
+      continue
+    }
+    if (ch === '\n' || ch === '\r' || ch === ';') {
+      if (current.trim()) segments.push(current.trim())
+      current = ''
+      continue
+    }
+    if ((ch === '&' && command[i + 1] === '&') || (ch === '|' && command[i + 1] === '|')) {
+      if (current.trim()) segments.push(current.trim())
+      current = ''
+      i += 1
+      continue
+    }
+    if (ch === '|') {
+      if (current.trim()) segments.push(current.trim())
+      current = ''
+      continue
+    }
+    current += ch
+  }
+  if (current.trim()) segments.push(current.trim())
+  return segments
+}
+
+function tokenizeShellSegment(segment) {
+  const tokens = []
+  let current = ''
+  let hasToken = false
+  let quote = ''
+  for (let i = 0; i < segment.length; i += 1) {
+    const ch = segment[i]
+    if (quote === "'") {
+      if (ch === "'") {
+        quote = ''
+      } else {
+        current += ch
+      }
+      hasToken = true
+      continue
+    }
+    if (quote === '"') {
+      if (ch === '\\' && i + 1 < segment.length && (segment[i + 1] === '"' || segment[i + 1] === '\\')) {
+        i += 1
+        current += segment[i]
+      } else if (ch === '"') {
+        quote = ''
+      } else {
+        current += ch
+      }
+      hasToken = true
+      continue
+    }
+    if (/\s/.test(ch)) {
+      if (hasToken) {
+        tokens.push(current)
+        current = ''
+        hasToken = false
+      }
+      continue
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch
+      hasToken = true
+      continue
+    }
+    current += ch
+    hasToken = true
+  }
+  if (hasToken) tokens.push(current)
+  return tokens
+}
+
+const DOCKER_GLOBAL_VALUE_FLAGS = new Set([
+  '-H',
+  '--host',
+  '-c',
+  '--context',
+  '-l',
+  '--log-level',
+  '--config',
+  '--tlscacert',
+  '--tlscert',
+  '--tlskey',
+])
+
+const DOCKER_LOGIN_VALUE_FLAGS = new Set(['-u', '--username', '-p', '--password'])
+
+export function extractDockerConfigLoginTargets(command) {
+  if (!command || typeof command !== 'string') return []
+  const targets = []
+  const seen = new Set()
+  const segments = splitShellSegments(command)
+
+  for (const segment of segments) {
+    const tokens = tokenizeShellSegment(segment)
+    let i = 0
+    while (i < tokens.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[i])) {
+      i += 1
+    }
+    if (i >= tokens.length || !/^docker(?:\.exe)?$/i.test(tokens[i])) continue
+    i += 1
+
+    let configDir = ''
+    let subcommand = ''
+    while (i < tokens.length) {
+      const tok = tokens[i]
+      if (tok.startsWith('--config=')) {
+        configDir = tok.slice('--config='.length)
+        i += 1
+        continue
+      }
+      if (tok === '--config') {
+        if (i + 1 < tokens.length) {
+          configDir = tokens[i + 1]
+          i += 2
+          continue
+        }
+        i += 1
+        continue
+      }
+      if (DOCKER_GLOBAL_VALUE_FLAGS.has(tok)) {
+        i += 2
+        continue
+      }
+      if (tok.startsWith('-')) {
+        i += 1
+        continue
+      }
+      subcommand = tok.toLowerCase()
+      i += 1
+      break
+    }
+
+    if (subcommand !== 'login' || !configDir.trim()) continue
+
+    let rawServer = ''
+    while (i < tokens.length) {
+      const tok = tokens[i]
+      if (DOCKER_LOGIN_VALUE_FLAGS.has(tok)) {
+        i += 2
+        continue
+      }
+      if (tok.startsWith('-')) {
+        i += 1
+        continue
+      }
+      rawServer = tok
+      break
+    }
+
+    const registry = normalizeDockerRegistryHost(rawServer) || 'index.docker.io'
+    const dedupKey = `${configDir}\0${registry}`
+    if (seen.has(dedupKey)) continue
+    seen.add(dedupKey)
+    targets.push({ configDir, registry })
+  }
+
+  return targets
+}
+
+export function resolveDockerConfigDir(
+  rawConfigDir,
+  { homeDir = os.homedir(), cwd = '', isWindows = IS_WIN } = {},
+) {
+  let expanded = stripOuterQuotes(rawConfigDir)
+  if (!expanded) return null
+  if (expanded === '~') {
+    expanded = homeDir
+  } else if (expanded.startsWith('~/') || expanded.startsWith('~\\')) {
+    expanded = path.join(homeDir, expanded.slice(2))
+  }
+  expanded = expanded
+    .replace(/\$env:HOME(?![A-Za-z0-9_])/gi, () => homeDir)
+    .replace(/\$\{HOME\}/g, () => homeDir)
+    .replace(/\$HOME(?![A-Za-z0-9_])/g, () => homeDir)
+    .replace(/\$env:USERPROFILE(?![A-Za-z0-9_])/gi, () => homeDir)
+    .replace(/\$\{USERPROFILE\}/g, () => homeDir)
+    .replace(/\$USERPROFILE(?![A-Za-z0-9_])/g, () => homeDir)
+    .replace(/%USERPROFILE%/gi, () => homeDir)
+
+  if (/[$%`]/.test(expanded)) return null
+
+  const isAbs = path.isAbsolute(expanded) || /^[A-Za-z]:[\\/]/.test(expanded)
+  let resolved
+  if (isAbs) {
+    resolved = path.resolve(expanded)
+  } else if (cwd && typeof cwd === 'string' && cwd.trim()) {
+    resolved = path.resolve(cwd, expanded)
+  } else {
+    return null
+  }
+
+  if (resolved === path.parse(resolved).root) return null
+
+  const defaultDockerDir = path.resolve(homeDir, '.docker')
+  const matchesDefault = isWindows
+    ? resolved.toLowerCase() === defaultDockerDir.toLowerCase()
+    : resolved === defaultDockerDir
+  if (matchesDefault) return null
+
+  return resolved
+}
+
+export function ensureIsolatedDockerConfigsForCommand(
+  command,
+  { homeDir = os.homedir(), cwd = '', shellId = '', isWindows = IS_WIN } = {},
+) {
+  if (shellId === 'wsl') return []
+  const targets = extractDockerConfigLoginTargets(command)
+  if (targets.length === 0) return []
+
+  const results = []
+  for (const { configDir, registry } of targets) {
+    const resolvedDir = resolveDockerConfigDir(configDir, { homeDir, cwd, isWindows })
+    if (!resolvedDir) continue
+
+    fs.mkdirSync(resolvedDir, { recursive: true, mode: 0o700 })
+    const configFilePath = path.join(resolvedDir, 'config.json')
+    const existed = fs.existsSync(configFilePath)
+    let cfg = {}
+
+    if (existed) {
+      let parsed
+      try {
+        parsed = JSON.parse(fs.readFileSync(configFilePath, 'utf8'))
+      } catch {
+        continue
+      }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        continue
+      }
+      cfg = parsed
+    }
+
+    let changed = !existed
+    if (!cfg.auths || typeof cfg.auths !== 'object' || Array.isArray(cfg.auths)) {
+      cfg.auths = {}
+      changed = true
+    }
+    if (!cfg.credHelpers || typeof cfg.credHelpers !== 'object' || Array.isArray(cfg.credHelpers)) {
+      cfg.credHelpers = {}
+      changed = true
+    }
+
+    const keysToIsolate =
+      registry === 'index.docker.io'
+        ? ['index.docker.io', 'https://index.docker.io/v1/']
+        : [registry]
+    for (const key of keysToIsolate) {
+      if (cfg.credHelpers[key] !== '') {
+        cfg.credHelpers[key] = ''
+        changed = true
+      }
+    }
+
+    if (changed) {
+      fs.writeFileSync(configFilePath, `${JSON.stringify(cfg, null, 2)}\n`, {
+        encoding: 'utf8',
+        mode: 0o600,
+      })
+    }
+
+    results.push({ configDir: resolvedDir, configFilePath, registry, updated: changed })
+  }
+
+  return results
+}
+
 function spawnShellCommand(shellSpec, command, cwd, extraEnv) {
+  try {
+    ensureIsolatedDockerConfigsForCommand(command, { cwd, shellId: shellSpec.id })
+  } catch {
+    // non-fatal: let docker command proceed and surface its own error
+  }
   const env = buildSpawnEnv(shellSpec, extraEnv)
   if (shellSpec.id === 'powershell' || shellSpec.id === 'pwsh') {
     const wrapped = `$ErrorActionPreference='Stop'; if (-not $env:HOME) { $env:HOME = $env:USERPROFILE }; ${command}`

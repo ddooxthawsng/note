@@ -696,7 +696,7 @@ export function parseBuildNote(html: string): ParsedBuildNote {
   for (const block of blocks) {
     const rawText = stripTags(block.rawInnerHtml).trim()
     if (!rawText) continue
-    if (/password-stdin|\bdocker\b[\s\S]*\blogin\b|git\s+submodule/i.test(rawText)) {
+    if (/password-stdin|\bdocker\b[\s\S]*\blogin\b|git\s+submodule|credHelpers|\.docker-[a-z0-9_-]+[/\\]config\.json/i.test(rawText)) {
       setupBlocks.push({
         id: `setup-${block.blockIndex}`,
         blockIndex: block.blockIndex,

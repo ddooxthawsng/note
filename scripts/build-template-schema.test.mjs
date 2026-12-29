@@ -5,6 +5,7 @@ import {
   buildStepsForSchemaEnv,
   convertLegacyHtmlToSchema,
   createStarterSchema,
+  interpolateCommandVars,
   parseStructuredTemplateJson,
   patchSchemaVariables,
   renameSchemaVariable,
@@ -98,4 +99,18 @@ test('patchSchemaVariables and renameSchemaVariable keep commands & versionVarKe
   assert.doesNotMatch(renamed.schema.projects[0].envs[0].commands[0], /\{\{API_FE_SIT\}\}/)
 
   assert.throws(() => renameSchemaVariable(renamed.schema, 'FE_SIT_VER', 'REGISTRY'))
+})
+
+test('createStarterSchema initializes isolated docker config.json files with interpolated registry', () => {
+  const starter = createStarterSchema('dual-docker', 'PORTAL')
+  const cmds = starter.setupItems[0].commands
+  assert.ok(cmds.includes('mkdir -p "$HOME/.docker-sit" "$HOME/.docker-uat"'))
+  const configLines = cmds.filter((c) => c.includes('credHelpers'))
+  assert.equal(configLines.length, 2)
+
+  const varsMap = resolveTemplateVariablesMap(starter, { REGISTRY: 'cr1.viettelcloud.vn' })
+  const interpolated = configLines.map((c) => interpolateCommandVars(c, varsMap))
+  assert.match(interpolated[0], /"credHelpers":\{"cr1\.viettelcloud\.vn":""\}/)
+  assert.match(interpolated[1], /"credHelpers":\{"cr1\.viettelcloud\.vn":""\}/)
+  assert.doesNotMatch(interpolated.join('\n'), /\{\{REGISTRY\}\}/)
 })

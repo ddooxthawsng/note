@@ -239,7 +239,7 @@ export default function LocalAgentTab({
               <p className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-ground px-2.5 py-1.5 text-xs text-ink-body">
                 <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" />
                 <span>
-                  Agent hiện tại là <strong>v{agentHealth.version || '?'}</strong> (cũ). Hãy chạy lại <strong>Copy lệnh cài nhanh</strong> hoặc <strong>Cài Windows (.bat)</strong> / <strong>macOS-Linux (.sh)</strong> để lên <strong>v2.5.2</strong> và bật điều khiển từ điện thoại.
+                  Agent hiện tại là <strong>v{agentHealth.version || '?'}</strong> (cũ). Hãy chạy lại <strong>Copy lệnh cài nhanh</strong> hoặc <strong>Cài Windows (.bat)</strong> / <strong>macOS-Linux (.sh)</strong> để lên <strong>v2.5.3</strong> và bật điều khiển từ điện thoại.
                 </span>
               </p>
             )}

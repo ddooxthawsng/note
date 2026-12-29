@@ -24,6 +24,8 @@ import {
   createSleepWakeDetector,
   derBase64LinesToPemList,
   encodeWsClientFrame,
+  ensureIsolatedDockerConfigsForCommand,
+  extractDockerConfigLoginTargets,
   getDefaultInstallDir,
   hasDangerousKubeconfigPlugin,
   isAllowedOrigin,
@@ -42,6 +44,7 @@ import {
   parseWindowsProxyServerString,
   parseWindowsRegInternetSettings,
   parseWsFrames,
+  resolveDockerConfigDir,
   resolveOutboundProxy,
   sanitizeSpawnExtraEnv,
   scanWorkspaceDirs,
@@ -57,8 +60,8 @@ import {
   resolveInstallerOrigin,
 } from '../src/tools/build/agentInstallerScripts.ts'
 
-test('TC-AGENT-VER: version is 2.5.2 and strict origins/host/cloud-api/env guards work', () => {
-  assert.equal(AGENT_VERSION, '2.5.2')
+test('TC-AGENT-VER: version is 2.5.3 and strict origins/host/cloud-api/env guards work', () => {
+  assert.equal(AGENT_VERSION, '2.5.3')
   assert.equal(isAllowedOrigin('https://thangdo-note.pages.dev'), true)
   assert.equal(isAllowedOrigin('https://preview-123.thangdo-note.pages.dev'), false)
   assert.equal(isAllowedOrigin('tauri://localhost'), true)
@@ -1131,4 +1134,82 @@ test('TC-PROXY-04: cloudHttpRequest never bypasses HTTPS CONNECT tunnel, parses 
   assert.equal(res403.status, 403)
   assert.ok(res403.error.includes('HTTP 403'))
   assert.ok(res403.error.includes('Blocked by corporate proxy policy'))
+})
+
+test('TC-DOCKER-ISO: extracts docker --config login targets, guards default ~/.docker, and creates isolated config.json', () => {
+  const cmd = [
+    'echo "PASS_SIT" | docker --config "$HOME/.docker-sit" login cr1.viettelcloud.vn -u dtnn_sit --password-stdin',
+    'echo "PASS_UAT" | docker --config="$env:HOME/.docker-uat" login -u dtnn_uat --password-stdin https://cr1.viettelcloud.vn/v2/',
+    'docker --config "%USERPROFILE%\\.docker-hub" login -u hub_user',
+    'docker --config "$HOME/.docker-sit" push cr1.viettelcloud.vn/app:1.0.1',
+  ].join('\n')
+
+  const targets = extractDockerConfigLoginTargets(cmd)
+  assert.deepEqual(targets, [
+    { configDir: '$HOME/.docker-sit', registry: 'cr1.viettelcloud.vn' },
+    { configDir: '$env:HOME/.docker-uat', registry: 'cr1.viettelcloud.vn' },
+    { configDir: '%USERPROFILE%\\.docker-hub', registry: 'index.docker.io' },
+  ])
+
+  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'tool-note-docker-iso-'))
+  try {
+    assert.equal(resolveDockerConfigDir('~/.docker', { homeDir: tmpHome, isWindows: false }), null)
+    assert.equal(resolveDockerConfigDir('$HOME/.docker', { homeDir: tmpHome, isWindows: false }), null)
+    assert.equal(resolveDockerConfigDir('$UNKNOWN/.docker-sit', { homeDir: tmpHome }), null)
+    assert.equal(resolveDockerConfigDir('$(whoami)/.docker-sit', { homeDir: tmpHome }), null)
+    assert.equal(
+      resolveDockerConfigDir('~/.docker-sit', { homeDir: tmpHome }),
+      path.resolve(tmpHome, '.docker-sit'),
+    )
+    assert.equal(
+      resolveDockerConfigDir('$env:HOME/.docker-sit', { homeDir: tmpHome }),
+      path.resolve(tmpHome, '.docker-sit'),
+    )
+    assert.equal(
+      resolveDockerConfigDir('%USERPROFILE%\\.docker-uat', { homeDir: tmpHome }),
+      path.resolve(tmpHome, '.docker-uat'),
+    )
+
+    // WSL must be skipped
+    assert.deepEqual(ensureIsolatedDockerConfigsForCommand(cmd, { homeDir: tmpHome, shellId: 'wsl' }), [])
+    assert.equal(fs.existsSync(path.join(tmpHome, '.docker-sit', 'config.json')), false)
+
+    // Pre-existing config keys must be preserved
+    const sitDir = path.join(tmpHome, '.docker-sit')
+    fs.mkdirSync(sitDir, { recursive: true })
+    fs.writeFileSync(
+      path.join(sitDir, 'config.json'),
+      JSON.stringify({ auths: { 'old.example.com': { auth: 'abc' } }, HttpHeaders: { 'X-Test': '1' } }),
+      'utf8',
+    )
+
+    // Invalid JSON file must not be overwritten
+    const badDir = path.join(tmpHome, '.docker-bad')
+    fs.mkdirSync(badDir, { recursive: true })
+    fs.writeFileSync(path.join(badDir, 'config.json'), '{not-valid-json', 'utf8')
+
+    const results = ensureIsolatedDockerConfigsForCommand(
+      `${cmd}\ndocker --config "$HOME/.docker-bad" login bad.example.com`,
+      { homeDir: tmpHome, shellId: 'git-bash' },
+    )
+    assert.equal(results.length, 3)
+
+    const sitCfg = JSON.parse(fs.readFileSync(path.join(tmpHome, '.docker-sit', 'config.json'), 'utf8'))
+    assert.equal(sitCfg.credHelpers['cr1.viettelcloud.vn'], '')
+    assert.deepEqual(sitCfg.auths, { 'old.example.com': { auth: 'abc' } })
+    assert.deepEqual(sitCfg.HttpHeaders, { 'X-Test': '1' })
+
+    const uatCfg = JSON.parse(fs.readFileSync(path.join(tmpHome, '.docker-uat', 'config.json'), 'utf8'))
+    assert.equal(uatCfg.credHelpers['cr1.viettelcloud.vn'], '')
+    assert.deepEqual(uatCfg.auths, {})
+
+    const hubCfg = JSON.parse(fs.readFileSync(path.join(tmpHome, '.docker-hub', 'config.json'), 'utf8'))
+    assert.equal(hubCfg.credHelpers['index.docker.io'], '')
+    assert.equal(hubCfg.credHelpers['https://index.docker.io/v1/'], '')
+
+    assert.equal(fs.readFileSync(path.join(badDir, 'config.json'), 'utf8'), '{not-valid-json')
+    assert.equal(fs.existsSync(path.join(tmpHome, '.docker', 'config.json')), false)
+  } finally {
+    fs.rmSync(tmpHome, { recursive: true, force: true })
+  }
 })

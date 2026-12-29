@@ -198,3 +198,23 @@ test('parseBuildNote handles dynamic custom script blocks with # marked env vars
   assert.equal(steps[0].command, 'echo "Release 13 on prod"')
   assert.equal(steps[1].command, 'npm run deploy -- --ver=13')
 })
+
+test('parseBuildNote recognizes standalone and combined docker config isolation setup blocks', () => {
+  const html = [
+    '<p><mark class="red"># Tách config docker riêng</mark></p>',
+    '<div data-type="copy-block" class="copy-block"><div class="copy-block-content">mkdir -p &quot;$HOME/.docker-sit&quot; &quot;$HOME/.docker-uat&quot;\nprintf \'{"auths":{},"credHelpers":{"cr1.example.com":""}}\\n\' &gt; &quot;$HOME/.docker-sit/config.json&quot;</div></div>',
+    '<p><mark class="red"># Tách config và login</mark></p>',
+    '<div data-type="copy-block" class="copy-block"><div class="copy-block-content">printf \'{"auths":{},"credHelpers":{"cr1.example.com":""}}\\n\' &gt; &quot;$HOME/.docker-uat/config.json&quot;\necho &quot;superSecret&quot; | docker --config &quot;$HOME/.docker-uat&quot; login cr1.example.com -u uat --password-stdin</div></div>',
+  ].join('')
+
+  const parsed = parseBuildNote(html)
+  assert.equal(parsed.targets.length, 0)
+  assert.equal(parsed.setupBlocks.length, 2)
+  assert.equal(parsed.setupBlocks[0].isSecretLogin, false)
+  assert.equal(parsed.setupBlocks[1].isSecretLogin, true)
+
+  const masked = maskSecretCommand(parsed.setupBlocks[1].command)
+  assert.doesNotMatch(masked, /superSecret/)
+  assert.match(masked, /credHelpers/)
+  assert.match(masked, /••••••••/)
+})

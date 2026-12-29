@@ -1,4 +1,5 @@
 import { Copy, Play, ShieldCheck, X } from 'lucide-react'
+import CustomSelect from '@/shared/components/CustomSelect'
 import { Sheet, SheetContent, SheetTitle } from '@/shared/ui'
 import { maskSecretCommand } from '../buildNoteParser'
 import {
@@ -15,6 +16,7 @@ interface BuildSetupDrawerProps {
   allProjects: TemplateProject[]
   feProjects: TemplateProject[]
   selectedSetupProjectId: string
+  onChangeSelectedSetupProjectId: (projectId: string) => void
   profile: BuildMachineProfile
   resolvedBuildVars: Record<string, string>
   onCopyText: (text: string, label: string) => void
@@ -28,6 +30,7 @@ export default function BuildSetupDrawer({
   allProjects,
   feProjects,
   selectedSetupProjectId,
+  onChangeSelectedSetupProjectId,
   profile,
   resolvedBuildVars,
   onCopyText,
@@ -94,6 +97,20 @@ export default function BuildSetupDrawer({
                 <pre className="max-h-32 overflow-auto rounded bg-rail p-2 font-mono text-[10px] text-ink-body">
                   {item.maskSecrets ? maskSecretCommand(rawText) : rawText}
                 </pre>
+                {item.cwdMode !== 'root' && candidates.length > 0 && (
+                  <CustomSelect
+                    size="sm"
+                    ariaLabel="Chọn project chạy lệnh"
+                    title={cwd || undefined}
+                    value={selectedProj?.id ?? ''}
+                    onChange={onChangeSelectedSetupProjectId}
+                    options={candidates.map((p) => ({
+                      value: p.id,
+                      label: p.relativePath ? `${p.name} (${p.relativePath})` : p.name,
+                    }))}
+                    className="w-full"
+                  />
+                )}
                 <button
                   type="button"
                   onClick={() => {

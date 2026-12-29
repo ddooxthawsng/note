@@ -5441,6 +5441,7 @@ export default function BuildToolPage() {
         allProjects={schema.projects}
         feProjects={feProjects}
         selectedSetupProjectId={selectedSetupProjectId}
+        onChangeSelectedSetupProjectId={setSelectedSetupProjectId}
         profile={effectiveProfile}
         resolvedBuildVars={resolvedBuildVars}
         onCopyText={(text, label) => void handleCopyText(text, label)}

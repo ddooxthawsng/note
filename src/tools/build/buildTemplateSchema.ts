@@ -693,6 +693,9 @@ export function createStarterSchema(preset: 'dual-docker' | 'blank', name = 'PRO
         name: 'Docker Login (SIT + UAT)',
         cwdMode: 'root',
         commands: [
+          'mkdir -p "$HOME/.docker-sit" "$HOME/.docker-uat"',
+          'printf \'{"auths":{},"credHelpers":{"{{REGISTRY}}":""}}\\n\' > "$HOME/.docker-sit/config.json"',
+          'printf \'{"auths":{},"credHelpers":{"{{REGISTRY}}":""}}\\n\' > "$HOME/.docker-uat/config.json"',
           'echo "YOUR_SIT_PASSWORD" | docker --config "$HOME/.docker-sit" login {{REGISTRY}} -u sit_user --password-stdin',
           'echo "YOUR_UAT_PASSWORD" | docker --config "$HOME/.docker-uat" login {{REGISTRY}} -u uat_user --password-stdin',
         ],
