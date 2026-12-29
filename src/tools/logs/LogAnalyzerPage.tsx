@@ -1475,6 +1475,14 @@ export default function LogAnalyzerPage() {
                         <Download size={12} /> Cập nhật Agent v2.1+
                       </button>
                     )}
+
+                    <button
+                      type="button"
+                      onClick={() => navigate('/settings?tab=agent')}
+                      className="inline-flex items-center gap-1 self-start text-[11px] font-medium text-ink-muted transition hover:text-primary"
+                    >
+                      <span>Cài đặt Local Agent →</span>
+                    </button>
                   </div>
 
                   <div className="border-t border-hairline/70 pt-2.5 dark:border-gray-800">

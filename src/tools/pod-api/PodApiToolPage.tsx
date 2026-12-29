@@ -797,6 +797,17 @@ export default function PodApiToolPage() {
                       : 'Kết nối Local Agent'}
                   </span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStatusPopoverOpen(false)
+                    navigate('/settings?tab=agent')
+                  }}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-muted transition hover:text-primary"
+                >
+                  <Settings2 size={11} />
+                  <span>Cài đặt Local Agent →</span>
+                </button>
               </div>
 
               {templateOptions.length > 0 && (

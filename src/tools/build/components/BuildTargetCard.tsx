@@ -52,6 +52,7 @@ interface BuildTargetCardProps {
   isQueued?: boolean
   agentConnected: boolean
   density?: 'compact' | 'full'
+  compactColumns?: boolean
   liveBuilders?: Array<{ envId: string; machineName?: string; userName?: string; versionValue?: string }>
   plannedVarsMap: Record<string, PlannedVarInfo>
   resolvedBuildVars: Record<string, string>
@@ -85,6 +86,7 @@ function BuildTargetCardInner({
   isQueued = false,
   agentConnected,
   density = 'full',
+  compactColumns = false,
   liveBuilders,
   plannedVarsMap,
   resolvedBuildVars,
@@ -332,7 +334,7 @@ function BuildTargetCardInner({
 
         {/* Dynamic Environment Version Pills (calm neutral + semantic dot) */}
         {density === 'full' && project.envs.some((pe) => pe.versionVarKey && plannedVarsMap[pe.versionVarKey]) && (
-          <div className="grid gap-1.5 sm:grid-cols-2">
+          <div className={cn('grid gap-1.5', compactColumns ? 'grid-cols-1' : 'sm:grid-cols-2')}>
             {project.envs.map((pe) => {
               if (!pe.versionVarKey) return null
               const info = plannedVarsMap[pe.versionVarKey]
@@ -470,6 +472,50 @@ function BuildTargetCardInner({
             )}
           </button>
         </div>
+
+        {/* Individual Build Buttons (nút cài lẻ) */}
+        {(secondaryEnvs.some((pe) => pe.commands.length > 0) || secondaryCombos.length > 0) && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {secondaryEnvs
+              .filter((pe) => pe.commands.length > 0)
+              .map((pe) => {
+                const envMeta = envMap.get(pe.envId)
+                const envLabel = envMeta?.label || pe.envId
+                return (
+                  <button
+                    key={`quick-env-${pe.envId}`}
+                    type="button"
+                    disabled={!agentConnected || isRunning || isQueued}
+                    onClick={() => onRunEnv(project, pe.envId)}
+                    title={configType === 'script-runner' ? `Chạy ${envLabel}` : `Build ${envLabel}`}
+                    className="inline-flex min-w-[68px] flex-1 items-center justify-center gap-1 rounded-lg border border-hairline bg-canvas px-2 py-1 text-[11px] font-medium text-ink-body transition hover:border-primary/50 hover:text-ink disabled:cursor-not-allowed disabled:opacity-45 dark:border-gray-700 dark:bg-dark dark:text-gray-200 dark:hover:text-gray-100"
+                  >
+                    <span
+                      className={cn(
+                        'h-1.5 w-1.5 shrink-0 rounded-full',
+                        ENV_COLOR_STYLES[envMeta?.color ?? 'sky'].dot,
+                      )}
+                    />
+                    <Play size={10} className="shrink-0 text-ink-muted" />
+                    <span className="truncate">{envLabel}</span>
+                  </button>
+                )
+              })}
+            {secondaryCombos.map((combo) => (
+              <button
+                key={`quick-combo-${combo.id}`}
+                type="button"
+                disabled={!agentConnected || isRunning || isQueued}
+                onClick={() => onRunCombo(project, combo)}
+                title={combo.label}
+                className="inline-flex min-w-[68px] flex-1 items-center justify-center gap-1 rounded-lg border border-hairline bg-canvas px-2 py-1 text-[11px] font-medium text-ink-body transition hover:border-primary/50 hover:text-ink disabled:cursor-not-allowed disabled:opacity-45 dark:border-gray-700 dark:bg-dark dark:text-gray-200 dark:hover:text-gray-100"
+              >
+                <Play size={10} className="shrink-0 text-ink-muted" />
+                <span className="truncate">{combo.label}</span>
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* Expandable Command Preview (toggled from menu) */}
         {expanded && (

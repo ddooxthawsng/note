@@ -173,6 +173,7 @@ interface AnsiTerminalPanelProps {
   collapsed: boolean
   onToggleCollapsed: () => void
   maxConcurrentRuns?: number
+  fillHeight?: boolean
   className?: string
 }
 
@@ -221,6 +222,7 @@ function AnsiTerminalPanelInner({
   collapsed,
   onToggleCollapsed,
   maxConcurrentRuns = 2,
+  fillHeight = false,
   className,
 }: AnsiTerminalPanelProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null)
@@ -574,11 +576,14 @@ function AnsiTerminalPanelInner({
           )}
 
           {/* Output buffer */}
-          <div className="relative">
+          <div className={cn('relative', fillHeight && 'min-h-0 flex-1')}>
             <div
               ref={scrollRef}
               onScroll={handleScroll}
-              className="h-56 max-h-[42dvh] overflow-y-auto px-3 py-2.5 font-mono text-xs leading-relaxed selection:bg-primary/40 sm:h-72 sm:max-h-none"
+              className={cn(
+                'overflow-y-auto px-3 py-2.5 font-mono text-xs leading-relaxed selection:bg-primary/40',
+                fillHeight ? 'h-full' : 'h-56 max-h-[42dvh] sm:h-72 sm:max-h-none',
+              )}
             >
               {!activeRun || activeRun.lines.length === 0 ? (
                 <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-xs text-gray-500">

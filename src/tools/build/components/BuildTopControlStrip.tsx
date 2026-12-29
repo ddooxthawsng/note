@@ -24,7 +24,9 @@ import { cn } from '@/shared/utils/cn'
 import type { VersionBumpStrategy } from '../buildNoteParser'
 import type { BuildMachineProfile } from '../localBuildAgentClient'
 import type { OnlinePcAgent } from '../buildApiClient'
+import type { BuildCardColumns } from '../buildRunHelpers'
 
+export type { BuildCardColumns }
 export type BuildLayoutMode = 'vertical' | 'horizontal'
 export type BuildCardDensity = 'compact' | 'full'
 
@@ -46,6 +48,7 @@ interface BuildTopControlStripProps {
   setupCount: number
   layoutMode: BuildLayoutMode
   cardDensity: BuildCardDensity
+  cardColumns: BuildCardColumns
   versionStrategy: VersionBumpStrategy
   maxConcurrentRuns: number
   creatingProfile: boolean
@@ -63,6 +66,8 @@ interface BuildTopControlStripProps {
   onOpenSetupDrawer: () => void
   onChangeLayoutMode: (mode: BuildLayoutMode) => void
   onChangeCardDensity: (density: BuildCardDensity) => void
+  onChangeCardColumns: (cols: BuildCardColumns) => void
+  onOpenAgentSettings?: () => void
   onChangeVersionStrategy: (strategy: VersionBumpStrategy) => void
   onChangeMaxConcurrentRuns: (nextMax: number) => void
   onToggleCreatingProfile: () => void
@@ -312,8 +317,34 @@ function BuildTopControlStripInner(props: BuildTopControlStripProps) {
                 </button>
               </div>
 
-              {/* Display toggles: Card Density & Split Layout */}
+              {/* Display toggles: Card Density, Columns & Split Layout */}
               <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-medium text-ink-body dark:text-gray-300">
+                    Số card / dòng
+                  </span>
+                  <div
+                    className="inline-flex h-8 items-center rounded-lg border border-hairline bg-canvas p-0.5 dark:border-gray-700 dark:bg-dark"
+                    title="Số card service hiển thị trên 1 dòng"
+                  >
+                    {([1, 2, 3, 4, 5] as const).map((cols) => (
+                      <button
+                        key={cols}
+                        type="button"
+                        onClick={() => props.onChangeCardColumns(cols)}
+                        className={cn(
+                          'inline-flex h-7 w-7 items-center justify-center rounded-md text-[11px] font-semibold transition',
+                          props.cardColumns === cols
+                            ? 'border border-hairline/80 bg-canvas-card text-ink shadow-sm dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100'
+                            : 'border border-transparent text-ink-muted hover:text-ink dark:hover:text-white',
+                        )}
+                      >
+                        {cols}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-medium text-ink-body dark:text-gray-300">
                     Mật độ card
@@ -383,7 +414,7 @@ function BuildTopControlStripInner(props: BuildTopControlStripProps) {
                       )}
                     >
                       <Columns2 size={12} />
-                      <span>Ngang</span>
+                      <span>Luôn hiện bên phải</span>
                     </button>
                   </div>
                 </div>
@@ -559,6 +590,21 @@ function BuildTopControlStripInner(props: BuildTopControlStripProps) {
                   />
                 </div>
               </div>
+
+              {props.onOpenAgentSettings && (
+                <div className="border-t border-hairline/70 pt-2.5 dark:border-gray-800">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSettingsOpen(false)
+                      props.onOpenAgentSettings?.()
+                    }}
+                    className="inline-flex w-full items-center justify-center rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 text-[11px] font-medium text-ink-body transition hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                  >
+                    Cài đặt Local Agent &amp; Profiles →
+                  </button>
+                </div>
+              )}
             </PopoverContent>
           </Popover>
         </div>

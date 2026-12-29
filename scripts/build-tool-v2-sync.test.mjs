@@ -3,6 +3,7 @@ import test from 'node:test'
 
 import {
   buildCloudProfileBindings,
+  buildCloudProfilePayload,
   computeMonotonicVersionPatch,
   evaluatePendingDeployGuard,
   findRetryStartIndex,
@@ -12,6 +13,7 @@ import {
   planPostBuildK8sActions,
   reconcilePreBuildVersions,
   reconcileRemoteTemplateUpdate,
+  resetStepsForInPlaceRetry,
   resolveAutoCloudPairProfileId,
   resolveTargetedK8sFastPath,
   runOptimisticEnvUpdateWithRetry,
@@ -1270,4 +1272,70 @@ test('shouldAcceptLoadedNote rejects stale timestamps and switched note IDs', ()
     }),
     false,
   )
+})
+
+test('resetStepsForInPlaceRetry preserves prior succeeded steps and clears durationMs for retried steps', () => {
+  const steps = [
+    { id: 's1', label: 'Build SIT', status: 'success', durationMs: 1200 },
+    { id: 's2', label: 'Push SIT', status: 'error', durationMs: 450 },
+    { id: 's3', label: 'Build UAT', status: 'pending' },
+    { id: 's4', label: 'Push UAT', status: 'error', durationMs: 300 },
+  ]
+
+  const fromStep = resetStepsForInPlaceRetry(steps, 1, 'from-step')
+  assert.deepEqual(fromStep, [
+    { id: 's1', label: 'Build SIT', status: 'success', durationMs: 1200 },
+    { id: 's2', label: 'Push SIT', status: 'pending' },
+    { id: 's3', label: 'Build UAT', status: 'pending' },
+    { id: 's4', label: 'Push UAT', status: 'pending' },
+  ])
+
+  const singleStep = resetStepsForInPlaceRetry(steps, 1, 'single-step')
+  assert.deepEqual(singleStep, [
+    { id: 's1', label: 'Build SIT', status: 'success', durationMs: 1200 },
+    { id: 's2', label: 'Push SIT', status: 'pending' },
+    { id: 's3', label: 'Build UAT', status: 'pending' },
+    { id: 's4', label: 'Push UAT', status: 'error', durationMs: 300 },
+  ])
+
+  // Out-of-bounds indices return original array unchanged
+  assert.equal(resetStepsForInPlaceRetry(steps, -1, 'from-step'), steps)
+  assert.equal(resetStepsForInPlaceRetry(steps, 4, 'single-step'), steps)
+})
+
+test('buildCloudProfilePayload preserves cardColumns in uiPrefs', () => {
+  const profile = {
+    id: 'prof_1',
+    name: 'Work PC',
+    agentUrl: 'http://127.0.0.1:17420',
+    token: 'secret-loopback',
+    workspaceRoot: 'C:\\Work',
+    shell: 'auto',
+    buildkitPlain: true,
+    maxConcurrentRuns: 2,
+    pathOverrides: {},
+    envVars: {},
+    k8sConfigs: {},
+    configBindings: {},
+  }
+
+  const withCols = buildCloudProfilePayload(profile, {
+    layoutMode: 'horizontal',
+    cardDensity: 'compact',
+    cardColumns: 5,
+    activeNoteId: 'note-1',
+  })
+  assert.deepEqual(withCols.uiPrefs, {
+    layoutMode: 'horizontal',
+    cardDensity: 'compact',
+    cardColumns: 5,
+    activeNoteId: 'note-1',
+  })
+
+  const withoutCols = buildCloudProfilePayload(profile, {
+    layoutMode: 'vertical',
+  })
+  assert.deepEqual(withoutCols.uiPrefs, {
+    layoutMode: 'vertical',
+  })
 })

@@ -39,6 +39,7 @@ export interface UserAccountPreferences {
   build?: {
     layoutMode?: 'vertical' | 'horizontal'
     cardDensity?: 'compact' | 'full'
+    cardColumns?: 1 | 2 | 3 | 4 | 5
     versionStrategy?: 'bump-then-build' | 'build-then-bump'
     activeNoteId?: string
   }

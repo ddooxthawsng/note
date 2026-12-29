@@ -5,17 +5,32 @@ import type { BuildCardDensity, BuildLayoutMode } from './components/BuildTopCon
 
 export const UI_PREFS_STORAGE_KEY = 'tool_build_ui_prefs_v2'
 
-export function loadUiPrefsLocal(): { layoutMode: BuildLayoutMode; cardDensity: BuildCardDensity } {
+export type BuildCardColumns = 1 | 2 | 3 | 4 | 5
+
+export function isValidCardColumns(value: unknown): value is BuildCardColumns {
+  return value === 1 || value === 2 || value === 3 || value === 4 || value === 5
+}
+
+export function loadUiPrefsLocal(): {
+  layoutMode: BuildLayoutMode
+  cardDensity: BuildCardDensity
+  cardColumns: BuildCardColumns
+} {
   try {
     const raw = localStorage.getItem(UI_PREFS_STORAGE_KEY)
-    if (!raw) return { layoutMode: 'vertical', cardDensity: 'full' }
-    const p = JSON.parse(raw) as Partial<{ layoutMode: BuildLayoutMode; cardDensity: BuildCardDensity }>
+    if (!raw) return { layoutMode: 'vertical', cardDensity: 'full', cardColumns: 4 }
+    const p = JSON.parse(raw) as Partial<{
+      layoutMode: BuildLayoutMode
+      cardDensity: BuildCardDensity
+      cardColumns: BuildCardColumns
+    }>
     return {
       layoutMode: p.layoutMode === 'horizontal' ? 'horizontal' : 'vertical',
       cardDensity: p.cardDensity === 'compact' ? 'compact' : 'full',
+      cardColumns: isValidCardColumns(p.cardColumns) ? p.cardColumns : 4,
     }
   } catch {
-    return { layoutMode: 'vertical', cardDensity: 'full' }
+    return { layoutMode: 'vertical', cardDensity: 'full', cardColumns: 4 }
   }
 }
 

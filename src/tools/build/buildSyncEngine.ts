@@ -289,6 +289,19 @@ export function sliceStepsForRetry<T>(
   return mode === 'single-step' ? [steps[startIndex]] : steps.slice(startIndex)
 }
 
+export function resetStepsForInPlaceRetry<
+  T extends { status: 'pending' | 'running' | 'success' | 'error'; durationMs?: number },
+>(steps: T[], startIndex: number, mode: 'from-step' | 'single-step'): T[] {
+  if (startIndex < 0 || startIndex >= steps.length) return steps
+  return steps.map((step, idx) => {
+    const shouldReset = mode === 'single-step' ? idx === startIndex : idx >= startIndex
+    if (!shouldReset) return step
+    const { durationMs: _drop, ...rest } = step
+    void _drop
+    return { ...rest, status: 'pending' as const } as T
+  })
+}
+
 export interface CloudSafeK8sOverride {
   path?: string
   sourceType?: string
@@ -305,6 +318,7 @@ export interface CloudSafeConfigBinding {
 export interface CloudSafeUiPrefs {
   layoutMode?: 'vertical' | 'horizontal'
   cardDensity?: 'compact' | 'full'
+  cardColumns?: 1 | 2 | 3 | 4 | 5
   activeNoteId?: string
 }
 
@@ -392,6 +406,7 @@ export function buildCloudProfilePayload(
     autoDeployK8s?: boolean
     layoutMode?: 'vertical' | 'horizontal'
     cardDensity?: 'compact' | 'full'
+    cardColumns?: 1 | 2 | 3 | 4 | 5
     isDefault?: boolean
   },
 ): {
@@ -410,10 +425,11 @@ export function buildCloudProfilePayload(
   isDefault?: boolean
 } {
   const uiPrefs: CloudSafeUiPrefs | undefined =
-    opts?.layoutMode || opts?.cardDensity || opts?.activeNoteId
+    opts?.layoutMode || opts?.cardDensity || opts?.cardColumns || opts?.activeNoteId
       ? {
           ...(opts.layoutMode ? { layoutMode: opts.layoutMode } : {}),
           ...(opts.cardDensity ? { cardDensity: opts.cardDensity } : {}),
+          ...(opts.cardColumns ? { cardColumns: opts.cardColumns } : {}),
           ...(opts.activeNoteId ? { activeNoteId: opts.activeNoteId } : {}),
         }
       : undefined

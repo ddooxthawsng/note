@@ -19,6 +19,7 @@ export interface CloudProfileConfigBinding {
 export interface CloudBuildUiPrefs {
   layoutMode?: 'vertical' | 'horizontal'
   cardDensity?: 'compact' | 'full'
+  cardColumns?: 1 | 2 | 3 | 4 | 5
   activeNoteId?: string
 }
 
