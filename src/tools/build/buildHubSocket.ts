@@ -3,8 +3,8 @@ import { CLIENT_TAB_ID } from '@/shared/lib/localCache'
 import type { AgentStreamEvent } from './localBuildAgentClient'
 import type { OnlinePcAgent } from './buildApiClient'
 
-const HEARTBEAT_MS = 25_000
-const PONG_TIMEOUT_MS = 8_000
+const HEARTBEAT_MS = 45_000
+const PONG_TIMEOUT_MS = 12_000
 const WAKE_PROBE_TIMEOUT_MS = 4_000
 const INITIAL_RECONNECT_MS = 1_500
 const MAX_RECONNECT_MS = 30_000
@@ -248,6 +248,7 @@ function openHubSocket(): void {
     for (const sub of hubSubs.values()) sub.handlers.onConnectionChange?.(true)
     if (hubPingTimer !== null) clearInterval(hubPingTimer)
     hubPingTimer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return
       if (hubSocket === ws && ws.readyState === WebSocket.OPEN) {
         sendHubPing(PONG_TIMEOUT_MS)
       }
@@ -416,7 +417,11 @@ function forceHubReconnectOrProbe(): void {
 }
 
 function onHubVisibility(): void {
-  if (!hubUserId || typeof document === 'undefined' || document.hidden) return
+  if (!hubUserId || typeof document === 'undefined') return
+  if (document.hidden) {
+    clearHubPongTimer()
+    return
+  }
   forceHubReconnectOrProbe()
 }
 
@@ -681,7 +686,11 @@ function forceTplReconnectOrProbe(): void {
 }
 
 function onTplVisibility(): void {
-  if (!tplNoteId || typeof document === 'undefined' || document.hidden) return
+  if (!tplNoteId || typeof document === 'undefined') return
+  if (document.hidden) {
+    clearTplPongTimer()
+    return
+  }
   forceTplReconnectOrProbe()
 }
 
@@ -776,6 +785,7 @@ function openTplSocket(): void {
     for (const sub of tplSubs.values()) sub.handlers.onConnectionChange?.(true)
     if (tplPingTimer !== null) clearInterval(tplPingTimer)
     tplPingTimer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return
       if (tplSocket === ws && ws.readyState === WebSocket.OPEN) {
         sendTplPing(PONG_TIMEOUT_MS)
       }

@@ -292,6 +292,17 @@ async fn maybe_purge_expired_dm_messages(env: &Env, db: &D1Database, now: i64) {
 
     let cutoff = dm_retention_cutoff_ms(now);
 
+    let has_expired = match db
+        .prepare("SELECT 1 AS ok FROM chat_messages WHERE created_at < ? LIMIT 1")
+        .bind(&[d1_i64(cutoff)])
+    {
+        Ok(stmt) => stmt.first::<Value>(None).await.ok().flatten().is_some(),
+        Err(_) => return,
+    };
+    if !has_expired {
+        return;
+    }
+
     let candidate_keys: Vec<String> = match db
         .prepare(
             "SELECT DISTINCT ca.r2_key

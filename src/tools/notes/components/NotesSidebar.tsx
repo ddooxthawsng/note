@@ -1,17 +1,20 @@
 import { useEffect, useMemo, useState } from 'react'
 import { NavLink } from 'react-router-dom'
-import { ArrowDownUp, ChevronDown, ChevronRight, FileText, Folder, ListTodo, PanelLeftClose, PanelLeftOpen, Plus, Share2, Star, Trash2, Users, X } from 'lucide-react'
+import { AnimatePresence, m, useReducedMotion } from 'motion/react'
+import { ArrowDownUp, ChevronDown, ChevronRight, FileText, Folder, FolderOpen, GripVertical, ListTodo, PanelLeftClose, PanelLeftOpen, Plus, Share2, Star, Trash2, Users, X } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { useAuth } from '@/shared/hooks/useAuth'
 import { useUiStore } from '@/shared/store/uiStore'
 import { useUserPrefsStore } from '@/shared/store/userPrefsStore'
 import { Sheet, SheetContent, SheetTitle } from '@/shared/ui'
+import { SPRING } from '@/shared/motion/tokens'
 import { cn } from '@/shared/utils/cn'
 import { confirmDialog, promptDialog } from '@/shared/utils/dialog'
 import { createFolder, deleteFolder, updateFolderPosition, updateFolderShare } from '@/tools/notes/services/folderService'
-import { createNote, updateNote } from '@/tools/notes/services/noteService'
+import { createNote } from '@/tools/notes/services/noteService'
 import { useFolderStore } from '@/tools/notes/store/folderStore'
 import { useNoteStore } from '@/tools/notes/store/noteStore'
+import { useNoteDragStore } from '@/tools/notes/store/noteDragStore'
 import { isHiddenBuildOnlyNote } from '@/tools/build/buildNoteParser'
 import CollaboratorPicker from '@/tools/notes/components/CollaboratorPicker'
 import ShareModal from '@/tools/notes/components/ShareModal'
@@ -28,6 +31,11 @@ const links = [
 
 const EMPTY_FOLDERS: FolderType[] = []
 
+interface FolderDropTargetState {
+  id: string
+  position: 'before' | 'after'
+}
+
 export default function NotesSidebar({
   collapsed,
   onToggleCollapsed,
@@ -40,15 +48,21 @@ export default function NotesSidebar({
   onCloseMobile?: () => void
 }) {
   const { user } = useAuth()
+  const prefersReduced = useReducedMotion()
   const setEditingNoteId = useUiStore((s) => s.setEditingNoteId)
   const setContextMenu = useUiStore((s) => s.setContextMenu)
   const folders = useFolderStore((s) => s.folders)
   const addFolder = useFolderStore((s) => s.addFolder)
   const allNotes = useNoteStore((s) => s.notes)
   const notes = useMemo(() => allNotes.filter((n) => !isHiddenBuildOnlyNote(n)), [allNotes])
-  const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null)
+
+  const hoveredFolder = useNoteDragStore((s) => s.hoveredFolder)
+  const recentlyDroppedFolderId = useNoteDragStore((s) => s.recentlyDroppedFolderId)
+
   const [folderReorderEnabled, setFolderReorderEnabled] = useState(false)
-  const [folderDropTargetId, setFolderDropTargetId] = useState<string | null>(null)
+  const [draggingFolderId, setDraggingFolderId] = useState<string | null>(null)
+  const [folderDropTarget, setFolderDropTarget] = useState<FolderDropTargetState | null>(null)
+
   const savedCollapsedIds = useUserPrefsStore((s) => s.prefs.notes?.collapsedFolderIds)
   const prefsHydratedUid = useUserPrefsStore((s) => s.hydratedUid)
   const [collapsedFolderIds, setCollapsedFolderIds] = useState<Set<string>>(() =>
@@ -58,8 +72,61 @@ export default function NotesSidebar({
     if (!user?.uid || prefsHydratedUid !== user.uid || !Array.isArray(savedCollapsedIds)) return
     setCollapsedFolderIds(new Set(savedCollapsedIds))
   }, [prefsHydratedUid, savedCollapsedIds, user?.uid])
+
   const [sharingFolderId, setSharingFolderId] = useState<string | null>(null)
   const sharingFolder: FolderType | undefined = folders.find((f) => f.id === sharingFolderId)
+
+  const folderNoteCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (let i = 0; i < notes.length; i += 1) {
+      const note = notes[i]
+      if (!note.isDeleted && note.folderId) {
+        counts.set(note.folderId, (counts.get(note.folderId) ?? 0) + 1)
+      }
+    }
+    return counts
+  }, [notes])
+
+  const { rootFolders, childrenByParent } = useMemo(() => {
+    const existingIds = new Set<string>()
+    for (let i = 0; i < folders.length; i += 1) {
+      existingIds.add(folders[i].id)
+    }
+    const roots: FolderType[] = []
+    const byParent = new Map<string, FolderType[]>()
+    for (let i = 0; i < folders.length; i += 1) {
+      const folder = folders[i]
+      if (!folder.parentId || !existingIds.has(folder.parentId)) {
+        roots.push(folder)
+      } else {
+        const list = byParent.get(folder.parentId)
+        if (list) list.push(folder)
+        else byParent.set(folder.parentId, [folder])
+      }
+    }
+    return { rootFolders: roots, childrenByParent: byParent }
+  }, [folders])
+
+  // Auto-expand a collapsed parent folder after hovering a dragged note over it for 550ms
+  useEffect(() => {
+    const hoveredId = hoveredFolder?.id
+    if (!hoveredId) return
+    if (!collapsedFolderIds.has(hoveredId)) return
+    const hasChildren = (childrenByParent.get(hoveredId)?.length ?? 0) > 0
+    if (!hasChildren) return
+
+    const timer = setTimeout(() => {
+      setCollapsedFolderIds((ids) => {
+        if (!ids.has(hoveredId)) return ids
+        const next = new Set(ids)
+        next.delete(hoveredId)
+        useUserPrefsStore.getState().patchPrefs('notes', { collapsedFolderIds: Array.from(next) })
+        return next
+      })
+    }, 550)
+
+    return () => clearTimeout(timer)
+  }, [hoveredFolder?.id, collapsedFolderIds, childrenByParent])
 
   async function handleNewNote() {
     if (!user) return
@@ -124,25 +191,6 @@ export default function NotesSidebar({
     }
   }
 
-  async function handleNoteDrop(e: React.DragEvent, folderId: string, folderName: string) {
-    e.preventDefault()
-    setDragOverFolderId(null)
-    const noteId = e.dataTransfer.getData('text/plain')
-    if (!noteId) return
-    const draggedNote = notes.find((n) => n.id === noteId)
-    const targetFolder = folders.find((f) => f.id === folderId)
-    if (!user || draggedNote?.userId !== user.uid || targetFolder?.userId !== user.uid) {
-      toast.error('Chỉ chủ sở hữu mới có thể di chuyển ghi chú vào thư mục này.')
-      return
-    }
-    try {
-      await updateNote(noteId, { folderId })
-      toast.success(`Note moved to "${folderName}"`)
-    } catch (err) {
-      toast.error((err as Error).message)
-    }
-  }
-
   function folderOrder(folder: (typeof folders)[number]) {
     return folder.order ?? folder.createdAt ?? 0
   }
@@ -159,7 +207,8 @@ export default function NotesSidebar({
   async function handleFolderDrop(e: React.DragEvent, targetId: string) {
     e.preventDefault()
     e.stopPropagation()
-    setFolderDropTargetId(null)
+    setFolderDropTarget(null)
+    setDraggingFolderId(null)
     if (!folderReorderEnabled) return
 
     const draggedId = e.dataTransfer.getData('application/x-folder-id')
@@ -193,80 +242,103 @@ export default function NotesSidebar({
     }
   }
 
-  const folderNoteCounts = useMemo(() => {
-    const counts = new Map<string, number>()
-    for (let i = 0; i < notes.length; i += 1) {
-      const note = notes[i]
-      if (!note.isDeleted && note.folderId) {
-        counts.set(note.folderId, (counts.get(note.folderId) ?? 0) + 1)
-      }
-    }
-    return counts
-  }, [notes])
-
-  const { rootFolders, childrenByParent } = useMemo(() => {
-    const existingIds = new Set<string>()
-    for (let i = 0; i < folders.length; i += 1) {
-      existingIds.add(folders[i].id)
-    }
-    const roots: FolderType[] = []
-    const byParent = new Map<string, FolderType[]>()
-    for (let i = 0; i < folders.length; i += 1) {
-      const folder = folders[i]
-      if (!folder.parentId || !existingIds.has(folder.parentId)) {
-        roots.push(folder)
-      } else {
-        const list = byParent.get(folder.parentId)
-        if (list) list.push(folder)
-        else byParent.set(folder.parentId, [folder])
-      }
-    }
-    return { rootFolders: roots, childrenByParent: byParent }
-  }, [folders])
-
   function renderFolder(folder: (typeof folders)[number], depth = 0): React.ReactNode {
     const children = childrenByParent.get(folder.id) ?? EMPTY_FOLDERS
-    const collapsed = collapsedFolderIds.has(folder.id)
+    const isCollapsed = collapsedFolderIds.has(folder.id)
     const role = resolveAccessRole(folder.userId, folder.sharedWith, folder.sharedPermissions, user?.uid, user?.email)
     const isFolderOwner = role === 'owner'
     const isSharedFolder = (folder.sharedWith?.length ?? 0) > 0 || !isFolderOwner
+    const isHoveredNoteTarget = hoveredFolder?.id === folder.id
+    const isValidNoteDrop = isHoveredNoteTarget && hoveredFolder.valid
+    const isInvalidNoteDrop = isHoveredNoteTarget && !hoveredFolder.valid
+    const isJustDropped = recentlyDroppedFolderId === folder.id
+    const isBeingDragged = draggingFolderId === folder.id
+    const isDropBefore = folderDropTarget?.id === folder.id && folderDropTarget.position === 'before'
+    const isDropAfter = folderDropTarget?.id === folder.id && folderDropTarget.position === 'after'
+    const count = folderNoteCounts.get(folder.id) ?? 0
+
     return (
-      <div key={folder.id}>
-        <div
+      <m.div
+        key={folder.id}
+        layout={prefersReduced ? false : 'position'}
+        transition={SPRING.reorder}
+        className="relative"
+      >
+        <AnimatePresence>
+          {isDropBefore && (
+            <m.div
+              layoutId="folder-drop-beam"
+              initial={prefersReduced ? { opacity: 0 } : { opacity: 0, scaleX: 0.6 }}
+              animate={{ opacity: 1, scaleX: 1 }}
+              exit={{ opacity: 0 }}
+              transition={SPRING.snappy}
+              style={{ left: `${depth * 14 + 8}px` }}
+              className="pointer-events-none absolute -top-0.5 right-1 z-10 flex items-center"
+            >
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
+              <span className="h-[2px] flex-1 rounded-full bg-accent" />
+            </m.div>
+          )}
+        </AnimatePresence>
+
+        <m.div
+          data-folder-drop-id={folder.id}
+          data-folder-drop-name={folder.name}
+          data-folder-drop-owner={folder.userId}
+          animate={
+            isHoveredNoteTarget
+              ? {
+                  x: prefersReduced ? 0 : 4,
+                  scale: prefersReduced ? 1 : 1.02,
+                }
+              : isJustDropped && !prefersReduced
+                ? { x: 0, scale: [1, 1.05, 0.98, 1] }
+                : isBeingDragged
+                  ? { x: 0, scale: prefersReduced ? 1 : 0.98 }
+                  : { x: 0, scale: 1 }
+          }
+          transition={isJustDropped ? { duration: 0.36 } : SPRING.snappy}
           className={cn(
-            'group flex items-center rounded-md text-sm text-ink-body transition hover:bg-panel',
-            dragOverFolderId === folder.id && 'border border-dashed border-accent bg-accent/5 animate-pulse',
-            folderDropTargetId === folder.id && 'border-2 border-dashed border-accent bg-accent/5',
-            folderReorderEnabled && isFolderOwner && 'cursor-grab',
+            'group flex items-center rounded-md border border-transparent text-sm text-ink-body transition-colors duration-150 hover:bg-panel',
+            isValidNoteDrop && 'border-accent bg-accent-soft/75',
+            isInvalidNoteDrop && 'border-status-warn/60 bg-status-warn-soft/50',
+            isJustDropped && 'ring-1 ring-accent/70 bg-accent-soft/50',
+            isBeingDragged && 'opacity-40',
+            folderReorderEnabled && isFolderOwner && 'cursor-grab active:cursor-grabbing',
           )}
           style={{ paddingLeft: `${depth * 14}px` }}
           draggable={folderReorderEnabled && isFolderOwner}
           onDragStart={(e) => {
             if (!folderReorderEnabled || !isFolderOwner) return
-            e.dataTransfer.setData('application/x-folder-id', folder.id)
-            e.dataTransfer.effectAllowed = 'move'
+            const dt = (e as unknown as React.DragEvent).dataTransfer
+            dt.setData('application/x-folder-id', folder.id)
+            dt.effectAllowed = 'move'
+            setDraggingFolderId(folder.id)
           }}
-          onDragEnd={() => setFolderDropTargetId(null)}
+          onDragEnd={() => {
+            setFolderDropTarget(null)
+            setDraggingFolderId(null)
+          }}
           onDragOver={(e) => {
-            const types = Array.from(e.dataTransfer.types)
+            const ev = e as unknown as React.DragEvent
+            const types = Array.from(ev.dataTransfer.types)
             if (folderReorderEnabled && types.includes('application/x-folder-id')) {
-              e.preventDefault()
-              e.stopPropagation()
-              setFolderDropTargetId(folder.id)
-            } else if (!types.includes('application/x-folder-id')) {
-              e.preventDefault()
-              setDragOverFolderId(folder.id)
+              ev.preventDefault()
+              ev.stopPropagation()
+              const rect = ev.currentTarget.getBoundingClientRect()
+              const position: 'before' | 'after' = ev.clientY >= rect.top + rect.height / 2 ? 'after' : 'before'
+              setFolderDropTarget((prev) =>
+                prev?.id === folder.id && prev.position === position ? prev : { id: folder.id, position },
+              )
             }
           }}
           onDragLeave={() => {
-            setDragOverFolderId(null)
-            setFolderDropTargetId(null)
+            setFolderDropTarget((prev) => (prev?.id === folder.id ? null : prev))
           }}
           onDrop={(e) => {
-            if (e.dataTransfer.types.includes('application/x-folder-id')) {
-              void handleFolderDrop(e, folder.id)
-            } else {
-              void handleNoteDrop(e, folder.id, folder.name)
+            const ev = e as unknown as React.DragEvent
+            if (ev.dataTransfer.types.includes('application/x-folder-id')) {
+              void handleFolderDrop(ev, folder.id)
             }
           }}
           onContextMenu={(e) => {
@@ -274,6 +346,20 @@ export default function NotesSidebar({
             setContextMenu({ x: e.clientX, y: e.clientY, type: 'folder', targetId: folder.id, data: folder })
           }}
         >
+          <AnimatePresence initial={false}>
+            {folderReorderEnabled && isFolderOwner && (
+              <m.span
+                initial={prefersReduced ? { opacity: 0 } : { opacity: 0, width: 0, scale: 0.7 }}
+                animate={{ opacity: 1, width: 16, scale: 1 }}
+                exit={prefersReduced ? { opacity: 0 } : { opacity: 0, width: 0, scale: 0.7 }}
+                transition={SPRING.snappy}
+                className="flex shrink-0 items-center justify-center overflow-hidden text-ink-faint"
+              >
+                <GripVertical size={13} />
+              </m.span>
+            )}
+          </AnimatePresence>
+
           <button
             type="button"
             onClick={() => setCollapsedFolderIds((ids) => {
@@ -282,11 +368,12 @@ export default function NotesSidebar({
               useUserPrefsStore.getState().patchPrefs('notes', { collapsedFolderIds: Array.from(next) })
               return next
             })}
-            aria-label={collapsed ? 'Expand folder' : 'Collapse folder'}
+            aria-label={isCollapsed ? 'Expand folder' : 'Collapse folder'}
             className={cn('shrink-0 rounded p-1 text-ink-muted', children.length === 0 && 'invisible')}
           >
-            {collapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+            {isCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
           </button>
+
           <NavLink
             to={`/tools/notes/folder/${folder.id}`}
             onClick={() => onCloseMobile?.()}
@@ -295,7 +382,21 @@ export default function NotesSidebar({
               isActive && 'bg-accent/10 font-semibold text-accent-text',
             )}
           >
-            <Folder size={16} className={cn('shrink-0 text-ink-muted', dragOverFolderId === folder.id && 'text-accent-text')} />
+            <m.span
+              animate={
+                isValidNoteDrop && !prefersReduced
+                  ? { rotate: -8, scale: 1.12 }
+                  : { rotate: 0, scale: 1 }
+              }
+              transition={SPRING.snappy}
+              className="inline-flex shrink-0"
+            >
+              {isValidNoteDrop ? (
+                <FolderOpen size={16} className="text-accent-text" />
+              ) : (
+                <Folder size={16} className={cn('text-ink-muted', isInvalidNoteDrop && 'text-status-warn')} />
+              )}
+            </m.span>
             <span className="truncate">{folder.name}</span>
             {isSharedFolder && (
               <span
@@ -312,9 +413,17 @@ export default function NotesSidebar({
               </span>
             )}
           </NavLink>
-          <span className="rounded-full bg-rail px-1.5 py-0.5 text-xs font-medium text-ink-muted">
-            {folderNoteCounts.get(folder.id) ?? 0}
-          </span>
+
+          <m.span
+            key={`${folder.id}-${count}`}
+            initial={prefersReduced ? false : { scale: 1.35 }}
+            animate={{ scale: 1 }}
+            transition={SPRING.dragDrop}
+            className="rounded-full bg-rail px-1.5 py-0.5 text-xs font-medium text-ink-muted tabular-nums"
+          >
+            {count}
+          </m.span>
+
           <button
             type="button"
             onClick={() => setSharingFolderId(folder.id)}
@@ -329,6 +438,7 @@ export default function NotesSidebar({
           >
             <Share2 size={12} />
           </button>
+
           {isFolderOwner && (
             <>
               <button
@@ -350,9 +460,39 @@ export default function NotesSidebar({
               </button>
             </>
           )}
-        </div>
-        {!collapsed && children.map((child) => renderFolder(child, depth + 1))}
-      </div>
+        </m.div>
+
+        <AnimatePresence>
+          {isDropAfter && (
+            <m.div
+              layoutId="folder-drop-beam"
+              initial={prefersReduced ? { opacity: 0 } : { opacity: 0, scaleX: 0.6 }}
+              animate={{ opacity: 1, scaleX: 1 }}
+              exit={{ opacity: 0 }}
+              transition={SPRING.snappy}
+              style={{ left: `${depth * 14 + 8}px` }}
+              className="pointer-events-none absolute -bottom-0.5 right-1 z-10 flex items-center"
+            >
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
+              <span className="h-[2px] flex-1 rounded-full bg-accent" />
+            </m.div>
+          )}
+        </AnimatePresence>
+
+        <AnimatePresence initial={false}>
+          {!isCollapsed && children.length > 0 && (
+            <m.div
+              key={`${folder.id}-children`}
+              initial={prefersReduced ? { opacity: 0 } : { opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: -4 }}
+              transition={{ duration: 0.16 }}
+            >
+              {children.map((child) => renderFolder(child, depth + 1))}
+            </m.div>
+          )}
+        </AnimatePresence>
+      </m.div>
     )
   }
 

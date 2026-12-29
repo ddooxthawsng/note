@@ -12,7 +12,12 @@ New-Item -ItemType Directory -Force -Path $dir | Out-Null
 $dest = Join-Path $dir 'tool-build-agent.mjs'
 
 Write-Host "[1/2] Tai tool-build-agent.mjs tu $baseUrl..."
-Invoke-WebRequest -UseBasicParsing -Uri "$baseUrl/tool-build-agent.mjs" -OutFile $dest
+$proxyUrl = if ($env:HTTPS_PROXY) { $env:HTTPS_PROXY } elseif ($env:HTTP_PROXY) { $env:HTTP_PROXY } else { $null }
+if ($proxyUrl) {
+  Invoke-WebRequest -UseBasicParsing -Uri "$baseUrl/tool-build-agent.mjs" -Proxy $proxyUrl -OutFile $dest
+} else {
+  Invoke-WebRequest -UseBasicParsing -Uri "$baseUrl/tool-build-agent.mjs" -OutFile $dest
+}
 
 Write-Host '[2/2] Cai dat va khoi dong Local Build Agent...'
 & node $dest --install

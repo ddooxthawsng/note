@@ -104,3 +104,26 @@ export function normalizeSelectionRect(
 export function rectsIntersect(a: RectBox, b: RectBox): boolean {
   return a.left <= b.right && a.right >= b.left && a.top <= b.bottom && a.bottom >= b.top
 }
+
+export const STORAGE_BATCH_CHUNK_SIZE = 200
+
+/** Trim, drop empties, deduplicate preserving first-seen order, and split into fixed-size chunks. */
+export function chunkUniqueIds(
+  ids: ReadonlyArray<string>,
+  chunkSize = STORAGE_BATCH_CHUNK_SIZE,
+): string[][] {
+  const size = Math.max(1, Math.floor(chunkSize))
+  const seen = new Set<string>()
+  const unique: string[] = []
+  for (const raw of ids) {
+    const id = raw.trim()
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    unique.push(id)
+  }
+  const chunks: string[][] = []
+  for (let i = 0; i < unique.length; i += size) {
+    chunks.push(unique.slice(i, i + size))
+  }
+  return chunks
+}

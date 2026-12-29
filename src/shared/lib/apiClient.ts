@@ -20,6 +20,7 @@ const RESOURCE_PREFIXES = [
   '/api/skills',
   '/api/chat',
   '/api/ai',
+  '/api/build',
   '/api/config',
   '/api/admin',
   '/api/users',
@@ -44,6 +45,9 @@ function resolveGetTtlMs(path: string): number {
   }
   if (clean === '/api/bootstrap') {
     return 15_000
+  }
+  if (clean === '/api/build/bootstrap') {
+    return 20_000
   }
   if (
     clean.startsWith('/api/admin/') ||
@@ -82,11 +86,6 @@ export function invalidateApiCachePrefix(prefix: string): void {
   for (const key of Array.from(responseCache.keys())) {
     if (key.includes(normalized)) {
       responseCache.delete(key)
-    }
-  }
-  for (const key of Array.from(etagCache.keys())) {
-    if (key.includes(normalized)) {
-      etagCache.delete(key)
     }
   }
 }

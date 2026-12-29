@@ -21,10 +21,11 @@ import type { Note, NoteDoc, NewNoteInput, NoteHistoryEntry, NoteUpdateOptions }
 
 const MAX_HISTORY = 30
 const HISTORY_FIELDS = ['title', 'content', 'type'] as const
-const POLL_INTERVAL_MS = 45_000
-const VISIBILITY_COOLDOWN_MS = 10_000
+const POLL_INTERVAL_MS = 120_000
+const VISIBILITY_COOLDOWN_WS_CONNECTED_MS = 180_000
+const VISIBILITY_COOLDOWN_FALLBACK_MS = 15_000
 const RECENT_CREATE_TTL_MS = 10_000
-const PREFETCH_COOLDOWN_MS = 15_000
+const PREFETCH_COOLDOWN_MS = 120_000
 
 let activeUserId: string | null = null
 const pendingNoteCreates = new Map<string, Promise<Note | null>>()
@@ -38,7 +39,12 @@ export function prefetchNote(noteId: string): void {
   const last = prefetchedAt.get(noteId) ?? 0
   if (Date.now() - last < PREFETCH_COOLDOWN_MS) return
   prefetchedAt.set(noteId, Date.now())
-  void getNote(noteId).catch(() => undefined)
+  void getFreshSnapshot<Note>(noteCacheKey(noteId), 60_000)
+    .then((snap) => {
+      if (snap && !snap.contentTruncated) return
+      return getNote(noteId)
+    })
+    .catch(() => undefined)
 }
 
 export function isRecentlyCreatedNote(noteId: string): boolean {
@@ -207,10 +213,13 @@ export function subscribeToNotes(
     void refresh(true)
   })
   const handleVisibility = () => {
+    const cooldown = isRealtimeEventsConnected()
+      ? VISIBILITY_COOLDOWN_WS_CONNECTED_MS
+      : VISIBILITY_COOLDOWN_FALLBACK_MS
     if (
       typeof document !== 'undefined' &&
       document.visibilityState === 'visible' &&
-      Date.now() - lastFetchedAt >= VISIBILITY_COOLDOWN_MS
+      Date.now() - lastFetchedAt >= cooldown
     ) {
       void refresh()
     }
@@ -305,10 +314,13 @@ export function subscribeToNote(
   const unsubRemoteSingle = onDataChanged(`note-remote:${noteId}`, () => void refresh())
   const unsubRemoteList = onDataChanged('notes:remote', () => void refresh())
   const handleVisibility = () => {
+    const cooldown = isRealtimeEventsConnected()
+      ? VISIBILITY_COOLDOWN_WS_CONNECTED_MS
+      : VISIBILITY_COOLDOWN_FALLBACK_MS
     if (
       typeof document !== 'undefined' &&
       document.visibilityState === 'visible' &&
-      Date.now() - lastFetchedAt >= VISIBILITY_COOLDOWN_MS
+      Date.now() - lastFetchedAt >= cooldown
     ) {
       void refresh()
     }
@@ -628,6 +640,8 @@ export async function updateNote(
 export async function saveNotesOrder(
   positions: Array<{ id: string; order: number; isPinned: boolean }>,
 ): Promise<void> {
+  const previousNotes = useNoteStore.getState().applyOptimisticOrder(positions)
+
   if (activeUserId && positions.length > 0) {
     const listKey = notesCacheKey(activeUserId)
     const list = (await getSnapshot<Note[]>(listKey)) ?? []
@@ -659,6 +673,7 @@ export async function saveNotesOrder(
       await enqueueOp({ channel: 'notes', method: 'POST', path: '/api/notes/reorder', body })
       return
     }
+    useNoteStore.getState().restoreNotesSnapshot(previousNotes)
     throw err
   }
 }
@@ -762,10 +777,13 @@ export function subscribeToTrash(
   const unsubTrash = onDataChanged('trash', () => void refresh())
   const unsubNotes = onDataChanged('notes', () => void refresh())
   const handleVisibility = () => {
+    const cooldown = isRealtimeEventsConnected()
+      ? VISIBILITY_COOLDOWN_WS_CONNECTED_MS
+      : VISIBILITY_COOLDOWN_FALLBACK_MS
     if (
       typeof document !== 'undefined' &&
       document.visibilityState === 'visible' &&
-      Date.now() - lastFetchedAt >= VISIBILITY_COOLDOWN_MS
+      Date.now() - lastFetchedAt >= cooldown
     ) {
       void refresh()
     }
@@ -774,7 +792,10 @@ export function subscribeToTrash(
     document.addEventListener('visibilitychange', handleVisibility)
   }
   const timer = setInterval(() => {
-    if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+    if (
+      !isRealtimeEventsConnected() &&
+      (typeof document === 'undefined' || document.visibilityState === 'visible')
+    ) {
       void refresh()
     }
   }, POLL_INTERVAL_MS)

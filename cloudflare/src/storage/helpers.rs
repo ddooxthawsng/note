@@ -18,6 +18,20 @@ use crate::http::{apply_cors, d1_i64, d1_opt_i64, d1_opt_str, d1_str, now_ms};
 pub(super) const AUTO_COMPRESS_MAX_BYTES: usize = 2_500_000;
 pub(super) const QUOTA_CACHE_TTL_MS: i64 = 300_000;
 pub(super) const D1_IN_CHUNK: usize = 80;
+pub(super) const MAX_TG_DELETE_PER_REQUEST: usize = 20;
+
+pub(super) fn build_in_placeholders(len: usize) -> String {
+    vec!["?"; len].join(",")
+}
+
+pub(super) fn dedup_trim_ids(ids: Vec<String>, max_len: usize) -> Vec<String> {
+    let mut seen = HashSet::new();
+    ids.into_iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty() && seen.insert(s.clone()))
+        .take(max_len)
+        .collect()
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct CachedQuotaStats {
@@ -400,41 +414,89 @@ pub async fn compute_storage_quota(
 }
 
 #[derive(Deserialize)]
-
 pub(super) struct TgChunkDeleteRow {
-    telegram_message_id: i64,
+    pub(super) telegram_message_id: i64,
+}
+
+pub(super) async fn delete_blob_objects_bulk(
+    env: &Env,
+    db: &D1Database,
+    keys: &[&str],
+) -> Result<(), AppError> {
+    let mut seen = HashSet::new();
+    let unique_keys: Vec<&str> = keys
+        .iter()
+        .map(|k| k.trim())
+        .filter(|k| !k.is_empty() && seen.insert(*k))
+        .collect();
+    if unique_keys.is_empty() {
+        return Ok(());
+    }
+
+    if crate::telegram::is_telegram_configured(env).await {
+        let mut tg_msg_ids: Vec<i64> = Vec::new();
+        for chunk in unique_keys.chunks(D1_IN_CHUNK) {
+            if tg_msg_ids.len() >= MAX_TG_DELETE_PER_REQUEST {
+                break;
+            }
+            let ph = build_in_placeholders(chunk.len());
+            let binds: Vec<_> = chunk.iter().map(|k| d1_str(k)).collect();
+            if let Ok(stmt) = db
+                .prepare(format!(
+                    "SELECT telegram_message_id FROM file_chunks WHERE file_key IN ({ph})"
+                ))
+                .bind(&binds)
+            {
+                if let Ok(tg_res) = stmt.all().await {
+                    if let Ok(rows) = tg_res.results::<TgChunkDeleteRow>() {
+                        for r in rows {
+                            tg_msg_ids.push(r.telegram_message_id);
+                            if tg_msg_ids.len() >= MAX_TG_DELETE_PER_REQUEST {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for mid in tg_msg_ids {
+            crate::telegram::delete_message_best_effort(env, mid).await;
+        }
+    }
+
+    if let Ok(bucket) = env.bucket("FILES_BUCKET") {
+        for key in &unique_keys {
+            let _ = bucket.delete(*key).await;
+        }
+    }
+
+    for chunk in unique_keys.chunks(D1_IN_CHUNK) {
+        let ph = build_in_placeholders(chunk.len());
+        let binds: Vec<_> = chunk.iter().map(|k| d1_str(k)).collect();
+        if let Ok(stmt) = db
+            .prepare(format!(
+                "DELETE FROM file_chunks WHERE file_key IN ({ph})"
+            ))
+            .bind(&binds)
+        {
+            let _ = stmt.run().await;
+        }
+        db.batch(vec![
+            db.prepare(format!(
+                "DELETE FROM file_blob_chunks WHERE file_key IN ({ph})"
+            ))
+            .bind(&binds)?,
+            db.prepare(format!("DELETE FROM file_blobs WHERE key IN ({ph})"))
+                .bind(&binds)?,
+        ])
+        .await?;
+    }
+
+    Ok(())
 }
 
 pub(super) async fn delete_blob_object(env: &Env, db: &D1Database, key: &str) -> Result<(), AppError> {
-    if let Ok(tg_res) = db
-        .prepare("SELECT telegram_message_id FROM file_chunks WHERE file_key = ?")
-        .bind(&[d1_str(key)])?
-        .all()
-        .await
-    {
-        if let Ok(rows) = tg_res.results::<TgChunkDeleteRow>() {
-            for r in rows {
-                crate::telegram::delete_message_best_effort(env, r.telegram_message_id).await;
-            }
-        }
-    }
-    let _ = db
-        .prepare("DELETE FROM file_chunks WHERE file_key = ?")
-        .bind(&[d1_str(key)])?
-        .run()
-        .await;
-
-    if let Ok(bucket) = env.bucket("FILES_BUCKET") {
-        let _ = bucket.delete(key).await;
-    }
-    db.batch(vec![
-        db.prepare("DELETE FROM file_blob_chunks WHERE file_key = ?")
-            .bind(&[d1_str(key)])?,
-        db.prepare("DELETE FROM file_blobs WHERE key = ?")
-            .bind(&[d1_str(key)])?,
-    ])
-    .await?;
-    Ok(())
+    delete_blob_objects_bulk(env, db, &[key]).await
 }
 
 

@@ -8,14 +8,21 @@ use worker::{D1Database, Env, Headers, Method, Request, RequestInit};
 
 use crate::crypto::{constant_time_eq_hex, decrypt_secret, sha256_hex};
 use crate::domain::{
-    apply_permissions_map, map_user_row, require_feature_permission, resolve_access_role,
-    safe_json_parse, AccessRole, AuthUser, FeaturePermission, UserPermissions, UserRow,
+    apply_permissions_map, require_feature_permission, resolve_access_role, safe_json_parse,
+    AccessRole, AuthUser, FeaturePermission, UserPermissions,
 };
 use crate::error::AppError;
 use crate::http::{d1_bool, d1_i64, d1_opt_str, d1_str, make_weak_etag, now_ms};
 use crate::notes::can_access_build_note_without_notes_perm;
 
-pub const SHARED_ENV_CACHE_TTL_MS: i64 = 15_000;
+pub const SHARED_ENV_CACHE_TTL_MS: i64 = 60_000;
+pub const PROFILE_LAST_SEEN_THROTTLE_MS: i64 = 300_000;
+
+pub fn should_update_profile_last_seen(last_seen_at: Option<i64>, now_ms: i64) -> bool {
+    last_seen_at
+        .map(|ts| now_ms.saturating_sub(ts) >= PROFILE_LAST_SEEN_THROTTLE_MS)
+        .unwrap_or(true)
+}
 pub const MAX_BUILD_HUB_FANOUT: usize = 40;
 pub const MAX_K8S_UPLOAD_BYTES: usize = 512 * 1024;
 pub const MAX_SHELL_COMMAND_BYTES: usize = 16 * 1024;
@@ -749,7 +756,7 @@ pub(super) async fn load_shared_env_cached(db: &D1Database, env: &Env) -> Result
 
 pub(super) async fn authenticate_machine_token(
     req: &Request,
-    _env: &Env,
+    env: &Env,
     db: &D1Database,
 ) -> Result<(AuthUser, BuildProfileRow), AppError> {
     let raw_token = extract_machine_token_header_only(req)
@@ -765,13 +772,9 @@ pub(super) async fn authenticate_machine_token(
     if !constant_time_eq_hex(stored_hash, &token_hash) {
         return Err(AppError::Unauthorized("Machine token invalid".to_string()));
     }
-    let user_row = db
-        .prepare("SELECT * FROM users WHERE uid = ?")
-        .bind(&[d1_str(&profile.user_id)])?
-        .first::<UserRow>(None)
+    let user = crate::auth::load_cached_user_by_uid(env, &profile.user_id)
         .await?
         .ok_or_else(|| AppError::Unauthorized("Profile owner not found".to_string()))?;
-    let user = map_user_row(user_row);
     if user.status != "approved" && user.role != "admin" {
         return Err(AppError::Forbidden("Account is not approved".to_string()));
     }
@@ -1008,6 +1011,20 @@ mod tests {
 
         let admin_view = redact_shared_env_for_user(&items, true);
         assert_eq!(admin_view[0].env_value, "super-secret");
+    }
+
+    #[test]
+    fn test_should_update_profile_last_seen_throttles_five_minutes() {
+        assert!(should_update_profile_last_seen(None, 1_000_000));
+        assert!(!should_update_profile_last_seen(Some(1_000_000), 1_000_000 + 60_000));
+        assert!(!should_update_profile_last_seen(
+            Some(1_000_000),
+            1_000_000 + PROFILE_LAST_SEEN_THROTTLE_MS - 1
+        ));
+        assert!(should_update_profile_last_seen(
+            Some(1_000_000),
+            1_000_000 + PROFILE_LAST_SEEN_THROTTLE_MS
+        ));
     }
 }
 

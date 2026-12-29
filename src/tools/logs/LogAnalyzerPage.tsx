@@ -496,8 +496,9 @@ export default function LogAnalyzerPage() {
     }
   }, [user?.uid])
 
+  const userId = user?.uid ?? null
   useEffect(() => {
-    if (!user || !hasBuildToolPerm) return
+    if (!userId || !hasBuildToolPerm) return
     let cancelled = false
 
     const applyConfigs = (configs: CloudK8sConfigMeta[]) => {
@@ -507,10 +508,10 @@ export default function LogAnalyzerPage() {
       )
     }
 
-    void getCachedBuildBootstrap(user.uid).then((cached) => {
+    void getCachedBuildBootstrap(userId).then((cached) => {
       if (!cancelled && cached) applyConfigs(cached.k8sConfigs || [])
     })
-    void fetchBuildBootstrap(user.uid)
+    void fetchBuildBootstrap(userId)
       .then((boot) => {
         if (cancelled) return
         applyConfigs(boot.k8sConfigs || [])
@@ -522,7 +523,7 @@ export default function LogAnalyzerPage() {
       .catch(() => undefined)
 
     // Probe local agent silently
-    const store = loadBuildToolStore(user.uid)
+    const store = loadBuildToolStore(userId)
     const active = getActiveProfile(store)
     if (active.token) {
       void connectOrAutoPairAgent(active)
@@ -539,7 +540,7 @@ export default function LogAnalyzerPage() {
         .catch(() => undefined)
     }
 
-    const unsubHub = connectBuildHub(user.uid, {
+    const unsubHub = connectBuildHub(userId, {
       onAgentsOnline: (agents) => {
         setOnlineAgents(agents)
         setSelectedRelayProfileId((prev) =>
@@ -552,7 +553,7 @@ export default function LogAnalyzerPage() {
       cancelled = true
       unsubHub()
     }
-  }, [hasBuildToolPerm, user])
+  }, [hasBuildToolPerm, userId])
 
   // Stop active stream on unmount / unload
   const stopActiveStream = useCallback(() => {

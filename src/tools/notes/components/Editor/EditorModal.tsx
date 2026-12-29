@@ -30,13 +30,15 @@ import { Dialog, DialogContent, DialogTitle } from '@/shared/ui'
 import CustomSelect from '@/shared/components/CustomSelect'
 import { ApiError, apiRequest, apiUpload } from '@/shared/lib/apiClient'
 import { getSnapshot, notifyDataChanged, onDataChanged, onOtherTabMessage } from '@/shared/lib/localCache'
+import { isRealtimeEventsConnected } from '@/shared/lib/realtimeEvents'
 
 type SaveState = 'idle' | 'saving' | 'saved'
 const AUTOSAVE_MS = 1500
 const COLLAB_AUTOSAVE_MS = 900
 const MERGE_SAVE_DELAY_MS = 450
 const WORD_COUNT_DEBOUNCE_MS = 300
-const VISIBILITY_REFRESH_COOLDOWN_MS = 5000
+const VISIBILITY_REFRESH_COOLDOWN_WS_CONNECTED_MS = 120_000
+const VISIBILITY_REFRESH_COOLDOWN_FALLBACK_MS = 10_000
 
 function peerInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean)
@@ -592,13 +594,16 @@ function EditorModalSession({ noteId }: { noteId: string }) {
 
     const handleVisibility = () => {
       const coordinator = coordinatorRef.current!
+      const cooldown = isRealtimeEventsConnected()
+        ? VISIBILITY_REFRESH_COOLDOWN_WS_CONNECTED_MS
+        : VISIBILITY_REFRESH_COOLDOWN_FALLBACK_MS
       if (
         typeof document !== 'undefined' &&
         document.visibilityState === 'visible' &&
         !coordinator.dirty &&
         !coordinator.conflictNote &&
         !coordinator.saving &&
-        Date.now() - lastCheckedAt >= VISIBILITY_REFRESH_COOLDOWN_MS
+        Date.now() - lastCheckedAt >= cooldown
       ) {
         void loadFreshNote(false)
       }

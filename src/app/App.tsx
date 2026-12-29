@@ -17,26 +17,49 @@ import LoginPage from '@/features/auth/pages/LoginPage'
 import SignupPage from '@/features/auth/pages/SignupPage'
 import ForgotPasswordPage from '@/features/auth/pages/ForgotPasswordPage'
 
-const NotesToolLayout = lazy(() => import('@/tools/notes/NotesToolLayout'))
-const NotesPage = lazy(() => import('@/tools/notes/pages/NotesPage'))
-const FavoritesPage = lazy(() => import('@/tools/notes/pages/FavoritesPage'))
-const TrashPage = lazy(() => import('@/tools/notes/pages/TrashPage'))
-const TasksPage = lazy(() => import('@/tools/notes/tasks/pages/TasksPage'))
-const CloudflareMonitorPage = lazy(() => import('@/app/pages/CloudflareMonitorPage'))
-const SettingsPage = lazy(() => import('@/app/pages/SettingsPage'))
-const UserManagementPage = lazy(() => import('@/app/pages/UserManagementPage'))
-const DownloadAppPage = lazy(() => import('@/app/pages/DownloadAppPage'))
-const ShareNotePage = lazy(() => import('@/tools/notes/pages/ShareNotePage'))
-const StorageToolPage = lazy(() => import('@/tools/storage/StorageToolPage'))
-const SkillsToolPage = lazy(() => import('@/tools/skills/SkillsToolPage'))
-const ChatToolPage = lazy(() => import('@/tools/chat/ChatToolPage'))
-const TrendingToolPage = lazy(() => import('@/tools/trending/TrendingToolPage'))
-const AiChatToolPage = lazy(() => import('@/tools/ai/AiChatToolPage'))
-const DocumentToMarkdownPage = lazy(() => import('@/tools/markdown/DocumentToMarkdownPage'))
-const JiraToolsPage = lazy(() => import('@/tools/jira/JiraToolsPage'))
-const BuildToolPage = lazy(() => import('@/tools/build/BuildToolPage'))
-const PodApiToolPage = lazy(() => import('@/tools/pod-api/PodApiToolPage'))
-const LogAnalyzerPage = lazy(() => import('@/tools/logs/LogAnalyzerPage'))
+import {
+  loadAiChatToolPage,
+  loadBuildToolPage,
+  loadChatToolPage,
+  loadCloudflareMonitorPage,
+  loadDocumentToMarkdownPage,
+  loadDownloadAppPage,
+  loadFavoritesPage,
+  loadJiraToolsPage,
+  loadLogAnalyzerPage,
+  loadNotesPage,
+  loadNotesToolLayout,
+  loadPodApiToolPage,
+  loadSettingsPage,
+  loadShareNotePage,
+  loadSkillsToolPage,
+  loadStorageToolPage,
+  loadTasksPage,
+  loadTrashPage,
+  loadTrendingToolPage,
+  loadUserManagementPage,
+} from '@/app/navigation/routePrefetch'
+
+const NotesToolLayout = lazy(loadNotesToolLayout)
+const NotesPage = lazy(loadNotesPage)
+const FavoritesPage = lazy(loadFavoritesPage)
+const TrashPage = lazy(loadTrashPage)
+const TasksPage = lazy(loadTasksPage)
+const CloudflareMonitorPage = lazy(loadCloudflareMonitorPage)
+const SettingsPage = lazy(loadSettingsPage)
+const UserManagementPage = lazy(loadUserManagementPage)
+const DownloadAppPage = lazy(loadDownloadAppPage)
+const ShareNotePage = lazy(loadShareNotePage)
+const StorageToolPage = lazy(loadStorageToolPage)
+const SkillsToolPage = lazy(loadSkillsToolPage)
+const ChatToolPage = lazy(loadChatToolPage)
+const TrendingToolPage = lazy(loadTrendingToolPage)
+const AiChatToolPage = lazy(loadAiChatToolPage)
+const DocumentToMarkdownPage = lazy(loadDocumentToMarkdownPage)
+const JiraToolsPage = lazy(loadJiraToolsPage)
+const BuildToolPage = lazy(loadBuildToolPage)
+const PodApiToolPage = lazy(loadPodApiToolPage)
+const LogAnalyzerPage = lazy(loadLogAnalyzerPage)
 
 function RouteFallback() {
   return (

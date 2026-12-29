@@ -259,8 +259,21 @@ export function connectRoomWebSocket(
     }
   }
 
+  function scheduleReconnect() {
+    if (closed || reconnectTimer !== null) return
+    if (typeof document !== 'undefined' && document.hidden) return
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+    callbacks.onStatusChange?.('reconnecting')
+    const delayMs = Math.min(15_000, 1000 * Math.pow(2, attempt))
+    attempt += 1
+    reconnectTimer = window.setTimeout(connect, delayMs)
+  }
+
   function connect() {
     if (closed) return
+    if (typeof document !== 'undefined' && document.hidden) return
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return
     callbacks.onStatusChange?.(attempt === 0 ? 'connecting' : 'reconnecting')
 
     const url = getWsUrl(`/api/chat/rooms/${encodeURIComponent(roomId)}/ws`)
@@ -274,6 +287,7 @@ export function connectRoomWebSocket(
       attempt = 0
       callbacks.onStatusChange?.('connected')
       pingTimer = window.setInterval(() => {
+        if (typeof document !== 'undefined' && document.hidden) return
         if (ws?.readyState === WebSocket.OPEN) {
           ws.send(JSON.stringify({ type: 'ping' }))
         }
@@ -330,11 +344,20 @@ export function connectRoomWebSocket(
         callbacks.onStatusChange?.('closed')
         return
       }
-      callbacks.onStatusChange?.('reconnecting')
-      const delayMs = Math.min(15_000, 1000 * Math.pow(2, attempt))
-      attempt += 1
-      reconnectTimer = window.setTimeout(connect, delayMs)
+      scheduleReconnect()
     }
+  }
+
+  const handleVisibility = () => {
+    if (closed || typeof document === 'undefined' || document.hidden) return
+    if (!ws || ws.readyState === WebSocket.CLOSED) {
+      attempt = 0
+      connect()
+    }
+  }
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibility)
   }
 
   connect()
@@ -343,6 +366,9 @@ export function connectRoomWebSocket(
     close: () => {
       closed = true
       clearTimers()
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibility)
+      }
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.close()
       }

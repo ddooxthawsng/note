@@ -1034,6 +1034,7 @@ export default function StorageToolPage() {
     try {
       const res = await batchStorageFiles(ids, action, folderId)
       if (res.quota) setQuota(res.quota)
+      invalidateApiCachePrefix('/api/storage')
       const idSet = new Set(ids)
       const now = Date.now()
       if (action === 'move') {
@@ -1071,6 +1072,10 @@ export default function StorageToolPage() {
       }
       toast.success(`Đã ${labelMap[action]} ${res.affected} tệp.`)
     } catch (err) {
+      if (ids.length > 200) {
+        invalidateApiCachePrefix('/api/storage')
+        void loadStorageData(true)
+      }
       toast.error((err as Error).message || 'Thao tác hàng loạt thất bại.')
     }
   }
@@ -1087,6 +1092,7 @@ export default function StorageToolPage() {
       const res = await emptyStorageTrash()
       setTrashFiles([])
       if (res.quota) setQuota(res.quota)
+      invalidateApiCachePrefix('/api/storage')
       toast.success(`Đã xóa vĩnh viễn ${res.deletedCount} tệp trong Thùng rác.`)
     } catch (err) {
       toast.error((err as Error).message || 'Không thể dọn sạch thùng rác.')

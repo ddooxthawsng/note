@@ -179,7 +179,13 @@ function normalizeMetrics(raw: RawMetricsResponse): NormalizedMetrics {
 
 function formatBucketLabel(bucket: string): string {
   if (!bucket || bucket === 'unknown') return '?'
-  if (bucket.includes('T')) return `${bucket.slice(11, 13)}h`
+  if (bucket.includes('T')) {
+    const parsed = new Date(bucket)
+    if (!Number.isNaN(parsed.getTime())) {
+      return `${String(parsed.getHours()).padStart(2, '0')}h`
+    }
+    return `${bucket.slice(11, 13)}h`
+  }
   return bucket.slice(5)
 }
 
@@ -544,22 +550,22 @@ export default function CloudflareMonitorPage() {
           {analytics?.configured && (
             <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
               <MiniBarChart
-                title={`Workers Requests (${analytics.workers.series.length} điểm dữ liệu)`}
+                title={`Workers Requests (${analytics.workers.series.length} điểm dữ liệu · giờ địa phương)`}
                 data={analytics.workers.series.map((p) => ({
                   label: formatBucketLabel(p.bucket),
                   value: p.requests,
                   secondary: p.errors,
-                  hint: `${p.bucket}: ${formatNumber(p.requests)} reqs, ${p.errors} errs, P90 ${p.cpuP90Ms}ms`,
+                  hint: `${formatBucketLabel(p.bucket)} (${p.bucket}): ${formatNumber(p.requests)} reqs, ${p.errors} errs, P90 ${p.cpuP90Ms}ms`,
                 }))}
                 primaryColor="#D97757"
               />
               <MiniBarChart
-                title={`D1 Rows Read (${analytics.d1Analytics.series.length} điểm dữ liệu)`}
+                title={`D1 Rows Read (${analytics.d1Analytics.series.length} điểm dữ liệu · giờ địa phương)`}
                 data={analytics.d1Analytics.series.map((p) => ({
                   label: formatBucketLabel(p.bucket),
                   value: p.rowsRead,
                   secondary: p.rowsWritten,
-                  hint: `${p.bucket}: ${formatNumber(p.rowsRead)} read / ${formatNumber(p.rowsWritten)} write rows`,
+                  hint: `${formatBucketLabel(p.bucket)} (${p.bucket}): ${formatNumber(p.rowsRead)} read / ${formatNumber(p.rowsWritten)} write rows`,
                 }))}
                 primaryColor="#10B981"
               />

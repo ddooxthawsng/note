@@ -20,6 +20,7 @@ import { useAuth } from '@/shared/hooks/useAuth'
 import { useWorkspaceNavStore } from '@/shared/store/workspaceNavStore'
 import { Button, EmptyState } from '@/shared/ui'
 import { getPermittedToolIds, TOOLS_BY_ID, type ToolDefinition } from '@/app/navigation/toolsRegistry'
+import { prefetchRoute } from '@/app/navigation/routePrefetch'
 import { resolveVisibleWorkspace } from '@/app/navigation/workspaceNavModel'
 
 export default function ToolsDashboardPage() {
@@ -166,6 +167,8 @@ export default function ToolsDashboardPage() {
                   <Link
                     key={`quick-${toolId}`}
                     to={tool.href}
+                    onMouseEnter={() => prefetchRoute(tool.href)}
+                    onFocus={() => prefetchRoute(tool.href)}
                     className="group inline-flex h-8 items-center gap-2 rounded-md border border-line bg-panel px-3 text-[13px] font-medium text-ink transition-colors duration-150 hover:border-line-strong hover:bg-subtle"
                   >
                     <Icon size={14} className="shrink-0 text-accent-text" />
@@ -319,6 +322,8 @@ function CompactToolCard({
   return (
     <Link
       to={tool.href}
+      onMouseEnter={() => prefetchRoute(tool.href)}
+      onFocus={() => prefetchRoute(tool.href)}
       className="group flex items-center gap-3 rounded-xl border border-line bg-panel p-3.5 transition-colors duration-150 hover:border-line-strong hover:bg-subtle/50"
     >
       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-subtle text-ink-muted transition-colors duration-150 group-hover:border-accent/25 group-hover:bg-accent-soft group-hover:text-accent-text">
@@ -352,6 +357,8 @@ function DetailedToolCard({
   return (
     <Link
       to={tool.href}
+      onMouseEnter={() => prefetchRoute(tool.href)}
+      onFocus={() => prefetchRoute(tool.href)}
       className="group flex flex-col justify-between gap-4 rounded-xl border border-line bg-panel p-4 transition-colors duration-150 hover:border-line-strong hover:bg-subtle/50"
     >
       <div className="flex items-start gap-3">

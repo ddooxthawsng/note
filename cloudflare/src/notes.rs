@@ -8,8 +8,9 @@ use crate::auth::{authenticate, try_authenticate};
 use crate::domain::{
     count_words, generate_id, has_note_version_conflict, is_noop_content_patch,
     is_untouched_owned_note, js_truthy, map_note_row, normalize_email, normalize_share_payload,
-    require_feature_permission, resolve_access_role, safe_json_parse, should_push_note_history,
-    validate_note_update_acl, AccessRole, FeaturePermission, NoteDto, NoteHistoryEntry, NoteRow,
+    require_feature_permission, resolve_access_role, safe_json_parse,
+    should_push_note_history_from_latest, validate_note_update_acl, AccessRole,
+    FeaturePermission, NoteDto, NoteHistoryEntry, NoteRow,
 };
 use crate::error::AppError;
 use crate::events::{diff_collaborator_emails, notify_users_by_emails, notify_users_by_uids};
@@ -32,6 +33,13 @@ pub const NOTE_LIST_COLUMNS: &str = "
   type, word_count, color, is_deleted, is_shared, shared_with_json,
   shared_permissions_json, last_edited_by, sort_order, '[]' AS history_json,
   attachments_json, created_at, updated_at, deleted_at
+";
+
+pub const NOTE_FULL_NO_HISTORY_COLUMNS: &str = "
+  id, user_id, title, content, 0 AS content_truncated, folder_id, tags_json,
+  is_pinned, is_favorite, type, word_count, color, is_deleted, is_shared,
+  shared_with_json, shared_permissions_json, last_edited_by, sort_order,
+  '[]' AS history_json, attachments_json, created_at, updated_at, deleted_at
 ";
 
 pub const NOTE_SHARED_PUBLIC_COLUMNS: &str = "
@@ -74,6 +82,12 @@ struct ReorderPos {
 struct FileKeyOnlyRow {
     #[serde(default)]
     file_key: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct NoteHistoryOnlyRow {
+    #[serde(default)]
+    history_json: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -845,12 +859,20 @@ pub async fn handle_notes_routes(
             let user = authenticate(req, env, false, true, false).await?;
             let body: Map<String, Value> = read_json_body(req).await?;
 
+            let patch_select_sql = format!(
+                "SELECT {NOTE_FULL_NO_HISTORY_COLUMNS}, json_extract(history_json, '$[0].savedAt') AS last_history_saved_at FROM notes WHERE id = ?"
+            );
             let row = db
-                .prepare("SELECT * FROM notes WHERE id = ?")
+                .prepare(patch_select_sql)
                 .bind(&[d1_str(&note_id)])?
                 .first::<NoteRow>(None)
                 .await?
                 .ok_or_else(|| AppError::NotFound("Note not found".to_string()))?;
+            let last_history_saved_at = row.last_history_saved_at.as_ref().and_then(|v| {
+                v.as_i64()
+                    .or_else(|| v.as_f64().map(|f| f as i64))
+                    .or_else(|| v.as_str().and_then(|s| s.parse::<i64>().ok()))
+            });
             let existing = map_note_row(row);
 
             if existing.note_type == "build" {
@@ -1034,16 +1056,24 @@ pub async fn handle_notes_routes(
             let now = now_ms().max(existing.updated_at.unwrap_or(0) + 1);
             let next_last_edited_by = user.email.clone();
 
-            let mut next_history = existing.history.clone();
-            if history_changed
-                && should_push_note_history(
-                    &existing.history,
+            let push_history = history_changed
+                && should_push_note_history_from_latest(
+                    last_history_saved_at,
                     existing.last_edited_by.as_deref(),
                     Some(&next_last_edited_by),
                     now,
                     force_history_snapshot,
-                )
-            {
+                );
+            let next_history_json = if push_history {
+                let hist_row = db
+                    .prepare("SELECT history_json FROM notes WHERE id = ?")
+                    .bind(&[d1_str(&note_id)])?
+                    .first::<NoteHistoryOnlyRow>(None)
+                    .await?;
+                let mut next_history: Vec<NoteHistoryEntry> = safe_json_parse(
+                    hist_row.and_then(|r| r.history_json).as_deref(),
+                    Vec::new(),
+                );
                 let entry = NoteHistoryEntry {
                     title: existing.title.clone(),
                     content: existing.content.clone(),
@@ -1059,7 +1089,10 @@ pub async fn handle_notes_routes(
                 };
                 next_history.insert(0, entry);
                 next_history.truncate(MAX_HISTORY);
-            }
+                Some(serde_json::to_string(&next_history)?)
+            } else {
+                None
+            };
 
             let actor_client_id = body
                 .get("clientId")
@@ -1070,7 +1103,6 @@ pub async fn handle_notes_routes(
             let tags_json = serde_json::to_string(&next_tags)?;
             let sw_json = serde_json::to_string(&next_shared_with)?;
             let sp_json = serde_json::to_string(&next_shared_permissions)?;
-            let hist_json = serde_json::to_string(&next_history)?;
             let att_json = serde_json::to_string(&next_attachments)?;
 
             let guarded_update = !force_overwrite
@@ -1078,8 +1110,8 @@ pub async fn handle_notes_routes(
                 && expected_updated_at.is_some()
                 && !skip_conflict_guard;
             if let Some(exp_ts) = expected_updated_at.filter(|_| guarded_update) {
-                let updated_row = db
-                    .prepare(
+                let updated_row = if let Some(ref hist_json) = next_history_json {
+                    db.prepare(
                         "UPDATE notes SET
                             title = ?, content = ?, folder_id = ?, tags_json = ?, is_pinned = ?, is_favorite = ?,
                             type = ?, word_count = ?, color = ?, is_deleted = ?, is_shared = ?,
@@ -1105,7 +1137,7 @@ pub async fn handle_notes_routes(
                         d1_str(&sp_json),
                         d1_str(&next_last_edited_by),
                         d1_opt_f64(next_order),
-                        d1_str(&hist_json),
+                        d1_str(hist_json),
                         d1_str(&att_json),
                         d1_i64(now),
                         d1_opt_i64(next_deleted_at),
@@ -1113,10 +1145,49 @@ pub async fn handle_notes_routes(
                         d1_i64(exp_ts),
                     ])?
                     .first::<ReturningIdRow>(None)
-                    .await?;
+                    .await?
+                } else {
+                    db.prepare(
+                        "UPDATE notes SET
+                            title = ?, content = ?, folder_id = ?, tags_json = ?, is_pinned = ?, is_favorite = ?,
+                            type = ?, word_count = ?, color = ?, is_deleted = ?, is_shared = ?,
+                            shared_with_json = ?, shared_permissions_json = ?, last_edited_by = ?,
+                            sort_order = ?, attachments_json = ?,
+                            updated_at = ?, deleted_at = ?
+                         WHERE id = ? AND updated_at = ?
+                         RETURNING id",
+                    )
+                    .bind(&[
+                        d1_str(&next_title),
+                        d1_str(&next_content),
+                        d1_opt_str(next_folder_id.as_deref()),
+                        d1_str(&tags_json),
+                        d1_bool(next_pinned),
+                        d1_bool(next_favorite),
+                        d1_str(&next_type),
+                        d1_i64(next_word_count),
+                        d1_opt_str(next_color.as_deref()),
+                        d1_bool(next_is_deleted),
+                        d1_bool(next_is_shared),
+                        d1_str(&sw_json),
+                        d1_str(&sp_json),
+                        d1_str(&next_last_edited_by),
+                        d1_opt_f64(next_order),
+                        d1_str(&att_json),
+                        d1_i64(now),
+                        d1_opt_i64(next_deleted_at),
+                        d1_str(&note_id),
+                        d1_i64(exp_ts),
+                    ])?
+                    .first::<ReturningIdRow>(None)
+                    .await?
+                };
                 if updated_row.is_none() {
+                    let conflict_sql = format!(
+                        "SELECT {NOTE_FULL_NO_HISTORY_COLUMNS} FROM notes WHERE id = ?"
+                    );
                     let server_note = db
-                        .prepare("SELECT * FROM notes WHERE id = ?")
+                        .prepare(conflict_sql)
                         .bind(&[d1_str(&note_id)])?
                         .first::<NoteRow>(None)
                         .await?
@@ -1130,7 +1201,7 @@ pub async fn handle_notes_routes(
                         409,
                     )?));
                 }
-            } else {
+            } else if let Some(ref hist_json) = next_history_json {
                 db.prepare(
                     "UPDATE notes SET
                         title = ?, content = ?, folder_id = ?, tags_json = ?, is_pinned = ?, is_favorite = ?,
@@ -1156,7 +1227,40 @@ pub async fn handle_notes_routes(
                     d1_str(&sp_json),
                     d1_str(&next_last_edited_by),
                     d1_opt_f64(next_order),
-                    d1_str(&hist_json),
+                    d1_str(hist_json),
+                    d1_str(&att_json),
+                    d1_i64(now),
+                    d1_opt_i64(next_deleted_at),
+                    d1_str(&note_id),
+                ])?
+                .run()
+                .await?;
+            } else {
+                db.prepare(
+                    "UPDATE notes SET
+                        title = ?, content = ?, folder_id = ?, tags_json = ?, is_pinned = ?, is_favorite = ?,
+                        type = ?, word_count = ?, color = ?, is_deleted = ?, is_shared = ?,
+                        shared_with_json = ?, shared_permissions_json = ?, last_edited_by = ?,
+                        sort_order = ?, attachments_json = ?,
+                        updated_at = ?, deleted_at = ?
+                     WHERE id = ?",
+                )
+                .bind(&[
+                    d1_str(&next_title),
+                    d1_str(&next_content),
+                    d1_opt_str(next_folder_id.as_deref()),
+                    d1_str(&tags_json),
+                    d1_bool(next_pinned),
+                    d1_bool(next_favorite),
+                    d1_str(&next_type),
+                    d1_i64(next_word_count),
+                    d1_opt_str(next_color.as_deref()),
+                    d1_bool(next_is_deleted),
+                    d1_bool(next_is_shared),
+                    d1_str(&sw_json),
+                    d1_str(&sp_json),
+                    d1_str(&next_last_edited_by),
+                    d1_opt_f64(next_order),
                     d1_str(&att_json),
                     d1_i64(now),
                     d1_opt_i64(next_deleted_at),
@@ -1368,7 +1472,7 @@ pub async fn handle_notes_routes(
                 updated_at: Some(now),
                 deleted_at: next_deleted_at,
                 order: next_order,
-                history: next_history,
+                history: Vec::new(),
                 attachments: next_attachments,
             };
 
@@ -1425,25 +1529,27 @@ pub async fn handle_notes_routes(
             }
 
             if !att_ids.is_empty() {
-                let placeholders = vec!["?"; att_ids.len()].join(",");
-                let mut binds = Vec::with_capacity(1 + att_ids.len() * 2);
-                binds.push(d1_str(&row.user_id));
-                for id in &att_ids {
-                    binds.push(d1_str(id));
-                }
-                for id in &att_ids {
-                    binds.push(d1_str(id));
-                }
-                let linked = db
-                    .prepare(format!(
-                        "SELECT file_key FROM storage_files WHERE user_id = ? AND (id IN ({placeholders}) OR file_key IN ({placeholders}))"
-                    ))
-                    .bind(&binds)?
-                    .all()
-                    .await?;
-                for r in linked.results::<FileKeyOnlyRow>()? {
-                    if let Some(k) = r.file_key.filter(|s| !s.is_empty()) {
-                        candidate_keys.insert(k);
+                for chunk in att_ids.chunks(40) {
+                    let placeholders = vec!["?"; chunk.len()].join(",");
+                    let mut binds = Vec::with_capacity(1 + chunk.len() * 2);
+                    binds.push(d1_str(&row.user_id));
+                    for id in chunk {
+                        binds.push(d1_str(id));
+                    }
+                    for id in chunk {
+                        binds.push(d1_str(id));
+                    }
+                    let linked = db
+                        .prepare(format!(
+                            "SELECT file_key FROM storage_files WHERE user_id = ? AND (id IN ({placeholders}) OR file_key IN ({placeholders}))"
+                        ))
+                        .bind(&binds)?
+                        .all()
+                        .await?;
+                    for r in linked.results::<FileKeyOnlyRow>()? {
+                        if let Some(k) = r.file_key.filter(|s| !s.is_empty()) {
+                            candidate_keys.insert(k);
+                        }
                     }
                 }
             }

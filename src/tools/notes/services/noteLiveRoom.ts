@@ -232,6 +232,7 @@ export function connectNoteLiveRoom(
 
   const scheduleReconnect = () => {
     if (destroyed || reconnectTimer !== null) return
+    if (typeof document !== 'undefined' && document.hidden) return
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       callbacks.onStatusChange?.('offline')
       return
@@ -247,6 +248,7 @@ export function connectNoteLiveRoom(
 
   const openSocket = () => {
     if (destroyed || typeof WebSocket === 'undefined') return
+    if (typeof document !== 'undefined' && document.hidden) return
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       callbacks.onStatusChange?.('offline')
       return
@@ -272,6 +274,7 @@ export function connectNoteLiveRoom(
       callbacks.onStatusChange?.('connected')
       if (pingTimer !== null) clearInterval(pingTimer)
       pingTimer = setInterval(() => {
+        if (typeof document !== 'undefined' && document.hidden) return
         if (socket === ws && ws.readyState === WebSocket.OPEN) {
           sendJson({ type: 'ping' })
         }
@@ -317,9 +320,20 @@ export function connectNoteLiveRoom(
     callbacks.onStatusChange?.('offline')
   }
 
+  const handleVisibility = () => {
+    if (destroyed || typeof document === 'undefined' || document.hidden) return
+    if (!socket || socket.readyState === WebSocket.CLOSED || socket.readyState === WebSocket.CLOSING) {
+      reconnectDelayMs = INITIAL_RECONNECT_MS
+      openSocket()
+    }
+  }
+
   if (typeof window !== 'undefined') {
     window.addEventListener('online', handleOnline)
     window.addEventListener('offline', handleOffline)
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibility)
   }
 
   openSocket()
@@ -362,6 +376,9 @@ export function connectNoteLiveRoom(
     if (typeof window !== 'undefined') {
       window.removeEventListener('online', handleOnline)
       window.removeEventListener('offline', handleOffline)
+    }
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', handleVisibility)
     }
     const current = socket
     socket = null

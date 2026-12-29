@@ -22,6 +22,8 @@ interface NoteState {
   setSortBy: (sortBy: SortKey) => void
   upsertNote: (note: Note) => void
   removeNote: (noteId: string) => void
+  applyOptimisticOrder: (positions: Array<{ id: string; order: number; isPinned: boolean }>) => Note[]
+  restoreNotesSnapshot: (previousNotes: Note[]) => void
   subscribe: (userId: string, userEmail?: string | null) => void
   unsubscribe: () => void
 }
@@ -65,6 +67,28 @@ export const useNoteStore = create<NoteState>((set, get) => ({
         loading: false,
       }
     }),
+  applyOptimisticOrder: (positions) => {
+    const previous = get().notes
+    if (positions.length === 0) return previous
+    const posMap = new Map(positions.map((p) => [p.id, p]))
+    set((state) => {
+      const notes = state.notes.map((n) => {
+        const pos = posMap.get(n.id)
+        return pos ? { ...n, order: pos.order, isPinned: pos.isPinned } : n
+      })
+      return {
+        notes,
+        sortBy: 'custom',
+        visibleNotes: filterAndSortNotes(regularNotesOnly(notes), state.search, 'custom'),
+      }
+    })
+    return previous
+  },
+  restoreNotesSnapshot: (previousNotes) =>
+    set((state) => ({
+      notes: previousNotes,
+      visibleNotes: filterAndSortNotes(regularNotesOnly(previousNotes), state.search, state.sortBy),
+    })),
   subscribe: (userId, userEmail) => {
     get().unsub?.()
     set({ loading: true, error: null })

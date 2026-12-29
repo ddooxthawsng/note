@@ -1159,7 +1159,7 @@ export default function BuildToolPage() {
         }
       },
       onProfilesChanged: () => {
-        void fetchBuildBootstrap(userId).then((fresh) => applyBootstrap(fresh, true)).catch(() => {})
+        void fetchBuildBootstrap(userId, { force: true }).then((fresh) => applyBootstrap(fresh, true)).catch(() => {})
       },
       onBuildEvent: (payload) => {
         const evt = payload.event
@@ -1317,7 +1317,7 @@ export default function BuildToolPage() {
       },
       onVersionUpdated: (payload) => {
         if (payload.reason === 'k8s-config-updated' || payload.reason === 'k8s-config-deleted') {
-          void fetchBuildBootstrap(userId)
+          void fetchBuildBootstrap(userId, { force: true })
             .then((fresh) => {
               setCloudK8sConfigs(fresh.k8sConfigs || [])
             })
@@ -1384,7 +1384,7 @@ export default function BuildToolPage() {
     if (!userId) return
     setRefreshingAgents(true)
     try {
-      const fresh = await fetchBuildBootstrap(userId)
+      const fresh = await fetchBuildBootstrap(userId, { force: true })
       const profiles = fresh.profiles || []
       setCloudProfiles(profiles)
       for (const p of profiles) syncedCloudProfileIdsRef.current.add(p.id)

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
+import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -14,6 +15,7 @@ import {
   buildWindowsRegistryCommands,
   classifyK8sSyncOutcome,
   cleanupAllTempFiles,
+  cloudHttpRequest,
   computeReconnectDelayMs,
   createKubeconfigParseCache,
   createNodeWsClient,
@@ -25,14 +27,19 @@ import {
   hasDangerousKubeconfigPlugin,
   isAllowedOrigin,
   isBlockedPodHttpHost,
+  isNoProxyMatch,
   isValidCloudApiBase,
   isValidLocalHostHeader,
   maskSecretValuesInCommand,
   normalizeMultilineCommand,
+  normalizeProxyUrl,
   parseArgs,
   parseCurlHttpResponse,
   parseNetstatListeningPid,
+  parseWindowsProxyServerString,
+  parseWindowsRegInternetSettings,
   parseWsFrames,
+  resolveOutboundProxy,
   sanitizeSpawnExtraEnv,
   scanWorkspaceDirs,
   updateWorkloadImageDirectApi,
@@ -47,8 +54,8 @@ import {
   resolveInstallerOrigin,
 } from '../src/tools/build/agentInstallerScripts.ts'
 
-test('TC-AGENT-VER: version is 2.5.0 and strict origins/host/cloud-api/env guards work', () => {
-  assert.equal(AGENT_VERSION, '2.5.0')
+test('TC-AGENT-VER: version is 2.5.1 and strict origins/host/cloud-api/env guards work', () => {
+  assert.equal(AGENT_VERSION, '2.5.1')
   assert.equal(isAllowedOrigin('https://thangdo-note.pages.dev'), true)
   assert.equal(isAllowedOrigin('https://preview-123.thangdo-note.pages.dev'), false)
   assert.equal(isAllowedOrigin('tauri://localhost'), true)
@@ -768,6 +775,7 @@ test('clean Windows installer CLI flags, registry commands, netstat PID parsing,
   ]) {
     assert.ok(!forbidden.test(bat), `Installer .bat must not match ${forbidden}`)
   }
+  assert.ok(bat.includes('if not defined HTTPS_PROXY if defined HTTP_PROXY set "HTTPS_PROXY=%HTTP_PROXY%"'))
   assert.ok(bat.includes('curl.exe -fsSL "https://thangdo-note.pages.dev/tool-build-agent.mjs" -o "%DIR%\\tool-build-agent.mjs"'))
   assert.ok(bat.includes('node "%DIR%\\tool-build-agent.mjs" --install'))
   assert.ok(bat.includes('\r\n'))
@@ -817,6 +825,240 @@ test('clean Windows installer CLI flags, registry commands, netstat PID parsing,
 
   // Clean Unix .sh installer
   const sh = buildUnixInstallerShContent('https://thangdo-note.pages.dev')
+  assert.ok(sh.includes('HTTPS_PROXY'))
   assert.ok(sh.includes('curl -fsSL "https://thangdo-note.pages.dev/tool-build-agent.mjs" -o "$DIR/tool-build-agent.mjs"'))
   assert.ok(sh.includes('node "$DIR/tool-build-agent.mjs" --install'))
+})
+
+test('TC-PROXY-01: parseArgs, normalizeProxyUrl, Windows Registry parsing, NO_PROXY, and resolveOutboundProxy priority', () => {
+  assert.equal(parseArgs(['--proxy', 'http://10.10.101.99:3128']).proxy, 'http://10.10.101.99:3128')
+  assert.equal(parseArgs(['--proxy=http://10.10.101.99:3128']).proxy, 'http://10.10.101.99:3128')
+
+  const bare = normalizeProxyUrl('10.10.101.99:3128')
+  assert.equal(bare?.displayUrl, 'http://10.10.101.99:3128')
+  assert.equal(bare?.hostname, '10.10.101.99')
+  assert.equal(bare?.port, 3128)
+
+  const withCreds = normalizeProxyUrl('http://alice:secret%21@10.10.101.99:3128/')
+  assert.equal(withCreds?.username, 'alice')
+  assert.equal(withCreds?.password, 'secret!')
+  assert.equal(withCreds?.displayUrl, 'http://10.10.101.99:3128')
+  assert.ok(!withCreds?.displayUrl.includes('secret'))
+
+  assert.equal(normalizeProxyUrl('socks5://10.10.101.99:1080'), null)
+  assert.equal(normalizeProxyUrl('http://10.10.101.99:3128\r\nEvil: 1'), null)
+  assert.equal(normalizeProxyUrl(''), null)
+
+  const regSample = [
+    'HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings',
+    '    ProxyEnable    REG_DWORD    0x1',
+    '    ProxyServer    REG_SZ    http=10.10.101.99:3128;https=10.10.101.100:8443',
+    '    ProxyOverride    REG_SZ    localhost;127.*;*.corp.local;<local>',
+  ].join('\r\n')
+  const parsedReg = parseWindowsRegInternetSettings(regSample)
+  assert.equal(parsedReg.proxyEnable, true)
+  assert.equal(parseWindowsProxyServerString(parsedReg.proxyServer, 'https')?.displayUrl, 'http://10.10.101.100:8443')
+  assert.equal(parseWindowsProxyServerString(parsedReg.proxyServer, 'http')?.displayUrl, 'http://10.10.101.99:3128')
+  assert.equal(parseWindowsProxyServerString('10.10.101.99:3128', 'wss')?.displayUrl, 'http://10.10.101.99:3128')
+  assert.equal(parseWindowsRegInternetSettings('    ProxyEnable    REG_DWORD    0x0').proxyEnable, false)
+
+  assert.equal(isNoProxyMatch('http://127.0.0.1:8787/api/health', ''), true)
+  assert.equal(isNoProxyMatch('http://localhost:5173', ''), true)
+  assert.equal(isNoProxyMatch('https://example.com', '*'), true)
+  assert.equal(isNoProxyMatch('http://intranet/api', '<local>'), true)
+  assert.equal(isNoProxyMatch('https://api.corp.local', '.corp.local'), true)
+  assert.equal(isNoProxyMatch('https://api.corp.local', '*.corp.local'), true)
+  assert.equal(isNoProxyMatch('http://10.10.1.5:8080', '10.*'), true)
+  assert.equal(isNoProxyMatch('https://tool-note-api.thangdo-note.workers.dev:443', 'tool-note-api.thangdo-note.workers.dev:8443'), false)
+  assert.equal(isNoProxyMatch('https://tool-note-api.thangdo-note.workers.dev:443', 'tool-note-api.thangdo-note.workers.dev:443'), true)
+
+  const workerHttps = 'https://tool-note-api.thangdo-note.workers.dev/api/health'
+  const workerWss = 'wss://tool-note-api.thangdo-note.workers.dev/api/build/agent/ws'
+
+  // HTTP_PROXY must cover both https:// and wss:// when HTTPS_PROXY is unset
+  const fromHttpProxy = resolveOutboundProxy(workerHttps, {
+    cliProxy: null,
+    env: { HTTP_PROXY: 'http://10.10.101.99:3128' },
+    systemProxyResolver: () => null,
+  })
+  assert.equal(fromHttpProxy?.displayUrl, 'http://10.10.101.99:3128')
+  assert.equal(fromHttpProxy?.source, 'env:HTTP_PROXY')
+
+  const fromHttpProxyWss = resolveOutboundProxy(workerWss, {
+    cliProxy: null,
+    env: { HTTP_PROXY: 'http://10.10.101.99:3128' },
+    systemProxyResolver: () => null,
+  })
+  assert.equal(fromHttpProxyWss?.displayUrl, 'http://10.10.101.99:3128')
+  assert.equal(fromHttpProxyWss?.source, 'env:HTTP_PROXY')
+
+  // HTTPS_PROXY takes precedence over HTTP_PROXY
+  const fromHttpsProxy = resolveOutboundProxy(workerHttps, {
+    cliProxy: null,
+    env: { HTTP_PROXY: 'http://10.10.101.99:3128', HTTPS_PROXY: 'http://10.10.101.100:8080' },
+    systemProxyResolver: () => null,
+  })
+  assert.equal(fromHttpsProxy?.displayUrl, 'http://10.10.101.100:8080')
+  assert.equal(fromHttpsProxy?.source, 'env:HTTPS_PROXY')
+
+  // CLI --proxy overrides env
+  const fromCli = resolveOutboundProxy(workerHttps, {
+    cliProxy: 'http://10.10.101.200:3128',
+    env: { HTTPS_PROXY: 'http://10.10.101.100:8080' },
+    systemProxyResolver: () => ({ displayUrl: 'http://1.2.3.4:8080', source: 'windows-registry' }),
+  })
+  assert.equal(fromCli?.displayUrl, 'http://10.10.101.200:3128')
+  assert.equal(fromCli?.source, 'cli')
+
+  // --proxy=direct disables proxy
+  assert.equal(
+    resolveOutboundProxy(workerHttps, {
+      cliProxy: 'direct',
+      env: { HTTP_PROXY: 'http://10.10.101.99:3128' },
+      systemProxyResolver: () => ({ displayUrl: 'http://1.2.3.4:8080', source: 'windows-registry' }),
+    }),
+    null,
+  )
+
+  // System proxy fallback when env unset
+  const fromSys = resolveOutboundProxy(workerHttps, {
+    cliProxy: null,
+    env: {},
+    systemProxyResolver: () => ({ url: 'http://10.10.101.99:3128', displayUrl: 'http://10.10.101.99:3128', source: 'windows-registry' }),
+  })
+  assert.equal(fromSys?.displayUrl, 'http://10.10.101.99:3128')
+  assert.equal(fromSys?.source, 'windows-registry')
+
+  // Loopback always bypasses proxy
+  assert.equal(
+    resolveOutboundProxy('http://127.0.0.1:8787/api/health', {
+      cliProxy: 'http://10.10.101.99:3128',
+      env: { HTTP_PROXY: 'http://10.10.101.99:3128' },
+    }),
+    null,
+  )
+})
+
+test('TC-PROXY-02: createNodeWsClient tunnels over HTTP CONNECT proxy and classifies proxy 403 separately from 4001', async () => {
+  const wsServer = http.createServer()
+  wsServer.on('upgrade', (req, socket) => {
+    const key = req.headers['sec-websocket-key']
+    const accept = crypto
+      .createHash('sha1')
+      .update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+      .digest('base64')
+    socket.write([
+      'HTTP/1.1 101 Switching Protocols',
+      'Upgrade: websocket',
+      'Connection: Upgrade',
+      `Sec-WebSocket-Accept: ${accept}`,
+      '',
+      '',
+    ].join('\r\n'))
+    socket.on('data', (chunk) => {
+      const { frames } = parseWsFrames(chunk)
+      for (const f of frames) {
+        if (f.opcode === 0x1) {
+          const msg = Buffer.from(`echo:${f.payload.toString('utf8')}`, 'utf8')
+          socket.write(Buffer.concat([Buffer.from([0x81, msg.length]), msg]))
+        }
+      }
+    })
+  })
+  await new Promise((resolve) => wsServer.listen(0, '127.0.0.1', resolve))
+  const wsPort = wsServer.address().port
+
+  let seenAuthority = ''
+  let seenProxyAuth = ''
+  let rejectWith403 = false
+  const proxyServer = http.createServer()
+  proxyServer.on('connect', (req, clientSocket, head) => {
+    seenAuthority = req.url || ''
+    seenProxyAuth = req.headers['proxy-authorization'] || ''
+    if (rejectWith403) {
+      clientSocket.write('HTTP/1.1 403 Forbidden\r\n\r\n')
+      clientSocket.end()
+      return
+    }
+    const [host, portStr] = req.url.split(':')
+    const upstream = net.connect(Number(portStr), host, () => {
+      clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n')
+      if (head && head.length) upstream.write(head)
+      upstream.pipe(clientSocket)
+      clientSocket.pipe(upstream)
+    })
+    upstream.on('error', () => clientSocket.destroy())
+    clientSocket.on('error', () => upstream.destroy())
+  })
+  await new Promise((resolve) => proxyServer.listen(0, '127.0.0.1', resolve))
+  const proxyPort = proxyServer.address().port
+
+  try {
+    const reply = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('proxied ws timeout')), 4000)
+      const ws = createNodeWsClient(`ws://127.0.0.1:${wsPort}/api/build/agent/ws`, {}, {
+        proxyUrl: `http://user:pass@127.0.0.1:${proxyPort}`,
+        onOpen: () => ws.sendText('hello-proxy'),
+        onMessage: (text) => {
+          clearTimeout(timer)
+          ws.close(1000, 'done')
+          resolve(text)
+        },
+        onError: (err) => {
+          clearTimeout(timer)
+          reject(err)
+        },
+      })
+    })
+    assert.equal(reply, 'echo:hello-proxy')
+    assert.equal(seenAuthority, `127.0.0.1:${wsPort}`)
+    assert.equal(seenProxyAuth, `Basic ${Buffer.from('user:pass').toString('base64')}`)
+
+    rejectWith403 = true
+    const errResult = await new Promise((resolve) => {
+      let capturedErr = null
+      createNodeWsClient(`ws://127.0.0.1:${wsPort}/api/build/agent/ws`, {}, {
+        proxyUrl: `http://127.0.0.1:${proxyPort}`,
+        onError: (err) => {
+          capturedErr = err
+        },
+        onClose: (code) => {
+          resolve({ code, err: capturedErr })
+        },
+      })
+    })
+    assert.equal(errResult.err?.isProxyError, true)
+    assert.equal(errResult.err?.statusCode, 403)
+    assert.notEqual(errResult.code, 4001)
+  } finally {
+    wsServer.close()
+    proxyServer.close()
+  }
+})
+
+test('TC-PROXY-03: cloudHttpRequest sends absolute URI and Proxy-Authorization through HTTP proxy', async () => {
+  let receivedUrl = ''
+  let receivedProxyAuth = ''
+  const proxyServer = http.createServer((req, res) => {
+    receivedUrl = req.url || ''
+    receivedProxyAuth = req.headers['proxy-authorization'] || ''
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({ ok: true, via: 'proxy' }))
+  })
+  await new Promise((resolve) => proxyServer.listen(0, '127.0.0.1', resolve))
+  const proxyPort = proxyServer.address().port
+  try {
+    const res = await cloudHttpRequest('http://example.invalid/api/auth/me', {
+      method: 'GET',
+      proxyUrl: `http://bob:pw123@127.0.0.1:${proxyPort}`,
+      timeoutMs: 3000,
+    })
+    assert.equal(res.ok, true)
+    assert.equal(res.status, 200)
+    assert.deepEqual(await res.json(), { ok: true, via: 'proxy' })
+    assert.equal(receivedUrl, 'http://example.invalid/api/auth/me')
+    assert.equal(receivedProxyAuth, `Basic ${Buffer.from('bob:pw123').toString('base64')}`)
+  } finally {
+    proxyServer.close()
+  }
 })

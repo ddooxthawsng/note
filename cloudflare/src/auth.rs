@@ -225,6 +225,52 @@ pub fn extract_bearer_token(req: &Request, allow_query_token: bool) -> Option<St
     None
 }
 
+pub async fn load_cached_user_by_uid(
+    env: &Env,
+    uid: &str,
+) -> Result<Option<AuthUser>, AppError> {
+    let now = now_ms();
+    let cached_user = USER_CACHE.with(|cache| {
+        let mut map = cache.borrow_mut();
+        if let Some(entry) = map.get(uid) {
+            if entry.exp > now {
+                return Some(entry.user.clone());
+            }
+            map.remove(uid);
+        }
+        None
+    });
+
+    if let Some(u) = cached_user {
+        return Ok(Some(u));
+    }
+
+    let db = env.d1("DB")?;
+    let Some(row) = db
+        .prepare("SELECT * FROM users WHERE uid = ?")
+        .bind(&[d1_str(uid)])?
+        .first::<UserRow>(None)
+        .await?
+    else {
+        return Ok(None);
+    };
+    let mapped = map_user_row(row);
+    USER_CACHE.with(|cache| {
+        let mut map = cache.borrow_mut();
+        if map.len() > 256 {
+            map.clear();
+        }
+        map.insert(
+            uid.to_string(),
+            CachedUser {
+                user: mapped.clone(),
+                exp: now + USER_CACHE_TTL_MS,
+            },
+        );
+    });
+    Ok(Some(mapped))
+}
+
 pub async fn authenticate(
     req: &Request,
     env: &Env,
@@ -239,44 +285,9 @@ pub async fn authenticate(
     let claims = verify_jwt(&token, &secret)
         .ok_or_else(|| AppError::Unauthorized("Invalid or expired token".to_string()))?;
 
-    let now = now_ms();
-    let cached_user = USER_CACHE.with(|cache| {
-        let mut map = cache.borrow_mut();
-        if let Some(entry) = map.get(&claims.uid) {
-            if entry.exp > now {
-                return Some(entry.user.clone());
-            }
-            map.remove(&claims.uid);
-        }
-        None
-    });
-
-    let user = if let Some(u) = cached_user {
-        u
-    } else {
-        let db = env.d1("DB")?;
-        let row = db
-            .prepare("SELECT * FROM users WHERE uid = ?")
-            .bind(&[d1_str(&claims.uid)])?
-            .first::<UserRow>(None)
-            .await?
-            .ok_or_else(|| AppError::Unauthorized("User not found".to_string()))?;
-        let mapped = map_user_row(row);
-        USER_CACHE.with(|cache| {
-            let mut map = cache.borrow_mut();
-            if map.len() > 256 {
-                map.clear();
-            }
-            map.insert(
-                claims.uid.clone(),
-                CachedUser {
-                    user: mapped.clone(),
-                    exp: now + USER_CACHE_TTL_MS,
-                },
-            );
-        });
-        mapped
-    };
+    let user = load_cached_user_by_uid(env, &claims.uid)
+        .await?
+        .ok_or_else(|| AppError::Unauthorized("User not found".to_string()))?;
 
     if claims.tv.unwrap_or(1) != user.token_version {
         return Err(AppError::Unauthorized("Session expired or revoked".to_string()));

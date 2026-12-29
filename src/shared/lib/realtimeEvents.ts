@@ -195,6 +195,7 @@ function openSocket(): void {
     consecutiveFailures = 0
     if (pingTimer !== null) clearInterval(pingTimer)
     pingTimer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return
       if (socket === ws && ws.readyState === WebSocket.OPEN) {
         try {
           ws.send(JSON.stringify({ type: 'ping' }))

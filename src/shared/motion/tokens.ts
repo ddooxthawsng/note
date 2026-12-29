@@ -19,4 +19,6 @@ export const SPRING = {
   snappy: { type: 'spring' as const, stiffness: 520, damping: 42, mass: 0.7 },
   drawer: { type: 'spring' as const, stiffness: 400, damping: 38, mass: 0.85 },
   reorder: { type: 'spring' as const, stiffness: 480, damping: 40, mass: 0.75 },
+  dragPickup: { type: 'spring' as const, stiffness: 560, damping: 32, mass: 0.6 },
+  dragDrop: { type: 'spring' as const, stiffness: 460, damping: 28, mass: 0.72 },
 } as const

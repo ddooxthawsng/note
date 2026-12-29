@@ -4,9 +4,10 @@ pub use helpers::{
     sanitize_header_filename, verify_file_key_ownership,
 };
 use helpers::{
-    apply_file_response_headers, decode_key_from_path, delete_blob_object,
-    load_storage_compress_config, resolve_telegram_threshold_bytes, store_uploaded_file,
-    D1_IN_CHUNK,
+    apply_file_response_headers, build_in_placeholders, decode_key_from_path, dedup_trim_ids,
+    delete_blob_object, delete_blob_objects_bulk, load_storage_compress_config,
+    resolve_telegram_threshold_bytes, store_uploaded_file, TgChunkDeleteRow, D1_IN_CHUNK,
+    MAX_TG_DELETE_PER_REQUEST,
 };
 #[cfg(test)]
 use helpers::{get_cached_quota_stats, put_cached_quota_stats, CachedQuotaStats};
@@ -203,8 +204,8 @@ async fn delete_storage_folders_recursive(
     let now = now_ms();
     let mut affected_files: usize = 0;
 
-    for chunk in target_folder_ids.chunks(80) {
-        let ph = vec!["?"; chunk.len()].join(",");
+    for chunk in target_folder_ids.chunks(D1_IN_CHUNK) {
+        let ph = build_in_placeholders(chunk.len());
         let mut folder_binds = Vec::with_capacity(1 + chunk.len());
         folder_binds.push(d1_str(owner_uid));
         for fid in chunk {
@@ -222,22 +223,25 @@ async fn delete_storage_folders_recursive(
                 .results::<StorageFileKeyOwnerRow>()?;
 
             affected_files += file_rows.len();
-            for row in &file_rows {
-                delete_blob_object(env, db, &row.file_key).await?;
-            }
-            for file_chunk in file_rows.chunks(80) {
-                let fph = vec!["?"; file_chunk.len()].join(",");
+            let file_keys: Vec<&str> = file_rows.iter().map(|r| r.file_key.as_str()).collect();
+            delete_blob_objects_bulk(env, db, &file_keys).await?;
+            let mut del_stmts: Vec<D1PreparedStatement> = Vec::new();
+            for file_chunk in file_rows.chunks(D1_IN_CHUNK) {
+                let fph = build_in_placeholders(file_chunk.len());
                 let mut fbinds = Vec::with_capacity(1 + file_chunk.len());
                 fbinds.push(d1_str(owner_uid));
                 for r in file_chunk {
                     fbinds.push(d1_str(&r.id));
                 }
-                db.prepare(format!(
-                    "DELETE FROM storage_files WHERE user_id = ? AND id IN ({fph})"
-                ))
-                .bind(&fbinds)?
-                .run()
-                .await?;
+                del_stmts.push(
+                    db.prepare(format!(
+                        "DELETE FROM storage_files WHERE user_id = ? AND id IN ({fph})"
+                    ))
+                    .bind(&fbinds)?,
+                );
+            }
+            if !del_stmts.is_empty() {
+                db.batch(del_stmts).await?;
             }
         } else {
             let active_rows = db
@@ -1281,22 +1285,86 @@ pub async fn handle_storage_routes(
         require_feature_permission(&user, FeaturePermission::StorageUpload)?;
         check_windows_sync(req, &user)?;
 
-        let trashed = db
-            .prepare("SELECT id, user_id, file_key FROM storage_files WHERE user_id = ? AND is_deleted = 1")
-            .bind(&[d1_str(&user.uid)])?
-            .all()
-            .await?
-            .results::<StorageFileKeyOwnerRow>()?;
-
-        let deleted_count = trashed.len();
-        for item in &trashed {
-            delete_blob_object(env, &db, &item.file_key).await?;
+        #[derive(Deserialize)]
+        struct CountRow {
+            count: i64,
         }
-        if deleted_count > 0 {
-            db.prepare("DELETE FROM storage_files WHERE user_id = ? AND is_deleted = 1")
+
+        let deleted_count = if has_r2 {
+            let trashed = db
+                .prepare("SELECT id, user_id, file_key FROM storage_files WHERE user_id = ? AND is_deleted = 1")
                 .bind(&[d1_str(&user.uid)])?
-                .run()
-                .await?;
+                .all()
+                .await?
+                .results::<StorageFileKeyOwnerRow>()?;
+            if !trashed.is_empty() {
+                if let Ok(bucket) = env.bucket("FILES_BUCKET") {
+                    for item in &trashed {
+                        let _ = bucket.delete(&item.file_key).await;
+                    }
+                }
+            }
+            trashed.len()
+        } else {
+            db.prepare("SELECT COUNT(*) AS count FROM storage_files WHERE user_id = ? AND is_deleted = 1")
+                .bind(&[d1_str(&user.uid)])?
+                .first::<CountRow>(None)
+                .await?
+                .map(|r| r.count.max(0) as usize)
+                .unwrap_or(0)
+        };
+
+        if deleted_count > 0 {
+            if crate::telegram::is_telegram_configured(env).await {
+                if let Ok(stmt) = db
+                    .prepare(format!(
+                        "SELECT fc.telegram_message_id
+                         FROM file_chunks fc
+                         INNER JOIN storage_files sf ON sf.file_key = fc.file_key
+                         WHERE sf.user_id = ? AND sf.is_deleted = 1
+                         LIMIT {MAX_TG_DELETE_PER_REQUEST}"
+                    ))
+                    .bind(&[d1_str(&user.uid)])
+                {
+                    if let Ok(tg_res) = stmt.all().await {
+                        if let Ok(rows) = tg_res.results::<TgChunkDeleteRow>() {
+                            for r in rows {
+                                crate::telegram::delete_message_best_effort(
+                                    env,
+                                    r.telegram_message_id,
+                                )
+                                .await;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if let Ok(stmt) = db
+                .prepare(
+                    "DELETE FROM file_chunks
+                     WHERE file_key IN (SELECT file_key FROM storage_files WHERE user_id = ? AND is_deleted = 1)",
+                )
+                .bind(&[d1_str(&user.uid)])
+            {
+                let _ = stmt.run().await;
+            }
+
+            db.batch(vec![
+                db.prepare(
+                    "DELETE FROM file_blob_chunks
+                     WHERE file_key IN (SELECT file_key FROM storage_files WHERE user_id = ? AND is_deleted = 1)",
+                )
+                .bind(&[d1_str(&user.uid)])?,
+                db.prepare(
+                    "DELETE FROM file_blobs
+                     WHERE key IN (SELECT file_key FROM storage_files WHERE user_id = ? AND is_deleted = 1)",
+                )
+                .bind(&[d1_str(&user.uid)])?,
+                db.prepare("DELETE FROM storage_files WHERE user_id = ? AND is_deleted = 1")
+                    .bind(&[d1_str(&user.uid)])?,
+            ])
+            .await?;
         }
 
         invalidate_quota_cache_db(&db, None).await;
@@ -1333,33 +1401,30 @@ pub async fn handle_storage_routes(
             ));
         }
 
-        let mut seen = HashSet::new();
-        let ids: Vec<String> = body
-            .ids
-            .into_iter()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty() && seen.insert(s.clone()))
-            .take(200)
-            .collect();
+        const MAX_BATCH_FILE_IDS: usize = 500;
+        let ids = dedup_trim_ids(body.ids, MAX_BATCH_FILE_IDS);
         if ids.is_empty() {
             return Err(AppError::BadRequest("ids array is required".to_string()));
         }
 
-        let placeholders = vec!["?"; ids.len()].join(",");
-        let mut select_binds = Vec::with_capacity(1 + ids.len());
-        select_binds.push(d1_str(&user.uid));
-        for id in &ids {
-            select_binds.push(d1_str(id));
+        let mut owned_rows: Vec<StorageFileKeyOwnerRow> = Vec::new();
+        for chunk in ids.chunks(D1_IN_CHUNK) {
+            let ph = build_in_placeholders(chunk.len());
+            let mut select_binds = Vec::with_capacity(1 + chunk.len());
+            select_binds.push(d1_str(&user.uid));
+            for id in chunk {
+                select_binds.push(d1_str(id));
+            }
+            let chunk_rows = db
+                .prepare(format!(
+                    "SELECT id, user_id, file_key FROM storage_files WHERE user_id = ? AND id IN ({ph})"
+                ))
+                .bind(&select_binds)?
+                .all()
+                .await?
+                .results::<StorageFileKeyOwnerRow>()?;
+            owned_rows.extend(chunk_rows);
         }
-
-        let owned_rows = db
-            .prepare(format!(
-                "SELECT id, user_id, file_key FROM storage_files WHERE user_id = ? AND id IN ({placeholders})"
-            ))
-            .bind(&select_binds)?
-            .all()
-            .await?
-            .results::<StorageFileKeyOwnerRow>()?;
 
         if owned_rows.is_empty() {
             let quota = compute_storage_quota(env, &db, has_r2, &user).await?;
@@ -1370,77 +1435,89 @@ pub async fn handle_storage_routes(
         }
 
         let owned_ids: Vec<String> = owned_rows.iter().map(|r| r.id.clone()).collect();
-        let owned_ph = vec!["?"; owned_ids.len()].join(",");
         let now = now_ms();
 
         if action == "delete" {
-            for row in &owned_rows {
-                delete_blob_object(env, &db, &row.file_key).await?;
+            let file_keys: Vec<&str> = owned_rows.iter().map(|r| r.file_key.as_str()).collect();
+            delete_blob_objects_bulk(env, &db, &file_keys).await?;
+            let mut del_stmts: Vec<D1PreparedStatement> = Vec::new();
+            for chunk in owned_ids.chunks(D1_IN_CHUNK) {
+                let ph = build_in_placeholders(chunk.len());
+                let mut del_binds = Vec::with_capacity(1 + chunk.len());
+                del_binds.push(d1_str(&user.uid));
+                for id in chunk {
+                    del_binds.push(d1_str(id));
+                }
+                del_stmts.push(
+                    db.prepare(format!(
+                        "DELETE FROM storage_files WHERE user_id = ? AND id IN ({ph})"
+                    ))
+                    .bind(&del_binds)?,
+                );
             }
-            let mut del_binds = Vec::with_capacity(1 + owned_ids.len());
-            del_binds.push(d1_str(&user.uid));
-            for id in &owned_ids {
-                del_binds.push(d1_str(id));
+            if !del_stmts.is_empty() {
+                db.batch(del_stmts).await?;
             }
-            db.prepare(format!(
-                "DELETE FROM storage_files WHERE user_id = ? AND id IN ({owned_ph})"
-            ))
-            .bind(&del_binds)?
-            .run()
-            .await?;
         } else {
-            let mut binds: Vec<wasm_bindgen::JsValue> = Vec::new();
-            let sql = match action.as_str() {
-                "move" => {
-                    let target_folder = body
-                        .folder_id
-                        .as_deref()
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty() && *s != "root" && *s != "null");
-                    binds.push(d1_opt_str(target_folder));
-                    binds.push(d1_i64(now));
-                    binds.push(d1_str(&user.uid));
-                    for id in &owned_ids {
-                        binds.push(d1_str(id));
+            let target_folder = body
+                .folder_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && *s != "root" && *s != "null");
+            let mut update_stmts: Vec<D1PreparedStatement> = Vec::new();
+            for chunk in owned_ids.chunks(D1_IN_CHUNK) {
+                let ph = build_in_placeholders(chunk.len());
+                let mut binds: Vec<wasm_bindgen::JsValue> = Vec::with_capacity(3 + chunk.len());
+                let sql = match action.as_str() {
+                    "move" => {
+                        binds.push(d1_opt_str(target_folder));
+                        binds.push(d1_i64(now));
+                        binds.push(d1_str(&user.uid));
+                        for id in chunk {
+                            binds.push(d1_str(id));
+                        }
+                        format!(
+                            "UPDATE storage_files SET folder_id = ?, updated_at = ? WHERE user_id = ? AND id IN ({ph})"
+                        )
                     }
-                    format!(
-                        "UPDATE storage_files SET folder_id = ?, updated_at = ? WHERE user_id = ? AND id IN ({owned_ph})"
-                    )
-                }
-                "star" | "unstar" => {
-                    binds.push(d1_bool(action == "star"));
-                    binds.push(d1_i64(now));
-                    binds.push(d1_str(&user.uid));
-                    for id in &owned_ids {
-                        binds.push(d1_str(id));
+                    "star" | "unstar" => {
+                        binds.push(d1_bool(action == "star"));
+                        binds.push(d1_i64(now));
+                        binds.push(d1_str(&user.uid));
+                        for id in chunk {
+                            binds.push(d1_str(id));
+                        }
+                        format!(
+                            "UPDATE storage_files SET is_starred = ?, updated_at = ? WHERE user_id = ? AND id IN ({ph})"
+                        )
                     }
-                    format!(
-                        "UPDATE storage_files SET is_starred = ?, updated_at = ? WHERE user_id = ? AND id IN ({owned_ph})"
-                    )
-                }
-                "trash" => {
-                    binds.push(d1_i64(now));
-                    binds.push(d1_i64(now));
-                    binds.push(d1_str(&user.uid));
-                    for id in &owned_ids {
-                        binds.push(d1_str(id));
+                    "trash" => {
+                        binds.push(d1_i64(now));
+                        binds.push(d1_i64(now));
+                        binds.push(d1_str(&user.uid));
+                        for id in chunk {
+                            binds.push(d1_str(id));
+                        }
+                        format!(
+                            "UPDATE storage_files SET is_deleted = 1, deleted_at = ?, updated_at = ? WHERE user_id = ? AND id IN ({ph})"
+                        )
                     }
-                    format!(
-                        "UPDATE storage_files SET is_deleted = 1, deleted_at = ?, updated_at = ? WHERE user_id = ? AND id IN ({owned_ph})"
-                    )
-                }
-                _ => {
-                    binds.push(d1_i64(now));
-                    binds.push(d1_str(&user.uid));
-                    for id in &owned_ids {
-                        binds.push(d1_str(id));
+                    _ => {
+                        binds.push(d1_i64(now));
+                        binds.push(d1_str(&user.uid));
+                        for id in chunk {
+                            binds.push(d1_str(id));
+                        }
+                        format!(
+                            "UPDATE storage_files SET is_deleted = 0, deleted_at = NULL, updated_at = ? WHERE user_id = ? AND id IN ({ph})"
+                        )
                     }
-                    format!(
-                        "UPDATE storage_files SET is_deleted = 0, deleted_at = NULL, updated_at = ? WHERE user_id = ? AND id IN ({owned_ph})"
-                    )
-                }
-            };
-            db.prepare(sql).bind(&binds)?.run().await?;
+                };
+                update_stmts.push(db.prepare(sql).bind(&binds)?);
+            }
+            if !update_stmts.is_empty() {
+                db.batch(update_stmts).await?;
+            }
         }
 
         if matches!(action.as_str(), "delete" | "trash" | "restore") {
@@ -1914,6 +1991,32 @@ mod tests {
             "badnamex.pdf"
         );
         assert_eq!(sanitize_header_filename("  \r\n  "), "download");
+    }
+
+    #[test]
+    fn dedup_trim_ids_trims_dedups_and_caps() {
+        let input = vec![
+            " a ".to_string(),
+            "".to_string(),
+            "b".to_string(),
+            "a".to_string(),
+            "  ".to_string(),
+            "c".to_string(),
+            "d".to_string(),
+        ];
+        assert_eq!(
+            dedup_trim_ids(input, 3),
+            vec!["a".to_string(), "b".to_string(), "c".to_string()]
+        );
+    }
+
+    #[test]
+    fn d1_in_chunk_respects_100_param_limit_for_all_storage_batch_queries() {
+        assert!(D1_IN_CHUNK + 3 <= 100);
+        assert_eq!(build_in_placeholders(0), "");
+        assert_eq!(build_in_placeholders(3), "?,?,?");
+        assert_eq!((0..1249).collect::<Vec<usize>>().chunks(D1_IN_CHUNK).count(), 16);
+        assert_eq!((0..500).collect::<Vec<usize>>().chunks(D1_IN_CHUNK).count(), 7);
     }
 }
 

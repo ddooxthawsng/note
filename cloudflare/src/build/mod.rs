@@ -82,11 +82,13 @@ pub async fn handle_build_routes(
             ));
         }
         let now = now_ms();
-        let _ = db
-            .prepare("UPDATE build_profiles SET last_seen_at = ? WHERE id = ?")
-            .bind(&[d1_i64(now), d1_str(&profile.id)])?
-            .run()
-            .await;
+        if should_update_profile_last_seen(profile.last_seen_at, now) {
+            let _ = db
+                .prepare("UPDATE build_profiles SET last_seen_at = ? WHERE id = ?")
+                .bind(&[d1_i64(now), d1_str(&profile.id)])?
+                .run()
+                .await;
+        }
 
         let ns = env.durable_object("CHAT_ROOM")?;
         let stub = ns.get_by_name(&format!("build-hub:{}", user.uid))?;
@@ -258,12 +260,13 @@ pub async fn handle_build_routes(
         let user = authenticate(req, env, false, true, false).await?;
         require_feature_permission(&user, FeaturePermission::BuildTool)?;
         let enc_secret = get_k8s_enc_secret(env)?;
-        let _ = &enc_secret;
+        let now = now_ms();
+        let cached_shared_env = get_cached_shared_env_at(now);
+        let is_admin = user.role == "admin";
 
-        let batch_fut = db.batch(vec![
+        let mut stmts = vec![
             db.prepare("SELECT * FROM build_profiles WHERE user_id = ? ORDER BY is_default DESC, updated_at DESC")
                 .bind(&[d1_str(&user.uid)])?,
-            db.prepare("SELECT * FROM build_shared_env ORDER BY env_key ASC"),
             db.prepare(
                 "SELECT config_id, env_id, source_type, file_name,
                         CASE WHEN file_content_enc IS NOT NULL AND file_content_enc != '' THEN 1 ELSE 0 END AS has_content,
@@ -271,26 +274,48 @@ pub async fn handle_build_routes(
                  FROM build_k8s_configs ORDER BY config_id, env_id",
             ),
             db.prepare(
-                "SELECT id, scope, user_id, owner_name, name, group_tag, kind, command,
-                        cwd_override, is_pinned, last_status, last_duration_ms, last_run_at,
-                        '[]' AS history_json, meta_json, created_at, updated_at
-                 FROM build_shell_commands
-                 WHERE scope = 'shared' OR (scope = 'personal' AND user_id = ?)
-                 ORDER BY is_pinned DESC, updated_at DESC",
+                "SELECT * FROM (
+                    SELECT id, scope, user_id, owner_name, name, group_tag, kind, command,
+                           cwd_override, is_pinned, last_status, last_duration_ms, last_run_at,
+                           '[]' AS history_json, meta_json, created_at, updated_at
+                    FROM build_shell_commands WHERE scope = 'shared'
+                    UNION ALL
+                    SELECT id, scope, user_id, owner_name, name, group_tag, kind, command,
+                           cwd_override, is_pinned, last_status, last_duration_ms, last_run_at,
+                           '[]' AS history_json, meta_json, created_at, updated_at
+                    FROM build_shell_commands WHERE scope = 'personal' AND user_id = ?
+                 ) ORDER BY is_pinned DESC, updated_at DESC",
             )
             .bind(&[d1_str(&user.uid)])?,
             db.prepare(
+                "SELECT * FROM (
+                    SELECT * FROM build_api_token_presets WHERE scope = 'shared'
+                    UNION ALL
+                    SELECT * FROM build_api_token_presets WHERE scope = 'personal' AND user_id = ?
+                 ) ORDER BY updated_at DESC",
+            )
+            .bind(&[d1_str(&user.uid)])?,
+        ];
+        let idx_shared_env = if cached_shared_env.is_none() {
+            let idx = stmts.len();
+            stmts.push(db.prepare("SELECT * FROM build_shared_env ORDER BY env_key ASC"));
+            Some(idx)
+        } else {
+            None
+        };
+        let idx_notes_acl = if !is_admin {
+            let idx = stmts.len();
+            stmts.push(db.prepare(
                 "SELECT id, user_id, type, is_shared, is_deleted, shared_with_json, shared_permissions_json
                  FROM notes
                  WHERE is_deleted = 0 AND id IN (SELECT DISTINCT config_id FROM build_k8s_configs)",
-            ),
-            db.prepare(
-                "SELECT * FROM build_api_token_presets
-                 WHERE scope = 'shared' OR (scope = 'personal' AND user_id = ?)
-                 ORDER BY updated_at DESC",
-            )
-            .bind(&[d1_str(&user.uid)])?,
-        ]);
+            ));
+            Some(idx)
+        } else {
+            None
+        };
+
+        let batch_fut = db.batch(stmts);
         let agents_fut = query_online_agents(env, &user.uid);
         let (batch_res, online_agents) = futures_util::join!(batch_fut, agents_fut);
         let results = batch_res?;
@@ -303,12 +328,12 @@ pub async fn handle_build_routes(
             .map(map_profile_row)
             .collect();
 
-        let raw_shared_env_rows = results
-            .get(1)
+        let raw_shared_env_rows = idx_shared_env
+            .and_then(|idx| results.get(idx))
             .and_then(|r| r.results::<SharedEnvRow>().ok())
             .unwrap_or_default();
         let raw_token_preset_rows = results
-            .get(5)
+            .get(3)
             .and_then(|r| r.results::<ApiTokenPresetRow>().ok())
             .unwrap_or_default();
 
@@ -356,15 +381,20 @@ pub async fn handle_build_routes(
             }
         }
 
-        let all_shared_env: Vec<SharedEnvDto> = raw_shared_env_rows
-            .into_iter()
-            .map(|r| map_shared_env_row(r, &enc_secret))
-            .collect();
-        set_cached_shared_env_at(all_shared_env.clone(), now_ms());
-        let shared_env = redact_shared_env_for_user(&all_shared_env, user.role == "admin");
+        let all_shared_env: Vec<SharedEnvDto> = if let Some(cached) = cached_shared_env {
+            cached
+        } else {
+            let mapped: Vec<SharedEnvDto> = raw_shared_env_rows
+                .into_iter()
+                .map(|r| map_shared_env_row(r, &enc_secret))
+                .collect();
+            set_cached_shared_env_at(mapped.clone(), now);
+            mapped
+        };
+        let shared_env = redact_shared_env_for_user(&all_shared_env, is_admin);
 
-        let accessible_notes: std::collections::HashSet<String> = results
-            .get(4)
+        let accessible_notes: std::collections::HashSet<String> = idx_notes_acl
+            .and_then(|idx| results.get(idx))
             .and_then(|r| r.results::<NoteAclRow>().ok())
             .unwrap_or_default()
             .into_iter()
@@ -373,11 +403,11 @@ pub async fn handle_build_routes(
             .collect();
 
         let k8s_configs: Vec<K8sConfigMetaDto> = results
-            .get(2)
+            .get(1)
             .and_then(|r| r.results::<K8sConfigMetaRow>().ok())
             .unwrap_or_default()
             .into_iter()
-            .filter(|k| user.role == "admin" || accessible_notes.contains(&k.config_id))
+            .filter(|k| is_admin || accessible_notes.contains(&k.config_id))
             .map(|k| K8sConfigMetaDto {
                 config_id: k.config_id,
                 env_id: k.env_id,
@@ -393,7 +423,7 @@ pub async fn handle_build_routes(
             .collect();
 
         let shell_commands: Vec<ShellCommandDto> = results
-            .get(3)
+            .get(2)
             .and_then(|r| r.results::<ShellCommandRow>().ok())
             .unwrap_or_default()
             .into_iter()
@@ -1174,16 +1204,23 @@ pub async fn handle_build_routes(
             .query_pairs()
             .any(|(k, v)| k == "includeHistory" && (v == "1" || v == "true"));
         let sql = if include_history {
-            "SELECT * FROM build_shell_commands
-             WHERE scope = 'shared' OR (scope = 'personal' AND user_id = ?)
-             ORDER BY is_pinned DESC, updated_at DESC"
+            "SELECT * FROM (
+                SELECT * FROM build_shell_commands WHERE scope = 'shared'
+                UNION ALL
+                SELECT * FROM build_shell_commands WHERE scope = 'personal' AND user_id = ?
+             ) ORDER BY is_pinned DESC, updated_at DESC"
         } else {
-            "SELECT id, scope, user_id, owner_name, name, group_tag, kind, command,
-                    cwd_override, is_pinned, last_status, last_duration_ms, last_run_at,
-                    '[]' AS history_json, meta_json, created_at, updated_at
-             FROM build_shell_commands
-             WHERE scope = 'shared' OR (scope = 'personal' AND user_id = ?)
-             ORDER BY is_pinned DESC, updated_at DESC"
+            "SELECT * FROM (
+                SELECT id, scope, user_id, owner_name, name, group_tag, kind, command,
+                       cwd_override, is_pinned, last_status, last_duration_ms, last_run_at,
+                       '[]' AS history_json, meta_json, created_at, updated_at
+                FROM build_shell_commands WHERE scope = 'shared'
+                UNION ALL
+                SELECT id, scope, user_id, owner_name, name, group_tag, kind, command,
+                       cwd_override, is_pinned, last_status, last_duration_ms, last_run_at,
+                       '[]' AS history_json, meta_json, created_at, updated_at
+                FROM build_shell_commands WHERE scope = 'personal' AND user_id = ?
+             ) ORDER BY is_pinned DESC, updated_at DESC"
         };
         let res = db
             .prepare(sql)
@@ -1587,9 +1624,11 @@ pub async fn handle_build_routes(
         let enc_secret = get_k8s_enc_secret(env)?;
         let res = db
             .prepare(
-                "SELECT * FROM build_api_token_presets
-                 WHERE scope = 'shared' OR (scope = 'personal' AND user_id = ?)
-                 ORDER BY updated_at DESC",
+                "SELECT * FROM (
+                    SELECT * FROM build_api_token_presets WHERE scope = 'shared'
+                    UNION ALL
+                    SELECT * FROM build_api_token_presets WHERE scope = 'personal' AND user_id = ?
+                 ) ORDER BY updated_at DESC",
             )
             .bind(&[d1_str(&user.uid)])?
             .all()

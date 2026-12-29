@@ -14,6 +14,8 @@ pub const ACTIVE_BUILD_TTL_MS: i64 = 30 * 60 * 1000;
 const ACTIVE_BUILDS_STORAGE_KEY: &str = "active_builds_v1";
 const MAX_WS_HUB_MSG_BYTES: usize = 1024 * 1024;
 const MAX_WS_OTHER_MSG_BYTES: usize = 64 * 1024;
+pub const WS_AUTO_PING_PAYLOAD: &str = r#"{"type":"ping"}"#;
+pub const WS_AUTO_PONG_PAYLOAD: &str = r#"{"type":"pong"}"#;
 
 fn truncate_str(s: &str, max_chars: usize) -> String {
     s.chars().take(max_chars).collect()
@@ -172,6 +174,15 @@ pub struct ChatRoomDO {
 
 impl DurableObject for ChatRoomDO {
     fn new(state: State, env: Env) -> Self {
+        #[cfg(target_arch = "wasm32")]
+        {
+            if let Ok(pair) = worker::WebSocketRequestResponsePair::new(
+                WS_AUTO_PING_PAYLOAD,
+                WS_AUTO_PONG_PAYLOAD,
+            ) {
+                state.set_websocket_auto_response(&pair);
+            }
+        }
         Self { state, env }
     }
 
@@ -978,5 +989,15 @@ mod tests {
     #[test]
     fn test_max_ws_hub_msg_bytes_is_one_mb() {
         assert_eq!(MAX_WS_HUB_MSG_BYTES, 1024 * 1024);
+    }
+
+    #[test]
+    fn test_ws_auto_response_literals_match_canonical_ping_pong() {
+        assert_eq!(WS_AUTO_PING_PAYLOAD, r#"{"type":"ping"}"#);
+        assert_eq!(WS_AUTO_PONG_PAYLOAD, r#"{"type":"pong"}"#);
+        let ping_json: Value = serde_json::from_str(WS_AUTO_PING_PAYLOAD).expect("valid ping json");
+        let pong_json: Value = serde_json::from_str(WS_AUTO_PONG_PAYLOAD).expect("valid pong json");
+        assert_eq!(ping_json.get("type").and_then(|v| v.as_str()), Some("ping"));
+        assert_eq!(pong_json.get("type").and_then(|v| v.as_str()), Some("pong"));
     }
 }

@@ -32,6 +32,7 @@ import { cn } from '@/shared/utils/cn'
 import {
   fetchBuildBootstrap,
   fetchSharedEnvFast,
+  fetchShellCommands,
   fetchTokenPresets,
   getCachedBuildBootstrap,
   type CloudApiTokenPreset,
@@ -193,8 +194,11 @@ export default function PodApiToolPage() {
   onlineAgentsRef.current = onlineAgents
   const remoteExecCallbacksRef = useRef<Map<string, PendingRemoteExec>>(new Map())
 
-  const storeState = useMemo(() => loadBuildToolStore(user?.uid), [user?.uid])
+  const userId = user?.uid ?? null
+  const storeState = useMemo(() => loadBuildToolStore(userId ?? undefined), [userId])
   const activeProfile = useMemo(() => getActiveProfile(storeState), [storeState])
+  const activeProfileRef = useRef(activeProfile)
+  activeProfileRef.current = activeProfile
   const effectiveProfile = useMemo(() => {
     const base = getEffectiveProfileForConfig(activeProfile, activeTemplateId)
     return pairedTokenOverride ? { ...base, token: pairedTokenOverride } : base
@@ -202,10 +206,10 @@ export default function PodApiToolPage() {
 
   // Subscribe to notes so build template titles/vars resolve cleanly
   useEffect(() => {
-    if (!user) return
+    if (!userId) return
     const st = useNoteStore.getState()
-    if (!st.unsub) st.subscribe(user.uid, user.email)
-  }, [user])
+    if (!st.unsub) st.subscribe(userId, user?.email ?? null)
+  }, [userId, user?.email])
 
   const buildNotes = useMemo(
     () => storeNotes.filter((n) => isBuildTemplateNote(n)),
@@ -266,11 +270,11 @@ export default function PodApiToolPage() {
   }, [effectiveProfile])
 
   const refreshBootstrap = useCallback(
-    async (quiet = false) => {
-      if (!user) return
+    async (quiet = false, force = false) => {
+      if (!userId) return
       if (!quiet) setRefreshing(true)
       try {
-        const boot = await fetchBuildBootstrap(user.uid)
+        const boot = await fetchBuildBootstrap(userId, { force })
         setCloudSharedEnv(boot.sharedEnv ?? [])
         setCloudK8sConfigs(boot.k8sConfigs ?? [])
         setCloudShellCommands(boot.shellCommands ?? [])
@@ -278,7 +282,9 @@ export default function PodApiToolPage() {
         setOnlineAgents(boot.onlineAgents ?? [])
         setActiveTemplateId((prev) => {
           if (prev) return prev
-          if (activeProfile.defaultTemplateId) return activeProfile.defaultTemplateId
+          if (activeProfileRef.current.defaultTemplateId) {
+            return activeProfileRef.current.defaultTemplateId
+          }
           return boot.k8sConfigs?.[0]?.configId || ''
         })
       } catch (err) {
@@ -290,14 +296,14 @@ export default function PodApiToolPage() {
         setRefreshing(false)
       }
     },
-    [activeProfile.defaultTemplateId, user],
+    [userId],
   )
 
   useEffect(() => {
-    if (!user) return
+    if (!userId) return
     let cancelled = false
 
-    void getCachedBuildBootstrap(user.uid).then((cached) => {
+    void getCachedBuildBootstrap(userId).then((cached) => {
       if (cancelled || !cached) return
       setCloudSharedEnv(cached.sharedEnv ?? [])
       setCloudK8sConfigs(cached.k8sConfigs ?? [])
@@ -305,15 +311,15 @@ export default function PodApiToolPage() {
       setCloudTokenPresets(cached.tokenPresets ?? [])
       setActiveTemplateId((prev) => {
         if (prev) return prev
-        return activeProfile.defaultTemplateId || cached.k8sConfigs?.[0]?.configId || ''
+        return activeProfileRef.current.defaultTemplateId || cached.k8sConfigs?.[0]?.configId || ''
       })
       setLoading(false)
     })
 
-    void refreshBootstrap(true)
+    void refreshBootstrap(true, false)
 
     if (!isMobileMode && loadAgentEnabled()) {
-      void connectOrAutoPairAgent(activeProfile)
+      void connectOrAutoPairAgent(activeProfileRef.current)
         .then(({ health, pairedToken }) => {
           if (cancelled) return
           if (pairedToken) setPairedTokenOverride(pairedToken)
@@ -322,7 +328,7 @@ export default function PodApiToolPage() {
         .catch(() => undefined)
     }
 
-    const unsubHub = connectBuildHub(user.uid, {
+    const unsubHub = connectBuildHub(userId, {
       onAgentsOnline: (agents) => {
         setOnlineAgents(agents)
         setSelectedRemoteProfileId((prev) =>
@@ -334,7 +340,7 @@ export default function PodApiToolPage() {
         )
       },
       onSharedEnvChanged: () => {
-        void fetchSharedEnvFast(user.uid, envEtagRef.current)
+        void fetchSharedEnvFast(userId, envEtagRef.current)
           .then((res) => {
             if (!res.notModified) {
               envEtagRef.current = res.etag
@@ -344,9 +350,9 @@ export default function PodApiToolPage() {
           .catch(() => undefined)
       },
       onShellCommandsChanged: () => {
-        void fetchBuildBootstrap(user.uid)
-          .then((boot) => {
-            if (!cancelled) setCloudShellCommands(boot.shellCommands ?? [])
+        void fetchShellCommands()
+          .then((commands) => {
+            if (!cancelled) setCloudShellCommands(commands)
           })
           .catch(() => undefined)
       },
@@ -391,7 +397,7 @@ export default function PodApiToolPage() {
       }
       remoteExecCallbacksRef.current.clear()
     }
-  }, [activeProfile, isMobileMode, refreshBootstrap, user])
+  }, [isMobileMode, refreshBootstrap, userId])
 
   // Fall back to first build note if still empty
   useEffect(() => {
@@ -842,7 +848,7 @@ export default function PodApiToolPage() {
           <button
             type="button"
             disabled={refreshing}
-            onClick={() => void refreshBootstrap(false)}
+            onClick={() => void refreshBootstrap(false, true)}
             className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-ground text-ink-muted transition hover:border-accent/50 hover:text-accent-text disabled:opacity-50"
             title="Làm mới danh sách API & Token Preset"
             aria-label="Làm mới danh sách API & Token Preset"

@@ -338,7 +338,6 @@ function getBroadcastChannel(): BroadcastChannel | null {
         return
       }
       if (typeof payload === 'string') {
-        memorySnapshots.clear()
         dispatchLocalChannel(payload)
       }
     }

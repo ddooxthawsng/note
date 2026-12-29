@@ -12,11 +12,13 @@ import { normalizeEmail, normalizeSharePayload, sortFoldersList } from '@/tools/
 import { waitForActiveBootstrap } from '@/shared/services/authService'
 import { isRealtimeEventsConnected } from '@/shared/lib/realtimeEvents'
 import { collectDescendantFolderIds } from '@/tools/storage/selectionUtils'
+import { useFolderStore } from '@/tools/notes/store/folderStore'
 import type { Folder } from '@/tools/notes/types/folder'
 import type { Note, SharePermission } from '@/tools/notes/types/note'
 
-const POLL_INTERVAL_MS = 45_000
-const VISIBILITY_COOLDOWN_MS = 10_000
+const POLL_INTERVAL_MS = 120_000
+const VISIBILITY_COOLDOWN_WS_CONNECTED_MS = 180_000
+const VISIBILITY_COOLDOWN_FALLBACK_MS = 15_000
 let activeUserId: string | null = null
 
 function foldersCacheKey(userId: string): string {
@@ -90,10 +92,13 @@ export function subscribeToFolders(
     void refresh(true)
   })
   const handleVisibility = () => {
+    const cooldown = isRealtimeEventsConnected()
+      ? VISIBILITY_COOLDOWN_WS_CONNECTED_MS
+      : VISIBILITY_COOLDOWN_FALLBACK_MS
     if (
       typeof document !== 'undefined' &&
       document.visibilityState === 'visible' &&
-      Date.now() - lastFetchedAt >= VISIBILITY_COOLDOWN_MS
+      Date.now() - lastFetchedAt >= cooldown
     ) {
       void refresh()
     }
@@ -185,6 +190,8 @@ export async function createFolder(
 }
 
 async function patchFolder(folderId: string, patch: Record<string, unknown>, alsoNotifyNotes = false): Promise<void> {
+  const previousFolders = useFolderStore.getState().patchFolderLocal(folderId, patch as Partial<Folder>)
+
   if (activeUserId) {
     const cacheKey = foldersCacheKey(activeUserId)
     const list = (await getSnapshot<Folder[]>(cacheKey)) ?? []
@@ -213,6 +220,7 @@ async function patchFolder(folderId: string, patch: Record<string, unknown>, als
       await enqueueOp({ channel: 'folders', method: 'PATCH', path, body: patch })
       return
     }
+    useFolderStore.getState().restoreFoldersSnapshot(previousFolders)
     throw err
   }
 }

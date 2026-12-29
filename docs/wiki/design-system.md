@@ -29,7 +29,7 @@ Built on headless **`radix-ui`** + **`class-variance-authority`** styled exclusi
 | Non-overlay portal | `Portal` | `@/shared/ui` |
 
 ## 2. Canonical Motion Primitives (`@/shared/motion`)
-Wrapped once at app root in `<MotionProvider>` (`<LazyMotion features={domAnimation} strict><MotionConfig reducedMotion="user">`) and backed by centralized CSS tokens in `src/index.css` (`--motion-duration-{instant,fast,base,slow,cinematic}`, `--motion-ease-{out,in-out,editorial,spring}`):
+Wrapped once at app root in `<MotionProvider>` (`<LazyMotion features={domMax} strict><MotionConfig reducedMotion="user">`) and backed by centralized CSS tokens in `src/index.css` (`--motion-duration-{instant,fast,base,slow,cinematic}`, `--motion-ease-{out,in-out,editorial,spring}`):
 - `RouteStage` — `200ms` (`EASE_EDITORIAL`) opacity + `4px` settle keyed by route tool group prefix; supports `skipInitialAnimation` so first paint LCP is 0ms-delayed.
 - `EditorialReveal` — LCP-safe subtle reveal wrapper (`delay <= 0.08s`, respects `useReducedMotion()`).
 - `PresencePanel` — `AnimatePresence` slide/fade drawers & panels (exit faster than entrance).

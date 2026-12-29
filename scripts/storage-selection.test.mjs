@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  STORAGE_BATCH_CHUNK_SIZE,
+  chunkUniqueIds,
   collectDescendantFolderIds,
   computeRangeSelection,
   normalizeSelectionRect,
@@ -85,4 +87,27 @@ test('normalizeSelectionRect and rectsIntersect handle all drag directions', () 
   assert.equal(rectsIntersect(rect, { left: 250, top: 200, right: 360, bottom: 260 }), true)
   assert.equal(rectsIntersect(rect, { left: 301, top: 80, right: 400, bottom: 220 }), false)
   assert.equal(rectsIntersect(rect, { left: 100, top: 221, right: 200, bottom: 300 }), false)
+})
+
+test('chunkUniqueIds trims, deduplicates, handles exact boundaries, and splits 1249 items', () => {
+  assert.deepEqual(chunkUniqueIds([]), [])
+  assert.deepEqual(chunkUniqueIds(['  ', '', ' a ', 'b', 'a', 'c']), [['a', 'b', 'c']])
+
+  const exact200 = Array.from({ length: STORAGE_BATCH_CHUNK_SIZE }, (_, i) => `id-${i}`)
+  const exactChunks = chunkUniqueIds(exact200)
+  assert.equal(exactChunks.length, 1)
+  assert.equal(exactChunks[0].length, 200)
+
+  const boundary201 = Array.from({ length: STORAGE_BATCH_CHUNK_SIZE + 1 }, (_, i) => `id-${i}`)
+  assert.deepEqual(
+    chunkUniqueIds(boundary201).map((c) => c.length),
+    [200, 1],
+  )
+
+  const bulk1249 = Array.from({ length: 1249 }, (_, i) => `file-${i}`)
+  const bulkChunks = chunkUniqueIds(bulk1249)
+  assert.deepEqual(
+    bulkChunks.map((c) => c.length),
+    [200, 200, 200, 200, 200, 200, 49],
+  )
 })

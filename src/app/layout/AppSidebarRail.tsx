@@ -34,6 +34,7 @@ import { FloatingPopover, Switch, Tooltip, TooltipContent, TooltipTrigger } from
 import { promptDialog } from '@/shared/utils/dialog'
 import { cn } from '@/shared/utils/cn'
 import { getPermittedToolIds, TOOLS_BY_ID } from '@/app/navigation/toolsRegistry'
+import { prefetchRoute } from '@/app/navigation/routePrefetch'
 import {
   MAX_GROUP_NAME_LENGTH,
   MAX_GROUPS,
@@ -105,8 +106,14 @@ function RailLinkItem({
     <Link
       to={to}
       aria-current={active ? 'page' : undefined}
-      onMouseEnter={() => onHoverChange?.(itemKey)}
-      onFocus={() => onHoverChange?.(itemKey)}
+      onMouseEnter={() => {
+        onHoverChange?.(itemKey)
+        prefetchRoute(to)
+      }}
+      onFocus={() => {
+        onHoverChange?.(itemKey)
+        prefetchRoute(to)
+      }}
       onContextMenu={onContextMenu}
       className={cn(
         'relative flex items-center rounded-md text-[13px] font-medium transition-colors duration-[var(--motion-duration-fast)] ease-[var(--motion-ease-out)]',

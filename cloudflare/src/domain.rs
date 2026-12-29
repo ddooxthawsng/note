@@ -629,6 +629,8 @@ pub struct NoteRow {
     pub updated_at: Option<i64>,
     #[serde(default)]
     pub deleted_at: Option<i64>,
+    #[serde(default)]
+    pub last_history_saved_at: Option<Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -650,17 +652,20 @@ pub struct NoteHistoryEntry {
     pub saved_at: i64,
 }
 
-pub fn should_push_note_history(
-    existing_history: &[NoteHistoryEntry],
+pub fn should_push_note_history_from_latest(
+    latest_saved_at: Option<i64>,
     previous_editor: Option<&str>,
     current_editor: Option<&str>,
     now_ms: i64,
     force_snapshot: bool,
 ) -> bool {
-    if force_snapshot || existing_history.is_empty() {
+    if force_snapshot {
         return true;
     }
-    if now_ms.saturating_sub(existing_history[0].saved_at) >= NOTE_HISTORY_MERGE_WINDOW_MS {
+    let Some(saved_at) = latest_saved_at else {
+        return true;
+    };
+    if now_ms.saturating_sub(saved_at) >= NOTE_HISTORY_MERGE_WINDOW_MS {
         return true;
     }
     let prev = normalize_email(previous_editor);
@@ -669,6 +674,22 @@ pub fn should_push_note_history(
         return true;
     }
     false
+}
+
+pub fn should_push_note_history(
+    existing_history: &[NoteHistoryEntry],
+    previous_editor: Option<&str>,
+    current_editor: Option<&str>,
+    now_ms: i64,
+    force_snapshot: bool,
+) -> bool {
+    should_push_note_history_from_latest(
+        existing_history.first().map(|h| h.saved_at),
+        previous_editor,
+        current_editor,
+        now_ms,
+        force_snapshot,
+    )
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1722,6 +1743,45 @@ mod tests {
             Some("alice@example.com"),
             Some("alice@example.com"),
             1_000_000 + 10_000,
+            true
+        ));
+    }
+
+    #[test]
+    fn should_push_note_history_from_latest_matches_coalescing_rules() {
+        assert!(should_push_note_history_from_latest(
+            None,
+            Some("alice@example.com"),
+            Some("alice@example.com"),
+            1_000_000,
+            false
+        ));
+        assert!(!should_push_note_history_from_latest(
+            Some(1_000_000),
+            Some("Alice@Example.com"),
+            Some("alice@example.com"),
+            1_000_000 + NOTE_HISTORY_MERGE_WINDOW_MS - 1,
+            false
+        ));
+        assert!(should_push_note_history_from_latest(
+            Some(1_000_000),
+            Some("alice@example.com"),
+            Some("alice@example.com"),
+            1_000_000 + NOTE_HISTORY_MERGE_WINDOW_MS,
+            false
+        ));
+        assert!(should_push_note_history_from_latest(
+            Some(1_000_000),
+            Some("alice@example.com"),
+            Some("bob@example.com"),
+            1_000_000 + 15_000,
+            false
+        ));
+        assert!(should_push_note_history_from_latest(
+            Some(1_000_000),
+            Some("alice@example.com"),
+            Some("alice@example.com"),
+            1_000_000 + 15_000,
             true
         ));
     }

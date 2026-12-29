@@ -1,17 +1,19 @@
-import { Edit3, Eye, Paperclip, Pin, Star, Trash2, Users } from 'lucide-react'
+import { Edit3, Eye, GripVertical, Paperclip, Pin, Star, Trash2, Users } from 'lucide-react'
+import { m, useReducedMotion } from 'motion/react'
 import { formatRelativeTime } from '@/shared/utils/format'
 import toast from 'react-hot-toast'
 import type { Note } from '@/tools/notes/types/note'
 import { cn } from '@/shared/utils/cn'
+import { SPRING } from '@/shared/motion/tokens'
 import { prefetchNote, softDeleteNote, togglePin, toggleFavorite } from '@/tools/notes/services/noteService'
 import { useUiStore } from '@/shared/store/uiStore'
 import { useAuth } from '@/shared/hooks/useAuth'
 import { canDeleteRole, canEditRole, extractHtmlPreview, resolveAccessRole } from '@/tools/notes/utils/noteCore'
-import { memo, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useRef } from 'react'
 
 export type NoteViewMode = 'normal' | 'title'
 
-const cardColors: Record<string, string> = {
+export const cardColors: Record<string, string> = {
   red: 'bg-[#fce8e6] border-[#fad2cf] text-[#c5221f] dark:bg-[#3c2422] dark:border-[#5f2e2a] dark:text-[#f28b82]',
   amber: 'bg-[#fef3d6] border-[#feebb7] text-[#b06000] dark:bg-[#3d2f1f] dark:border-[#624a2f] dark:text-[#fdd663]',
   teal: 'bg-[#e6f4ea] border-[#ceead6] text-[#137333] dark:bg-[#223328] dark:border-[#2c4e38] dark:text-[#81c995]',
@@ -19,23 +21,39 @@ const cardColors: Record<string, string> = {
   purple: 'bg-[#f3e8fd] border-[#ebd4fc] text-[#a800d7] dark:bg-[#30203d] dark:border-[#422d56] dark:text-[#d7aefb]',
 }
 
-type DropPosition = 'before' | 'after'
-
 export default memo(function NoteCard({
   note,
   viewMode = 'normal',
-  dropAxis = 'horizontal',
-  onNoteDrop,
+  isDraggingPlaceholder = false,
+  isJustDropped = false,
+  isAnyDragging = false,
+  dropHintLabel = null,
+  onDragPointerDown,
+  shouldSuppressClick,
 }: {
   note: Note
   viewMode?: NoteViewMode
-  dropAxis?: 'horizontal' | 'vertical'
-  onNoteDrop: (draggedId: string, targetId: string, position: DropPosition, targetPinned: boolean) => Promise<void>
+  isDraggingPlaceholder?: boolean
+  isJustDropped?: boolean
+  isAnyDragging?: boolean
+  dropHintLabel?: string | null
+  onDragPointerDown?: (note: Note, e: React.PointerEvent<HTMLElement>, cardEl: HTMLDivElement) => void
+  shouldSuppressClick?: () => boolean
 }) {
   const { user } = useAuth()
+  const prefersReduced = useReducedMotion()
+  const cardRef = useRef<HTMLDivElement | null>(null)
+  const prefetchTimerRef = useRef<number | null>(null)
+  useEffect(() => {
+    return () => {
+      if (prefetchTimerRef.current !== null) {
+        window.clearTimeout(prefetchTimerRef.current)
+        prefetchTimerRef.current = null
+      }
+    }
+  }, [])
   const setEditingNoteId = useUiStore((s) => s.setEditingNoteId)
   const setContextMenu = useUiStore((s) => s.setContextMenu)
-  const [dropPosition, setDropPosition] = useState<DropPosition | null>(null)
   const titleOnly = viewMode === 'title'
   const role = useMemo(
     () => resolveAccessRole(note.userId, note.sharedWith, note.sharedPermissions, user?.uid, user?.email),
@@ -58,11 +76,51 @@ export default memo(function NoteCard({
     }
   }
 
+  function handleCardPointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    if (!canEdit || !onDragPointerDown || !cardRef.current) return
+    if (e.button !== 0 || e.pointerType === 'touch') return
+    const target = e.target as HTMLElement | null
+    if (target?.closest('button, a, input, textarea, [data-no-drag]')) return
+    onDragPointerDown(note, e, cardRef.current)
+  }
+
+  function handleHandlePointerDown(e: React.PointerEvent<HTMLButtonElement>) {
+    if (!canEdit || !onDragPointerDown || !cardRef.current) return
+    if (e.button !== 0 && e.pointerType !== 'touch') return
+    e.stopPropagation()
+    onDragPointerDown(note, e, cardRef.current)
+  }
+
   return (
-    <div
-      onClick={() => setEditingNoteId(note.id)}
+    <m.div
+      ref={cardRef}
+      data-note-card-id={note.id}
+      animate={
+        isDraggingPlaceholder
+          ? { scale: prefersReduced ? 1 : 0.98 }
+          : isJustDropped && !prefersReduced
+            ? { scale: [1.03, 0.992, 1] }
+            : { scale: 1 }
+      }
+      transition={isJustDropped ? SPRING.dragDrop : SPRING.snappy}
+      onClick={() => {
+        if (shouldSuppressClick?.()) return
+        setEditingNoteId(note.id)
+      }}
+      onPointerDown={handleCardPointerDown}
       onMouseEnter={() => {
-        if (note.contentTruncated) prefetchNote(note.id)
+        if (isAnyDragging || !note.contentTruncated) return
+        if (prefetchTimerRef.current !== null) window.clearTimeout(prefetchTimerRef.current)
+        prefetchTimerRef.current = window.setTimeout(() => {
+          prefetchTimerRef.current = null
+          prefetchNote(note.id)
+        }, 150)
+      }}
+      onMouseLeave={() => {
+        if (prefetchTimerRef.current !== null) {
+          window.clearTimeout(prefetchTimerRef.current)
+          prefetchTimerRef.current = null
+        }
       }}
       onFocus={() => {
         if (note.contentTruncated) prefetchNote(note.id)
@@ -78,57 +136,57 @@ export default memo(function NoteCard({
           data: note,
         })
       }}
-      draggable={canEdit}
-      onDragStart={(e) => {
-        e.dataTransfer.setData('text/plain', note.id)
-        e.dataTransfer.setData('application/x-note-id', note.id)
-        e.dataTransfer.effectAllowed = 'move'
-      }}
-      onDragOver={(e) => {
-        const types = Array.from(e.dataTransfer.types)
-        if (!types.includes('application/x-note-id') && !types.includes('text/plain')) return
-        e.preventDefault()
-        e.stopPropagation()
-        const rect = e.currentTarget.getBoundingClientRect()
-        const before = dropAxis === 'vertical'
-          ? e.clientY < rect.top + rect.height / 2
-          : e.clientX < rect.left + rect.width / 2
-        setDropPosition(before ? 'before' : 'after')
-      }}
-      onDragLeave={() => {
-        setDropPosition(null)
-      }}
-      onDrop={async (e) => {
-        e.preventDefault()
-        e.stopPropagation()
-        const rect = e.currentTarget.getBoundingClientRect()
-        const position: DropPosition = (dropAxis === 'vertical'
-          ? e.clientY < rect.top + rect.height / 2
-          : e.clientX < rect.left + rect.width / 2)
-          ? 'before'
-          : 'after'
-        setDropPosition(null)
-
-        const draggedId = e.dataTransfer.getData('application/x-note-id') || e.dataTransfer.getData('text/plain')
-        if (!draggedId || draggedId === note.id) return
-        await onNoteDrop(draggedId, note.id, position, note.isPinned)
-      }}
       className={cn(
-        'group flex min-w-0 cursor-pointer flex-col overflow-hidden rounded-xl border transition duration-200 hover:shadow-sm hover:scale-[1.01] active:scale-[0.99] animate-fade-in-up select-none',
+        'group relative flex min-w-0 cursor-pointer flex-col overflow-hidden rounded-xl border transition-colors duration-150 select-none',
         titleOnly ? 'min-h-[3rem] h-auto p-3' : 'min-h-[8rem] h-auto p-3.5',
-        note.color
-          ? cardColors[note.color] || 'border-line bg-panel'
-          : 'border-line bg-panel hover:border-accent/60 dark:hover:border-accent/60',
-        dropPosition && 'border-accent bg-accent/5 scale-[1.02]',
-        dropPosition === 'before' && dropAxis === 'horizontal' && 'border-l-4 border-l-primary',
-        dropPosition === 'after' && dropAxis === 'horizontal' && 'border-r-4 border-r-primary',
-        dropPosition === 'before' && dropAxis === 'vertical' && 'border-t-4 border-t-primary',
-        dropPosition === 'after' && dropAxis === 'vertical' && 'border-b-4 border-b-primary',
+        isDraggingPlaceholder
+          ? 'border-2 border-dashed border-accent/70 bg-accent-soft/45'
+          : note.color
+            ? cardColors[note.color] || 'border-line bg-panel'
+            : 'border-line bg-panel hover:border-accent/60',
+        isJustDropped && 'ring-2 ring-accent/75',
+        !isAnyDragging && canEdit && 'active:scale-[0.99]',
+        isAnyDragging && !isDraggingPlaceholder && 'transition-transform duration-150',
       )}
     >
-      <div className={cn('flex items-start justify-between gap-2', !titleOnly && 'mb-1.5')}>
+      {isDraggingPlaceholder && (
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-2">
+          <m.span
+            initial={prefersReduced ? { opacity: 0 } : { opacity: 0, scale: 0.9 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={SPRING.snappy}
+            className="inline-flex items-center gap-1 rounded-full border border-accent/40 bg-panel px-2.5 py-0.5 text-[11px] font-semibold text-accent-text shadow-popover"
+          >
+            {dropHintLabel ?? 'Thả vào đây'}
+          </m.span>
+        </div>
+      )}
+
+      <div className={cn('flex items-start justify-between gap-2', !titleOnly && 'mb-1.5', isDraggingPlaceholder && 'opacity-40')}>
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
-          {note.isPinned && <Pin size={14} className="shrink-0 fill-accent/10 text-accent-text" />}
+          {canEdit && (
+            <button
+              type="button"
+              aria-label="Drag to reorder"
+              data-drag-handle="true"
+              onPointerDown={handleHandlePointerDown}
+              onClick={(e) => e.stopPropagation()}
+              className="touch-none -ml-1 shrink-0 cursor-grab rounded p-0.5 text-ink-faint opacity-60 transition hover:bg-ground/60 hover:text-ink-muted active:cursor-grabbing sm:opacity-0 sm:group-hover:opacity-100"
+            >
+              <GripVertical size={14} />
+            </button>
+          )}
+          {note.isPinned && (
+            <m.span
+              key={isJustDropped ? 'pin-pop' : 'pin-static'}
+              initial={isJustDropped && !prefersReduced ? { scale: 0.65, rotate: -22 } : false}
+              animate={{ scale: 1, rotate: 0 }}
+              transition={SPRING.dragDrop}
+              className="shrink-0 inline-flex"
+            >
+              <Pin size={14} className="fill-accent/10 text-accent-text" />
+            </m.span>
+          )}
           <h3
             title={note.title || 'Untitled Note'}
             className="overflow-hidden break-words text-[17px] font-medium text-ink"
@@ -142,7 +200,7 @@ export default memo(function NoteCard({
           </h3>
         </div>
 
-        {(canEdit || canDelete) && (
+        {(canEdit || canDelete) && !isAnyDragging && (
           <div className="hidden shrink-0 items-center gap-1 group-hover:flex">
             {canEdit && (
               <>
@@ -188,7 +246,7 @@ export default memo(function NoteCard({
       </div>
 
       {!titleOnly && (
-        <>
+        <div className={cn('flex flex-1 flex-col', isDraggingPlaceholder && 'opacity-30')}>
           <p
             title={previewText}
             className="mb-3 flex-1 overflow-hidden break-words text-sm text-ink-muted"
@@ -201,7 +259,7 @@ export default memo(function NoteCard({
             {previewText || 'No content yet...'}
           </p>
 
-          <div className="flex items-center justify-between text-xs text-ink-muted/80 dark:text-gray-500">
+          <div className="flex items-center justify-between text-xs text-ink-muted/80">
             <span>
               {note.updatedAt
                 ? formatRelativeTime(note.updatedAt)
@@ -213,7 +271,7 @@ export default memo(function NoteCard({
                   className={cn(
                     'inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold',
                     !isOwner && canEdit
-                      ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                      ? 'bg-status-warn-soft text-status-warn'
                       : 'bg-accent/10 text-accent-text',
                   )}
                   title={
@@ -229,7 +287,7 @@ export default memo(function NoteCard({
                 </span>
               )}
               {!!note.attachments?.length && <span className="flex items-center gap-1"><Paperclip size={12} />{note.attachments.length}</span>}
-              <span>{note.wordCount} words</span>
+              <span className="tabular-nums">{note.wordCount} words</span>
             </span>
           </div>
 
@@ -242,8 +300,8 @@ export default memo(function NoteCard({
               ))}
             </div>
           )}
-        </>
+        </div>
       )}
-    </div>
+    </m.div>
   )
 })

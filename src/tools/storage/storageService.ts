@@ -15,6 +15,7 @@ import { formatBytes } from '@/shared/utils/format'
 import { fetchAuthenticatedBlob } from '@/shared/utils/download'
 import { buildZipBlob, type ZipEntryInput } from '@/shared/utils/zipArchive'
 import { rustCompressImage } from '@/shared/wasm/rustCore'
+import { chunkUniqueIds } from './selectionUtils'
 import type {
   BatchStorageAction,
   ImageCompressApiResult,
@@ -324,13 +325,45 @@ export async function batchDeleteStorageFolders(
   ids: string[],
   permanent = false,
 ): Promise<DeleteStorageFolderResponse> {
-  return apiRequest<DeleteStorageFolderResponse>(
-    '/api/storage/folders/batch-delete',
-    {
-      method: 'POST',
-      body: JSON.stringify({ ids, permanent }),
-    },
-  )
+  const chunks = chunkUniqueIds(ids)
+  if (chunks.length <= 1) {
+    return apiRequest<DeleteStorageFolderResponse>(
+      '/api/storage/folders/batch-delete',
+      {
+        method: 'POST',
+        body: JSON.stringify({ ids: chunks[0] ?? ids, permanent }),
+      },
+    )
+  }
+
+  const deletedIdSet = new Set<string>()
+  let deletedFolderCount = 0
+  let affectedFiles = 0
+  let latestQuota: StorageQuota | undefined
+
+  for (const chunk of chunks) {
+    const res = await apiRequest<DeleteStorageFolderResponse>(
+      '/api/storage/folders/batch-delete',
+      {
+        method: 'POST',
+        body: JSON.stringify({ ids: chunk, permanent }),
+      },
+    )
+    for (const id of res.deletedFolderIds ?? []) {
+      deletedIdSet.add(id)
+    }
+    deletedFolderCount += res.deletedFolderCount ?? res.deletedFolderIds?.length ?? 0
+    affectedFiles += res.affectedFiles ?? 0
+    if (res.quota) latestQuota = res.quota
+  }
+
+  return {
+    ok: true,
+    deletedFolderIds: Array.from(deletedIdSet),
+    deletedFolderCount,
+    affectedFiles,
+    quota: latestQuota,
+  }
 }
 
 export async function listStorageFiles(params?: {
@@ -643,17 +676,45 @@ export async function batchStorageFiles(
   action: BatchStorageAction,
   folderId?: string | null,
 ): Promise<{ ok: boolean; affected: number; quota: StorageQuota }> {
-  return apiRequest<{ ok: boolean; affected: number; quota: StorageQuota }>(
-    '/api/storage/files/batch',
-    {
-      method: 'POST',
-      body: JSON.stringify({
-        ids,
-        action,
-        ...(action === 'move' ? { folderId: folderId ?? null } : {}),
-      }),
-    },
-  )
+  const chunks = chunkUniqueIds(ids)
+  if (chunks.length <= 1) {
+    return apiRequest<{ ok: boolean; affected: number; quota: StorageQuota }>(
+      '/api/storage/files/batch',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          ids: chunks[0] ?? ids,
+          action,
+          ...(action === 'move' ? { folderId: folderId ?? null } : {}),
+        }),
+      },
+    )
+  }
+
+  let totalAffected = 0
+  let latestQuota: StorageQuota | undefined
+
+  for (const chunk of chunks) {
+    const res = await apiRequest<{ ok: boolean; affected: number; quota: StorageQuota }>(
+      '/api/storage/files/batch',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          ids: chunk,
+          action,
+          ...(action === 'move' ? { folderId: folderId ?? null } : {}),
+        }),
+      },
+    )
+    totalAffected += res.affected
+    latestQuota = res.quota
+  }
+
+  return {
+    ok: true,
+    affected: totalAffected,
+    quota: latestQuota!,
+  }
 }
 
 export async function compressImageViaApi(

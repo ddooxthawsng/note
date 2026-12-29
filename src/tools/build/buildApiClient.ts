@@ -198,10 +198,14 @@ export async function getCachedBuildBootstrap(userId: string): Promise<BuildBoot
   return getSnapshot<BuildBootstrapPayload>(`${BOOTSTRAP_CACHE_KEY_PREFIX}${userId}`)
 }
 
-export async function fetchBuildBootstrap(userId: string): Promise<BuildBootstrapPayload> {
-  const data = await apiRequest<BuildBootstrapPayload>('/api/build/bootstrap', {
-    cache: 'no-store',
-  })
+export async function fetchBuildBootstrap(
+  userId: string,
+  options?: { force?: boolean },
+): Promise<BuildBootstrapPayload> {
+  const data = await apiRequest<BuildBootstrapPayload>(
+    '/api/build/bootstrap',
+    options?.force ? { cache: 'no-store' } : undefined,
+  )
   void setSnapshot(`${BOOTSTRAP_CACHE_KEY_PREFIX}${userId}`, safeCacheSnapshot(data))
   return data
 }
@@ -435,6 +439,11 @@ export async function fetchTemplateVersionsFast(
   } finally {
     globalThis.clearTimeout(timer)
   }
+}
+
+export async function fetchShellCommands(): Promise<CloudShellCommand[]> {
+  const res = await apiRequest<{ commands?: CloudShellCommand[] }>('/api/build/shell-commands')
+  return res.commands || []
 }
 
 export async function createShellCommand(payload: {

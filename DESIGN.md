@@ -59,7 +59,7 @@ Light and Dark themes are composed independently in `src/index.css` — componen
 - **Action hierarchy:** At most **1 solid Burnt Vermilion primary CTA** per screen or panel.
 
 ## 5. Motion Thesis (`src/shared/motion/` + `src/index.css`)
-- **Engine:** `motion/react` wrapped in `<LazyMotion features={domAnimation} strict>` + `<MotionConfig reducedMotion="user">`, paired with centralized CSS tokens (`--motion-duration-{instant,fast,base,slow,cinematic}`, `--motion-ease-{out,in-out,editorial,spring}`).
+- **Engine:** `motion/react` wrapped in `<LazyMotion features={domMax} strict>` + `<MotionConfig reducedMotion="user">`, paired with centralized CSS tokens (`--motion-duration-{instant,fast,base,slow,cinematic}`, `--motion-ease-{out,in-out,editorial,spring}`).
 - **GPU-only & LCP-safe:** Animate strictly `transform` and `opacity` (zero `width`/`height`/`top`/`left` transitions). `RouteStage` skips animation on initial paint (`skipInitialAnimation`) so Hero LCP pays 0ms delay.
 - **Focal moment:** The active rail bar (`layoutId="nav-active-indicator"`) and hover glide (`layoutId="nav-hover-indicator"`) gliding with critically damped `SPRING.snappy` (`stiffness: 520, damping: 42, mass: 0.7`).
 - **Continuity:** Subtle `RouteStage` settle (`200ms`, `EASE_EDITORIAL`), `EditorialReveal` (`delay <= 0.08s`), `Tabs` optional `layoutId` pill, `PresencePanel` slide/fade drawers, GPU `.animate-pop-in` on non-centered overlays, opacity-only `.animate-fade-in` on centered dialogs.
