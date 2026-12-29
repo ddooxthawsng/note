@@ -306,6 +306,7 @@ pub(super) struct SharedEnvRow {
 pub struct SharedEnvDto {
     pub env_key: String,
     pub env_value: String,
+    pub has_value: bool,
     pub is_secret: bool,
     pub has_decrypt_error: bool,
     pub description: String,
@@ -317,6 +318,7 @@ pub struct SharedEnvDto {
 pub(super) fn map_shared_env_row(row: SharedEnvRow, enc_secret: &str) -> SharedEnvDto {
     let is_secret = row.is_secret.unwrap_or(0) != 0;
     let raw_val = row.env_value.unwrap_or_default();
+    let has_value = !raw_val.is_empty();
     let (decoded, has_decrypt_error) = if is_secret && raw_val.starts_with("v1:") {
         match decrypt_secret(&raw_val, enc_secret) {
             Ok(v) => (v, false),
@@ -328,6 +330,7 @@ pub(super) fn map_shared_env_row(row: SharedEnvRow, enc_secret: &str) -> SharedE
     SharedEnvDto {
         env_key: row.env_key,
         env_value: decoded,
+        has_value,
         is_secret,
         has_decrypt_error,
         description: row.description.unwrap_or_default(),
@@ -335,6 +338,19 @@ pub(super) fn map_shared_env_row(row: SharedEnvRow, enc_secret: &str) -> SharedE
         created_at: row.created_at.unwrap_or(0),
         updated_at: row.updated_at.unwrap_or(0),
     }
+}
+
+pub fn redact_shared_env_for_user(items: &[SharedEnvDto], is_admin: bool) -> Vec<SharedEnvDto> {
+    items
+        .iter()
+        .map(|item| {
+            let mut cloned = item.clone();
+            if cloned.is_secret && !is_admin {
+                cloned.env_value = String::new();
+            }
+            cloned
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -674,6 +690,44 @@ pub(super) async fn check_config_read_access(
     Ok(())
 }
 
+pub(super) async fn check_config_material_access(
+    db: &D1Database,
+    user: &AuthUser,
+    config_id: &str,
+) -> Result<(), AppError> {
+    if user.role == "admin" {
+        return Ok(());
+    }
+    let row = db
+        .prepare(
+            "SELECT id, user_id, type, is_shared, is_deleted, shared_with_json, shared_permissions_json
+             FROM notes WHERE id = ?",
+        )
+        .bind(&[d1_str(config_id)])?
+        .first::<NoteAclRow>(None)
+        .await?
+        .ok_or_else(|| AppError::Forbidden("Không có quyền truy cập kubeconfig này.".to_string()))?;
+    if row.is_deleted.unwrap_or(0) != 0 {
+        return Err(AppError::Forbidden("Không có quyền truy cập kubeconfig này.".to_string()));
+    }
+    let shared_with: Vec<String> = safe_json_parse(row.shared_with_json.as_deref(), Vec::new());
+    let shared_perms: BTreeMap<String, String> =
+        safe_json_parse(row.shared_permissions_json.as_deref(), BTreeMap::new());
+    let role = resolve_access_role(
+        &row.user_id,
+        &shared_with,
+        &shared_perms,
+        Some(&user.uid),
+        Some(&user.email),
+    );
+    if !matches!(role, AccessRole::Owner | AccessRole::Edit) {
+        return Err(AppError::Forbidden(
+            "Chỉ Admin hoặc người có quyền chỉnh sửa cấu hình Build mới được tải kubeconfig.".to_string(),
+        ));
+    }
+    Ok(())
+}
+
 pub(super) async fn load_shared_env_cached(db: &D1Database, env: &Env) -> Result<Vec<SharedEnvDto>, AppError> {
     let now = now_ms();
     if let Some(cached) = get_cached_shared_env_at(now) {
@@ -914,5 +968,46 @@ pub(super) async fn load_k8s_material_payload(
         "updatedBy": row.updated_by,
         "updatedAt": row.updated_at.unwrap_or(0),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_redact_shared_env_for_user() {
+        let items = vec![
+            SharedEnvDto {
+                env_key: "SECRET_TOKEN".to_string(),
+                env_value: "super-secret".to_string(),
+                has_value: true,
+                is_secret: true,
+                has_decrypt_error: false,
+                description: String::new(),
+                updated_by: None,
+                created_at: 0,
+                updated_at: 0,
+            },
+            SharedEnvDto {
+                env_key: "PUBLIC_URL".to_string(),
+                env_value: "https://example.com".to_string(),
+                has_value: true,
+                is_secret: false,
+                has_decrypt_error: false,
+                description: String::new(),
+                updated_by: None,
+                created_at: 0,
+                updated_at: 0,
+            },
+        ];
+
+        let user_view = redact_shared_env_for_user(&items, false);
+        assert_eq!(user_view[0].env_value, "");
+        assert!(user_view[0].has_value);
+        assert_eq!(user_view[1].env_value, "https://example.com");
+
+        let admin_view = redact_shared_env_for_user(&items, true);
+        assert_eq!(admin_view[0].env_value, "super-secret");
+    }
 }
 

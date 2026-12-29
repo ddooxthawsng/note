@@ -115,7 +115,7 @@ export default memo(function NoteCard({
       }}
       className={cn(
         'group flex min-w-0 cursor-pointer flex-col overflow-hidden rounded-xl border transition duration-200 hover:shadow-sm hover:scale-[1.01] active:scale-[0.99] animate-fade-in-up select-none',
-        titleOnly ? 'h-12 p-3' : 'h-32 p-3.5',
+        titleOnly ? 'min-h-[3rem] h-auto p-3' : 'min-h-[8rem] h-auto p-3.5',
         note.color
           ? cardColors[note.color] || 'border-hairline bg-canvas-card dark:border-gray-800 dark:bg-dark-elevated'
           : 'border-hairline bg-canvas-card dark:border-gray-800 dark:bg-dark-elevated hover:border-primary/60 dark:hover:border-primary/60',

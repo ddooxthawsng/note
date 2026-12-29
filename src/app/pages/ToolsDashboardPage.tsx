@@ -266,7 +266,7 @@ export default function ToolsDashboardPage() {
                       type="button"
                       onClick={openConfigModal}
                       title="Tùy chỉnh nhóm"
-                      className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-ink-muted opacity-0 transition hover:bg-canvas-card hover:text-ink focus:opacity-100 group-hover/header:opacity-100 dark:hover:bg-dark-elevated dark:hover:text-gray-100"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-ink-muted opacity-100 transition hover:bg-canvas-card hover:text-ink focus:opacity-100 sm:opacity-0 sm:group-hover/header:opacity-100 dark:hover:bg-dark-elevated dark:hover:text-gray-100"
                     >
                       <SlidersHorizontal size={12} />
                       <span className="hidden sm:inline">Tùy chỉnh nhóm</span>
@@ -328,9 +328,15 @@ export default function ToolsDashboardPage() {
   )
 }
 
+const cardRectCache = new WeakMap<HTMLElement, DOMRect>()
+
 function handleCardMouseMove(e: MouseEvent<HTMLElement>) {
   const card = e.currentTarget
-  const rect = card.getBoundingClientRect()
+  let rect = cardRectCache.get(card)
+  if (!rect) {
+    rect = card.getBoundingClientRect()
+    cardRectCache.set(card, rect)
+  }
   const x = e.clientX - rect.left
   const y = e.clientY - rect.top
   const px = x / Math.max(1, rect.width) - 0.5
@@ -343,6 +349,7 @@ function handleCardMouseMove(e: MouseEvent<HTMLElement>) {
 
 function handleCardMouseLeave(e: MouseEvent<HTMLElement>) {
   const card = e.currentTarget
+  cardRectCache.delete(card)
   card.style.setProperty('--rx', '0deg')
   card.style.setProperty('--ry', '0deg')
 }

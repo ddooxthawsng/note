@@ -99,7 +99,7 @@ export default function NewChatModal({
         if (!next) onClose()
       }}
     >
-      <DialogContent size="md" hideCloseButton className="max-h-[85vh]">
+      <DialogContent size="md" hideCloseButton className="max-h-[85dvh]">
         <div className="flex items-center justify-between border-b border-hairline px-5 py-3.5 dark:border-gray-800">
           <div className="flex items-center gap-2">
             <MessageSquarePlus size={18} className="text-primary" />

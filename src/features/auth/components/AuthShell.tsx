@@ -29,7 +29,7 @@ export default function AuthShell({
   }, [])
 
   return (
-    <div className="relative flex min-h-[100dvh] items-center justify-center bg-canvas p-4 dark:bg-dark">
+    <div className="relative flex min-h-[100dvh] items-center justify-center bg-canvas px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] dark:bg-dark">
       {showBg && (
         <Suspense fallback={null}>
           <ThreeBackground />

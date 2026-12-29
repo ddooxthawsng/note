@@ -29,7 +29,7 @@ export default function MobileLiveRunBar({
   if (!latestRun) return null
 
   return (
-    <div className="fixed inset-x-3 bottom-3 z-30 flex items-center justify-between gap-2 rounded-2xl border border-gray-700/80 bg-[#0d1117]/95 px-3 py-2.5 text-gray-100 shadow-2xl backdrop-blur-md lg:hidden">
+    <div className="fixed inset-x-3 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-40 flex items-center justify-between gap-2 rounded-2xl border border-gray-700/80 bg-[#0d1117]/95 px-3 py-2.5 text-gray-100 shadow-2xl backdrop-blur-md md:bottom-[max(0.75rem,env(safe-area-inset-bottom))] lg:hidden">
       <button
         type="button"
         onClick={() => onOpenRun(latestRun.id)}

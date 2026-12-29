@@ -78,6 +78,37 @@ pub fn normalize_email(email: Option<&str>) -> String {
     email.unwrap_or("").trim().to_lowercase()
 }
 
+pub fn escape_sql_like(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for ch in value.chars() {
+        if ch == '\\' || ch == '%' || ch == '_' {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+pub fn is_valid_signup_email(email: &str) -> bool {
+    let e = email.trim();
+    if e.len() < 5 || e.len() > 160 {
+        return false;
+    }
+    if e.chars().any(|c| c.is_whitespace() || matches!(c, '%' | '"' | '\'' | '\\' | '<' | '>' | ';' | ',')) {
+        return false;
+    }
+    let Some((local, domain)) = e.split_once('@') else {
+        return false;
+    };
+    if local.is_empty() || domain.is_empty() || domain.contains('@') || !domain.contains('.') {
+        return false;
+    }
+    if domain.starts_with('.') || domain.ends_with('.') {
+        return false;
+    }
+    true
+}
+
 pub fn safe_json_parse<T: DeserializeOwned>(raw: Option<&str>, fallback: T) -> T {
     let Some(s) = raw else {
         return fallback;
@@ -454,6 +485,10 @@ pub struct UserRow {
     #[serde(default)]
     pub gemini_api_key: Option<String>,
     #[serde(default)]
+    pub preferences_json: Option<String>,
+    #[serde(default)]
+    pub preferences_updated_at: Option<i64>,
+    #[serde(default)]
     pub token_version: Option<i64>,
     #[serde(default)]
     pub created_at: Option<i64>,
@@ -473,7 +508,14 @@ pub struct AuthUser {
     pub status: String,
     pub can_upload: bool,
     pub permissions: UserPermissions,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gemini_api_key: Option<String>,
+    #[serde(default)]
+    pub has_gemini_api_key: bool,
+    #[serde(default)]
+    pub preferences: serde_json::Map<String, Value>,
+    #[serde(default)]
+    pub preferences_updated_at: i64,
     pub must_change_password: bool,
     #[serde(default = "default_token_version", skip_serializing)]
     pub token_version: i64,
@@ -510,6 +552,13 @@ pub fn map_user_row(row: UserRow) -> AuthUser {
         perms
     };
     let can_upload = permissions.storage_upload;
+    let has_gemini_api_key = row
+        .gemini_api_key
+        .as_deref()
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false);
+    let preferences: serde_json::Map<String, Value> =
+        safe_json_parse(row.preferences_json.as_deref(), serde_json::Map::new());
     AuthUser {
         uid: row.uid,
         email,
@@ -519,7 +568,10 @@ pub fn map_user_row(row: UserRow) -> AuthUser {
         status,
         can_upload,
         permissions,
-        gemini_api_key: row.gemini_api_key,
+        gemini_api_key: None,
+        has_gemini_api_key,
+        preferences,
+        preferences_updated_at: row.preferences_updated_at.unwrap_or(0),
         must_change_password: row.must_change_password.unwrap_or(0) != 0,
         token_version: row.token_version.unwrap_or(1).max(1),
         created_at: row.created_at.unwrap_or(0),
@@ -1283,6 +1335,8 @@ mod tests {
             can_upload: Some(can_upload),
             permissions_json: None,
             gemini_api_key: None,
+            preferences_json: None,
+            preferences_updated_at: None,
             token_version: Some(1),
             created_at: Some(1),
             updated_at: Some(1),
@@ -1670,5 +1724,11 @@ mod tests {
             1_000_000 + 10_000,
             true
         ));
+    }
+
+    #[test]
+    fn test_escape_sql_like() {
+        assert_eq!(escape_sql_like(r"a%b_c\d"), r"a\%b\_c\\d");
+        assert_eq!(escape_sql_like("plain"), "plain");
     }
 }

@@ -634,7 +634,7 @@ export default function NotesQuickChat() {
 
   return (
     <>
-      <div className="fixed bottom-20 right-4 md:bottom-6 md:right-6 z-40">
+      <div className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 md:bottom-6 md:right-6 z-40">
       {/* Floating Trigger Button */}
       {!isOpen && (
         <button
@@ -682,7 +682,7 @@ export default function NotesQuickChat() {
           onDragOver={(e) => e.preventDefault()}
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
-          className="relative flex w-[calc(100vw-2rem)] sm:w-[420px] h-[540px] max-h-[78vh] flex-col overflow-hidden rounded-2xl border border-hairline bg-canvas/95 shadow-2xl backdrop-blur-xl dark:border-gray-800 dark:bg-dark-elevated/95 animate-scale-in"
+          className="relative flex w-[calc(100vw-2rem)] sm:w-[420px] h-[540px] max-h-[78dvh] flex-col overflow-hidden rounded-2xl border border-hairline bg-canvas/95 shadow-2xl backdrop-blur-xl dark:border-gray-800 dark:bg-dark-elevated/95 animate-scale-in"
         >
           {/* Drag & Drop Overlay */}
           {draggingOver && (

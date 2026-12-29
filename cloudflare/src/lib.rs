@@ -30,6 +30,7 @@ use crate::http::{apply_cors_for_origin, cors_preflight, json_response, now_ms};
 
 fn should_force_no_store(pathname: &str) -> bool {
     pathname.starts_with("/api/auth/")
+        || pathname == "/api/preferences"
         || pathname.starts_with("/api/admin/")
         || pathname.starts_with("/api/config/")
         || pathname == "/api/build/bootstrap"
@@ -79,7 +80,17 @@ async fn fetch(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
         return finalize_response(res, origin.as_deref(), extra_origins.as_deref(), &pathname);
     }
 
-    let res = match dispatch(&mut req, &env, &pathname).await {
+    let is_browser_ws = pathname.ends_with("/ws") && pathname != "/api/build/agent/ws";
+    if is_browser_ws {
+        if let Some(orig) = origin.as_deref() {
+            if crate::http::resolve_allowed_cors_origin(Some(orig), extra_origins.as_deref()).is_none() {
+                let res = AppError::Forbidden("WebSocket origin not allowed".to_string()).into_response()?;
+                return finalize_response(res, origin.as_deref(), extra_origins.as_deref(), &pathname);
+            }
+        }
+    }
+
+    let res = match dispatch(&mut req, &env, &_ctx, &pathname).await {
         Ok(Some(res)) => res,
         Ok(None) => AppError::NotFound("Not found".to_string()).into_response()?,
         Err(err) => err.into_response()?,
@@ -90,6 +101,7 @@ async fn fetch(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
 async fn dispatch(
     req: &mut Request,
     env: &Env,
+    _ctx: &Context,
     pathname: &str,
 ) -> std::result::Result<Option<Response>, AppError> {
     if let Some(res) = bootstrap::handle_bootstrap_routes(req, env, pathname).await? {

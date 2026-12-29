@@ -112,7 +112,7 @@ pub async fn verify_file_key_ownership(
         return Err(AppError::Forbidden("Forbidden".to_string()));
     }
     if let Ok(Some(row)) = db
-        .prepare("SELECT user_id FROM file_blobs WHERE key = ? LIMIT 1")
+        .prepare("SELECT uploaded_by AS user_id FROM file_blobs WHERE key = ? LIMIT 1")
         .bind(&[d1_str(trimmed)])?
         .first::<BlobOwnerOnlyRow>(None)
         .await

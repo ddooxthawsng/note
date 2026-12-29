@@ -1,4 +1,5 @@
 import type { UserPermissions } from '@/shared/utils/permissions'
+import type { UserAccountPreferences } from '@/shared/store/userPrefsHelpers'
 
 export interface AppUser {
   uid: string
@@ -10,6 +11,9 @@ export interface AppUser {
   canUpload?: boolean
   permissions?: UserPermissions
   geminiApiKey?: string | null
+  hasGeminiApiKey?: boolean
+  preferences?: UserAccountPreferences
+  preferencesUpdatedAt?: number
   mustChangePassword?: boolean
 }
 

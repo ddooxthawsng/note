@@ -1,5 +1,10 @@
 import { AUTH_EXPIRED_EVENT, apiRequest, getAuthToken, setAuthToken } from '@/shared/lib/apiClient'
 import { clearAllLocalCache, getFreshSnapshot, getSnapshot, notifyDataChanged, onDataChanged, setSnapshot } from '@/shared/lib/localCache'
+import { registerUserPrefsApplyHandler, useUserPrefsStore } from '@/shared/store/userPrefsStore'
+import { useUiStore } from '@/shared/store/uiStore'
+import { useWorkspaceNavStore } from '@/shared/store/workspaceNavStore'
+import { useNoteStore } from '@/tools/notes/store/noteStore'
+import { useTaskStore } from '@/tools/notes/tasks/store/taskStore'
 import type { AppUser } from '@/shared/types/user'
 import type { Note } from '@/tools/notes/types/note'
 import type { Folder } from '@/tools/notes/types/folder'
@@ -71,7 +76,15 @@ function writeCachedAuthUser(user: AppUser | null): void {
 }
 
 function notifyAuthListeners(user: AppUser | null): void {
+  const prevUid = currentAuthUser?.uid ?? null
   writeCachedAuthUser(user)
+  if (user) {
+    useUserPrefsStore.getState().hydrateFromServer(user, {
+      allowUnscopedMigration: prevUid === user.uid,
+    })
+  } else {
+    useUserPrefsStore.getState().reset()
+  }
   for (const cb of authListeners) {
     try {
       cb(user)
@@ -80,6 +93,24 @@ function notifyAuthListeners(user: AppUser | null): void {
     }
   }
 }
+
+registerUserPrefsApplyHandler((prefs, uid) => {
+  if (prefs.ui) {
+    useUiStore.getState().applyRemoteUiPrefs({
+      theme: prefs.ui.theme,
+      seasonal: prefs.ui.seasonal,
+    })
+  }
+  if (prefs.workspaceNav && typeof prefs.workspaceNav === 'object') {
+    useWorkspaceNavStore.getState().applyRemoteNavConfig(uid, prefs.workspaceNav)
+  }
+  if (prefs.notes?.sortBy) {
+    useNoteStore.getState().setSortBy(prefs.notes.sortBy)
+  }
+  if (prefs.notes?.taskFilter) {
+    useTaskStore.getState().setFilter(prefs.notes.taskFilter)
+  }
+})
 
 if (typeof window !== 'undefined') {
   window.addEventListener(AUTH_EXPIRED_EVENT, () => {
@@ -256,6 +287,9 @@ export function subscribeToAuth(cb: (user: AppUser | null) => void): () => void 
   } else {
     const cached = readCachedAuthUser()
     if (cached) {
+      useUserPrefsStore.getState().hydrateFromServer(cached, {
+        allowUnscopedMigration: true,
+      })
       cb(cached)
     }
     if (typeof navigator === 'undefined' || navigator.onLine) {
@@ -268,10 +302,16 @@ export function subscribeToAuth(cb: (user: AppUser | null) => void): () => void 
           })
         }, 350)
       } else {
-        void refreshCurrentUser().catch(() => {
-          if (!getAuthToken()) cb(null)
-          else cb(null)
-        })
+        void bootstrapWorkspace()
+          .then((res) => {
+            if (res?.user) return
+            return refreshCurrentUser().catch(() => {
+              cb(null)
+            })
+          })
+          .catch(() => {
+            cb(null)
+          })
       }
     } else if (!cached) {
       cb(null)

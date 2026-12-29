@@ -21,12 +21,13 @@ import os from 'node:os'
 import { StringDecoder } from 'node:string_decoder'
 import { pathToFileURL } from 'node:url'
 
-export const AGENT_VERSION = '2.4.0'
+export const AGENT_VERSION = '2.5.0'
 export const DANGEROUS_ENV_KEYS = new Set([
   'BASH_ENV',
   'ENV',
   'NODE_OPTIONS',
   'NODE_PATH',
+  'NODE_EXTRA_CA_CERTS',
   'LD_PRELOAD',
   'LD_LIBRARY_PATH',
   'DYLD_INSERT_LIBRARIES',
@@ -38,7 +39,10 @@ export const DANGEROUS_ENV_KEYS = new Set([
   'PERL5OPT',
   'CLASSPATH',
   'JAVA_TOOL_OPTIONS',
+  'JDK_JAVA_OPTIONS',
   '_JAVA_OPTIONS',
+  'MAVEN_OPTS',
+  'GRADLE_OPTS',
   'PATH',
   'PATHEXT',
   'COMSPEC',
@@ -46,8 +50,11 @@ export const DANGEROUS_ENV_KEYS = new Set([
   'PSMODULEPATH',
   'PROMPT_COMMAND',
   'IFS',
+  'KUBECONFIG',
   'GIT_SSH_COMMAND',
   'GIT_EXEC_PATH',
+  'GIT_ASKPASS',
+  'SSH_ASKPASS',
   'DOCKER_HOST',
   'SSL_CERT_FILE',
   'HTTP_PROXY',
@@ -129,7 +136,7 @@ const HOST = '127.0.0.1'
 const IS_WIN = process.platform === 'win32'
 const MAX_BODY_BYTES = 2 * 1024 * 1024
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const opts = {
     port: DEFAULT_PORT,
     token: null,
@@ -137,11 +144,20 @@ function parseArgs(argv) {
     cloudApis: [],
     strictPair: false,
     configPath: null,
+    install: false,
+    uninstall: false,
+    daemon: false,
   }
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]
     if (arg === '--strict-pair') {
       opts.strictPair = true
+    } else if (arg === '--install') {
+      opts.install = true
+    } else if (arg === '--uninstall') {
+      opts.uninstall = true
+    } else if (arg === '--daemon') {
+      opts.daemon = true
     } else if (arg === '--config' && argv[i + 1]) {
       opts.configPath = argv[i + 1].trim()
       i += 1
@@ -176,6 +192,353 @@ function parseArgs(argv) {
     }
   }
   return opts
+}
+
+export function getDefaultInstallDir(homeDir = os.homedir()) {
+  return path.join(homeDir, '.tool-note')
+}
+
+export function buildWindowsRegistryCommands(nodeExe, installedScriptPath) {
+  const launchCmd = `"${nodeExe}" "${installedScriptPath}" --daemon`
+  return [
+    ['add', 'HKCU\\Software\\Classes\\toolnote-agent', '/ve', '/d', 'URL:Tool Note Local Agent', '/f'],
+    ['add', 'HKCU\\Software\\Classes\\toolnote-agent', '/v', 'URL Protocol', '/d', '', '/f'],
+    ['add', 'HKCU\\Software\\Classes\\toolnote-agent\\shell\\open\\command', '/ve', '/d', launchCmd, '/f'],
+    ['add', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', '/v', 'ToolNoteBuildAgent', '/d', launchCmd, '/f'],
+  ]
+}
+
+export function parseNetstatListeningPid(netstatOutput, port) {
+  const targetPort = String(port)
+  const lines = String(netstatOutput || '').split(/\r?\n/)
+  for (const rawLine of lines) {
+    const line = rawLine.trim()
+    if (!line || !/^TCP\s+/i.test(line)) continue
+    const parts = line.split(/\s+/)
+    if (parts.length < 5) continue
+    const localAddr = parts[1]
+    const state = parts[3]
+    const pidStr = parts[4]
+    if (state.toUpperCase() !== 'LISTENING') continue
+    if (
+      localAddr === `127.0.0.1:${targetPort}` ||
+      localAddr === `0.0.0.0:${targetPort}` ||
+      localAddr === `[::1]:${targetPort}`
+    ) {
+      const pid = Number.parseInt(pidStr, 10)
+      if (Number.isInteger(pid) && pid > 0) return pid
+    }
+  }
+  return null
+}
+
+export function buildForwardAgentArgs(argv) {
+  const forward = []
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = String(argv[i] || '')
+    if (arg === '--install' || arg === '--uninstall' || arg === '--daemon') continue
+    if (/^toolnote-agent:\/\//i.test(arg)) continue
+    forward.push(arg)
+  }
+  return forward
+}
+
+const PID_FILE_PATH = path.join(getDefaultInstallDir(), 'agent.pid')
+
+function writePidFile(port) {
+  try {
+    const dir = path.dirname(PID_FILE_PATH)
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(
+      PID_FILE_PATH,
+      JSON.stringify({
+        pid: process.pid,
+        port,
+        version: AGENT_VERSION,
+        startedAt: new Date().toISOString(),
+      }),
+      { encoding: 'utf8', mode: 0o600 },
+    )
+  } catch {
+    // Non-fatal: PID file is only used for clean upgrade/uninstall
+  }
+}
+
+function cleanupPidFile() {
+  try {
+    if (!fs.existsSync(PID_FILE_PATH)) return
+    const raw = JSON.parse(fs.readFileSync(PID_FILE_PATH, 'utf8'))
+    if (raw && raw.pid === process.pid) {
+      fs.unlinkSync(PID_FILE_PATH)
+    }
+  } catch {
+    // ignore cleanup failure
+  }
+}
+
+function isPortOpen(port, timeoutMs = 300) {
+  return new Promise((resolve) => {
+    const socket = net.createConnection({ host: HOST, port })
+    let settled = false
+    const finish = (open) => {
+      if (settled) return
+      settled = true
+      try {
+        socket.setTimeout(0)
+        socket.removeAllListeners()
+        socket.destroy()
+      } catch { /* ignore */ }
+      resolve(open)
+    }
+    socket.setTimeout(timeoutMs)
+    socket.once('connect', () => finish(true))
+    socket.once('timeout', () => finish(false))
+    socket.once('error', () => finish(false))
+  })
+}
+
+function localHttpRequest({ port, method = 'GET', pathname = '/', headers = {}, timeoutMs = 1500 }) {
+  return new Promise((resolve, reject) => {
+    let settled = false
+    const finish = (err, result) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      if (err) reject(err)
+      else resolve(result)
+    }
+
+    const req = http.request(
+      {
+        host: HOST,
+        port,
+        method,
+        path: pathname,
+        agent: false,
+        headers: {
+          ...headers,
+          Connection: 'close',
+        },
+      },
+      (res) => {
+        const chunks = []
+        res.on('data', (chunk) => chunks.push(chunk))
+        res.on('error', (err) => finish(err))
+        res.on('end', () => {
+          finish(null, {
+            ok: (res.statusCode || 0) >= 200 && (res.statusCode || 0) < 300,
+            status: res.statusCode || 0,
+            body: Buffer.concat(chunks).toString('utf8'),
+          })
+        })
+      },
+    )
+
+    const timer = setTimeout(() => {
+      try { req.destroy(new Error('timeout')) } catch { /* ignore */ }
+      finish(new Error('timeout'))
+    }, timeoutMs)
+
+    req.once('error', (err) => finish(err))
+    req.end()
+  })
+}
+
+async function waitForPortClosed(port, timeoutMs = 2500) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (!(await isPortOpen(port, 200))) return true
+    await new Promise((r) => setTimeout(r, 150))
+  }
+  return !(await isPortOpen(port, 200))
+}
+
+async function stopExistingAgent(port, authToken) {
+  if (!(await isPortOpen(port, 250))) return true
+
+  // 1) Try authenticated graceful shutdown API
+  try {
+    await localHttpRequest({
+      port,
+      method: 'POST',
+      pathname: '/api/shutdown',
+      headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+      timeoutMs: 1500,
+    })
+    if (await waitForPortClosed(port, 2500)) return true
+  } catch {
+    // Legacy agent without /api/shutdown or unreachable endpoint -> fall through
+  }
+
+  // 2) Try PID file written by agent v2.5+
+  try {
+    if (fs.existsSync(PID_FILE_PATH)) {
+      const info = JSON.parse(fs.readFileSync(PID_FILE_PATH, 'utf8'))
+      const pid = Number(info?.pid)
+      if (Number.isInteger(pid) && pid > 0 && pid !== process.pid) {
+        try { process.kill(pid) } catch { /* already exited */ }
+        if (await waitForPortClosed(port, 2000)) return true
+      }
+    }
+  } catch {
+    // ignore invalid PID file
+  }
+
+  // 3) Windows fallback for legacy agents without /api/shutdown or agent.pid
+  if (IS_WIN) {
+    try {
+      const netstatOut = execFileSync('netstat.exe', ['-ano', '-p', 'TCP'], {
+        encoding: 'utf8',
+        windowsHide: true,
+      })
+      const pid = parseNetstatListeningPid(netstatOut, port)
+      if (pid && pid !== process.pid) {
+        const taskOut = execFileSync(
+          'tasklist.exe',
+          ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'],
+          { encoding: 'utf8', windowsHide: true },
+        )
+        if (/^"node\.exe",/im.test(taskOut.trim())) {
+          try { process.kill(pid) } catch { /* already exited */ }
+          if (await waitForPortClosed(port, 2000)) return true
+        }
+      }
+    } catch {
+      // ignore fallback errors
+    }
+  }
+
+  return !(await isPortOpen(port, 250))
+}
+
+async function waitForAgentHealth(port, authToken, timeoutMs = 4000) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    try {
+      const res = await localHttpRequest({
+        port,
+        method: 'GET',
+        pathname: '/api/health',
+        headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+        timeoutMs: 800,
+      })
+      if (res.ok) {
+        return JSON.parse(res.body)
+      }
+    } catch {
+      // keep polling until deadline
+    }
+    await new Promise((r) => setTimeout(r, 250))
+  }
+  return null
+}
+
+async function runAgentInstall(scriptFilePath, rawArgv) {
+  const installDir = getDefaultInstallDir()
+  const installedScript = path.join(installDir, 'tool-build-agent.mjs')
+  const legacyVbs = path.join(installDir, 'start-agent-hidden.vbs')
+
+  fs.mkdirSync(installDir, { recursive: true })
+
+  const resolvedSource = path.resolve(scriptFilePath)
+  const resolvedDest = path.resolve(installedScript)
+  if (resolvedSource.toLowerCase() !== resolvedDest.toLowerCase()) {
+    fs.copyFileSync(resolvedSource, resolvedDest)
+  }
+
+  if (fs.existsSync(legacyVbs)) {
+    try { fs.unlinkSync(legacyVbs) } catch { /* ignore */ }
+  }
+
+  if (IS_WIN) {
+    const startCmd = path.join(installDir, 'start-agent.cmd')
+    fs.writeFileSync(
+      startCmd,
+      `@echo off\r\n"${process.execPath}" "%~dp0tool-build-agent.mjs" --daemon\r\n`,
+      'utf8',
+    )
+    for (const regArgs of buildWindowsRegistryCommands(process.execPath, resolvedDest)) {
+      execFileSync('reg.exe', regArgs, { stdio: 'ignore', windowsHide: true })
+    }
+  } else {
+    const startSh = path.join(installDir, 'start-agent.sh')
+    const shContent = [
+      '#!/usr/bin/env bash',
+      'nohup node "$HOME/.tool-note/tool-build-agent.mjs" > "$HOME/.tool-note/agent.log" 2>&1 &',
+      'echo "Started Tool Note Build Agent (log: $HOME/.tool-note/agent.log)"',
+      '',
+    ].join('\n')
+    fs.writeFileSync(startSh, shContent, { encoding: 'utf8', mode: 0o755 })
+    try { fs.chmodSync(startSh, 0o755) } catch { /* ignore */ }
+  }
+
+  console.log('[install] Dang khoi dong lai Local Build Agent...')
+  const stopped = await stopExistingAgent(cliOpts.port, AUTH_TOKEN)
+  if (!stopped) {
+    console.error(`[install] Cong ${cliOpts.port} van dang bi chiem. Hay dong process cu thu cong roi chay lai.`)
+    process.exitCode = 1
+    return
+  }
+
+  const forwardArgs = buildForwardAgentArgs(rawArgv)
+  const child = spawn(process.execPath, [resolvedDest, ...forwardArgs], {
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: true,
+  })
+  child.unref()
+
+  const health = await waitForAgentHealth(cliOpts.port, AUTH_TOKEN, 4000)
+  if (!health) {
+    console.error(`[install] Agent da duoc cai nhung chua phan hoi tren http://${HOST}:${cliOpts.port}/api/health.`)
+    process.exitCode = 1
+    return
+  }
+
+  console.log('')
+  console.log('======================================================')
+  console.log(`  [OK] Tool Note Local Build Agent v${health.version || AGENT_VERSION}`)
+  console.log('======================================================')
+  console.log(`  URL:     http://${HOST}:${cliOpts.port}`)
+  console.log(`  Cai tai: ${resolvedDest}`)
+  if (IS_WIN) {
+    console.log('  Startup: HKCU\\...\\Run\\ToolNoteBuildAgent (node --daemon)')
+    console.log('  Proto:   toolnote-agent:// (khong dung .vbs / PowerShell Bypass)')
+  }
+  console.log('======================================================')
+  console.log('  Mo Tool Note -> Build Tool de tu dong ket noi!')
+  console.log('')
+  process.exitCode = 0
+}
+
+async function runAgentUninstall() {
+  const installDir = getDefaultInstallDir()
+  const legacyVbs = path.join(installDir, 'start-agent-hidden.vbs')
+
+  await stopExistingAgent(cliOpts.port, AUTH_TOKEN)
+
+  if (IS_WIN) {
+    const deleteCmds = [
+      ['delete', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', '/v', 'ToolNoteBuildAgent', '/f'],
+      ['delete', 'HKCU\\Software\\Classes\\toolnote-agent', '/f'],
+    ]
+    for (const regArgs of deleteCmds) {
+      try {
+        execFileSync('reg.exe', regArgs, { stdio: 'ignore', windowsHide: true })
+      } catch {
+        // Key/value may already be absent
+      }
+    }
+  }
+
+  for (const filePath of [legacyVbs, PID_FILE_PATH]) {
+    if (fs.existsSync(filePath)) {
+      try { fs.unlinkSync(filePath) } catch { /* ignore */ }
+    }
+  }
+
+  console.log('[OK] Da go dang ky Tool Note Local Build Agent.')
+  process.exitCode = 0
 }
 
 const cliOpts = parseArgs(process.argv.slice(2))
@@ -220,10 +583,71 @@ export function isAllowedOrigin(origin) {
   const normalized = origin.trim().replace(/\/+$/, '')
   if (EXTRA_ORIGINS.has(normalized)) return true
   if (normalized === 'https://thangdo-note.pages.dev') return true
-  if (/^https:\/\/[a-z0-9-]+\.thangdo-note\.pages\.dev$/i.test(normalized)) return true
   if (/^http:\/\/(localhost|127\.0\.0\.1):(5173|4173)$/i.test(normalized)) return true
   if (normalized === 'tauri://localhost' || normalized === 'http://tauri.localhost' || normalized === 'https://tauri.localhost') return true
   return false
+}
+
+const pairRateLimitTimestamps = []
+export function checkPairRateLimit(now = Date.now(), maxAttempts = 10, windowMs = 5 * 60 * 1000) {
+  while (pairRateLimitTimestamps.length > 0 && now - pairRateLimitTimestamps[0] >= windowMs) {
+    pairRateLimitTimestamps.shift()
+  }
+  if (pairRateLimitTimestamps.length >= maxAttempts) {
+    return false
+  }
+  pairRateLimitTimestamps.push(now)
+  return true
+}
+
+export async function verifyPairCloudIdentity({
+  userJwt,
+  cloudApiBase,
+  pairedUid,
+  fetchImpl = globalThis.fetch,
+}) {
+  const token = String(userJwt || '').trim()
+  if (!token || token.split('.').length !== 3) {
+    return { ok: false, status: 401, error: 'Thiếu hoặc sai định dạng JWT tài khoản Tool Note để ghép nối.' }
+  }
+  const apiBase = String(cloudApiBase || 'https://tool-note-api.thangdo-note.workers.dev')
+    .trim()
+    .replace(/\/+$/, '')
+  if (!isValidCloudApiBase(apiBase)) {
+    return { ok: false, status: 403, error: `Cloud API base không được phép: ${apiBase}` }
+  }
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 5000)
+  try {
+    const res = await fetchImpl(`${apiBase}/api/auth/me`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${token}` },
+      signal: controller.signal,
+    })
+    if (!res.ok) {
+      return { ok: false, status: 401, error: 'JWT không hợp lệ hoặc đã hết hạn.' }
+    }
+    const data = await res.json()
+    const user = data?.user
+    if (!user || typeof user.uid !== 'string' || !user.uid.trim()) {
+      return { ok: false, status: 401, error: 'Phản hồi xác thực tài khoản không hợp lệ.' }
+    }
+    if (user.status !== 'approved') {
+      return { ok: false, status: 403, error: 'Tài khoản chưa được phê duyệt.' }
+    }
+    const hasBuildPerm = user.role === 'admin' || user.permissions?.buildTool === true
+    if (!hasBuildPerm) {
+      return { ok: false, status: 403, error: 'Tài khoản chưa được cấp quyền Build Tool.' }
+    }
+    if (pairedUid && user.uid !== pairedUid) {
+      return { ok: false, status: 403, error: 'Agent trên máy này đang ghép nối với một tài khoản khác.' }
+    }
+    return { ok: true, status: 200, user }
+  } catch (err) {
+    return { ok: false, status: 502, error: `Không xác minh được JWT qua Cloud API: ${err?.message || err}` }
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 function setCorsHeaders(req, res) {
@@ -233,7 +657,7 @@ function setCorsHeaders(req, res) {
     res.setHeader('Vary', 'Origin')
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-  res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Tool-Note-Pair')
+  res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Tool-Note-Pair, X-Tool-Note-User-Jwt')
   res.setHeader('Access-Control-Allow-Private-Network', 'true')
   res.setHeader('Access-Control-Max-Age', '86400')
 }
@@ -1201,15 +1625,16 @@ function parseKubeconfigNamedBlocks(lines, sectionName) {
   }
 
   for (const rawLine of lines) {
-    const trimmed = rawLine.trim()
+    const uncommented = rawLine.replace(/\s+#.*$/, '')
+    const trimmed = uncommented.trim()
     if (!trimmed || trimmed.startsWith('#')) continue
-    const indent = rawLine.length - rawLine.trimStart().length
-    if (new RegExp(`^\\s*${sectionName}\\s*:\\s*$`).test(rawLine) && indent === 0) {
+    const indent = uncommented.length - uncommented.trimStart().length
+    if (new RegExp(`^\\s*${sectionName}\\s*:\\s*$`).test(uncommented) && indent === 0) {
       inSection = true
       sectionIndent = indent
       continue
     }
-    const isDashItem = /^\s*-\s+/.test(rawLine)
+    const isDashItem = /^\s*-\s+/.test(uncommented)
     if (inSection && (indent < sectionIndent || (indent === sectionIndent && !isDashItem))) {
       flush()
       inSection = false
@@ -1221,11 +1646,11 @@ function parseKubeconfigNamedBlocks(lines, sectionName) {
     if (isItemStart) {
       flush()
       current = { _sub: {} }
-      const inlineKv = rawLine.replace(/^\s*-\s+/, '').match(/^([A-Za-z0-9_-]+)\s*:\s*(.*)$/)
+      const inlineKv = uncommented.replace(/^\s*-\s+/, '').match(/^([A-Za-z0-9_-]+)\s*:\s*(.*)$/)
       if (inlineKv) {
         const k = inlineKv[1]
         const v = inlineKv[2].trim()
-        const keyCol = rawLine.indexOf(k)
+        const keyCol = uncommented.indexOf(k)
         if (!v) {
           subKey = k
           subIndent = keyCol >= 0 ? keyCol : indent + 2
@@ -1243,7 +1668,7 @@ function parseKubeconfigNamedBlocks(lines, sectionName) {
       subIndent = -1
     }
 
-    const kv = rawLine.match(/^\s*([A-Za-z0-9_-]+)\s*:\s*(.*)$/)
+    const kv = uncommented.match(/^\s*([A-Za-z0-9_-]+)\s*:\s*(.*)$/)
     if (!kv) continue
     const k = kv[1]
     const v = kv[2].trim()
@@ -1261,6 +1686,14 @@ function parseKubeconfigNamedBlocks(lines, sectionName) {
   }
   flush()
   return items
+}
+
+export function hasDangerousKubeconfigPlugin(rawText, parsedKube) {
+  if (parsedKube?.user?.hasExecPlugin) return true
+  const text = String(rawText || '')
+  if (/\b(?:exec|auth-provider|tokenFile)\s*:/i.test(text)) return true
+  if (/"(?:exec|auth-provider|tokenFile)"\s*:/i.test(text)) return true
+  return false
 }
 
 function parseKubeconfigYaml(text, requestedContext) {
@@ -2795,20 +3228,14 @@ async function handleK8sCollectPayload(body) {
     if (detectedSourceType === 'kubeconfig') {
       const parsedKube = kubeconfigCache.get(fileContent, context)
       const contexts = Array.from(new Set([...extractKubeconfigContexts(fileContent), ...parsedKube.contextNames]))
-      if (parsedKube.user?.hasExecPlugin) {
+      if (hasDangerousKubeconfigPlugin(fileContent, parsedKube)) {
         throw new Error('Kubeconfig từ Cloud không được phép chứa exec/auth-provider plugin vì lý do bảo mật.')
       }
-      if (parsedKube.cluster?.server) {
-        try {
-          const images = await collectFromKubeconfigDirectApi('', parsedKube, { context, namespace })
-          return { ok: true, detectedSourceType: 'kubeconfig', transport: 'direct-api', resolvedPath: fileName, contexts, images }
-        } catch (err) {
-          const images = await withTempKubeconfig(fileContent, (tmpPath) => collectFromKubeconfig(tmpPath, { context, namespace }))
-          return { ok: true, detectedSourceType: 'kubeconfig', transport: 'kubectl', resolvedPath: fileName, contexts, images, fallbackFrom: err.message }
-        }
+      if (!parsedKube.cluster?.server) {
+        throw new Error('Kubeconfig từ Cloud thiếu cluster.server (không hỗ trợ fallback kubectl cho file inline vì lý do bảo mật).')
       }
-      const images = await withTempKubeconfig(fileContent, (tmpPath) => collectFromKubeconfig(tmpPath, { context, namespace }))
-      return { ok: true, detectedSourceType: 'kubeconfig', transport: 'kubectl', resolvedPath: fileName, contexts, images }
+      const images = await collectFromKubeconfigDirectApi('', parsedKube, { context, namespace })
+      return { ok: true, detectedSourceType: 'kubeconfig', transport: 'direct-api', resolvedPath: fileName, contexts, images }
     }
     return { ok: true, detectedSourceType: 'manifest', transport: 'manifest', resolvedPath: fileName, images: parseYamlImagesFromText(fileContent, fileName) }
   }
@@ -3085,6 +3512,13 @@ async function resolveK8sConnection(body) {
   }
 
   const parsedKube = kubeconfigCache.get(text, context)
+  const isInlineContent = !resolvedPath
+  if (isInlineContent && hasDangerousKubeconfigPlugin(text, parsedKube)) {
+    throw new Error('Kubeconfig từ Cloud không được phép chứa exec/auth-provider plugin vì lý do bảo mật.')
+  }
+  if (isInlineContent && !parsedKube.cluster?.server) {
+    throw new Error('Kubeconfig từ Cloud thiếu cluster.server (từ chối fallback kubectl cho file inline vì lý do bảo mật).')
+  }
   const effectiveNs = namespace || parsedKube.activeContext?.namespace || ''
   const baseDir = resolvedPath ? path.dirname(resolvedPath) : ''
   const tlsOpts = {
@@ -3107,7 +3541,9 @@ async function resolveK8sConnection(body) {
     authHeader = `Basic ${Buffer.from(`${parsedKube.user.username}:${parsedKube.user.password}`, 'utf8').toString('base64')}`
   }
 
-  const mode = parsedKube.cluster?.server && !parsedKube.user?.hasExecPlugin ? 'direct-api' : 'kubectl'
+  const mode = isInlineContent
+    ? 'direct-api'
+    : (parsedKube.cluster?.server && !parsedKube.user?.hasExecPlugin ? 'direct-api' : 'kubectl')
   return {
     mode,
     serverUrl: parsedKube.cluster?.server || '',
@@ -3525,6 +3961,9 @@ const POD_HTTP_HARD_TIMEOUT_MS = 30 * 1000
 
 const VALID_POD_HTTP_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'])
 const BLOCKED_POD_HTTP_HOSTS = new Set([
+  '0.0.0.0',
+  '::',
+  '::1',
   '169.254.169.254',
   'metadata.google.internal',
   'metadata.goog',
@@ -3546,7 +3985,11 @@ export function isBlockedPodHttpHost(hostname) {
   if (!host) return true
   if (BLOCKED_POD_HTTP_HOSTS.has(host)) return true
   if (host.startsWith('169.254.')) return true
-  if (host.endsWith('.kubernetes.default.svc.cluster.local')) return true
+  if (host.startsWith('::ffff:169.254.')) return true
+  if (host.startsWith('::ffff:a9fe:')) return true
+  if (host === 'fd00:ec2::254') return true
+  if (/^fe80:/i.test(host)) return true
+  if (/^kubernetes(?:\.default(?:\.svc(?:\..+)?)?)?$/i.test(host)) return true
   if (host.endsWith('.metadata.google.internal')) return true
   return false
 }
@@ -3614,6 +4057,8 @@ export function validateAndBuildPodHttpArgv(spec) {
   // Strict curl argv — NO sh -c, ALWAYS --data-raw (blocks @file reads) & --noproxy for cluster-internal hosts
   const curlArgv = [
     'curl',
+    '--proto',
+    '=http,https',
     '--noproxy',
     '127.0.0.1,localhost,.svc,.cluster.local',
     '-sS',
@@ -3624,7 +4069,7 @@ export function validateAndBuildPodHttpArgv(spec) {
     String(timeoutSec),
   ]
   if (insecure) curlArgv.push('-k')
-  if (followRedirects) curlArgv.push('-L', '--max-redirs', '5')
+  if (followRedirects) curlArgv.push('-L', '--proto-redir', '=http,https', '--max-redirs', '5')
   if (method === 'HEAD') {
     curlArgv.push('-I')
   } else {
@@ -3641,7 +4086,16 @@ export function validateAndBuildPodHttpArgv(spec) {
   // Safe wget fallback argv (only for GET/HEAD/POST — outputs to stdout via -O -)
   let wgetArgv = null
   if (method === 'GET' || method === 'HEAD' || method === 'POST') {
-    wgetArgv = ['wget', '-q', '-S', '-O', '-', '-T', String(timeoutSec)]
+    wgetArgv = [
+      'wget',
+      '-q',
+      '-S',
+      '-O',
+      '-',
+      '-T',
+      String(timeoutSec),
+      followRedirects ? '--max-redirect=5' : '--max-redirect=0',
+    ]
     if (insecure) wgetArgv.push('--no-check-certificate')
     if (method === 'HEAD') wgetArgv.push('--spider')
     for (const h of headers) {
@@ -4233,8 +4687,14 @@ async function handleK8sSetImagePayload(body) {
   }
 
   const parsedKube = kubeconfigCache.get(text, context)
-  if (fileContent.trim() && parsedKube.user?.hasExecPlugin) {
-    throw new Error('Kubeconfig từ Cloud không được phép chứa exec/auth-provider plugin vì lý do bảo mật.')
+  if (fileContent.trim()) {
+    if (hasDangerousKubeconfigPlugin(fileContent, parsedKube)) {
+      throw new Error('Kubeconfig từ Cloud không được phép chứa exec/auth-provider plugin vì lý do bảo mật.')
+    }
+    if (!parsedKube.cluster?.server) {
+      throw new Error('Kubeconfig từ Cloud thiếu cluster.server (từ chối fallback kubectl cho file inline vì lý do bảo mật).')
+    }
+    return updateWorkloadImageDirectApi('', parsedKube, { workload, namespace, container, image })
   }
   if (parsedKube.cluster?.server && !parsedKube.user?.hasExecPlugin) {
     try {
@@ -4245,9 +4705,7 @@ async function handleK8sSetImagePayload(body) {
     }
   }
   const execOpts = { workload, namespace: namespace || parsedKube.activeContext?.namespace || 'default', context, container, image }
-  const result = fileContent.trim()
-    ? await withTempKubeconfig(fileContent, (tmpPath) => updateWorkloadImageViaKubectl(tmpPath, execOpts))
-    : updateWorkloadImageViaKubectl(resolvedPath, execOpts)
+  const result = updateWorkloadImageViaKubectl(resolvedPath, execOpts)
   return { ...result, alreadySynced: false, syncState: 'updated' }
 }
 
@@ -4664,7 +5122,7 @@ const server = http.createServer(async (req, res) => {
     return
   }
 
-  // Origin-verified 1-click auto-pair endpoint (browser-enforced Origin + custom preflight header)
+  // Origin + Cloud-JWT verified 1-click auto-pair endpoint
   if (req.method === 'POST' && pathname === '/api/pair') {
     if (cliOpts.strictPair) {
       sendJson(res, 403, { error: 'Auto-pair disabled (--strict-pair). Paste token manually.' })
@@ -4676,6 +5134,27 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.headers['x-tool-note-pair'] !== '1') {
       sendJson(res, 403, { error: 'Missing X-Tool-Note-Pair header.' })
+      return
+    }
+    if (!checkPairRateLimit()) {
+      sendJson(res, 429, { error: 'Quá nhiều yêu cầu ghép nối. Vui lòng chờ vài phút rồi thử lại.' })
+      return
+    }
+    let body = {}
+    try {
+      body = (await readJsonBody(req)) || {}
+    } catch {
+      body = {}
+    }
+    const userJwt = req.headers['x-tool-note-user-jwt'] || body.userJwt || ''
+    const cloudApiBase = body.cloudApiBase || cloudCfg?.apiBase || 'https://tool-note-api.thangdo-note.workers.dev'
+    const authCheck = await verifyPairCloudIdentity({
+      userJwt,
+      cloudApiBase,
+      pairedUid: cloudCfg?.uid || '',
+    })
+    if (!authCheck.ok) {
+      sendJson(res, authCheck.status, { error: authCheck.error })
       return
     }
     sendJson(res, 200, {
@@ -4716,6 +5195,12 @@ const server = http.createServer(async (req, res) => {
       cloudProfileName: cloudCfg?.profileName || null,
       cloudError,
     })
+    return
+  }
+
+  if (req.method === 'POST' && pathname === '/api/shutdown') {
+    sendJson(res, 200, { ok: true, shuttingDown: true })
+    setTimeout(() => gracefulShutdown('api_shutdown'), 30).unref()
     return
   }
 
@@ -5009,6 +5494,7 @@ function gracefulShutdown(signal) {
   activeRuns.clear()
   stopAllK8sLogStreams('shutdown')
   cleanupAllTempFiles()
+  cleanupPidFile()
   try {
     k8sHttpsAgent.destroy()
     k8sHttpAgent.destroy()
@@ -5029,41 +5515,70 @@ const isMainModule = (() => {
 })()
 
 if (isMainModule) {
-  process.on('SIGINT', () => gracefulShutdown('SIGINT'))
-  process.on('SIGTERM', () => gracefulShutdown('SIGTERM'))
-  process.on('exit', () => cleanupAllTempFiles())
-
-  server.listen(cliOpts.port, HOST, () => {
-    console.log('')
-    console.log('======================================================')
-    console.log(`  Tool Note Local Build Agent v${AGENT_VERSION}`)
-    console.log('======================================================')
-    console.log(`  URL:    http://${HOST}:${cliOpts.port}`)
-    console.log(`  Pair:   ${cliOpts.strictPair ? 'manual token only (--strict-pair)' : '1-click auto-pair ENABLED (allowed origins only)'}`)
-    console.log(`  Token:  ${AUTH_TOKEN}`)
-    console.log(`  Config: ${CONFIG_PATH}`)
-    console.log(`  Shell:  ${SHELL_INFO.defaultShell} (${SHELL_INFO.detectedShells.map((s) => s.id).join(', ')})`)
-    console.log(`  Cloud:  ${cloudCfg ? `ENABLED (${cloudCfg.profileName || cloudCfg.profileId})` : 'not paired yet'}`)
-    console.log('  Bind:   loopback only (127.0.0.1)')
-    console.log('======================================================')
-    console.log('  Open Tool Note -> Build Tool: auto-connects in 1 click!')
-    console.log('  (Use Token above only if --strict-pair is enabled.)')
-    console.log('  Press Ctrl+C to stop.')
-    console.log('')
-    if (cloudCfg) {
-      connectCloudRelay()
-    }
-    sleepWakeDetector = createSleepWakeDetector({
-      intervalMs: 5000,
-      jumpThresholdMs: 15000,
-      onWake: () => {
-        if (cloudWs?.isOpen?.()) {
-          cloudWs.pingNow(4000)
-        } else if (cloudCfg && !cloudConnected && cloudReconnectTimer !== null) {
-          cloudAttempt = 0
-          connectCloudRelay()
-        }
+  const rawArgv = process.argv.slice(2)
+  if (cliOpts.daemon) {
+    const child = spawn(
+      process.execPath,
+      [path.resolve(process.argv[1]), ...buildForwardAgentArgs(rawArgv)],
+      {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true,
       },
+    )
+    child.unref()
+    process.exitCode = 0
+  } else if (cliOpts.install) {
+    runAgentInstall(process.argv[1], rawArgv).catch((err) => {
+      console.error(`[install] Loi: ${err?.message || err}`)
+      process.exitCode = 1
     })
-  })
+  } else if (cliOpts.uninstall) {
+    runAgentUninstall().catch((err) => {
+      console.error(`[uninstall] Loi: ${err?.message || err}`)
+      process.exitCode = 1
+    })
+  } else {
+    process.on('SIGINT', () => gracefulShutdown('SIGINT'))
+    process.on('SIGTERM', () => gracefulShutdown('SIGTERM'))
+    process.on('exit', () => {
+      cleanupAllTempFiles()
+      cleanupPidFile()
+    })
+
+    server.listen(cliOpts.port, HOST, () => {
+      writePidFile(cliOpts.port)
+      console.log('')
+      console.log('======================================================')
+      console.log(`  Tool Note Local Build Agent v${AGENT_VERSION}`)
+      console.log('======================================================')
+      console.log(`  URL:    http://${HOST}:${cliOpts.port}`)
+      console.log(`  Pair:   ${cliOpts.strictPair ? 'manual token only (--strict-pair)' : '1-click auto-pair ENABLED (allowed origins only)'}`)
+      console.log(`  Token:  ${AUTH_TOKEN}`)
+      console.log(`  Config: ${CONFIG_PATH}`)
+      console.log(`  Shell:  ${SHELL_INFO.defaultShell} (${SHELL_INFO.detectedShells.map((s) => s.id).join(', ')})`)
+      console.log(`  Cloud:  ${cloudCfg ? `ENABLED (${cloudCfg.profileName || cloudCfg.profileId})` : 'not paired yet'}`)
+      console.log('  Bind:   loopback only (127.0.0.1)')
+      console.log('======================================================')
+      console.log('  Open Tool Note -> Build Tool: auto-connects in 1 click!')
+      console.log('  (Use Token above only if --strict-pair is enabled.)')
+      console.log('  Press Ctrl+C to stop.')
+      console.log('')
+      if (cloudCfg) {
+        connectCloudRelay()
+      }
+      sleepWakeDetector = createSleepWakeDetector({
+        intervalMs: 5000,
+        jumpThresholdMs: 15000,
+        onWake: () => {
+          if (cloudWs?.isOpen?.()) {
+            cloudWs.pingNow(4000)
+          } else if (cloudCfg && !cloudConnected && cloudReconnectTimer !== null) {
+            cloudAttempt = 0
+            connectCloudRelay()
+          }
+        },
+      })
+    })
+  }
 }

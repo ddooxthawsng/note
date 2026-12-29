@@ -14,6 +14,7 @@ import { isHiddenBuildOnlyNote } from '@/tools/build/buildNoteParser'
 import ContextMenu from '@/tools/notes/components/ContextMenu'
 import NotesSidebar from '@/tools/notes/components/NotesSidebar'
 import { useUiStore } from '@/shared/store/uiStore'
+import { useUserPrefsStore } from '@/shared/store/userPrefsStore'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -76,21 +77,82 @@ export default function NotesToolLayout() {
   const [aiSearchResult, setAiSearchResult] = useState<AiSearchResult | null>(null)
   const canUseAi = hasFeaturePermission(user, 'ai')
   const restoredFolder = useRef(false)
+  const initialNotesPrefs = useUserPrefsStore.getState().prefs.notes
   const [sidebarDefaultCollapsed, setSidebarDefaultCollapsed] = useState(() => (
+    initialNotesPrefs?.sidebarDefaultCollapsed ??
     localStorage.getItem(SIDEBAR_DEFAULT_COLLAPSED_KEY) === 'true'
   ))
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    if (typeof initialNotesPrefs?.sidebarCollapsed === 'boolean') return initialNotesPrefs.sidebarCollapsed
     const saved = localStorage.getItem(SIDEBAR_COLLAPSED_KEY)
     if (saved != null) return saved === 'true'
-    return localStorage.getItem(SIDEBAR_DEFAULT_COLLAPSED_KEY) === 'true'
+    return (initialNotesPrefs?.sidebarDefaultCollapsed ??
+      localStorage.getItem(SIDEBAR_DEFAULT_COLLAPSED_KEY) === 'true')
   })
   const [viewMode, setViewMode] = useState<NoteViewMode>(() => (
-    localStorage.getItem(NOTE_VIEW_MODE_KEY) === 'title' ? 'title' : 'normal'
+    initialNotesPrefs?.viewMode === 'title' || localStorage.getItem(NOTE_VIEW_MODE_KEY) === 'title'
+      ? 'title'
+      : 'normal'
   ))
-  const [columns, setColumns] = useState(() => {
+  const [columns, setColumns] = useState<number>(() => {
+    if (initialNotesPrefs?.columns && [1, 2, 3, 4].includes(initialNotesPrefs.columns)) {
+      return initialNotesPrefs.columns
+    }
     const saved = Number(localStorage.getItem(NOTE_COLUMNS_KEY))
     return [1, 2, 3, 4].includes(saved) ? saved : 3
   })
+  const remoteNotesPrefs = useUserPrefsStore((s) => s.prefs.notes)
+
+  useEffect(() => {
+    if (!remoteNotesPrefs) return
+    if (remoteNotesPrefs.viewMode === 'normal' || remoteNotesPrefs.viewMode === 'title') {
+      setViewMode(remoteNotesPrefs.viewMode)
+      localStorage.setItem(NOTE_VIEW_MODE_KEY, remoteNotesPrefs.viewMode)
+    }
+    if (remoteNotesPrefs.columns && [1, 2, 3, 4].includes(remoteNotesPrefs.columns)) {
+      setColumns(remoteNotesPrefs.columns)
+      localStorage.setItem(NOTE_COLUMNS_KEY, String(remoteNotesPrefs.columns))
+    }
+    if (typeof remoteNotesPrefs.sidebarDefaultCollapsed === 'boolean') {
+      setSidebarDefaultCollapsed(remoteNotesPrefs.sidebarDefaultCollapsed)
+      localStorage.setItem(SIDEBAR_DEFAULT_COLLAPSED_KEY, String(remoteNotesPrefs.sidebarDefaultCollapsed))
+    }
+    if (typeof remoteNotesPrefs.sidebarCollapsed === 'boolean') {
+      setSidebarCollapsed(remoteNotesPrefs.sidebarCollapsed)
+      localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(remoteNotesPrefs.sidebarCollapsed))
+    }
+  }, [remoteNotesPrefs])
+
+  function updateViewMode(next: NoteViewMode) {
+    setViewMode(next)
+    localStorage.setItem(NOTE_VIEW_MODE_KEY, next)
+    useUserPrefsStore.getState().patchPrefs('notes', { viewMode: next })
+  }
+
+  function updateColumns(next: number) {
+    const valid = ([1, 2, 3, 4].includes(next) ? next : 3) as 1 | 2 | 3 | 4
+    setColumns(valid)
+    localStorage.setItem(NOTE_COLUMNS_KEY, String(valid))
+    useUserPrefsStore.getState().patchPrefs('notes', { columns: valid })
+  }
+
+  function toggleSidebarCollapsed() {
+    setSidebarCollapsed((prev) => {
+      const next = !prev
+      localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(next))
+      useUserPrefsStore.getState().patchPrefs('notes', { sidebarCollapsed: next })
+      return next
+    })
+  }
+
+  function toggleSidebarDefaultCollapsed() {
+    setSidebarDefaultCollapsed((prev) => {
+      const next = !prev
+      localStorage.setItem(SIDEBAR_DEFAULT_COLLAPSED_KEY, String(next))
+      useUserPrefsStore.getState().patchPrefs('notes', { sidebarDefaultCollapsed: next })
+      return next
+    })
+  }
 
   const showNoteActions = !location.pathname.endsWith('/tasks') && !location.pathname.endsWith('/trash')
   const folderId = location.pathname.match(/\/tools\/notes\/folder\/([^/]+)/)?.[1] ?? null
@@ -143,31 +205,25 @@ export default function NotesToolLayout() {
     if (!user || foldersLoading || restoredFolder.current) return
     restoredFolder.current = true
     if (location.pathname !== '/tools/notes') return
-    const savedFolderId = localStorage.getItem(`${LAST_FOLDER_KEY}:${user.uid}`)
+    const savedFolderId =
+      useUserPrefsStore.getState().prefs.notes?.lastFolderId ||
+      localStorage.getItem(`${LAST_FOLDER_KEY}:${user.uid}`)
     if (savedFolderId && folders.some((folder) => folder.id === savedFolderId)) {
       navigate(`/tools/notes/folder/${savedFolderId}`, { replace: true })
     }
   }, [folders, foldersLoading, location.pathname, navigate, user])
 
+  const lastTrackedFolderRef = useRef<string | null>(null)
   useEffect(() => {
-    if (user && folderId) localStorage.setItem(`${LAST_FOLDER_KEY}:${user.uid}`, folderId)
+    if (!user || !folderId) return
+    if (lastTrackedFolderRef.current === folderId) return
+    const prev = lastTrackedFolderRef.current
+    lastTrackedFolderRef.current = folderId
+    localStorage.setItem(`${LAST_FOLDER_KEY}:${user.uid}`, folderId)
+    if (prev !== null) {
+      useUserPrefsStore.getState().patchPrefs('notes', { lastFolderId: folderId })
+    }
   }, [folderId, user])
-
-  useEffect(() => {
-    localStorage.setItem(NOTE_VIEW_MODE_KEY, viewMode)
-  }, [viewMode])
-
-  useEffect(() => {
-    localStorage.setItem(NOTE_COLUMNS_KEY, String(columns))
-  }, [columns])
-
-  useEffect(() => {
-    localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(sidebarCollapsed))
-  }, [sidebarCollapsed])
-
-  useEffect(() => {
-    localStorage.setItem(SIDEBAR_DEFAULT_COLLAPSED_KEY, String(sidebarDefaultCollapsed))
-  }, [sidebarDefaultCollapsed])
 
   async function handleAiSearch() {
     if (!canUseAi || aiSearching) return
@@ -220,7 +276,7 @@ export default function NotesToolLayout() {
     <div className="flex min-h-0 flex-1 overflow-hidden">
       <NotesSidebar
         collapsed={sidebarCollapsed}
-        onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
+        onToggleCollapsed={toggleSidebarCollapsed}
         mobileOpen={mobileSidebarOpen}
         onCloseMobile={() => setMobileSidebarOpen(false)}
       />
@@ -306,7 +362,11 @@ export default function NotesToolLayout() {
                     {sortOptions.map((o) => (
                       <DropdownMenuItem
                         key={o.value}
-                        onSelect={() => setSortBy(o.value as 'custom' | 'updatedAt' | 'createdAt' | 'title')}
+                        onSelect={() => {
+                          const nextSort = o.value as 'custom' | 'updatedAt' | 'createdAt' | 'title'
+                          setSortBy(nextSort)
+                          useUserPrefsStore.getState().patchPrefs('notes', { sortBy: nextSort })
+                        }}
                         className={cn(
                           'px-2.5 py-1.5 text-xs',
                           sortBy === o.value &&
@@ -341,7 +401,7 @@ export default function NotesToolLayout() {
                           <button
                             key={value}
                             type="button"
-                            onClick={() => setViewMode(value as NoteViewMode)}
+                            onClick={() => updateViewMode(value as NoteViewMode)}
                             className={cn(
                               'flex-1 rounded px-2 py-1.5 text-sm font-medium transition',
                               viewMode === value
@@ -361,7 +421,7 @@ export default function NotesToolLayout() {
                           <button
                             key={value}
                             type="button"
-                            onClick={() => setColumns(value)}
+                            onClick={() => updateColumns(value)}
                             className={cn(
                               'rounded-md border border-hairline px-2 py-1.5 text-sm font-semibold transition dark:border-gray-800',
                               columns === value
@@ -376,7 +436,7 @@ export default function NotesToolLayout() {
                     </div>
                     <button
                       type="button"
-                      onClick={() => setSidebarDefaultCollapsed((value) => !value)}
+                      onClick={toggleSidebarDefaultCollapsed}
                       className="mt-3 flex w-full items-center justify-between rounded-md border border-hairline bg-canvas-soft px-3 py-2 text-sm font-medium text-ink-body transition hover:bg-canvas dark:border-gray-800 dark:bg-dark dark:text-gray-300 dark:hover:bg-dark-elevated"
                     >
                       <span>Start collapsed</span>

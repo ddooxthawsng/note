@@ -724,8 +724,8 @@ export default function TiptapEditor({
   return (
     <div className="flex flex-col" onKeyDown={handleKeyDown}>
       {editable && (
-        <div className="sticky top-0 z-10 mb-3 flex flex-col border-b border-hairline bg-canvas/90 backdrop-blur dark:border-gray-800 dark:bg-dark/90">
-          <div className="flex flex-nowrap overflow-x-auto sm:flex-wrap items-center gap-0.5 py-2">
+        <div className="sticky top-0 z-20 mb-3 flex flex-col border-b border-hairline bg-canvas/90 backdrop-blur dark:border-gray-800 dark:bg-dark/90">
+          <div className="flex flex-nowrap overflow-x-auto [scrollbar-width:none] sm:flex-wrap items-center gap-0.5 py-2">
             <ToolbarButton label="Bold" active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()}>
               <Bold size={18} />
             </ToolbarButton>
@@ -1180,7 +1180,7 @@ export default function TiptapEditor({
           if (!open) setComparisonData(null)
         }}
       >
-        <DialogContent size="4xl" hideCloseButton className="h-[80vh] max-h-[80vh] p-6">
+        <DialogContent size="4xl" hideCloseButton className="h-[80dvh] max-h-[85dvh] p-4 sm:p-6">
           <div className="mb-4 flex items-center justify-between border-b border-hairline pb-3 dark:border-gray-800">
             <DialogTitle className="flex items-center gap-1.5 font-serif text-lg font-medium text-ink dark:text-gray-100">
               <Sparkles size={20} className="text-primary" /> Compare AI Changes

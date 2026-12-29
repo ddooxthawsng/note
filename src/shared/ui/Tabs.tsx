@@ -11,7 +11,7 @@ export const TabsList = forwardRef<
   <RadixTabs.List
     ref={ref}
     className={cn(
-      'inline-flex items-center gap-1 rounded-xl border border-hairline bg-canvas-soft p-1 text-ink-muted dark:border-gray-800 dark:bg-dark',
+      'inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-xl border border-hairline bg-canvas-soft p-1 text-ink-muted [scrollbar-width:none] dark:border-gray-800 dark:bg-dark',
       className,
     )}
     {...props}

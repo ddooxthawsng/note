@@ -14,7 +14,7 @@ import {
 import toast from 'react-hot-toast'
 import { useAuth } from '@/shared/hooks/useAuth'
 import { notifyDataChanged } from '@/shared/lib/localCache'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/ui'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch } from '@/shared/ui'
 import {
   AI_PROVIDER_LIST,
   FREE_AI_MODELS,
@@ -1138,21 +1138,14 @@ export default function AiSettingsTab() {
                   Tạo file `.txt` trên kênh Telegram Private để lưu trữ nhẹ trước khi hết hạn D1.
                 </div>
               </div>
-              <button
-                type="button"
+              <Switch
+                checked={aiRetention.archiveToTelegram}
                 disabled={!isAdmin}
-                onClick={() =>
-                  setAiRetention((prev) => ({ ...prev, archiveToTelegram: !prev.archiveToTelegram }))
+                onCheckedChange={(checked) =>
+                  setAiRetention((prev) => ({ ...prev, archiveToTelegram: checked }))
                 }
-                className={cn(
-                  'inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors disabled:opacity-60',
-                  aiRetention.archiveToTelegram
-                    ? 'bg-primary justify-end'
-                    : 'bg-gray-300 dark:bg-gray-700 justify-start',
-                )}
-              >
-                <span className="h-5 w-5 rounded-full bg-white shadow-sm" />
-              </button>
+                aria-label="Lưu trữ Telegram trước khi hết hạn D1"
+              />
             </div>
 
             {isAdmin && (

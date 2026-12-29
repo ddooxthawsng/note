@@ -48,6 +48,7 @@ import {
 } from 'lucide-react'
 import CustomSelect from '@/shared/components/CustomSelect'
 import { getFileDownloadUrl } from '@/shared/lib/apiClient'
+import { useUserPrefsStore } from '@/shared/store/userPrefsStore'
 import { cn } from '@/shared/utils/cn'
 import {
   formatStorageBytes,
@@ -197,9 +198,61 @@ export default function StorageDriveView({
   externalCreateFolderModalSignal,
   externalRenameFolderModal,
 }: StorageDriveViewProps) {
-  const [viewLayout, setViewLayout] = useState<StorageViewLayout>(readInitialViewLayout)
-  const [sortField, setSortField] = useState<StorageSortField>('updatedAt')
-  const [sortDir, setSortDir] = useState<StorageSortDir>('desc')
+  const [viewLayout, setViewLayout] = useState<StorageViewLayout>(() => {
+    const remote = useUserPrefsStore.getState().prefs.storage?.viewLayout
+    if (remote === 'grid' || remote === 'compact' || remote === 'list') return remote
+    return readInitialViewLayout()
+  })
+  const [sortField, setSortField] = useState<StorageSortField>(() => {
+    const remote = useUserPrefsStore.getState().prefs.storage?.sortField
+    return (remote === 'name' || remote === 'sizeBytes' || remote === 'updatedAt' ? remote : 'updatedAt')
+  })
+  const [sortDir, setSortDir] = useState<StorageSortDir>(() => {
+    const remote = useUserPrefsStore.getState().prefs.storage?.sortDir
+    return remote === 'asc' || remote === 'desc' ? remote : 'desc'
+  })
+  const remoteStoragePrefs = useUserPrefsStore((s) => s.prefs.storage)
+
+  useEffect(() => {
+    if (!remoteStoragePrefs) return
+    if (
+      remoteStoragePrefs.viewLayout === 'grid' ||
+      remoteStoragePrefs.viewLayout === 'compact' ||
+      remoteStoragePrefs.viewLayout === 'list'
+    ) {
+      setViewLayout(remoteStoragePrefs.viewLayout)
+      try { localStorage.setItem(VIEW_LAYOUT_STORAGE_KEY, remoteStoragePrefs.viewLayout) } catch {}
+    }
+    if (
+      remoteStoragePrefs.sortField === 'name' ||
+      remoteStoragePrefs.sortField === 'sizeBytes' ||
+      remoteStoragePrefs.sortField === 'updatedAt'
+    ) {
+      setSortField(remoteStoragePrefs.sortField)
+    }
+    if (remoteStoragePrefs.sortDir === 'asc' || remoteStoragePrefs.sortDir === 'desc') {
+      setSortDir(remoteStoragePrefs.sortDir)
+    }
+  }, [remoteStoragePrefs])
+
+  function updateViewLayout(next: StorageViewLayout) {
+    setViewLayout(next)
+    try { localStorage.setItem(VIEW_LAYOUT_STORAGE_KEY, next) } catch {}
+    useUserPrefsStore.getState().patchPrefs('storage', { viewLayout: next })
+  }
+
+  function updateSortField(next: StorageSortField) {
+    setSortField(next)
+    useUserPrefsStore.getState().patchPrefs('storage', { sortField: next })
+  }
+
+  function toggleSortDir() {
+    setSortDir((d) => {
+      const next: StorageSortDir = d === 'asc' ? 'desc' : 'asc'
+      useUserPrefsStore.getState().patchPrefs('storage', { sortDir: next })
+      return next
+    })
+  }
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set())
   const [marqueeRect, setMarqueeRect] = useState<NormalizedRect | null>(null)
   const [detailsFile, setDetailsFile] = useState<StorageFile | null>(null)
@@ -240,14 +293,6 @@ export default function StorageDriveView({
   }>({ ids: [], title: '', targetFolderId: null, submitting: false })
 
   const dragCounterRef = useRef(0)
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(VIEW_LAYOUT_STORAGE_KEY, viewLayout)
-    } catch {
-      // Ignore storage access errors
-    }
-  }, [viewLayout])
 
   useEffect(() => {
     setSelectedKeys(new Set())
@@ -529,18 +574,29 @@ export default function StorageDriveView({
     let didDrag = false
     let rafId: number | null = null
 
-    const updateHitKeys = (rect: NormalizedRect) => {
+    let cachedRects: Array<{ key: string; rect: DOMRect }> | null = null
+    const ensureCachedRects = () => {
+      if (cachedRects) return cachedRects
       const container = selectionAreaRef.current
-      if (!container) return
-      const hit = new Set<string>(additive ? baseSelection : [])
+      if (!container) return []
       const nodes = container.querySelectorAll<HTMLElement>('[data-select-key]')
+      const list: Array<{ key: string; rect: DOMRect }> = []
       nodes.forEach((node) => {
         const key = node.dataset.selectKey
-        if (!key) return
-        if (rectsIntersect(rect, node.getBoundingClientRect())) {
-          hit.add(key)
-        }
+        if (key) list.push({ key, rect: node.getBoundingClientRect() })
       })
+      cachedRects = list
+      return list
+    }
+
+    const updateHitKeys = (rect: NormalizedRect) => {
+      const hit = new Set<string>(additive ? baseSelection : [])
+      const items = ensureCachedRects()
+      for (let i = 0; i < items.length; i += 1) {
+        if (rectsIntersect(rect, items[i].rect)) {
+          hit.add(items[i].key)
+        }
+      }
       setSelectedKeys(hit)
     }
 
@@ -846,7 +902,7 @@ export default function StorageDriveView({
                 ariaLabel="Sắp xếp theo"
                 size="sm"
                 value={sortField}
-                onChange={(val) => setSortField(val as StorageSortField)}
+                onChange={(val) => updateSortField(val as StorageSortField)}
                 options={[
                   { value: 'updatedAt', label: 'Mới nhất' },
                   { value: 'name', label: 'Tên A-Z' },
@@ -857,7 +913,7 @@ export default function StorageDriveView({
               <button
                 type="button"
                 title={sortDir === 'asc' ? 'Tăng dần' : 'Giảm dần'}
-                onClick={() => setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))}
+                onClick={toggleSortDir}
                 className="rounded-lg p-1.5 text-ink-muted transition hover:bg-canvas-card hover:text-ink dark:hover:bg-dark-elevated dark:hover:text-gray-100"
               >
                 {sortDir === 'asc' ? <ArrowUp size={14} /> : <ArrowDown size={14} />}
@@ -870,7 +926,7 @@ export default function StorageDriveView({
                 type="button"
                 title="Dạng lưới"
                 aria-label="Dạng lưới"
-                onClick={() => setViewLayout('grid')}
+                onClick={() => updateViewLayout('grid')}
                 className={cn(
                   'rounded-lg p-1.5 transition',
                   viewLayout === 'grid'
@@ -884,7 +940,7 @@ export default function StorageDriveView({
                 type="button"
                 title="Thu gọn"
                 aria-label="Thu gọn"
-                onClick={() => setViewLayout('compact')}
+                onClick={() => updateViewLayout('compact')}
                 className={cn(
                   'rounded-lg p-1.5 transition',
                   viewLayout === 'compact'
@@ -898,7 +954,7 @@ export default function StorageDriveView({
                 type="button"
                 title="Danh sách chi tiết"
                 aria-label="Danh sách chi tiết"
-                onClick={() => setViewLayout('list')}
+                onClick={() => updateViewLayout('list')}
                 className={cn(
                   'rounded-lg p-1.5 transition',
                   viewLayout === 'list'
@@ -1758,7 +1814,7 @@ export default function StorageDriveView({
                               disabled={!canUpload}
                               onClick={() => onToggleStarFile(file)}
                               className={cn(
-                                'rounded p-1 transition',
+                                'hidden rounded p-1 transition sm:inline-flex',
                                 file.isStarred
                                   ? 'text-warning'
                                   : 'text-ink-muted/70 hover:text-warning disabled:opacity-40',
@@ -1775,7 +1831,7 @@ export default function StorageDriveView({
                               type="button"
                               title="Xem trước"
                               onClick={() => onPreviewFile(file)}
-                              className="rounded p-1 text-ink-muted hover:bg-canvas-card hover:text-primary dark:hover:bg-dark"
+                              className="hidden rounded p-1 text-ink-muted hover:bg-canvas-card hover:text-primary sm:inline-flex dark:hover:bg-dark"
                             >
                               <Eye size={13} />
                             </button>
@@ -1785,7 +1841,7 @@ export default function StorageDriveView({
                             title="Tải xuống"
                             disabled={isDownloading}
                             onClick={() => onDownloadFile(file)}
-                            className="rounded p-1 text-ink-muted hover:bg-canvas-card hover:text-accent-teal disabled:opacity-50 dark:hover:bg-dark"
+                            className="hidden rounded p-1 text-ink-muted hover:bg-canvas-card hover:text-accent-teal disabled:opacity-50 sm:inline-flex dark:hover:bg-dark"
                           >
                             {isDownloading ? (
                               <Loader2 size={13} className="animate-spin" />
@@ -1979,7 +2035,7 @@ export default function StorageDriveView({
                                   disabled={!canUpload}
                                   onClick={() => onToggleStarFile(file)}
                                   className={cn(
-                                    'rounded-lg p-1.5 transition',
+                                    'hidden rounded-lg p-1.5 transition sm:inline-flex',
                                     file.isStarred
                                       ? 'text-warning'
                                       : 'text-ink-muted hover:text-warning disabled:opacity-40',
@@ -1996,7 +2052,7 @@ export default function StorageDriveView({
                                   type="button"
                                   title="Xem trước"
                                   onClick={() => onPreviewFile(file)}
-                                  className="rounded-lg p-1.5 text-ink-muted hover:bg-canvas-card hover:text-primary dark:hover:bg-dark"
+                                  className="hidden rounded-lg p-1.5 text-ink-muted hover:bg-canvas-card hover:text-primary sm:inline-flex dark:hover:bg-dark"
                                 >
                                   <Eye size={15} />
                                 </button>
@@ -2006,7 +2062,7 @@ export default function StorageDriveView({
                                 title="Tải xuống"
                                 disabled={isDownloading}
                                 onClick={() => onDownloadFile(file)}
-                                className="rounded-lg p-1.5 text-ink-muted hover:bg-canvas-card hover:text-accent-teal disabled:opacity-50 dark:hover:bg-dark"
+                                className="hidden rounded-lg p-1.5 text-ink-muted hover:bg-canvas-card hover:text-accent-teal disabled:opacity-50 sm:inline-flex dark:hover:bg-dark"
                               >
                                 {isDownloading ? (
                                   <Loader2 size={15} className="animate-spin" />
@@ -2132,7 +2188,7 @@ export default function StorageDriveView({
               width: marqueeRect.width,
               height: marqueeRect.height,
             }}
-            className="pointer-events-none fixed z-50 rounded-lg border-2 border-primary bg-primary/15 shadow-sm"
+            className="pointer-events-none fixed z-20 rounded-lg border-2 border-primary bg-primary/15 shadow-sm"
           />
         </Portal>
       )}

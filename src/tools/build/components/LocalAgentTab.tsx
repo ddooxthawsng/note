@@ -30,6 +30,8 @@ import {
 import { cn } from '@/shared/utils/cn'
 import type { Note } from '@/tools/notes/types/note'
 import {
+  buildUnixInstallCommand,
+  buildWindowsInstallCommand,
   downloadUnixOneClickInstaller,
   downloadWindowsOneClickInstaller,
   getEffectiveProfileForConfig,
@@ -152,6 +154,24 @@ export default function LocalAgentTab({
     }
   }
 
+  async function handleCopyWindowsInstallCommand() {
+    try {
+      await navigator.clipboard.writeText(buildWindowsInstallCommand())
+      toast.success('Đã copy lệnh cài PowerShell! Mở PowerShell, dán và nhấn Enter.')
+    } catch {
+      toast.error('Không copy được')
+    }
+  }
+
+  async function handleCopyUnixInstallCommand() {
+    try {
+      await navigator.clipboard.writeText(buildUnixInstallCommand())
+      toast.success('Đã copy lệnh cài macOS / Linux!')
+    } catch {
+      toast.error('Không copy được')
+    }
+  }
+
   function handleSubmitCreate(e: React.FormEvent) {
     e.preventDefault()
     const clean = newProfileName.trim()
@@ -199,13 +219,27 @@ export default function LocalAgentTab({
               Mở Terminal Local chỉ với 1 click
             </h2>
             <p className="max-w-2xl text-xs leading-relaxed text-ink-muted">
-              Cài file <code className="rounded border border-hairline bg-canvas px-1 font-mono text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200">.bat</code> <strong>1 lần duy nhất</strong> (không cần quyền Admin) để đăng ký giao thức <code className="rounded border border-hairline bg-canvas px-1 font-mono text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200">toolnote-agent://</code> và tự chạy ẩn cùng Windows. Khi PC đã kết nối, hệ thống <strong>tự động ghép nối Cloud</strong> để điện thoại đăng nhập cùng account thao tác ngay.
+              Dán <strong>1 lệnh cài nhanh</strong> vào PowerShell (tải thẳng từ web, không cần tải file <code className="rounded border border-hairline bg-canvas px-1 font-mono text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200">.bat</code>) hoặc tải file <code className="rounded border border-hairline bg-canvas px-1 font-mono text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200">.bat</code> sạch (chạy <code className="rounded border border-hairline bg-canvas px-1 font-mono text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200">node ... --install</code>, không dùng <code className="rounded border border-hairline bg-canvas px-1 font-mono text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200">.vbs</code>/PowerShell Bypass) để đăng ký giao thức <code className="rounded border border-hairline bg-canvas px-1 font-mono text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200">toolnote-agent://</code> và tự chạy ẩn cùng Windows. Khi PC đã kết nối, hệ thống <strong>tự động ghép nối Cloud</strong> để điện thoại đăng nhập cùng account thao tác ngay.
             </p>
+            <div className="flex max-w-2xl items-center gap-2 rounded-xl border border-hairline bg-canvas px-2.5 py-1.5 dark:border-gray-700 dark:bg-dark">
+              <code className="min-w-0 flex-1 truncate font-mono text-[11px] text-ink dark:text-gray-200">
+                {buildWindowsInstallCommand()}
+              </code>
+              <button
+                type="button"
+                onClick={() => void handleCopyWindowsInstallCommand()}
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-hairline bg-canvas-card px-2 py-1 text-[11px] font-medium text-ink-body transition hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-200"
+                title="Copy lệnh cài PowerShell"
+              >
+                <Copy size={11} className="text-ink-muted" />
+                <span>Copy</span>
+              </button>
+            </div>
             {agentHealth && !/^([2-9]|\d{2,})\./.test((agentHealth.version || '').trim()) && (
               <p className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-canvas px-2.5 py-1.5 text-xs text-ink-body dark:bg-dark dark:text-gray-200">
                 <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" />
                 <span>
-                  Agent hiện tại là <strong>v{agentHealth.version || '?'}</strong> (cũ). Hãy tải và chạy lại <strong>Cài 1-click Windows (.bat)</strong> / <strong>macOS-Linux (.sh)</strong> để lên <strong>v2.3.0</strong> và bật điều khiển từ điện thoại.
+                  Agent hiện tại là <strong>v{agentHealth.version || '?'}</strong> (cũ). Hãy chạy lại <strong>Copy lệnh cài nhanh</strong> hoặc <strong>Cài Windows (.bat)</strong> / <strong>macOS-Linux (.sh)</strong> để lên <strong>v2.5.0</strong> và bật điều khiển từ điện thoại.
                 </span>
               </p>
             )}
@@ -277,6 +311,16 @@ export default function LocalAgentTab({
 
             <button
               type="button"
+              onClick={() => void handleCopyWindowsInstallCommand()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-hairline bg-canvas px-3 py-2.5 text-xs font-medium text-ink-body transition hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200 dark:hover:text-gray-100"
+              title="Copy 1 lệnh sạch để dán vào PowerShell hoặc CMD (tránh Windows Defender báo nhầm)"
+            >
+              <Copy size={13} className="text-ink-muted" />
+              <span>Copy lệnh cài nhanh</span>
+            </button>
+
+            <button
+              type="button"
               disabled={installingOs !== null}
               onClick={() => void handleDownloadInstaller('win')}
               className="inline-flex items-center gap-1.5 rounded-xl border border-hairline bg-canvas px-3 py-2.5 text-xs font-medium text-ink-body transition hover:border-primary/40 hover:text-ink disabled:opacity-50 dark:border-gray-700 dark:bg-dark dark:text-gray-200 dark:hover:text-gray-100"
@@ -301,6 +345,10 @@ export default function LocalAgentTab({
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuItem onSelect={() => void handleCopyUnixInstallCommand()}>
+                  <Copy size={13} className="text-ink-muted" />
+                  <span>Copy lệnh cài macOS / Linux</span>
+                </DropdownMenuItem>
                 <DropdownMenuItem
                   disabled={installingOs !== null}
                   onSelect={() => void handleDownloadInstaller('unix')}

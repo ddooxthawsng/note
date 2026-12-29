@@ -432,7 +432,7 @@ pub async fn handle_storage_routes(
     if pathname == "/api/storage/machines/merge" && method == Method::Post {
         let user = authenticate(req, env, false, true, false).await?;
         require_feature_permission(&user, FeaturePermission::StorageUpload)?;
-        check_windows_sync(req, &user)?;
+        require_feature_permission(&user, FeaturePermission::WindowsSync)?;
 
         let body: MergeMachineBody = read_json_body(req).await?;
         let mid = body.machine_id.trim();
@@ -532,7 +532,7 @@ pub async fn handle_storage_routes(
     if pathname == "/api/storage/machines" && method == Method::Get {
         let user = authenticate(req, env, false, true, false).await?;
         require_feature_permission(&user, FeaturePermission::Storage)?;
-        check_windows_sync(req, &user)?;
+        require_feature_permission(&user, FeaturePermission::WindowsSync)?;
 
         let file_machines = db
             .prepare(
@@ -621,6 +621,7 @@ pub async fn handle_storage_routes(
         match scope_param.as_deref() {
             Some("manual") => sql.push_str(" AND COALESCE(scope, 'manual') != 'sync'"),
             Some("sync") => {
+                require_feature_permission(&user, FeaturePermission::WindowsSync)?;
                 sql.push_str(" AND COALESCE(scope, 'manual') = 'sync'");
                 if let Some(ref mid) = machine_param {
                     sql.push_str(" AND machine_id = ?");
@@ -688,6 +689,9 @@ pub async fn handle_storage_routes(
             .map(|s| s.trim().to_lowercase())
             .filter(|s| matches!(s.as_str(), "manual" | "sync"))
             .unwrap_or_else(|| if machine_id.is_some() { "sync".to_string() } else { "manual".to_string() });
+        if scope == "sync" || machine_id.is_some() {
+            require_feature_permission(&user, FeaturePermission::WindowsSync)?;
+        }
         let now = now_ms();
 
         db.prepare(
@@ -903,6 +907,7 @@ pub async fn handle_storage_routes(
         match scope_param.as_deref() {
             Some("manual") => sql.push_str(" AND COALESCE(upload_scope, 'manual') != 'sync'"),
             Some("sync") => {
+                require_feature_permission(&user, FeaturePermission::WindowsSync)?;
                 sql.push_str(" AND COALESCE(upload_scope, 'manual') = 'sync'");
                 if let Some(ref mid) = machine_param {
                     sql.push_str(" AND machine_id = ?");
@@ -1006,6 +1011,9 @@ pub async fn handle_storage_routes(
             .map(|s| s.trim().to_lowercase())
             .filter(|s| matches!(s.as_str(), "manual" | "sync" | "note" | "chat"))
             .unwrap_or_else(|| if source_type == "windows-sync" { "sync".to_string() } else { "manual".to_string() });
+        if upload_scope == "sync" || source_type == "windows-sync" || body.machine_id.as_deref().map(str::trim).filter(|s| !s.is_empty()).is_some() {
+            require_feature_permission(&user, FeaturePermission::WindowsSync)?;
+        }
         let now = now_ms();
 
         db.prepare(
@@ -1635,30 +1643,25 @@ pub async fn handle_storage_routes(
                 };
 
                 if !allowed && user.permissions.chat {
-                    let chat_atts = db
-                        .prepare("SELECT room_id FROM chat_attachments WHERE r2_key = ?")
-                        .bind(&[d1_str(&key)])?
-                        .all()
+                    #[derive(Deserialize)]
+                    struct OneRow {
+                        #[allow(dead_code)]
+                        ok: i64,
+                    }
+                    let has_chat_access = db
+                        .prepare(
+                            "SELECT 1 AS ok
+                             FROM chat_attachments ca
+                             LEFT JOIN chat_members cm ON cm.room_id = ca.room_id AND cm.user_id = ?
+                             WHERE ca.r2_key = ? AND (ca.room_id = 'global' OR cm.room_id IS NOT NULL)
+                             LIMIT 1",
+                        )
+                        .bind(&[d1_str(&user.uid), d1_str(&key)])?
+                        .first::<OneRow>(None)
                         .await?
-                        .results::<ChatAttachmentRoomRow>()?;
-
-                    for att in chat_atts {
-                        if att.room_id == "global" {
-                            allowed = true;
-                            break;
-                        }
-                        let is_member = db
-                            .prepare(
-                                "SELECT room_id FROM chat_members WHERE room_id = ? AND user_id = ? LIMIT 1",
-                            )
-                            .bind(&[d1_str(&att.room_id), d1_str(&user.uid)])?
-                            .first::<RoomMemberCheckRow>(None)
-                            .await?
-                            .is_some();
-                        if is_member {
-                            allowed = true;
-                            break;
-                        }
+                        .is_some();
+                    if has_chat_access {
+                        allowed = true;
                     }
                 }
 

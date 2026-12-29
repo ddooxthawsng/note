@@ -1227,7 +1227,7 @@ function EditorModalSession({ noteId }: { noteId: string }) {
         hideCloseButton
         overlayClassName="bg-black/45 backdrop-blur-[3px]"
         className={cn(
-          'flex h-[100dvh] max-h-[100dvh] w-full max-w-none flex-col rounded-none border transition-all shadow-2xl sm:h-[88vh] sm:max-h-[88vh] sm:w-[calc(100%-2rem)] sm:max-w-5xl sm:rounded-2xl',
+          'flex h-[100dvh] max-h-[100dvh] w-full max-w-none flex-col rounded-none border pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] transition-all shadow-2xl sm:h-[88dvh] sm:max-h-[88dvh] sm:w-[calc(100%-2rem)] sm:max-w-5xl sm:rounded-2xl sm:pt-0 sm:pb-0',
           color === 'red' ? 'bg-[#fdf2f0] border-[#fad2cf] dark:bg-[#291615] dark:border-[#5f2e2a]' :
           color === 'amber' ? 'bg-[#fefaf0] border-[#feebb7] dark:bg-[#2a2015] dark:border-[#624a2f]' :
           color === 'teal' ? 'bg-[#f0faf2] border-[#ceead6] dark:bg-[#15291a] dark:border-[#2c4e38]' :
@@ -1353,16 +1353,25 @@ function EditorModalSession({ noteId }: { noteId: string }) {
             )}
 
             <button
-              onClick={() => setHistoryOpen((open) => !open)}
-              disabled={history.length === 0}
+              onClick={() => {
+                setHistoryOpen((open) => {
+                  const next = !open
+                  if (next && noteId) {
+                    void getNote(noteId, { bypassCache: true, includeHistory: true })
+                      .then((full) => {
+                        if (full && mountedRef.current) setNote(full)
+                      })
+                      .catch(() => undefined)
+                  }
+                  return next
+                })
+              }}
               title="Note history"
               className={cn(
                 "rounded-md p-2 transition-colors",
-                history.length === 0
-                  ? "cursor-not-allowed text-ink-muted/35"
-                  : historyOpen
-                    ? "bg-primary/10 text-primary"
-                    : "text-ink-muted hover:bg-canvas-card hover:text-primary dark:hover:bg-dark-elevated",
+                historyOpen
+                  ? "bg-primary/10 text-primary"
+                  : "text-ink-muted hover:bg-canvas-card hover:text-primary dark:hover:bg-dark-elevated",
               )}
             >
               <History size={18} />
@@ -1447,7 +1456,7 @@ function EditorModalSession({ noteId }: { noteId: string }) {
         </ShareModal>
 
         <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
-          <DialogContent size="4xl" hideCloseButton className="h-[85vh] max-h-[85vh]">
+          <DialogContent size="4xl" hideCloseButton className="h-[85dvh] max-h-[85dvh]">
             <div className="flex items-center justify-between border-b border-hairline px-5 py-3.5 dark:border-gray-800">
               <div className="flex items-center gap-2">
                 <History size={18} className="text-primary" />
@@ -1539,7 +1548,7 @@ function EditorModalSession({ noteId }: { noteId: string }) {
         </Dialog>
 
         {/* Modal Body */}
-        <div className="flex-1 overflow-y-auto px-8 py-6">
+        <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-8 sm:py-6">
           {loadingNote ? (
             <div className="flex h-full items-center justify-center">
               <Loader2 className="animate-spin text-primary" />

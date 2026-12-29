@@ -319,8 +319,12 @@ export function apiUpload<T>(
   })
 }
 
-export function getFileDownloadUrl(key: string): string {
+export function getFileDownloadUrl(
+  key: string,
+  options?: { includeTokenQuery?: boolean },
+): string {
   const base = buildUrl(`/api/files/${encodeURIComponent(key)}`)
+  if (options?.includeTokenQuery === false) return base
   const token = getAuthToken()
   return token ? `${base}?token=${encodeURIComponent(token)}` : base
 }

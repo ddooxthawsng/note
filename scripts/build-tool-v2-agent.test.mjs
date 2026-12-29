@@ -10,6 +10,8 @@ import {
   AGENT_VERSION,
   MAX_AGENT_CONCURRENT_RUNS,
   activeTempFiles,
+  buildForwardAgentArgs,
+  buildWindowsRegistryCommands,
   classifyK8sSyncOutcome,
   cleanupAllTempFiles,
   computeReconnectDelayMs,
@@ -19,22 +21,36 @@ import {
   createRunBufferStore,
   createSleepWakeDetector,
   encodeWsClientFrame,
+  getDefaultInstallDir,
+  hasDangerousKubeconfigPlugin,
   isAllowedOrigin,
+  isBlockedPodHttpHost,
   isValidCloudApiBase,
   isValidLocalHostHeader,
   maskSecretValuesInCommand,
   normalizeMultilineCommand,
+  parseArgs,
   parseCurlHttpResponse,
+  parseNetstatListeningPid,
   parseWsFrames,
   sanitizeSpawnExtraEnv,
   scanWorkspaceDirs,
   updateWorkloadImageDirectApi,
+  verifyPairCloudIdentity,
 } from '../public/tool-build-agent.mjs'
+import {
+  buildUnixInstallCommand,
+  buildUnixInstallerShContent,
+  buildWindowsInstallCommand,
+  buildWindowsInstallerBatContent,
+  resolveAgentScriptUrl,
+  resolveInstallerOrigin,
+} from '../src/tools/build/agentInstallerScripts.ts'
 
-test('TC-AGENT-VER: version is 2.4.0 and strict origins/host/cloud-api/env guards work', () => {
-  assert.equal(AGENT_VERSION, '2.4.0')
+test('TC-AGENT-VER: version is 2.5.0 and strict origins/host/cloud-api/env guards work', () => {
+  assert.equal(AGENT_VERSION, '2.5.0')
   assert.equal(isAllowedOrigin('https://thangdo-note.pages.dev'), true)
-  assert.equal(isAllowedOrigin('https://preview-123.thangdo-note.pages.dev'), true)
+  assert.equal(isAllowedOrigin('https://preview-123.thangdo-note.pages.dev'), false)
   assert.equal(isAllowedOrigin('tauri://localhost'), true)
   assert.equal(isAllowedOrigin('http://tauri.localhost'), true)
   assert.equal(isAllowedOrigin('https://tauri.localhost'), true)
@@ -69,6 +85,69 @@ test('TC-AGENT-VER: version is 2.4.0 and strict origins/host/cloud-api/env guard
     bash_env: '/tmp/lower-evil.sh',
   })
   assert.deepEqual(sanitizedEnv, { REGISTRY: 'cr.example.com', APP_TAG: '1.2.3' })
+})
+
+test('TC-SEC-250: kubeconfig plugin guard, IPv6 SSRF guard, and pair identity check work', async () => {
+  assert.equal(hasDangerousKubeconfigPlugin('users:\n- user:\n    exec:\n      command: sh\n', null), true)
+  assert.equal(hasDangerousKubeconfigPlugin('users:\n- user:\n    tokenFile: /etc/passwd\n', null), true)
+  assert.equal(
+    hasDangerousKubeconfigPlugin('users:\n- user:\n    token: eyJhbGciOiJIUzI1NiJ9\n', null),
+    false,
+  )
+
+  assert.equal(isBlockedPodHttpHost('[::1]'), true)
+  assert.equal(isBlockedPodHttpHost('[::ffff:169.254.169.254]'), true)
+  assert.equal(isBlockedPodHttpHost('kubernetes.default.svc'), true)
+  assert.equal(isBlockedPodHttpHost('127.0.0.1'), false)
+  assert.equal(isBlockedPodHttpHost('be-ksg'), false)
+
+  const missingJwt = await verifyPairCloudIdentity({
+    cloudApiBase: 'http://127.0.0.1:8787',
+    userJwt: '',
+  })
+  assert.equal(missingJwt.ok, false)
+
+  const fakeJwt = 'hdr.payload.sig'
+  const mockFetch = async (url, init) => {
+    if (
+      String(url) === 'http://127.0.0.1:8787/api/auth/me' &&
+      init?.headers?.Authorization === `Bearer ${fakeJwt}`
+    ) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          user: { uid: 'u1', status: 'approved', role: 'user', permissions: { buildTool: true } },
+        }),
+      }
+    }
+    return { ok: false, status: 401, json: async () => ({ error: 'unauthorized' }) }
+  }
+
+  const disallowedBase = await verifyPairCloudIdentity({
+    cloudApiBase: 'https://evil.example.com',
+    userJwt: fakeJwt,
+    fetchImpl: mockFetch,
+  })
+  assert.equal(disallowedBase.ok, false)
+  assert.equal(disallowedBase.status, 403)
+
+  const valid = await verifyPairCloudIdentity({
+    cloudApiBase: 'http://127.0.0.1:8787',
+    userJwt: fakeJwt,
+    fetchImpl: mockFetch,
+  })
+  assert.equal(valid.ok, true)
+  assert.equal(valid.user.uid, 'u1')
+
+  const mismatch = await verifyPairCloudIdentity({
+    cloudApiBase: 'http://127.0.0.1:8787',
+    userJwt: fakeJwt,
+    pairedUid: 'other-user',
+    fetchImpl: mockFetch,
+  })
+  assert.equal(mismatch.ok, false)
+  assert.equal(mismatch.status, 403)
 })
 
 test('TC-WS-FRAME: RFC 6455 masked client frame roundtrip and fragmented reassembly', () => {
@@ -629,4 +708,115 @@ test('createNodeWsClient handles fragmented UTF-8 with interleaved ping, bundled
   } finally {
     server.close()
   }
+})
+
+test('clean Windows installer CLI flags, registry commands, netstat PID parsing, and script safety', () => {
+  const parsed = parseArgs(['--install', '--daemon', '--uninstall', '--port', '18000', 'toolnote-agent://start'])
+  assert.equal(parsed.install, true)
+  assert.equal(parsed.daemon, true)
+  assert.equal(parsed.uninstall, true)
+  assert.equal(parsed.port, 18000)
+
+  const forwarded = buildForwardAgentArgs(['--install', '--port', '18000', '--daemon', 'toolnote-agent://start', '--strict-pair'])
+  assert.deepEqual(forwarded, ['--port', '18000', '--strict-pair'])
+
+  assert.equal(getDefaultInstallDir('C:\\Users\\Alice'), path.join('C:\\Users\\Alice', '.tool-note'))
+
+  const regCmds = buildWindowsRegistryCommands('C:\\Program Files\\nodejs\\node.exe', 'C:\\Users\\Alice\\.tool-note\\tool-build-agent.mjs')
+  assert.equal(regCmds.length, 4)
+  for (const argv of regCmds) {
+    assert.ok(Array.isArray(argv))
+    const joined = argv.join(' ')
+    assert.ok(!/\.vbs/i.test(joined))
+    assert.ok(!/wscript\.exe/i.test(joined))
+  }
+  assert.ok(regCmds[2].includes('"C:\\Program Files\\nodejs\\node.exe" "C:\\Users\\Alice\\.tool-note\\tool-build-agent.mjs" --daemon'))
+  assert.ok(regCmds[3].includes('"C:\\Program Files\\nodejs\\node.exe" "C:\\Users\\Alice\\.tool-note\\tool-build-agent.mjs" --daemon'))
+
+  const netstatSample = [
+    '  TCP    127.0.0.1:17420        0.0.0.0:0              LISTENING       14320',
+    '  TCP    127.0.0.1:17420        127.0.0.1:51234        ESTABLISHED     14320',
+    '  TCP    127.0.0.1:17421        0.0.0.0:0              LISTENING       99999',
+    '  TCP    0.0.0.0:18080          0.0.0.0:0              LISTENING       5555',
+    '  TCP    [::1]:19000            [::]:0                 LISTENING       7777',
+  ].join('\r\n')
+  assert.equal(parseNetstatListeningPid(netstatSample, 17420), 14320)
+  assert.equal(parseNetstatListeningPid(netstatSample, 18080), 5555)
+  assert.equal(parseNetstatListeningPid(netstatSample, 19000), 7777)
+  assert.equal(parseNetstatListeningPid(netstatSample, 51234), null)
+  assert.equal(parseNetstatListeningPid(netstatSample, 12345), null)
+
+  // Origin sanitization
+  assert.equal(resolveAgentScriptUrl('https://thangdo-note.pages.dev/'), 'https://thangdo-note.pages.dev/tool-build-agent.mjs')
+  assert.equal(resolveAgentScriptUrl('http://localhost:5173'), 'http://localhost:5173/tool-build-agent.mjs')
+  assert.equal(resolveAgentScriptUrl('https://evil.example.com" & calc'), 'https://thangdo-note.pages.dev/tool-build-agent.mjs')
+  assert.equal(resolveAgentScriptUrl('tauri://localhost'), 'https://thangdo-note.pages.dev/tool-build-agent.mjs')
+
+  // Clean .bat content: no AV-flagged dropper patterns
+  const bat = buildWindowsInstallerBatContent('https://thangdo-note.pages.dev')
+  for (const forbidden of [
+    /powershell/i,
+    /ExecutionPolicy/i,
+    /FromBase64String/i,
+    /WScript\.Shell/i,
+    /wscript\.exe/i,
+    /\.vbs/i,
+    /reg\s+add/i,
+    /Stop-Process/i,
+    /Get-CimInstance/i,
+    /___PAYLOAD/i,
+  ]) {
+    assert.ok(!forbidden.test(bat), `Installer .bat must not match ${forbidden}`)
+  }
+  assert.ok(bat.includes('curl.exe -fsSL "https://thangdo-note.pages.dev/tool-build-agent.mjs" -o "%DIR%\\tool-build-agent.mjs"'))
+  assert.ok(bat.includes('node "%DIR%\\tool-build-agent.mjs" --install'))
+  assert.ok(bat.includes('\r\n'))
+
+  // Short web-hosted install commands (no .bat/.sh download needed)
+  assert.equal(resolveInstallerOrigin('https://thangdo-note.pages.dev/'), 'https://thangdo-note.pages.dev')
+  assert.equal(
+    buildWindowsInstallCommand('https://thangdo-note.pages.dev'),
+    'irm https://thangdo-note.pages.dev/install.ps1 | iex',
+  )
+  assert.equal(
+    buildWindowsInstallCommand('http://localhost:5173'),
+    "$env:TOOL_NOTE_BASE_URL='http://localhost:5173'; irm http://localhost:5173/install.ps1 | iex",
+  )
+  assert.equal(
+    buildWindowsInstallCommand('https://evil.example.com";id'),
+    'irm https://thangdo-note.pages.dev/install.ps1 | iex',
+  )
+  assert.equal(
+    buildUnixInstallCommand('https://thangdo-note.pages.dev'),
+    'curl -fsSL https://thangdo-note.pages.dev/install.sh | bash',
+  )
+  assert.equal(
+    buildUnixInstallCommand('http://localhost:5173'),
+    "TOOL_NOTE_BASE_URL='http://localhost:5173' curl -fsSL http://localhost:5173/install.sh | bash",
+  )
+
+  // Verify hosted public/install.ps1 and public/install.sh are clean and delegate to --install
+  const rootDir = path.resolve(import.meta.dirname, '..')
+  const ps1 = fs.readFileSync(path.join(rootDir, 'public', 'install.ps1'), 'utf8')
+  const publicSh = fs.readFileSync(path.join(rootDir, 'public', 'install.sh'), 'utf8')
+  for (const scriptContent of [ps1, publicSh]) {
+    assert.ok(scriptContent.includes('--install'))
+    for (const forbidden of [
+      /ExecutionPolicy/i,
+      /\bBypass\b/i,
+      /FromBase64String/i,
+      /WScript\.Shell/i,
+      /wscript\.exe/i,
+      /\.vbs/i,
+      /reg\s+add/i,
+      /Stop-Process/i,
+    ]) {
+      assert.ok(!forbidden.test(scriptContent), `Hosted installer must not match ${forbidden}`)
+    }
+  }
+
+  // Clean Unix .sh installer
+  const sh = buildUnixInstallerShContent('https://thangdo-note.pages.dev')
+  assert.ok(sh.includes('curl -fsSL "https://thangdo-note.pages.dev/tool-build-agent.mjs" -o "$DIR/tool-build-agent.mjs"'))
+  assert.ok(sh.includes('node "$DIR/tool-build-agent.mjs" --install'))
 })

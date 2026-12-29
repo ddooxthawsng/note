@@ -90,7 +90,7 @@ export const DialogContent = forwardRef<
         {!hideCloseButton && (
           <RadixDialog.Close
             aria-label="Đóng"
-            className="absolute right-3 top-3 rounded-lg p-1.5 text-ink-muted transition hover:bg-canvas-card hover:text-ink dark:hover:bg-dark dark:hover:text-gray-100"
+            className="absolute right-3 top-3 inline-flex h-9 w-9 items-center justify-center rounded-lg text-ink-muted transition hover:bg-canvas-card hover:text-ink dark:hover:bg-dark dark:hover:text-gray-100"
           >
             <X size={17} />
           </RadixDialog.Close>

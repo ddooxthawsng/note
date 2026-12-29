@@ -3,13 +3,13 @@ use worker::{Env, Method, Request, Response};
 
 use crate::auth::authenticate;
 use crate::domain::{
-    map_folder_row, map_note_row, map_task_row, normalize_email, resolve_access_role,
-    AccessRole, FolderDto, FolderRow, NoteDto, NoteRow, TaskDto, TaskRow,
+    escape_sql_like, map_folder_row, map_note_row, map_task_row, normalize_email,
+    resolve_access_role, AccessRole, FolderDto, FolderRow, NoteDto, NoteRow, TaskDto, TaskRow,
 };
 use crate::error::AppError;
-use crate::folders::FOLDERS_ACCESSIBLE_SQL;
-use crate::http::{d1_str, json_response};
-use crate::notes::notes_accessible_sql;
+use crate::folders::{build_folders_etag_seed, FOLDERS_ACCESSIBLE_SQL};
+use crate::http::{d1_str, etag_json_response};
+use crate::notes::{build_notes_etag_seed, notes_accessible_sql};
 
 pub async fn handle_bootstrap_routes(
     req: &mut Request,
@@ -21,26 +21,34 @@ pub async fn handle_bootstrap_routes(
     }
 
     let user = authenticate(req, env, false, true, false).await?;
-    let email_like = format!("%{}%", normalize_email(Some(&user.email)));
-    let db = env.d1("DB")?;
-
-    let notes_sql = notes_accessible_sql(None);
-
-    let results = db
-        .batch(vec![
-            db.prepare(notes_sql)
-                .bind(&[d1_str(&user.uid), d1_str(&email_like)])?,
-            db.prepare(FOLDERS_ACCESSIBLE_SQL)
-                .bind(&[d1_str(&user.uid), d1_str(&email_like)])?,
-            db.prepare("SELECT * FROM tasks WHERE user_id = ? ORDER BY created_at DESC")
-                .bind(&[d1_str(&user.uid)])?,
-        ])
-        .await?;
-
     let can_notes = user.role == "admin" || user.permissions.notes;
 
-    let notes: Vec<NoteDto> = if can_notes {
-        results[0]
+    let (notes, folders, tasks): (Vec<NoteDto>, Vec<FolderDto>, Vec<TaskDto>) = if can_notes {
+        let email_like = format!(
+            "%{}%",
+            escape_sql_like(&normalize_email(Some(&user.email)))
+        );
+        let db = env.d1("DB")?;
+        let notes_sql = notes_accessible_sql(None);
+
+        let results = db
+            .batch(vec![
+                db.prepare(notes_sql).bind(&[
+                    d1_str(&user.uid),
+                    d1_str(&user.uid),
+                    d1_str(&email_like),
+                ])?,
+                db.prepare(FOLDERS_ACCESSIBLE_SQL).bind(&[
+                    d1_str(&user.uid),
+                    d1_str(&user.uid),
+                    d1_str(&email_like),
+                ])?,
+                db.prepare("SELECT * FROM tasks WHERE user_id = ? ORDER BY created_at DESC")
+                    .bind(&[d1_str(&user.uid)])?,
+            ])
+            .await?;
+
+        let notes = results[0]
             .results::<NoteRow>()?
             .into_iter()
             .map(map_note_row)
@@ -53,13 +61,9 @@ pub async fn handle_bootstrap_routes(
                     Some(&user.email),
                 ) != AccessRole::None
             })
-            .collect()
-    } else {
-        Vec::new()
-    };
+            .collect();
 
-    let folders: Vec<FolderDto> = if can_notes {
-        results[1]
+        let folders = results[1]
             .results::<FolderRow>()?
             .into_iter()
             .map(map_folder_row)
@@ -72,22 +76,39 @@ pub async fn handle_bootstrap_routes(
                     Some(&user.email),
                 ) != AccessRole::None
             })
-            .collect()
-    } else {
-        Vec::new()
-    };
+            .collect();
 
-    let tasks: Vec<TaskDto> = if can_notes {
-        results[2]
+        let tasks = results[2]
             .results::<TaskRow>()?
             .into_iter()
             .map(map_task_row)
-            .collect()
+            .collect();
+
+        (notes, folders, tasks)
     } else {
-        Vec::new()
+        (Vec::new(), Vec::new(), Vec::new())
     };
 
-    Ok(Some(json_response(
+    let tasks_seed: String = tasks
+        .iter()
+        .map(|t| format!("{}:{}", t.id, t.updated_at.unwrap_or(0)))
+        .collect::<Vec<_>>()
+        .join(",");
+    let etag_seed = format!(
+        "u:{}|{}|{}|{}|{}|{}|n:{}|f:{}|t:{}",
+        user.uid,
+        user.updated_at,
+        user.preferences_updated_at,
+        user.token_version,
+        user.role,
+        user.status,
+        build_notes_etag_seed(&notes),
+        build_folders_etag_seed(&folders),
+        tasks_seed
+    );
+
+    Ok(Some(etag_json_response(
+        req,
         &serde_json::json!({
             "user": user,
             "notes": notes,
@@ -96,6 +117,7 @@ pub async fn handle_bootstrap_routes(
             "geminiApiKey": Value::Null,
             "storageQuota": Value::Null,
         }),
+        &etag_seed,
         200,
     )?))
 }

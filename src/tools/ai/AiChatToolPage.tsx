@@ -10,12 +10,14 @@ import {
   Check,
   Code2,
   Copy,
+  Download,
   FilePlus2,
   HardDrive,
   ImagePlus,
   Loader2,
   Menu,
   MessageSquarePlus,
+  MoreHorizontal,
   NotebookPen,
   RotateCcw,
   Search,
@@ -28,7 +30,21 @@ import {
 import CustomSelect from '@/shared/components/CustomSelect'
 import { useAuth } from '@/shared/hooks/useAuth'
 import { useUiStore } from '@/shared/store/uiStore'
-import { Sheet, SheetContent, SheetTitle } from '@/shared/ui'
+import { useUserPrefsStore } from '@/shared/store/userPrefsStore'
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  FloatingPopover,
+  Sheet,
+  SheetContent,
+  SheetTitle,
+} from '@/shared/ui'
+import { confirmDialog } from '@/shared/utils/dialog'
 import {
   FREE_AI_MODELS,
   FREE_AI_MODEL_OPTIONS,
@@ -142,8 +158,13 @@ export default function AiChatToolPage() {
   const [activeId, setActiveId] = useState<string>('')
   const [loadingSessions, setLoadingSessions] = useState(true)
 
-  const [provider, setProvider] = useState<AiProvider>('cloudflare')
-  const [model, setModel] = useState<string>(FREE_AI_MODELS[0])
+  const remoteAiPrefs = useUserPrefsStore((s) => s.prefs.ai)
+  const prefsHydratedUid = useUserPrefsStore((s) => s.hydratedUid)
+
+  const [provider, setProvider] = useState<AiProvider>(() =>
+    (remoteAiPrefs?.provider as AiProvider) || 'cloudflare',
+  )
+  const [model, setModel] = useState<string>(() => remoteAiPrefs?.model || FREE_AI_MODELS[0])
   const [enabledModels, setEnabledModels] = useState<AiModelInfo[]>([])
   const [providerModels, setProviderModels] = useState<AiModelInfo[]>([])
   const [quota, setQuota] = useState<AiQuotaStatus | null>(null)
@@ -154,7 +175,26 @@ export default function AiChatToolPage() {
   const [rankingFreeOnly, setRankingFreeOnly] = useState(true)
   const [rankingModality, setRankingModality] = useState<'all' | AiModality>('all')
 
-  const [searchWorkspace, setSearchWorkspace] = useState<boolean>(true)
+  const [searchWorkspace, setSearchWorkspace] = useState<boolean>(() =>
+    typeof remoteAiPrefs?.searchWorkspace === 'boolean' ? remoteAiPrefs.searchWorkspace : true,
+  )
+
+  const aiPrefsHydratedRef = useRef<string | null>(null)
+  const activeIdRef = useRef(activeId)
+  activeIdRef.current = activeId
+
+  useEffect(() => {
+    if (!user?.uid || prefsHydratedUid !== user.uid || !remoteAiPrefs) return
+    if (aiPrefsHydratedRef.current === user.uid) return
+    aiPrefsHydratedRef.current = user.uid
+    if (typeof remoteAiPrefs.searchWorkspace === 'boolean') {
+      setSearchWorkspace(remoteAiPrefs.searchWorkspace)
+    }
+    if (remoteAiPrefs.provider && remoteAiPrefs.model) {
+      setProvider(remoteAiPrefs.provider as AiProvider)
+      setModel(remoteAiPrefs.model)
+    }
+  }, [prefsHydratedUid, remoteAiPrefs, user?.uid])
   const [prompt, setPrompt] = useState('')
   const [pendingImages, setPendingImages] = useState<PendingAiImage[]>([])
   const [compressingImg, setCompressingImg] = useState(false)
@@ -162,6 +202,16 @@ export default function AiChatToolPage() {
   const [sending, setSending] = useState(false)
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [savingNoteId, setSavingNoteId] = useState<string | null>(null)
+  const [sessionCtxMenu, setSessionCtxMenu] = useState<{
+    session: AiConversation
+    x: number
+    y: number
+  } | null>(null)
+  const [msgCtxMenu, setMsgCtxMenu] = useState<{
+    msg: StoredMessage
+    x: number
+    y: number
+  } | null>(null)
 
   const endRef = useRef<HTMLDivElement>(null)
   const imgInputRef = useRef<HTMLInputElement>(null)
@@ -187,13 +237,22 @@ export default function AiChatToolPage() {
       setRetention(sessRes.retention)
       setQuota(sessRes.quota)
 
-      if (mappedActive.length > 0 && !activeId) {
+      if (mappedActive.length > 0 && !activeIdRef.current) {
         setActiveId(mappedActive[0].id)
       }
       if (cfgRes) {
         const configuredList = cfgRes.enabledModels ?? []
         setEnabledModels(configuredList)
-        if (configuredList.length > 0) {
+        const savedAi = useUserPrefsStore.getState().prefs.ai
+        const savedMatchesConfigured =
+          savedAi?.provider &&
+          savedAi?.model &&
+          (configuredList.length === 0 ||
+            configuredList.some((em) => em.provider === savedAi.provider && em.id === savedAi.model))
+        if (savedMatchesConfigured && savedAi.provider && savedAi.model) {
+          setProvider(savedAi.provider as AiProvider)
+          setModel(savedAi.model)
+        } else if (configuredList.length > 0) {
           const matchedDefault = configuredList.find(
             (em) => em.provider === cfgRes.provider && em.id === cfgRes.model,
           )
@@ -219,7 +278,7 @@ export default function AiChatToolPage() {
     } finally {
       setLoadingSessions(false)
     }
-  }, [activeId])
+  }, [])
 
   useEffect(() => {
     void loadWorkspaceMeta()
@@ -412,13 +471,148 @@ export default function AiChatToolPage() {
     }
   }
 
-  async function handleDeletePermanent(id: string) {
+  async function confirmTrashSession(session: AiConversation) {
+    const confirmed = await confirmDialog(
+      'Xóa cuộc trò chuyện?',
+      `Chuyển "${session.title}" vào Thùng rác AI (chỉ giữ nội dung văn bản).`,
+      'Chuyển vào rác',
+    )
+    if (!confirmed) return
+    await handleTrashSession(session.id)
+  }
+
+  async function handleDeletePermanent(id: string, title?: string) {
+    const confirmed = await confirmDialog(
+      'Xóa vĩnh viễn hội thoại?',
+      title
+        ? `Hội thoại "${title}" sẽ bị xóa vĩnh viễn khỏi Thùng rác AI.`
+        : 'Hành động này không thể hoàn tác.',
+      'Xóa hẳn',
+    )
+    if (!confirmed) return
     try {
       await deleteAiSessionPermanently(id)
       setTrashedSessions((prev) => prev.filter((s) => s.id !== id))
       toast.success('Đã xóa vĩnh viễn hội thoại.')
     } catch (err) {
       toast.error((err as Error).message || 'Không thể xóa vĩnh viễn.')
+    }
+  }
+
+  function buildConversationMarkdown(session: AiConversation): string {
+    const lines: string[] = [`# ${session.title}`, '']
+    for (const m of session.messages) {
+      const heading = m.role === 'user' ? '### Bạn' : `### AI${m.model ? ` (${m.model})` : ''}`
+      lines.push(heading)
+      lines.push(m.content || (m.hasImages ? '[Tin nhắn có ảnh đính kèm]' : ''))
+      if (m.sources && m.sources.length > 0) {
+        lines.push('', '**Nguồn tham khảo:**')
+        for (const src of m.sources) {
+          lines.push(`- [${src.kind}] ${src.title}`)
+        }
+      }
+      lines.push('')
+    }
+    return lines.join('\n').trim() + '\n'
+  }
+
+  async function handleCopyConversationMarkdown(session: AiConversation) {
+    if (session.messages.length === 0) {
+      toast.error('Cuộc trò chuyện chưa có nội dung để sao chép.')
+      return
+    }
+    try {
+      await navigator.clipboard.writeText(buildConversationMarkdown(session))
+      toast.success('Đã sao chép Markdown cuộc trò chuyện')
+    } catch {
+      toast.error('Không thể sao chép')
+    }
+  }
+
+  function handleExportConversationMarkdown(session: AiConversation) {
+    if (session.messages.length === 0) {
+      toast.error('Cuộc trò chuyện chưa có nội dung để xuất.')
+      return
+    }
+    const md = buildConversationMarkdown(session)
+    const slug =
+      session.title
+        .toLowerCase()
+        .replace(/[^a-z0-9\u00c0-\u1ef9]+/gi, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 48) || 'ai-chat'
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${slug}.md`
+    a.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    toast.success(`Đã xuất ${slug}.md`)
+  }
+
+  function canRegenerateAssistantMsg(msgId: string): boolean {
+    if (!activeSession || sending || isFreeCfBlocked) return false
+    const idx = activeSession.messages.findIndex((m) => m.id === msgId)
+    if (idx <= 0) return false
+    return activeSession.messages.slice(0, idx).some((m) => m.role === 'user')
+  }
+
+  async function handleRegenerate(assistantMsgId: string) {
+    if (!activeSession || sending || isFreeCfBlocked) return
+    const idx = activeSession.messages.findIndex((m) => m.id === assistantMsgId)
+    if (idx <= 0) return
+    const historyUpToUser = activeSession.messages.slice(0, idx)
+    if (!historyUpToUser.some((m) => m.role === 'user')) return
+
+    setSending(true)
+    try {
+      const apiMessages: AiChatMessage[] = historyUpToUser.map((m) => {
+        const usableImages = (m.images ?? [])
+          .filter((img) => Boolean(img.dataBase64))
+          .map((img) => ({ mimeType: img.mimeType, dataBase64: img.dataBase64 }))
+        return {
+          role: m.role,
+          content: m.content,
+          ...(usableImages.length > 0 ? { images: usableImages } : {}),
+        }
+      })
+
+      const reply = await chatWithAi({
+        messages: apiMessages,
+        provider: selectedModelMeta.provider,
+        model,
+        sessionId: activeSession.id,
+        searchWorkspace,
+      })
+      if (reply.quota) setQuota(reply.quota)
+
+      setSessions((prev) =>
+        prev.map((s) =>
+          s.id === activeSession.id
+            ? {
+                ...s,
+                updatedAt: Date.now(),
+                messages: s.messages.map((m) =>
+                  m.id === assistantMsgId
+                    ? {
+                        ...m,
+                        content: reply.text,
+                        model: reply.model,
+                        sources: reply.sources,
+                        createdAt: Date.now(),
+                      }
+                    : m,
+                ),
+              }
+            : s,
+        ),
+      )
+      toast.success('Đã tạo lại câu trả lời')
+    } catch (err) {
+      toast.error((err as Error).message || 'Không thể tạo lại câu trả lời')
+    } finally {
+      setSending(false)
     }
   }
 
@@ -692,16 +886,16 @@ export default function AiChatToolPage() {
 
   const sidebarList = (
     <>
-      <div className="flex items-center justify-between border-b border-hairline/80 px-3.5 py-3 dark:border-gray-800">
+      <div className="flex items-center justify-between border-b border-hairline/80 px-3.5 py-2.5 dark:border-gray-800">
         <div className="flex items-center gap-2">
-          <Sparkles size={16} className="text-primary" />
-          <span className="font-serif text-lg text-ink dark:text-gray-100">AI Workspace</span>
+          <Sparkles size={15} className="text-primary" />
+          <span className="font-serif text-base text-ink dark:text-gray-100">AI Workspace</span>
         </div>
         <button
           type="button"
           onClick={createNewChat}
           title="Cuộc trò chuyện mới"
-          className="inline-flex items-center gap-1 rounded-xl bg-primary px-2.5 py-1.5 text-xs font-medium text-white transition hover:bg-primary-hover"
+          className="inline-flex items-center gap-1 rounded-lg border border-primary/30 bg-primary/10 px-2 py-1 text-xs font-medium text-primary transition hover:bg-primary/15"
         >
           <MessageSquarePlus size={13} />
           <span>Mới</span>
@@ -723,10 +917,14 @@ export default function AiChatToolPage() {
             return (
               <div
                 key={s.id}
+                onContextMenu={(e) => {
+                  e.preventDefault()
+                  setSessionCtxMenu({ session: s, x: e.clientX, y: e.clientY })
+                }}
                 className={cn(
-                  'group flex items-center justify-between gap-1 rounded-xl px-2.5 py-2 text-xs transition',
+                  'group flex items-center justify-between gap-1 rounded-lg px-2.5 py-2 text-xs transition',
                   isActive
-                    ? 'bg-primary text-white'
+                    ? 'bg-primary/10 font-semibold text-primary'
                     : 'text-ink-body hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark-elevated',
                 )}
               >
@@ -737,17 +935,18 @@ export default function AiChatToolPage() {
                     setTab('chat')
                     setMobileSidebarOpen(false)
                   }}
-                  className="min-w-0 flex-1 truncate text-left font-medium"
+                  className="min-w-0 flex-1 truncate text-left"
                 >
                   {s.title}
                 </button>
                 <button
                   type="button"
                   aria-label="Chuyển vào thùng rác"
-                  onClick={() => void handleTrashSession(s.id)}
+                  onClick={() => void confirmTrashSession(s)}
                   className={cn(
-                    'rounded p-1 opacity-70 transition hover:opacity-100',
-                    isActive ? 'hover:bg-white/20' : 'hover:text-error',
+                    'rounded p-1 opacity-0 transition group-hover:opacity-70 focus:opacity-100 hover:!opacity-100',
+                    isActive ? 'text-primary/80 hover:text-error' : 'text-ink-muted hover:text-error',
+                    'max-md:opacity-70',
                   )}
                 >
                   <Trash2 size={12} />
@@ -820,106 +1019,166 @@ export default function AiChatToolPage() {
 
         {/* Main Workspace */}
         <section className="flex min-w-0 flex-1 flex-col">
-          {/* Header + Mode Switcher + Model Badge */}
-          <header className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline/80 bg-canvas/50 px-3 py-2.5 sm:px-5 dark:border-gray-800 dark:bg-dark/40">
-            <div className="flex flex-wrap items-center gap-2">
+          {/* Slim Single-Line Header */}
+          <header className="flex min-h-[48px] shrink-0 flex-nowrap items-center justify-between gap-2 border-b border-hairline/80 bg-canvas/50 px-3 py-2 sm:px-4 dark:border-gray-800 dark:bg-dark/40">
+            <div className="flex min-w-0 flex-1 items-center gap-2">
               <button
                 type="button"
                 aria-label="Mở danh sách chat"
                 onClick={() => setMobileSidebarOpen(true)}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-hairline bg-canvas text-ink-body md:hidden dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink-body md:hidden dark:border-gray-700 dark:bg-dark dark:text-gray-200"
               >
-                <Menu size={16} />
+                <Menu size={15} />
               </button>
 
-              <div className="flex flex-wrap items-center gap-1 rounded-xl border border-hairline bg-canvas/80 p-1 dark:border-gray-800 dark:bg-dark">
-                <button
-                  type="button"
-                  onClick={() => setTab('chat')}
-                  className={cn(
-                    'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition',
-                    tab === 'chat'
-                      ? 'bg-primary text-white shadow-xs'
-                      : 'text-ink-muted hover:text-ink dark:text-gray-300',
-                  )}
-                >
-                  <Bot size={13} />
-                  <span>Chat AI</span>
-                </button>
-                {canRanking && (
-                  <button
-                    type="button"
-                    onClick={() => setTab('ranking')}
-                    className={cn(
-                      'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition',
-                      tab === 'ranking'
-                        ? 'bg-primary text-white shadow-xs'
-                        : 'text-ink-muted hover:text-ink dark:text-gray-300',
-                    )}
-                  >
-                    <Trophy size={13} />
-                    <span>Bảng xếp hạng</span>
-                  </button>
+              <span
+                className={cn(
+                  'hidden h-1.5 w-1.5 shrink-0 rounded-full sm:inline-block',
+                  isFreeCfBlocked
+                    ? 'bg-error'
+                    : quota?.status === 'warn' && selectedModelMeta.provider === 'cloudflare'
+                      ? 'bg-amber-500'
+                      : 'bg-emerald-500',
                 )}
-                {canCodeEdit && (
-                  <button
-                    type="button"
-                    onClick={() => setTab('code')}
-                    className={cn(
-                      'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition',
-                      tab === 'code'
-                        ? 'bg-primary text-white shadow-xs'
-                        : 'text-ink-muted hover:text-ink dark:text-gray-300',
-                    )}
-                  >
-                    <Code2 size={13} />
-                    <span>Code Sync</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setTab('trash')}
-                  className={cn(
-                    'inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium transition md:hidden',
-                    tab === 'trash'
-                      ? 'bg-error text-white shadow-xs'
-                      : 'text-ink-muted hover:text-ink dark:text-gray-300',
-                  )}
-                >
-                  <Trash2 size={13} />
-                  <span>Rác ({trashedSessions.length})</span>
-                </button>
-              </div>
+                title={
+                  selectedModelMeta.provider === 'cloudflare' && quota
+                    ? `Workers AI: ${quota.usedPercent}%`
+                    : `${selectedModelMeta.provider.toUpperCase()}`
+                }
+              />
+
+              <h1 className="truncate font-serif text-base font-normal text-ink sm:text-lg dark:text-gray-100">
+                {tab === 'ranking'
+                  ? 'Bảng xếp hạng Model AI'
+                  : tab === 'code'
+                    ? 'Code Sync'
+                    : tab === 'trash'
+                      ? `Thùng rác AI (${trashedSessions.length})`
+                      : activeSession?.title || 'Chat AI'}
+              </h1>
+
+              {tab === 'chat' && (
+                <span className="hidden shrink-0 rounded-full border border-hairline bg-canvas-soft/80 px-2 py-0.5 text-[10px] font-medium text-ink-muted lg:inline-flex dark:border-gray-700 dark:bg-dark">
+                  {searchWorkspace ? 'Tìm kiếm AI' : 'Chat'}
+                </span>
+              )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="hidden items-center gap-1 sm:flex">
-                {selectedModelMeta.modalities.map((mod) => (
-                  <span
-                    key={mod}
-                    className="rounded-md border border-hairline bg-canvas px-1.5 py-0.5 text-[10px] font-medium text-ink-muted dark:border-gray-700 dark:bg-dark dark:text-gray-300"
-                  >
-                    {MODALITY_LABELS[mod] ?? mod}
-                  </span>
-                ))}
-              </div>
+            <div className="flex shrink-0 items-center gap-1.5">
               <CustomSelect
                 ariaLabel="Chọn model AI"
-                size="sm"
+                size="xs"
                 value={`${provider}::${model}`}
                 onChange={(val) => {
                   const found = availableModelOptions.find((o) => o.compositeKey === val)
                   if (found) {
                     setProvider(found.provider)
                     setModel(found.value)
+                    useUserPrefsStore.getState().patchPrefs('ai', {
+                      provider: found.provider,
+                      model: found.value,
+                    })
                   }
                 }}
                 options={availableModelOptions.map((m) => ({
                   value: m.compositeKey,
                   label: `${m.label} · [${m.modalities.map((x) => MODALITY_LABELS[x]).join('/')}]`,
                 }))}
-                className="w-full sm:w-auto sm:min-w-[220px] min-w-0"
+                className="w-[138px] sm:w-[210px] min-w-0"
               />
+
+              <button
+                type="button"
+                onClick={createNewChat}
+                title="Cuộc trò chuyện mới"
+                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-hairline bg-canvas px-2.5 text-xs font-medium text-ink-body transition hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+              >
+                <MessageSquarePlus size={13} />
+                <span className="hidden sm:inline">Mới</span>
+              </button>
+
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label="Tùy chọn Chat AI"
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink-body transition hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                  >
+                    <MoreHorizontal size={15} />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="min-w-[220px]">
+                  <DropdownMenuLabel>Chế độ</DropdownMenuLabel>
+                  <DropdownMenuItem onSelect={() => setTab('chat')}>
+                    <Bot size={14} className={tab === 'chat' ? 'text-primary' : 'text-ink-muted'} />
+                    <span className="flex-1">Chat AI</span>
+                    {tab === 'chat' && <Check size={13} className="text-primary" />}
+                  </DropdownMenuItem>
+                  {canRanking && (
+                    <DropdownMenuItem onSelect={() => setTab('ranking')}>
+                      <Trophy size={14} className={tab === 'ranking' ? 'text-primary' : 'text-ink-muted'} />
+                      <span className="flex-1">Bảng xếp hạng model</span>
+                      {tab === 'ranking' && <Check size={13} className="text-primary" />}
+                    </DropdownMenuItem>
+                  )}
+                  {canCodeEdit && (
+                    <DropdownMenuItem onSelect={() => setTab('code')}>
+                      <Code2 size={14} className={tab === 'code' ? 'text-primary' : 'text-ink-muted'} />
+                      <span className="flex-1">Code Sync</span>
+                      {tab === 'code' && <Check size={13} className="text-primary" />}
+                    </DropdownMenuItem>
+                  )}
+                  <DropdownMenuItem onSelect={() => setTab('trash')}>
+                    <Trash2 size={14} className={tab === 'trash' ? 'text-error' : 'text-ink-muted'} />
+                    <span className="flex-1">Thùng rác AI ({trashedSessions.length})</span>
+                    {tab === 'trash' && <Check size={13} className="text-error" />}
+                  </DropdownMenuItem>
+
+                  <DropdownMenuSeparator />
+                  <DropdownMenuCheckboxItem
+                    checked={searchWorkspace}
+                    onCheckedChange={(checked) => {
+                      const next = Boolean(checked)
+                      setSearchWorkspace(next)
+                      useUserPrefsStore.getState().patchPrefs('ai', { searchWorkspace: next })
+                    }}
+                  >
+                    Tìm kiếm AI (Notes / Skills / Kho)
+                  </DropdownMenuCheckboxItem>
+                  <DropdownMenuItem onSelect={createNewChat}>
+                    <MessageSquarePlus size={14} className="text-ink-muted" />
+                    <span>Cuộc trò chuyện mới</span>
+                  </DropdownMenuItem>
+
+                  {tab === 'chat' && activeSession && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        disabled={activeSession.messages.length === 0}
+                        onSelect={() => void handleCopyConversationMarkdown(activeSession)}
+                      >
+                        <Copy size={14} className="text-ink-muted" />
+                        <span>Sao chép Markdown</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        disabled={activeSession.messages.length === 0}
+                        onSelect={() => handleExportConversationMarkdown(activeSession)}
+                      >
+                        <Download size={14} className="text-ink-muted" />
+                        <span>Xuất file .md</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        className="text-error data-[highlighted]:bg-error/10 data-[highlighted]:text-error"
+                        onSelect={() => void confirmTrashSession(activeSession)}
+                      >
+                        <Trash2 size={14} />
+                        <span>Xóa cuộc trò chuyện...</span>
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           </header>
 
@@ -1085,6 +1344,10 @@ export default function AiChatToolPage() {
                                   onClick={() => {
                                     setProvider(item.provider)
                                     setModel(item.id)
+                                    useUserPrefsStore.getState().patchPrefs('ai', {
+                                      provider: item.provider,
+                                      model: item.id,
+                                    })
                                     setTab('chat')
                                     toast.success(`Đã chọn ${item.name}`)
                                   }}
@@ -1154,7 +1417,7 @@ export default function AiChatToolPage() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => void handleDeletePermanent(s.id)}
+                          onClick={() => void handleDeletePermanent(s.id, s.title)}
                           className="inline-flex items-center gap-1 rounded-lg bg-error/15 px-2.5 py-1 text-xs font-medium text-error hover:bg-error hover:text-white"
                         >
                           <RotateCcw size={12} /> Xóa hẳn
@@ -1212,6 +1475,14 @@ export default function AiChatToolPage() {
                         </div>
 
                         <div
+                          onContextMenu={
+                            !isUser
+                              ? (e) => {
+                                  e.preventDefault()
+                                  setMsgCtxMenu({ msg, x: e.clientX, y: e.clientY })
+                                }
+                              : undefined
+                          }
                           className={cn(
                             'max-w-[92%] sm:max-w-[82%] rounded-2xl border px-4 py-3 shadow-sm',
                             isUser
@@ -1349,12 +1620,15 @@ export default function AiChatToolPage() {
                 <div className="mb-2 flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setSearchWorkspace(false)}
+                    onClick={() => {
+                      setSearchWorkspace(false)
+                      useUserPrefsStore.getState().patchPrefs('ai', { searchWorkspace: false })
+                    }}
                     className={cn(
-                      'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition',
+                      'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition',
                       !searchWorkspace
-                        ? 'bg-primary text-white shadow-xs'
-                        : 'border border-hairline bg-canvas text-ink-muted hover:text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-300',
+                        ? 'border-primary/40 bg-primary/10 text-primary'
+                        : 'border-hairline bg-canvas text-ink-muted hover:text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-300',
                     )}
                   >
                     <Sparkles size={12} />
@@ -1362,12 +1636,15 @@ export default function AiChatToolPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setSearchWorkspace(true)}
+                    onClick={() => {
+                      setSearchWorkspace(true)
+                      useUserPrefsStore.getState().patchPrefs('ai', { searchWorkspace: true })
+                    }}
                     className={cn(
-                      'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition',
+                      'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition',
                       searchWorkspace
-                        ? 'bg-accent-teal text-white shadow-xs'
-                        : 'border border-hairline bg-canvas text-ink-muted hover:text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-300',
+                        ? 'border-accent-teal/40 bg-accent-teal/10 text-accent-teal'
+                        : 'border-hairline bg-canvas text-ink-muted hover:text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-300',
                     )}
                   >
                     <Search size={12} />
@@ -1491,6 +1768,136 @@ export default function AiChatToolPage() {
           )}
         </section>
       </div>
+
+      {/* Right-click context menu for conversation history items */}
+      <FloatingPopover
+        open={Boolean(sessionCtxMenu)}
+        onOpenChange={(open) => {
+          if (!open) setSessionCtxMenu(null)
+        }}
+        point={sessionCtxMenu ? { x: sessionCtxMenu.x, y: sessionCtxMenu.y } : null}
+        modal={false}
+        className="min-w-[196px] p-1"
+      >
+        {sessionCtxMenu && (
+          <div className="flex flex-col text-xs">
+            <button
+              type="button"
+              onClick={() => {
+                const target = sessionCtxMenu.session
+                setSessionCtxMenu(null)
+                setActiveId(target.id)
+                setTab('chat')
+                setMobileSidebarOpen(false)
+              }}
+              className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+            >
+              <Bot size={13} className="text-ink-muted" />
+              <span>Mở cuộc trò chuyện</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const title = sessionCtxMenu.session.title
+                setSessionCtxMenu(null)
+                void navigator.clipboard
+                  .writeText(title)
+                  .then(() => toast.success('Đã copy tiêu đề'))
+                  .catch(() => toast.error('Không thể copy'))
+              }}
+              className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+            >
+              <Copy size={13} className="text-ink-muted" />
+              <span>Copy tiêu đề</span>
+            </button>
+            {sessionCtxMenu.session.messages.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const target = sessionCtxMenu.session
+                  setSessionCtxMenu(null)
+                  void handleCopyConversationMarkdown(target)
+                }}
+                className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+              >
+                <Download size={13} className="text-ink-muted" />
+                <span>Copy Markdown</span>
+              </button>
+            )}
+            <div className="my-1 h-px bg-hairline/80 dark:bg-gray-800/80" />
+            <button
+              type="button"
+              onClick={() => {
+                const target = sessionCtxMenu.session
+                setSessionCtxMenu(null)
+                void confirmTrashSession(target)
+              }}
+              className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-error transition hover:bg-error/10"
+            >
+              <Trash2 size={13} />
+              <span>Xóa cuộc trò chuyện...</span>
+            </button>
+          </div>
+        )}
+      </FloatingPopover>
+
+      {/* Right-click context menu for AI assistant message bubbles */}
+      <FloatingPopover
+        open={Boolean(msgCtxMenu)}
+        onOpenChange={(open) => {
+          if (!open) setMsgCtxMenu(null)
+        }}
+        point={msgCtxMenu ? { x: msgCtxMenu.x, y: msgCtxMenu.y } : null}
+        modal={false}
+        className="min-w-[196px] p-1"
+      >
+        {msgCtxMenu && (
+          <div className="flex flex-col text-xs">
+            <button
+              type="button"
+              onClick={() => {
+                const target = msgCtxMenu.msg
+                setMsgCtxMenu(null)
+                void handleCopy(target)
+              }}
+              className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+            >
+              <Copy size={13} className="text-ink-muted" />
+              <span>Copy nội dung</span>
+            </button>
+            <button
+              type="button"
+              disabled={savingNoteId === msgCtxMenu.msg.id}
+              onClick={() => {
+                const target = msgCtxMenu.msg
+                setMsgCtxMenu(null)
+                void handleSaveNote(target)
+              }}
+              className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink disabled:opacity-50 dark:text-gray-200 dark:hover:bg-dark"
+            >
+              <FilePlus2 size={13} className="text-ink-muted" />
+              <span>Lưu vào Note</span>
+            </button>
+            {canRegenerateAssistantMsg(msgCtxMenu.msg.id) && (
+              <>
+                <div className="my-1 h-px bg-hairline/80 dark:bg-gray-800/80" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetId = msgCtxMenu.msg.id
+                    setMsgCtxMenu(null)
+                    void handleRegenerate(targetId)
+                  }}
+                  className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-primary dark:text-gray-200 dark:hover:bg-dark"
+                >
+                  <RotateCcw size={13} className="text-ink-muted" />
+                  <span>Tạo lại câu trả lời</span>
+                </button>
+              </>
+            )}
+          </div>
+        )}
+      </FloatingPopover>
     </div>
   )
 }

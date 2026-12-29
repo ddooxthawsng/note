@@ -119,6 +119,9 @@ const SAFE_IGNORED_FLAGS = new Set([
 ])
 
 const BLOCKED_EXACT_HOSTS = new Set([
+  '0.0.0.0',
+  '::',
+  '::1',
   '169.254.169.254',
   'metadata.google.internal',
   'metadata.goog',
@@ -150,7 +153,11 @@ export function isBlockedPodHttpHost(hostname: string): boolean {
   if (!host) return true
   if (BLOCKED_EXACT_HOSTS.has(host)) return true
   if (host.startsWith('169.254.')) return true
-  if (host.endsWith('.kubernetes.default.svc.cluster.local')) return true
+  if (host.startsWith('::ffff:169.254.')) return true
+  if (host.startsWith('::ffff:a9fe:')) return true
+  if (host === 'fd00:ec2::254') return true
+  if (/^fe80:/i.test(host)) return true
+  if (/^kubernetes(?:\.default(?:\.svc(?:\..+)?)?)?$/i.test(host)) return true
   if (host.endsWith('.metadata.google.internal')) return true
   return false
 }
@@ -1114,4 +1121,128 @@ export function buildTokenCurlFromTemplate(opts: {
     parts.push(`--data-raw '${escSingle(body)}'`)
   }
   return parts.join(' \\\n  ')
+}
+
+export function posixShellQuote(value: string): string {
+  const clean = String(value ?? '').replace(/\0/g, '')
+  return `'${clean.replace(/'/g, `'\\''`)}'`
+}
+
+export function formatPodHttpSpecAsCurl(
+  spec: PodHttpRequestSpec,
+  opts?: { includeResponseHeaders?: boolean; multiline?: boolean },
+): string {
+  const parts: string[] = []
+  let head = 'curl -sS'
+  if (opts?.includeResponseHeaders) head += ' -i'
+  if (spec.insecure) head += ' -k'
+  if (spec.followRedirects) head += ' -L'
+  if (spec.method === 'HEAD') {
+    head += ' -I'
+  } else {
+    head += ` -X ${spec.method}`
+  }
+  head += ` ${posixShellQuote(spec.url)}`
+  parts.push(head)
+  for (const h of spec.headers) {
+    if (!h.key.trim()) continue
+    parts.push(`-H ${posixShellQuote(`${h.key.trim()}: ${h.value}`)}`)
+  }
+  if (spec.body.length > 0 && spec.method !== 'HEAD') {
+    parts.push(`--data-raw ${posixShellQuote(spec.body)}`)
+  }
+  return parts.join(opts?.multiline === false ? ' ' : ' \\\n  ')
+}
+
+export function formatPodHttpSpecAsWget(
+  spec: PodHttpRequestSpec,
+  opts?: { includeResponseHeaders?: boolean; multiline?: boolean },
+): string {
+  const parts: string[] = []
+  let head = spec.method === 'HEAD' ? 'wget -q --spider' : 'wget -qO-'
+  if (opts?.includeResponseHeaders) head += ' -S'
+  if (spec.insecure) head += ' --no-check-certificate'
+  if (spec.method !== 'GET' && spec.method !== 'POST' && spec.method !== 'HEAD') {
+    head += ` --method=${spec.method}`
+  }
+  parts.push(head)
+  for (const h of spec.headers) {
+    if (!h.key.trim()) continue
+    parts.push(`--header=${posixShellQuote(`${h.key.trim()}: ${h.value}`)}`)
+  }
+  if (spec.method === 'POST') {
+    // Always emit --post-data='' on empty POST so BusyBox wget doesn't downgrade to GET
+    parts.push(`--post-data=${posixShellQuote(spec.body)}`)
+  } else if (spec.body.length > 0 && spec.method !== 'HEAD') {
+    parts.push(`--body-data=${posixShellQuote(spec.body)}`)
+  }
+  parts.push(posixShellQuote(spec.url))
+  return parts.join(opts?.multiline === false ? ' ' : ' \\\n  ')
+}
+
+export type ResolvedExternalHttpCommands =
+  | {
+      ok: true
+      curl: string
+      wget: string
+      spec: PodHttpRequestSpec
+      unresolvedVars: string[]
+    }
+  | {
+      ok: false
+      fallbackCommand: string
+      unresolvedVars: string[]
+      errorVi: string
+    }
+
+export function buildResolvedExternalHttpCommands(opts: {
+  rawCommand: string
+  vars: Record<string, string>
+  authHeader?: { name: string; value: string; prefix?: string } | null
+  includeResponseHeaders?: boolean
+  multiline?: boolean
+}): ResolvedExternalHttpCommands {
+  const unresolvedSet = new Set<string>()
+  const resolvedRaw = String(opts.rawCommand || '').replace(
+    /\{\{([A-Za-z0-9_.-]+)\}\}/g,
+    (full, key: string) => {
+      if (Object.prototype.hasOwnProperty.call(opts.vars, key) && opts.vars[key] !== '') {
+        return opts.vars[key]
+      }
+      unresolvedSet.add(key)
+      return full
+    },
+  )
+  const unresolvedVars = Array.from(unresolvedSet)
+  const compiled = compileCurlToPodHttpSpec(resolvedRaw)
+  if (!compiled.ok) {
+    return {
+      ok: false,
+      fallbackCommand: resolvedRaw,
+      unresolvedVars,
+      errorVi: compiled.errorVi,
+    }
+  }
+  const finalSpec =
+    opts.authHeader && opts.authHeader.value
+      ? injectAuthHeaderIntoSpec(
+          compiled.spec,
+          opts.authHeader.name || 'Authorization',
+          opts.authHeader.value,
+          opts.authHeader.prefix ?? 'Bearer ',
+        )
+      : compiled.spec
+  return {
+    ok: true,
+    curl: formatPodHttpSpecAsCurl(finalSpec, {
+      includeResponseHeaders: opts.includeResponseHeaders,
+      multiline: opts.multiline,
+    }),
+    wget: formatPodHttpSpecAsWget(finalSpec, {
+      includeResponseHeaders: opts.includeResponseHeaders,
+      multiline: opts.multiline,
+    }),
+    spec: finalSpec,
+    unresolvedVars,
+  }
 }

@@ -42,8 +42,8 @@ export interface SheetContentProps
 }
 
 const SHEET_SIDE_CLASS: Record<SheetSide, string> = {
-  right: 'inset-y-0 right-0 h-full w-full max-w-[440px] border-l',
-  left: 'inset-y-0 left-0 h-full w-72 max-w-[85vw] border-r',
+  right: 'inset-y-0 right-0 h-[100dvh] w-full max-w-[440px] border-l pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]',
+  left: 'inset-y-0 left-0 h-[100dvh] w-72 max-w-[85vw] border-r pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]',
   bottom:
     'inset-x-0 bottom-0 max-h-[85dvh] w-full rounded-t-2xl border-t pb-[env(safe-area-inset-bottom)]',
 }
@@ -75,7 +75,7 @@ export const SheetContent = forwardRef<
           'fixed flex flex-col overflow-hidden border-hairline bg-canvas text-ink shadow-2xl outline-none animate-fade-in dark:border-gray-800 dark:bg-dark-elevated dark:text-gray-100',
           zIndexClass,
           responsiveBottom
-            ? 'inset-x-0 bottom-0 max-h-[85dvh] w-full rounded-t-2xl border-t pb-[env(safe-area-inset-bottom)] sm:inset-x-auto sm:inset-y-0 sm:right-0 sm:h-full sm:max-h-full sm:w-[420px] sm:rounded-none sm:border-l sm:border-t-0 sm:pb-0'
+            ? 'inset-x-0 bottom-0 max-h-[85dvh] w-full rounded-t-2xl border-t pb-[env(safe-area-inset-bottom)] sm:inset-x-auto sm:inset-y-0 sm:right-0 sm:h-[100dvh] sm:max-h-[100dvh] sm:w-[420px] sm:rounded-none sm:border-l sm:border-t-0 sm:pt-[env(safe-area-inset-top)] sm:pb-[env(safe-area-inset-bottom)]'
             : SHEET_SIDE_CLASS[side],
           className,
         )}
@@ -85,7 +85,7 @@ export const SheetContent = forwardRef<
         {!hideCloseButton && (
           <RadixDialog.Close
             aria-label="Đóng"
-            className="absolute right-3 top-3 rounded-lg p-1.5 text-ink-muted transition hover:bg-canvas-card hover:text-ink dark:hover:bg-dark dark:hover:text-gray-100"
+            className="absolute right-3 top-[calc(0.75rem+env(safe-area-inset-top))] inline-flex h-9 w-9 items-center justify-center rounded-lg text-ink-muted transition hover:bg-canvas-card hover:text-ink dark:hover:bg-dark dark:hover:text-gray-100"
           >
             <X size={17} />
           </RadixDialog.Close>

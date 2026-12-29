@@ -16,6 +16,11 @@ function collectFiles(dir: string, baseDir = dir): string[] {
       if (
         rel === 'sw.js' ||
         rel === 'offline-manifest.json' ||
+        rel === '_headers' ||
+        rel === '_redirects' ||
+        rel === 'install.ps1' ||
+        rel === 'install.sh' ||
+        rel === 'tool-build-agent.mjs' ||
         rel.startsWith('extensions/') ||
         rel.startsWith('skills/') ||
         rel.endsWith('.map')
@@ -37,12 +42,17 @@ function offlinePrecachePlugin(): Plugin {
     closeBundle() {
       const outDir = path.resolve(config.root, config.build.outDir)
       const files = collectFiles(outDir).sort()
-      const assets = Array.from(new Set(['/', ...files.map((f) => `/${f}`)]))
-      const version = crypto.createHash('sha256').update(assets.join('\n')).digest('hex').slice(0, 10)
+      const allAssets = Array.from(new Set(['/', ...files.map((f) => `/${f}`)]))
+      const shellAssets = allAssets.filter((url) => {
+        if (url === '/' || url === '/index.html' || url === '/tool.svg' || url === '/manifest.webmanifest') return true
+        if (/^\/assets\/(index|react-vendor|radix-vendor|icons-vendor)-[^/]+\.(js|css)$/.test(url)) return true
+        return false
+      })
+      const version = crypto.createHash('sha256').update(shellAssets.join('\n')).digest('hex').slice(0, 10)
 
       fs.writeFileSync(
         path.join(outDir, 'offline-manifest.json'),
-        JSON.stringify({ version, assets }, null, 2),
+        JSON.stringify({ version, shellAssets, allAssets }, null, 2),
         'utf-8',
       )
 
@@ -73,6 +83,7 @@ export default defineConfig({
         manualChunks: {
           'react-vendor': ['react', 'react-dom', 'react-router-dom', 'zustand'],
           'radix-vendor': ['radix-ui', 'class-variance-authority'],
+          'icons-vendor': ['lucide-react'],
           tiptap: ['@tiptap/react', '@tiptap/starter-kit', '@tiptap/extension-placeholder'],
           three: ['three'],
         },

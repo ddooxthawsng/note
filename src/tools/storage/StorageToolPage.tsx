@@ -15,9 +15,11 @@ import {
 } from 'lucide-react'
 import { useAuth } from '@/shared/hooks/useAuth'
 import { invalidateApiCachePrefix } from '@/shared/lib/apiClient'
+import { useUserPrefsStore } from '@/shared/store/userPrefsStore'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 import { confirmDialog } from '@/shared/utils/dialog'
+import { ensureSafePdfBlob, ensureSafeRasterImageBlob } from '@/shared/utils/download'
 import { hasFeaturePermission } from '@/shared/utils/permissions'
 import { rustPreviewOffice, type OfficePreviewData } from '@/shared/wasm/rustCore'
 import StorageDriveView from './components/StorageDriveView'
@@ -137,7 +139,17 @@ export default function StorageToolPage() {
 
   const [activeView, setActiveView] = useState<StorageDriveViewMode>('all')
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null)
-  const [storageScope, setStorageScope] = useState<'all' | 'manual' | 'sync'>('all')
+  const savedScope = useUserPrefsStore((s) => s.prefs.storage?.storageScope)
+  const prefsHydratedUid = useUserPrefsStore((s) => s.hydratedUid)
+  const [storageScope, setStorageScope] = useState<'all' | 'manual' | 'sync'>(() =>
+    savedScope === 'manual' || savedScope === 'sync' ? savedScope : 'all',
+  )
+  useEffect(() => {
+    if (!user?.uid || prefsHydratedUid !== user.uid) return
+    if (savedScope === 'all' || savedScope === 'manual' || savedScope === 'sync') {
+      setStorageScope(savedScope)
+    }
+  }, [prefsHydratedUid, savedScope, user?.uid])
   const [selectedMachineId, setSelectedMachineId] = useState<string | null>(null)
   const [machines, setMachines] = useState<StorageMachineSummary[]>([])
   const [machineIdentity, setMachineIdentity] = useState(() => getOrCreateMachineIdentity())
@@ -669,7 +681,13 @@ export default function StorageToolPage() {
     try {
       const blob = await fetchStorageBlob(file)
       if (kind === 'image' || kind === 'pdf' || kind === 'video' || kind === 'audio') {
-        const objectUrl = URL.createObjectURL(blob)
+        const safeBlob =
+          kind === 'pdf'
+            ? await ensureSafePdfBlob(blob)
+            : kind === 'image'
+              ? await ensureSafeRasterImageBlob(blob, file.mimeType)
+              : blob
+        const objectUrl = URL.createObjectURL(safeBlob)
         setPreviewState({ file, url: objectUrl, kind, loading: false })
         return
       }
@@ -1302,6 +1320,7 @@ export default function StorageToolPage() {
             onCloseMobile={() => setMobileSidebarOpen(false)}
             onSelectScope={(nextScope, nextMid) => {
               setStorageScope(nextScope)
+              useUserPrefsStore.getState().patchPrefs('storage', { storageScope: nextScope })
               setSelectedMachineId(nextMid ?? null)
               setSelectedFolderId(null)
               setActiveView('all')
@@ -1465,7 +1484,8 @@ export default function StorageToolPage() {
                 <iframe
                   src={previewState.url}
                   title={previewState.file.fileName}
-                  className="h-[75vh] w-full rounded-lg border border-hairline bg-white dark:border-gray-800"
+                  sandbox=""
+                  className="h-[75dvh] w-full rounded-lg border border-hairline bg-white dark:border-gray-800"
                 />
               ) : previewState.kind === 'video' && previewState.url ? (
                 <video

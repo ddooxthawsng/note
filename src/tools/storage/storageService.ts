@@ -12,6 +12,7 @@ import {
   putCachedFileBlob,
 } from '@/shared/lib/localCache'
 import { formatBytes } from '@/shared/utils/format'
+import { fetchAuthenticatedBlob } from '@/shared/utils/download'
 import { buildZipBlob, type ZipEntryInput } from '@/shared/utils/zipArchive'
 import { rustCompressImage } from '@/shared/wasm/rustCore'
 import type {
@@ -714,17 +715,11 @@ export async function fetchStorageBlob(file: StorageFile): Promise<Blob> {
     return cached
   }
 
-  const downloadUrl = file.fileKey ? getFileDownloadUrl(file.fileKey) : file.url
+  const downloadUrl = file.fileKey ? getFileDownloadUrl(file.fileKey, { includeTokenQuery: false }) : file.url
   if (!downloadUrl) {
     throw new Error(`Thiếu fileKey cho "${file.fileName}".`)
   }
-  const token = getAuthToken()
-  const headers: HeadersInit = token ? { Authorization: `Bearer ${token}` } : {}
-  const response = await fetch(downloadUrl, { headers })
-  if (!response.ok) {
-    throw new Error(`Không thể tải "${file.fileName}" (${response.status}).`)
-  }
-  const blob = await response.blob()
+  const blob = await fetchAuthenticatedBlob(downloadUrl, `Không thể tải "${file.fileName}"`)
   if (blob.size <= 25 * 1024 * 1024) {
     void putCachedFileBlob(cacheKey, blob)
   }

@@ -11,6 +11,7 @@ import {
   shouldNotifyShareToast,
   type ChatRoomsChangedEvent,
 } from '@/shared/lib/realtimeEventParser'
+import { useUserPrefsStore, type UserAccountPreferences } from '@/shared/store/userPrefsStore'
 
 const HEARTBEAT_MS = 55_000
 const INITIAL_RECONNECT_MS = 1_500
@@ -118,6 +119,17 @@ function handleIncomingMessage(raw: string): void {
       if (notice.kind === 'success') toast.success(notice.message)
       else toast(notice.message)
     }
+    return
+  }
+
+  if (event.type === 'user_preferences_changed') {
+    if (event.actorClientId && event.actorClientId === CLIENT_TAB_ID) {
+      return
+    }
+    invalidateApiCachePrefix('/api/bootstrap')
+    useUserPrefsStore
+      .getState()
+      .applyRemotePreferences(event.preferences as UserAccountPreferences, event.updatedAt)
     return
   }
 
@@ -295,6 +307,10 @@ function syncConnection(): void {
   if (!socket && reconnectTimer === null) {
     openSocket()
   }
+}
+
+export function isRealtimeEventsConnected(): boolean {
+  return Boolean(socket && socket.readyState === WebSocket.OPEN)
 }
 
 export function connectRealtimeEvents(userId: string): () => void {

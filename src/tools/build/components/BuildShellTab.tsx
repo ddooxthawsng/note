@@ -1,27 +1,42 @@
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
+import { useUserPrefsStore } from '@/shared/store/userPrefsStore'
 import {
   AlertTriangle,
-  ArrowLeftRight,
+  ArrowLeft,
+  ArrowUpRight,
+  Check,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  ClipboardPaste,
   Clock,
+  Code2,
   Columns2,
   Copy,
+  Edit3,
   Eye,
+  EyeOff,
   FolderOpen,
   Globe,
+  KeyRound,
   Link2,
   Loader2,
   Maximize2,
   Minimize2,
   Monitor,
+  MoreHorizontal,
   Pin,
   Play,
   Plus,
+  RefreshCw,
   Rows2,
   Save,
   Search,
   Server,
+  Settings2,
+  SlidersHorizontal,
   Sparkles,
   Square,
   Terminal as TerminalIcon,
@@ -33,11 +48,25 @@ import {
   WifiOff,
   WrapText,
   X,
+  Zap,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import CustomSelect from '@/shared/components/CustomSelect'
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  FloatingPopover,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
-import { confirmDialog } from '@/shared/utils/dialog'
+import { confirmDialog, promptDialog } from '@/shared/utils/dialog'
 import { isAgentVersionAtLeast, type K8sLogSourceRef, type K8sLogTransport } from '@/tools/logs/k8sLogClient'
 import {
   createShellCommand,
@@ -54,6 +83,7 @@ import {
 } from '../buildApiClient'
 import type { K8sEnvConfig } from '../buildProfiles'
 import {
+  buildResolvedExternalHttpCommands,
   buildTokenCurlFromTemplate,
   compileCurlToPodHttpSpec,
   extractTokenByPath,
@@ -61,10 +91,10 @@ import {
   rewriteSelfServicePodHttpSpec,
   type PodHttpRequestSpec,
 } from '../podHttpValidator'
+import { copyTextToClipboard } from '@/tools/pod-api/clipboardCopy'
 import { executePodHttpRequest } from '../podHttpClient'
 import {
   detectPresetEnv,
-  extractShortEndpointPath,
   findMatchingTokenEndpointCommand,
   formatShortTokenPresetLabel,
   isTokenEndpointCommand,
@@ -72,9 +102,14 @@ import {
 } from '../podApiTokenLinks'
 import ApiTokenPresetBar, { type TokenPresetDraft } from './ApiTokenPresetBar'
 import JsonResponseViewer, { tryExtractJsonPayload } from './JsonResponseViewer'
+import PodApiSourceTreeView from './PodApiSourceTreeView'
 import PodApiTargetBar from './PodApiTargetBar'
+import StructuredHttpParamsEditor, {
+  type StructuredRequestTab,
+} from './StructuredHttpParamsEditor'
+import { buildPodApiSourceTree, type PodApiTreeMode } from '@/tools/pod-api/podApiSourceTree'
+import { findEnvTwinCommand } from '@/tools/pod-api/podEnvVariables'
 import {
-  buildCurlFromStructured,
   detectCommandKind,
   extractCurlMethod,
   extractCurlUrl,
@@ -84,7 +119,6 @@ import {
   parseCurlToStructured,
   prepareCurlForMetadataCapture,
   resolveCommandVariables,
-  type CurlHeaderEntry,
   type ParsedCurlOutput,
 } from '../curlParser'
 
@@ -122,6 +156,15 @@ interface BuildShellTabProps {
   isMobileMode: boolean
   initialDraftCommand?: string | null
   onConsumeInitialDraft?: () => void
+  externalSelectCommandId?: string | null
+  onConsumeExternalSelectCommand?: () => void
+  onOpenAuthConfigTab?: (opts?: {
+    presetId?: string
+    createNew?: boolean
+    preferredEnv?: string
+  }) => void
+  controlledEnvFilter?: 'ALL' | 'sit' | 'uat'
+  onControlledEnvFilterChange?: (next: 'ALL' | 'sit' | 'uat') => void
   onOpenPcPicker: () => void
   onConnectLocalAgent: () => void
   onGoToEnvTab: () => void
@@ -271,6 +314,11 @@ function BuildShellTabInner({
   isMobileMode,
   initialDraftCommand,
   onConsumeInitialDraft,
+  externalSelectCommandId,
+  onConsumeExternalSelectCommand,
+  onOpenAuthConfigTab,
+  controlledEnvFilter,
+  onControlledEnvFilterChange,
   onOpenPcPicker,
   onConnectLocalAgent,
   onGoToEnvTab,
@@ -282,15 +330,40 @@ function BuildShellTabInner({
   const didAutoSelectScopeRef = useRef(false)
   const didAutoSelectInitialCmdRef = useRef(false)
   const loadedCmdSnapshotRef = useRef<CloudShellCommand | null>(null)
+  const prevControlledEnvRef = useRef<'ALL' | 'sit' | 'uat' | undefined>(controlledEnvFilter)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
+  const structuredInsertRef = useRef<((token: string) => boolean) | null>(null)
+  const pasteCurlFnRef = useRef<(() => Promise<void>) | null>(null)
   const resultPanelRef = useRef<HTMLDivElement | null>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
   const streamedRawRef = useRef('')
 
-  const [scopeFilter, setScopeFilter] = useState<'personal' | 'shared'>('personal')
-  const [envFilter, setEnvFilter] = useState<'ALL' | 'sit' | 'uat'>('sit')
+  const remotePodPrefs = useUserPrefsStore((s) => s.prefs.podApi)
+  const prefsHydratedUid = useUserPrefsStore((s) => s.hydratedUid)
+
+  const [scopeFilter, setScopeFilter] = useState<'personal' | 'shared'>(() =>
+    remotePodPrefs?.scopeFilter === 'shared' ? 'shared' : 'personal',
+  )
+  const [envFilter, setEnvFilter] = useState<'ALL' | 'sit' | 'uat'>(() =>
+    remotePodPrefs?.envFilter === 'ALL' || remotePodPrefs?.envFilter === 'uat'
+      ? remotePodPrefs.envFilter
+      : 'sit',
+  )
   const [groupFilter, setGroupFilter] = useState<string>('ALL')
   const [tokenFilter, setTokenFilter] = useState<string>('ALL')
+  const [treeMode, setTreeMode] = useState<PodApiTreeMode>(() => {
+    try {
+      return window.localStorage.getItem('tool-note:pod-api-tree-mode') === 'caller'
+        ? 'caller'
+        : 'source'
+    } catch {
+      return 'source'
+    }
+  })
+  const [treeExpandCtrl, setTreeExpandCtrl] = useState<{ epoch: number; open: boolean }>({
+    epoch: 0,
+    open: false,
+  })
   const [returnToCmdId, setReturnToCmdId] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -312,12 +385,37 @@ function BuildShellTabInner({
   const [draftKind, setDraftKind] = useState<'curl' | 'shell'>(
     mode === 'shell-only' ? 'shell' : 'curl',
   )
-  const [curlInputMode, setCurlInputMode] = useState<'raw' | 'form'>('raw')
+  const [curlInputMode, setCurlInputMode] = useState<'raw' | 'form'>(() =>
+    remotePodPrefs?.curlInputMode === 'raw'
+      ? 'raw'
+      : remotePodPrefs?.curlInputMode === 'form'
+        ? 'form'
+        : mode === 'api-only'
+          ? 'form'
+          : 'raw',
+  )
+  const [requestTab, setRequestTab] = useState<StructuredRequestTab>(() =>
+    remotePodPrefs?.curlInputMode === 'raw' ? 'curl' : 'params',
+  )
+  const [filterPopoverOpen, setFilterPopoverOpen] = useState(false)
+  const [metaPopoverOpen, setMetaPopoverOpen] = useState(false)
+  const [authQuickPopoverOpen, setAuthQuickPopoverOpen] = useState(false)
+  const [tracePopoverOpen, setTracePopoverOpen] = useState(false)
+  const [cardCtxMenu, setCardCtxMenu] = useState<{
+    cmd: CloudShellCommand
+    x: number
+    y: number
+  } | null>(null)
+  const [rawCtxMenu, setRawCtxMenu] = useState<{ x: number; y: number } | null>(null)
   const [draftCommand, setDraftCommand] = useState('')
   const [draftCwd, setDraftCwd] = useState(defaultCwd)
   const [showApiCwd, setShowApiCwd] = useState(false)
   const [showPreview, setShowPreview] = useState(false)
-  const [varsExpanded, setVarsExpanded] = useState(mode !== 'api-only')
+  const [varsExpanded, setVarsExpanded] = useState(() =>
+    typeof remotePodPrefs?.varsExpanded === 'boolean'
+      ? remotePodPrefs.varsExpanded
+      : mode !== 'api-only',
+  )
   const [showAllEnvVars, setShowAllEnvVars] = useState(false)
   const [splitLayout, setSplitLayout] = useState<'side' | 'stack'>(() => {
     try {
@@ -326,11 +424,38 @@ function BuildShellTabInner({
       return 'side'
     }
   })
-  const [wideResponse, setWideResponse] = useState(false)
+  const [wideResponse, setWideResponse] = useState(() => Boolean(remotePodPrefs?.wideResponse))
+
+  useEffect(() => {
+    if (!prefsHydratedUid || !remotePodPrefs) return
+    if (remotePodPrefs.scopeFilter === 'personal' || remotePodPrefs.scopeFilter === 'shared') {
+      setScopeFilter(remotePodPrefs.scopeFilter)
+    }
+    if (
+      remotePodPrefs.envFilter === 'ALL' ||
+      remotePodPrefs.envFilter === 'sit' ||
+      remotePodPrefs.envFilter === 'uat'
+    ) {
+      setEnvFilter(remotePodPrefs.envFilter)
+    }
+    if (remotePodPrefs.curlInputMode === 'raw' || remotePodPrefs.curlInputMode === 'form') {
+      setCurlInputMode(remotePodPrefs.curlInputMode)
+    }
+    if (typeof remotePodPrefs.varsExpanded === 'boolean') {
+      setVarsExpanded(remotePodPrefs.varsExpanded)
+    }
+    if (typeof remotePodPrefs.wideResponse === 'boolean') {
+      setWideResponse(remotePodPrefs.wideResponse)
+    }
+  }, [prefsHydratedUid, remotePodPrefs])
   const [varTab, setVarTab] = useState<'all' | 'shared' | 'template' | 'path'>('all')
   const [saving, setSaving] = useState(false)
   const [running, setRunning] = useState(false)
   const [testingToken, setTestingToken] = useState(false)
+  const [copyingExternalFmt, setCopyingExternalFmt] = useState<'curl' | 'wget' | null>(null)
+  const [copiedExternalFmt, setCopiedExternalFmt] = useState<'curl' | 'wget' | null>(null)
+  const [previewHttpFmt, setPreviewHttpFmt] = useState<'curl' | 'wget'>('curl')
+  const [revealPreviewValues, setRevealPreviewValues] = useState(false)
   const [streamedRaw, setStreamedRaw] = useState('')
 
   // Pod API execution & Auto Get Token state
@@ -415,6 +540,32 @@ function BuildShellTabInner({
     if (selectedCmd.scope === 'personal') return selectedCmd.userId === currentUserId
     return selectedCmd.userId === currentUserId || isAdmin
   }, [currentUserId, isAdmin, selectedCmd])
+
+  const isDirty = useMemo(() => {
+    const snap = loadedCmdSnapshotRef.current
+    if (!selectedCmd || !snap) return Boolean(draftCommand.trim())
+    const snapMeta = snap.meta ?? {}
+    return (
+      draftName !== snap.name ||
+      draftGroup !== snap.groupTag ||
+      draftScope !== snap.scope ||
+      draftCommand !== snap.command ||
+      (draftCwd || '') !== (snap.cwdOverride || defaultCwd || '') ||
+      (draftKind === 'curl' && targetMode !== (snapMeta.targetMode === 'pod' ? 'pod' : 'pc')) ||
+      (draftKind === 'curl' && (selectedTokenPresetId || '') !== (snapMeta.tokenPresetId || ''))
+    )
+  }, [
+    defaultCwd,
+    draftCommand,
+    draftCwd,
+    draftGroup,
+    draftKind,
+    draftName,
+    draftScope,
+    selectedCmd,
+    selectedTokenPresetId,
+    targetMode,
+  ])
 
   const personalCount = useMemo(
     () => visibleCommands.filter((c) => c.scope === 'personal').length,
@@ -558,6 +709,14 @@ function BuildShellTabInner({
     })
   }, [envFilteredCommands, groupFilter, search, tokenFilter])
 
+  const treeNodes = useMemo(
+    () =>
+      mode === 'api-only'
+        ? buildPodApiSourceTree(filteredList, treeMode, tokenPresetMap)
+        : [],
+    [filteredList, mode, tokenPresetMap, treeMode],
+  )
+
   const returnToCommand = useMemo(
     () => (returnToCmdId ? visibleCommands.find((c) => c.id === returnToCmdId) ?? null : null),
     [returnToCmdId, visibleCommands],
@@ -692,11 +851,6 @@ function BuildShellTabInner({
     [draftCommand, mergedVars, secretKeySet, secretValues],
   )
 
-  const parsedCurlStruct = useMemo(
-    () => (draftKind === 'curl' ? parseCurlToStructured(draftCommand) : null),
-    [draftCommand, draftKind],
-  )
-
   const curlSummary = useMemo(() => {
     if (draftKind !== 'curl' || !draftCommand.trim()) return null
     return {
@@ -779,6 +933,7 @@ function BuildShellTabInner({
       } catch {
         // ignore storage errors
       }
+      useUserPrefsStore.getState().patchPrefs('podApi', { splitLayout: next })
       return next
     })
   }
@@ -840,7 +995,22 @@ function BuildShellTabInner({
     setDraftKind(cmd.kind)
     setDraftCommand(cmd.command)
     setDraftCwd(cmd.cwdOverride || defaultCwd)
-    setCurlInputMode('raw')
+    if (cmd.kind === 'shell') {
+      setCurlInputMode('raw')
+    } else if (mode === 'api-only') {
+      const parsed = parseCurlToStructured(cmd.command)
+      if (parsed.hasUnsupportedFlags) {
+        setRequestTab('curl')
+      } else if (
+        (parsed.method === 'POST' || parsed.method === 'PUT' || parsed.method === 'PATCH') &&
+        parsed.body.trim() &&
+        !parsed.url.includes('?')
+      ) {
+        setRequestTab('body')
+      } else {
+        setRequestTab('params')
+      }
+    }
     const meta = cmd.meta ?? {}
     setTargetMode(cmd.kind === 'curl' && meta.targetMode === 'pod' ? 'pod' : 'pc')
     setPodTarget(
@@ -884,19 +1054,67 @@ function BuildShellTabInner({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedCmd?.id, selectedCmd?.updatedAt])
 
-  function handleNewDraft() {
+  // Sync global controlled environment & auto-switch open command to its SIT/UAT twin
+  useEffect(() => {
+    if (controlledEnvFilter === undefined) return
+    const prevEnv = prevControlledEnvRef.current
+    prevControlledEnvRef.current = controlledEnvFilter
+    setEnvFilter(controlledEnvFilter)
+    if (
+      prevEnv !== undefined &&
+      prevEnv !== controlledEnvFilter &&
+      (controlledEnvFilter === 'sit' || controlledEnvFilter === 'uat')
+    ) {
+      const snap = loadedCmdSnapshotRef.current
+      if (selectedCmd && snap && draftCommand === snap.command) {
+        const twin = findEnvTwinCommand(selectedCmd, controlledEnvFilter, visibleCommands)
+        if (twin) {
+          loadCommandIntoEditor(twin, false, false)
+          return
+        }
+      }
+      if (!selectedCmd) {
+        setPodTarget((prev) => ({ ...prev, envId: controlledEnvFilter }))
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [controlledEnvFilter])
+
+  // Select a specific command when jumped here from another tab (e.g., PodAuthConfigTab)
+  useEffect(() => {
+    if (!externalSelectCommandId) return
+    const target = commands.find((c) => c.id === externalSelectCommandId)
+    if (!target) return
+    setScopeFilter(target.scope)
+    const targetEnv = detectCommandEnv(target)
+    if (targetEnv && envFilter !== 'ALL' && envFilter !== targetEnv) {
+      setEnvFilter(targetEnv)
+      onControlledEnvFilterChange?.(targetEnv)
+    }
+    setGroupFilter('ALL')
+    setTokenFilter('ALL')
+    loadCommandIntoEditor(target, true, false)
+    onConsumeExternalSelectCommand?.()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [externalSelectCommandId, commands])
+
+  function handleNewDraft(presetGroupTag?: string, sourceLabel?: string) {
     loadedCmdSnapshotRef.current = null
     setSelectedId(null)
     setDraftScope(scopeFilter)
     const defaultEnv =
       mode === 'api-only' && (envFilter === 'sit' || envFilter === 'uat') ? envFilter : ''
-    setDraftName(defaultEnv ? `[${defaultEnv.toUpperCase()}] ` : '')
-    setDraftGroup(mode === 'shell-only' ? 'SHELL' : draftKind === 'curl' ? 'API' : 'SHELL')
+    const envPrefix = defaultEnv ? `[${defaultEnv.toUpperCase()}] ` : ''
+    const srcPrefix = sourceLabel ? `[${sourceLabel.toUpperCase()}] ` : ''
+    setDraftName(`${envPrefix}${srcPrefix}`)
+    setDraftGroup(
+      presetGroupTag || (mode === 'shell-only' ? 'SHELL' : draftKind === 'curl' ? 'API' : 'SHELL'),
+    )
     if (mode === 'api-only') setDraftKind('curl')
     if (mode === 'shell-only') setDraftKind('shell')
     setDraftCommand('')
     setDraftCwd(defaultCwd)
-    setCurlInputMode('raw')
+    if (mode !== 'api-only') setCurlInputMode('raw')
     setTargetMode(mode === 'api-only' ? 'pod' : 'pc')
     if (mode === 'api-only' && defaultEnv) {
       setPodTarget((prev) => ({
@@ -919,7 +1137,22 @@ function BuildShellTabInner({
     setDraftKind(cmd.kind)
     setDraftCommand(cmd.command)
     setDraftCwd(cmd.cwdOverride || defaultCwd)
-    setCurlInputMode('raw')
+    if (cmd.kind === 'shell') {
+      setCurlInputMode('raw')
+    } else if (mode === 'api-only') {
+      const parsed = parseCurlToStructured(cmd.command)
+      if (parsed.hasUnsupportedFlags) {
+        setRequestTab('curl')
+      } else if (
+        (parsed.method === 'POST' || parsed.method === 'PUT' || parsed.method === 'PATCH') &&
+        parsed.body.trim() &&
+        !parsed.url.includes('?')
+      ) {
+        setRequestTab('body')
+      } else {
+        setRequestTab('params')
+      }
+    }
     const meta = cmd.meta ?? {}
     setTargetMode(cmd.kind === 'curl' && meta.targetMode === 'pod' ? 'pod' : 'pc')
     if (meta.podTarget) setPodTarget({ selectionMode: 'workload', ...meta.podTarget })
@@ -956,32 +1189,17 @@ function BuildShellTabInner({
     }
   }
 
-  function updateStructuredCurl(patch: {
-    method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD'
-    url?: string
-    headers?: CurlHeaderEntry[]
-    body?: string
-    insecure?: boolean
-    followRedirects?: boolean
-  }) {
-    if (!parsedCurlStruct) return
-    const next = {
-      method: patch.method ?? parsedCurlStruct.method,
-      url: patch.url ?? parsedCurlStruct.url,
-      headers: patch.headers ?? parsedCurlStruct.headers,
-      body: patch.body ?? parsedCurlStruct.body,
-      insecure: patch.insecure ?? parsedCurlStruct.insecure,
-      followRedirects: patch.followRedirects ?? parsedCurlStruct.followRedirects,
-    }
-    setDraftCommand(buildCurlFromStructured(next))
-  }
-
   function handleInsertVarAtCursor(key: string) {
     const token = `{{${key}}}`
-    if (draftKind === 'curl' && curlInputMode === 'form') {
+    const isUsingStructured =
+      mode === 'api-only'
+        ? draftKind === 'curl' && requestTab !== 'curl'
+        : draftKind === 'curl' && curlInputMode === 'form'
+    if (isUsingStructured) {
+      if (structuredInsertRef.current?.(token)) return
       void navigator.clipboard
         .writeText(token)
-        .then(() => toast.success(`Đã copy ${token} — dán vào ô URL, Header hoặc Body`))
+        .then(() => toast.success(`Đã copy ${token} — dán vào ô URL, Param hoặc Header`))
         .catch(() => toast.error('Không copy được biến'))
       return
     }
@@ -1075,6 +1293,23 @@ function BuildShellTabInner({
       toast.success('Đã xoá lệnh')
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Không xoá được lệnh')
+    }
+  }
+
+  async function handleRenameCommand(cmd: CloudShellCommand) {
+    const nextNameRaw = await promptDialog('Đổi tên lệnh API', 'Nhập tên mới:', cmd.name)
+    const nextName = nextNameRaw?.trim()
+    if (!nextName || nextName === cmd.name) return
+    try {
+      const updated = await patchShellCommand(cmd.id, { name: nextName })
+      onCommandsChange(commandsRef.current.map((c) => (c.id === updated.id ? updated : c)))
+      if (selectedId === cmd.id) {
+        setDraftName(updated.name)
+        loadedCmdSnapshotRef.current = updated
+      }
+      toast.success('Đã đổi tên lệnh!')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Không đổi tên được lệnh')
     }
   }
 
@@ -1202,6 +1437,195 @@ function BuildShellTabInner({
       },
     })
     return { rawOutput: rawOut, stderr: '', exitCode, durationMs, machineName }
+  }
+
+  const findCachedTokenForPreset = (preset: CloudApiTokenPreset): string => {
+    const exact = tokenCacheRef.current.get(getTokenCacheKey(preset))
+    if (exact?.token) return exact.token
+    const prefix = `${preset.id}|${preset.updatedAt}|`
+    for (const [k, v] of tokenCacheRef.current.entries()) {
+      if (k.startsWith(prefix) && v.token) return v.token
+    }
+    return ''
+  }
+
+  const externalPreviewInfo = useMemo(() => {
+    if (draftKind !== 'curl' || !draftCommand.trim()) return null
+    void tokenCacheVersion
+    const cachedTok = selectedTokenPreset ? findCachedTokenForPreset(selectedTokenPreset) : ''
+    const runtimeVars = {
+      ...mergedVars,
+      ...(cachedTok ? { AUTO_TOKEN: cachedTok } : {}),
+    }
+    const built = buildResolvedExternalHttpCommands({
+      rawCommand: draftCommand,
+      vars: runtimeVars,
+      authHeader: selectedTokenPreset
+        ? {
+            name: selectedTokenPreset.config?.injectHeaderName || 'Authorization',
+            value: cachedTok || '<AUTO_TOKEN_KHI_CHAY>',
+            prefix: selectedTokenPreset.config?.injectPrefix ?? 'Bearer ',
+          }
+        : null,
+    })
+    const rawText = built.ok
+      ? previewHttpFmt === 'wget'
+        ? built.wget
+        : built.curl
+      : built.fallbackCommand
+    const maskList = Array.from(
+      new Set([
+        ...secretValues,
+        ...(selectedTokenPreset?.secret && selectedTokenPreset.secret.length >= 3
+          ? [selectedTokenPreset.secret]
+          : []),
+        ...(cachedTok && cachedTok.length >= 3 ? [cachedTok] : []),
+      ]),
+    )
+    return {
+      text: revealPreviewValues ? rawText : maskSecretsInText(rawText, maskList),
+      unresolvedVars: built.unresolvedVars,
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    draftCommand,
+    draftKind,
+    mergedVars,
+    previewHttpFmt,
+    revealPreviewValues,
+    secretValues,
+    selectedTokenPreset,
+    tokenCacheVersion,
+  ])
+
+  async function handleCopyExternalCommand(format: 'curl' | 'wget', targetCmd?: CloudShellCommand) {
+    const rawCmd = targetCmd ? targetCmd.command : draftCommand
+    if (!rawCmd.trim()) {
+      toast.error('Chưa có lệnh API để copy.')
+      return
+    }
+    if (copyingExternalFmt) return
+
+    const effectivePreset = targetCmd
+      ? targetCmd.meta?.tokenPresetId
+        ? tokenPresetMap.get(targetCmd.meta.tokenPresetId) ?? null
+        : null
+      : selectedTokenPreset
+    const effectiveTargetMode: 'pc' | 'pod' = targetCmd
+      ? targetCmd.meta?.targetMode === 'pod'
+        ? 'pod'
+        : 'pc'
+      : targetMode
+    const effectivePodTarget: ShellCommandPodTarget =
+      targetCmd && targetCmd.meta?.podTarget
+        ? { selectionMode: 'workload', ...targetCmd.meta.podTarget }
+        : podTarget
+
+    let tokenValue = ''
+    try {
+      if (effectivePreset) {
+        tokenValue = findCachedTokenForPreset(effectivePreset)
+        if (!tokenValue && hasActiveTarget) {
+          setCopyingExternalFmt(format)
+          const runtimeSecrets = Array.from(
+            new Set([
+              ...secretValues,
+              ...(effectivePreset.secret && effectivePreset.secret.length >= 3
+                ? [effectivePreset.secret]
+                : []),
+            ]),
+          )
+          const tokenRunInPod =
+            effectivePreset.config?.executeTarget === 'pc' ? false : effectiveTargetMode === 'pod'
+          const tokenCurl = buildTokenCurlFromTemplate({
+            method: effectivePreset.config.method,
+            url: effectivePreset.config.url,
+            placement: effectivePreset.config.placement,
+            headers: effectivePreset.config.headers,
+            bodyTemplate: effectivePreset.config.bodyTemplate,
+            senderApp: effectivePreset.senderApp,
+            receiverApp: effectivePreset.receiverApp,
+            secret: effectivePreset.secret,
+            vars: mergedVars,
+            insecure: effectivePreset.config.insecure,
+          })
+          const tokenRes = await runSingleHttpRequest({
+            curlCommand: tokenCurl,
+            runInPod: tokenRunInPod,
+            pt: effectivePodTarget,
+            maskedValues: runtimeSecrets,
+          })
+          const tokenParsed = parseCurlOutput(tokenRes.rawOutput, tokenRes.durationMs)
+          const extracted = extractTokenByPath(
+            tokenParsed.body,
+            effectivePreset.config.tokenJsonPath,
+          )
+          if (tokenParsed.statusCode >= 200 && tokenParsed.statusCode < 300 && extracted.token) {
+            tokenValue = extracted.token
+            tokenCacheRef.current.set(getTokenCacheKey(effectivePreset), {
+              token: tokenValue,
+              fetchedAt: Date.now(),
+              matchedPath: extracted.matchedPath,
+            })
+            setTokenCacheVersion((n) => n + 1)
+          }
+        }
+      }
+
+      const runtimeVars: Record<string, string> = {
+        ...mergedVars,
+        ...(tokenValue ? { AUTO_TOKEN: tokenValue } : {}),
+      }
+      const built = buildResolvedExternalHttpCommands({
+        rawCommand: rawCmd,
+        vars: runtimeVars,
+        authHeader: effectivePreset
+          ? {
+              name: effectivePreset.config?.injectHeaderName || 'Authorization',
+              value: tokenValue || '<BEARER_TOKEN>',
+              prefix: effectivePreset.config?.injectPrefix ?? 'Bearer ',
+            }
+          : null,
+      })
+
+      let textToCopy = ''
+      if (built.ok) {
+        textToCopy = format === 'wget' ? built.wget : built.curl
+      } else if (format === 'curl') {
+        textToCopy = built.fallbackCommand
+      } else {
+        toast.error(built.errorVi)
+        return
+      }
+
+      const ok = await copyTextToClipboard(textToCopy)
+      if (!ok) {
+        toast.error('Không copy được vào clipboard — hãy mở phần Xem trước và copy thủ công.')
+        return
+      }
+      setCopiedExternalFmt(format)
+      window.setTimeout(() => setCopiedExternalFmt((prev) => (prev === format ? null : prev)), 1800)
+
+      if (effectivePreset && !tokenValue) {
+        toast(
+          `Đã copy ${format.toUpperCase()} (đã điền URL & param; chỗ <BEARER_TOKEN> chưa lấy tự động vì Agent chưa kết nối hoặc lỗi lấy token)`,
+          { icon: '⚠️' },
+        )
+      } else if (built.unresolvedVars.length > 0) {
+        toast(
+          `Đã copy ${format.toUpperCase()} (lưu ý biến chưa có giá trị: ${built.unresolvedVars.join(', ')})`,
+          { icon: '⚠️' },
+        )
+      } else {
+        toast.success(
+          `Đã copy lệnh ${format.toUpperCase()} đầy đủ (URL, param${effectivePreset ? ' & Bearer Token' : ''}) để paste ngoài!`,
+        )
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : `Lỗi tạo lệnh ${format.toUpperCase()}`)
+    } finally {
+      setCopyingExternalFmt(null)
+    }
   }
 
   async function handleTestGetToken(draftPreset: TokenPresetDraft) {
@@ -1762,21 +2186,10 @@ function BuildShellTabInner({
       } catch {
         // ignore storage errors
       }
+      useUserPrefsStore.getState().patchPrefs('podApi', { sidebarWidth: latestW }, { debounceMs: 800 })
     }
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
-  }
-
-  function handleToggleSidebarWidth() {
-    setSidebarWidth((prev) => {
-      const next = prev >= 450 ? 380 : 490
-      try {
-        window.localStorage.setItem('tool-note:pod-api-sidebar-w', String(next))
-      } catch {
-        // ignore storage errors
-      }
-      return next
-    })
   }
 
   function handleJumpToCommand(target: CloudShellCommand, rememberCurrent = false) {
@@ -2001,50 +2414,49 @@ function BuildShellTabInner({
           )}
         >
           <div className="flex items-center justify-between gap-2">
-            <div className="inline-flex min-w-0 rounded-lg border border-hairline bg-canvas p-0.5 dark:border-gray-700 dark:bg-dark">
+            <div className="inline-flex min-w-0 rounded-lg border border-hairline bg-canvas p-0.5 dark:border-gray-700/80 dark:bg-dark">
               <button
                 type="button"
-                onClick={() => setScopeFilter('personal')}
+                onClick={() => {
+                  setScopeFilter('personal')
+                  useUserPrefsStore.getState().patchPrefs('podApi', { scopeFilter: 'personal' })
+                }}
                 className={cn(
                   'inline-flex min-h-[34px] items-center gap-1 rounded-md px-2 text-[11px] font-semibold transition sm:min-h-0 sm:py-1',
-                  scopeFilter === 'personal' ? 'bg-primary text-white' : 'text-ink-muted hover:text-ink',
+                  scopeFilter === 'personal'
+                    ? 'bg-canvas-card text-ink shadow-sm ring-1 ring-hairline/70 dark:bg-dark-elevated dark:text-gray-100 dark:ring-gray-700'
+                    : 'text-ink-muted hover:text-ink',
                 )}
               >
                 <User size={12} /> Cá nhân ({personalCount})
               </button>
               <button
                 type="button"
-                onClick={() => setScopeFilter('shared')}
+                onClick={() => {
+                  setScopeFilter('shared')
+                  useUserPrefsStore.getState().patchPrefs('podApi', { scopeFilter: 'shared' })
+                }}
                 className={cn(
                   'inline-flex min-h-[34px] items-center gap-1 rounded-md px-2 text-[11px] font-semibold transition sm:min-h-0 sm:py-1',
-                  scopeFilter === 'shared' ? 'bg-primary text-white' : 'text-ink-muted hover:text-ink',
+                  scopeFilter === 'shared'
+                    ? 'bg-canvas-card text-ink shadow-sm ring-1 ring-hairline/70 dark:bg-dark-elevated dark:text-gray-100 dark:ring-gray-700'
+                    : 'text-ink-muted hover:text-ink',
                 )}
               >
                 <Users size={12} /> Chung ({sharedCount})
               </button>
             </div>
-            <div className="flex shrink-0 items-center gap-1">
-              {mode === 'api-only' && (
-                <button
-                  type="button"
-                  onClick={handleToggleSidebarWidth}
-                  className="hidden h-8 w-8 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink-muted transition hover:border-primary/50 hover:text-primary lg:inline-flex dark:border-gray-700 dark:bg-dark"
-                  title={sidebarWidth >= 450 ? 'Thu gọn cột trái (380px)' : 'Mở rộng cột trái (490px)'}
-                >
-                  <ArrowLeftRight size={13} />
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={handleNewDraft}
-                className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg bg-primary px-2.5 text-[11px] font-semibold text-white hover:bg-primary-hover sm:h-8 sm:min-h-0"
-              >
-                <Plus size={12} /> Mới
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => handleNewDraft()}
+              className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border border-hairline bg-canvas px-2.5 text-[11px] font-semibold text-ink transition hover:border-primary/50 hover:text-primary sm:h-8 sm:min-h-0 dark:border-gray-700/80 dark:bg-dark dark:text-gray-100"
+              title="Tạo lệnh API mới"
+            >
+              <Plus size={12} /> Mới
+            </button>
           </div>
 
-          {mode === 'api-only' && (sitCount > 0 || uatCount > 0) && (
+          {mode === 'api-only' && controlledEnvFilter === undefined && (sitCount > 0 || uatCount > 0) && (
             <div className="grid grid-cols-3 gap-1 rounded-xl border border-hairline bg-canvas p-0.5 dark:border-gray-700 dark:bg-dark">
               {(
                 [
@@ -2056,7 +2468,10 @@ function BuildShellTabInner({
                 <button
                   key={opt.id}
                   type="button"
-                  onClick={() => setEnvFilter(opt.id)}
+                  onClick={() => {
+                    setEnvFilter(opt.id)
+                    useUserPrefsStore.getState().patchPrefs('podApi', { envFilter: opt.id })
+                  }}
                   className={cn(
                     'inline-flex min-h-[30px] items-center justify-center rounded-lg px-2 text-[10px] font-bold transition',
                     envFilter === opt.id
@@ -2070,89 +2485,188 @@ function BuildShellTabInner({
             </div>
           )}
 
-          <div className="flex items-center gap-1.5 rounded-lg border border-hairline bg-canvas px-2.5 py-2 sm:py-1.5 dark:border-gray-700 dark:bg-dark">
-            <Search size={13} className="shrink-0 text-ink-muted" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Tìm tên, lệnh, nhóm..."
-              className="min-w-0 flex-1 bg-transparent text-xs outline-none dark:text-gray-100"
-            />
-          </div>
-
-          {availableGroups.length > 0 &&
-            (mode === 'api-only' ? (
-              <div className="grid grid-cols-2 gap-1.5">
-                <CustomSelect
-                  size="sm"
-                  ariaLabel="Lọc theo nhóm API"
-                  value={groupFilter}
-                  onChange={setGroupFilter}
-                  options={[
-                    { value: 'ALL', label: `Tất cả nhóm (${envFilteredCommands.length})` },
-                    ...availableGroups.map((g) => ({
-                      value: g,
-                      label: `${g} (${groupCounts.get(g) ?? 0})`,
-                    })),
-                  ]}
-                  className="w-full min-w-0"
+          {mode === 'api-only' ? (
+            <div className="flex items-center gap-1.5">
+              <div className="flex min-w-0 flex-1 items-center gap-1.5 rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 dark:border-gray-700/80 dark:bg-dark">
+                <Search size={13} className="shrink-0 text-ink-muted" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Tìm tên, lệnh, nhóm..."
+                  className="min-w-0 flex-1 bg-transparent text-xs outline-none dark:text-gray-100"
                 />
-                <CustomSelect
-                  size="sm"
-                  ariaLabel="Lọc theo Token liên kết"
-                  value={tokenFilter}
-                  onChange={setTokenFilter}
-                  options={tokenFilterOptions}
-                  className="w-full min-w-0"
-                />
-              </div>
-            ) : availableGroups.length > 6 ? (
-              <CustomSelect
-                size="sm"
-                ariaLabel="Lọc theo nhóm API"
-                value={groupFilter}
-                onChange={setGroupFilter}
-                options={[
-                  { value: 'ALL', label: `Tất cả nhóm (${envFilteredCommands.length})` },
-                  ...availableGroups.map((g) => ({
-                    value: g,
-                    label: `${g} (${groupCounts.get(g) ?? 0})`,
-                  })),
-                ]}
-                className="w-full"
-              />
-            ) : (
-              <div className="flex flex-wrap items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => setGroupFilter('ALL')}
-                  className={cn(
-                    'rounded-md px-2 py-0.5 text-[10px] font-semibold transition',
-                    groupFilter === 'ALL'
-                      ? 'bg-primary text-white'
-                      : 'bg-canvas text-ink-muted hover:text-ink dark:bg-dark',
-                  )}
-                >
-                  Tất cả
-                </button>
-                {availableGroups.map((g) => (
+                {search && (
                   <button
-                    key={g}
                     type="button"
-                    onClick={() => setGroupFilter(g)}
-                    className={cn(
-                      'rounded-md px-2 py-0.5 text-[10px] font-semibold uppercase transition',
-                      groupFilter === g
-                        ? 'bg-primary text-white'
-                        : 'bg-canvas text-ink-muted hover:text-ink dark:bg-dark',
-                    )}
+                    onClick={() => setSearch('')}
+                    className="text-ink-muted hover:text-ink"
+                    title="Xoá tìm kiếm"
                   >
-                    {g}
+                    <X size={12} />
                   </button>
-                ))}
+                )}
               </div>
-            ))}
+
+              <Popover open={filterPopoverOpen} onOpenChange={setFilterPopoverOpen} modal={false}>
+                <PopoverTrigger asChild>
+                  <button
+                    type="button"
+                    className={cn(
+                      'relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border bg-canvas text-ink-muted transition hover:border-primary/50 hover:text-primary dark:border-gray-700/80 dark:bg-dark',
+                      tokenFilter !== 'ALL' || treeMode === 'caller'
+                        ? 'border-amber-500/50 text-amber-600 dark:text-amber-300'
+                        : 'border-hairline',
+                    )}
+                    title="Bộ lọc cây & Token liên kết"
+                    aria-label="Bộ lọc cây & Token liên kết"
+                  >
+                    <SlidersHorizontal size={13} />
+                    {(tokenFilter !== 'ALL' || treeMode === 'caller') && (
+                      <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-amber-500" />
+                    )}
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent align="end" className="w-72 space-y-3 p-3">
+                  <div className="space-y-1.5">
+                    <span className="block text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                      Nhóm cây thư mục
+                    </span>
+                    <div className="grid grid-cols-2 rounded-lg border border-hairline bg-canvas p-0.5 text-[11px] dark:border-gray-700 dark:bg-dark">
+                      {(
+                        [
+                          { id: 'source', label: 'Theo Source' },
+                          { id: 'caller', label: 'Theo App gọi' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            setTreeMode(opt.id)
+                            setGroupFilter('ALL')
+                            try {
+                              window.localStorage.setItem('tool-note:pod-api-tree-mode', opt.id)
+                            } catch {
+                              // ignore storage errors
+                            }
+                          }}
+                          className={cn(
+                            'rounded-md px-2 py-1 font-semibold transition',
+                            treeMode === opt.id
+                              ? 'bg-canvas-card text-ink shadow-sm ring-1 ring-hairline/70 dark:bg-dark-elevated dark:text-gray-100 dark:ring-gray-700'
+                              : 'text-ink-muted hover:text-ink',
+                          )}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <span className="block text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                      Lọc theo Token liên kết
+                    </span>
+                    <CustomSelect
+                      size="sm"
+                      ariaLabel="Lọc theo Token liên kết"
+                      value={tokenFilter}
+                      onChange={setTokenFilter}
+                      options={tokenFilterOptions}
+                      className="w-full min-w-0"
+                    />
+                  </div>
+
+                  {(tokenFilter !== 'ALL' || treeMode !== 'source') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTokenFilter('ALL')
+                        setTreeMode('source')
+                        setGroupFilter('ALL')
+                      }}
+                      className="inline-flex h-7 w-full items-center justify-center rounded-lg border border-hairline bg-canvas text-[11px] font-semibold text-ink-muted hover:border-primary/50 hover:text-primary dark:border-gray-700 dark:bg-dark"
+                    >
+                      Đặt lại bộ lọc
+                    </button>
+                  )}
+                </PopoverContent>
+              </Popover>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setTreeExpandCtrl((prev) => ({ epoch: prev.epoch + 1, open: !prev.open }))
+                }
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink-muted transition hover:border-primary/50 hover:text-primary dark:border-gray-700/80 dark:bg-dark"
+                title={treeExpandCtrl.open ? 'Thu gọn tất cả folder' : 'Mở hết tất cả folder'}
+                aria-label={treeExpandCtrl.open ? 'Thu gọn tất cả folder' : 'Mở hết tất cả folder'}
+              >
+                {treeExpandCtrl.open ? <ChevronsDownUp size={13} /> : <ChevronsUpDown size={13} />}
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="flex items-center gap-1.5 rounded-lg border border-hairline bg-canvas px-2.5 py-2 sm:py-1.5 dark:border-gray-700 dark:bg-dark">
+                <Search size={13} className="shrink-0 text-ink-muted" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Tìm tên, lệnh, nhóm..."
+                  className="min-w-0 flex-1 bg-transparent text-xs outline-none dark:text-gray-100"
+                />
+              </div>
+              {availableGroups.length > 0 &&
+                (availableGroups.length > 6 ? (
+                  <CustomSelect
+                    size="sm"
+                    ariaLabel="Lọc theo nhóm API"
+                    value={groupFilter}
+                    onChange={setGroupFilter}
+                    options={[
+                      { value: 'ALL', label: `Tất cả nhóm (${envFilteredCommands.length})` },
+                      ...availableGroups.map((g) => ({
+                        value: g,
+                        label: `${g} (${groupCounts.get(g) ?? 0})`,
+                      })),
+                    ]}
+                    className="w-full"
+                  />
+                ) : (
+                  <div className="flex flex-wrap items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setGroupFilter('ALL')}
+                      className={cn(
+                        'rounded-md px-2 py-0.5 text-[10px] font-semibold transition',
+                        groupFilter === 'ALL'
+                          ? 'bg-primary text-white'
+                          : 'bg-canvas text-ink-muted hover:text-ink dark:bg-dark',
+                      )}
+                    >
+                      Tất cả
+                    </button>
+                    {availableGroups.map((g) => (
+                      <button
+                        key={g}
+                        type="button"
+                        onClick={() => setGroupFilter(g)}
+                        className={cn(
+                          'rounded-md px-2 py-0.5 text-[10px] font-semibold uppercase transition',
+                          groupFilter === g
+                            ? 'bg-primary text-white'
+                            : 'bg-canvas text-ink-muted hover:text-ink dark:bg-dark',
+                        )}
+                      >
+                        {g}
+                      </button>
+                    ))}
+                  </div>
+                ))}
+            </>
+          )}
 
           {mode === 'api-only' && tokenFilter !== 'ALL' && (
             <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2 py-1 text-[10px] text-amber-900 dark:text-amber-200">
@@ -2228,6 +2742,34 @@ function BuildShellTabInner({
               <p className="rounded-xl border border-dashed border-hairline p-5 text-center text-xs text-ink-muted dark:border-gray-700">
                 Không tìm thấy lệnh phù hợp bộ lọc.
               </p>
+            ) : mode === 'api-only' ? (
+              <PodApiSourceTreeView
+                nodes={treeNodes}
+                treeMode={treeMode}
+                selectedId={selectedId}
+                running={running}
+                autoExpandAll={Boolean(search.trim()) || tokenFilter !== 'ALL'}
+                expandAllCtrl={treeExpandCtrl}
+                tokenPresetMap={tokenPresetMap}
+                tokenFilter={tokenFilter}
+                effectiveEnvFilter={effectiveEnvFilter}
+                currentUserId={currentUserId}
+                isAdmin={isAdmin}
+                onSelectCommand={(cmd) => loadCommandIntoEditor(cmd)}
+                onRunCommand={(cmd) => {
+                  loadCommandIntoEditor(cmd)
+                  void handleExecute(cmd)
+                }}
+                onDuplicateCommand={handleDuplicateCommand}
+                onTogglePin={(cmd) => void handleTogglePin(cmd)}
+                onDeleteCommand={(cmd) => void handleDelete(cmd)}
+                onFilterByPresetId={handleFilterByPresetId}
+                onCreateInSource={(defaultGroupTag, sourceLabel) =>
+                  handleNewDraft(defaultGroupTag, sourceLabel)
+                }
+                onRenameCommand={(cmd) => void handleRenameCommand(cmd)}
+                onCopyExternalCommand={(cmd, fmt) => void handleCopyExternalCommand(fmt, cmd)}
+              />
             ) : (
               filteredList.map((cmd) => {
                 const method = cmd.kind === 'curl' ? extractCurlMethod(cmd.command) : 'SH'
@@ -2249,11 +2791,15 @@ function BuildShellTabInner({
                   cmd.kind === 'curl' && cmd.meta?.tokenPresetId
                     ? tokenPresetMap.get(cmd.meta.tokenPresetId) ?? null
                     : null
-                const endpointPath = mode === 'api-only' ? extractShortEndpointPath(cmd.command) : ''
                 return (
                   <div
                     key={cmd.id}
                     onClick={() => loadCommandIntoEditor(cmd)}
+                    onContextMenu={(e) => {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      setCardCtxMenu({ cmd, x: e.clientX, y: e.clientY })
+                    }}
                     className={cn(
                       'group/card flex cursor-pointer flex-col gap-1 rounded-xl border p-2.5 transition',
                       isSelected
@@ -2297,15 +2843,6 @@ function BuildShellTabInner({
                         <Play size={13} />
                       </button>
                     </div>
-
-                    {endpointPath && (
-                      <div
-                        className="truncate pl-9 font-mono text-[10.5px] text-ink-muted/85"
-                        title={endpointPath}
-                      >
-                        {endpointPath}
-                      </div>
-                    )}
 
                     <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5 text-[10px] text-ink-muted">
                       <div className="flex min-w-0 flex-wrap items-center gap-1">
@@ -2436,71 +2973,198 @@ function BuildShellTabInner({
                 : 'space-y-3 p-3.5 sm:p-4',
             )}
           >
-            {/* Top Bar: in api-only mode, surface Run & Save actions sticky at top */}
+            {/* Top Bar: in api-only mode, clean Title + Metadata Popover + Save + More menu */}
             {mode === 'api-only' ? (
-              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-hairline/70 px-3 py-2 dark:border-gray-800">
-                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                  <div className="inline-flex rounded-lg border border-hairline bg-canvas p-0.5 dark:border-gray-700 dark:bg-dark">
-                    <button
-                      type="button"
-                      onClick={() => setTargetMode('pc')}
-                      className={cn(
-                        'inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-semibold transition',
-                        targetMode === 'pc' ? 'bg-emerald-600 text-white' : 'text-ink-muted hover:text-ink',
+              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-hairline/70 px-3 py-2 dark:border-gray-800">
+                <div className="flex min-w-0 flex-1 items-center gap-2">
+                  <input
+                    type="text"
+                    value={draftName}
+                    onChange={(e) => setDraftName(e.target.value)}
+                    placeholder="Tên lệnh API (vd: [SIT] Lấy thông tin...)"
+                    aria-label="Tên lệnh API"
+                    className="min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1.5 py-1 text-[13px] font-semibold text-ink outline-none transition hover:border-hairline focus:border-primary/60 focus:bg-canvas dark:text-gray-100 dark:hover:border-gray-700 dark:focus:bg-dark"
+                  />
+
+                  <Popover open={metaPopoverOpen} onOpenChange={setMetaPopoverOpen} modal={false}>
+                    <PopoverTrigger asChild>
+                      <button
+                        type="button"
+                        className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-hairline bg-canvas px-2 text-[10.5px] font-medium text-ink-muted transition hover:border-primary/50 hover:text-ink dark:border-gray-700/80 dark:bg-dark dark:hover:text-gray-100"
+                        title="Sửa Nhóm / Tag & Ngăn lưu"
+                      >
+                        <span className="max-w-[90px] truncate font-mono font-semibold uppercase">
+                          {draftGroup || 'API'}
+                        </span>
+                        <span className="opacity-50">·</span>
+                        <span>{draftScope === 'shared' ? 'Chung' : 'Cá nhân'}</span>
+                        <ChevronDown size={10} className="shrink-0 opacity-70" />
+                      </button>
+                    </PopoverTrigger>
+                    <PopoverContent align="end" className="w-72 space-y-2.5 p-3">
+                      <label className="flex flex-col gap-1">
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                          Nhóm / Tag
+                        </span>
+                        <input
+                          type="text"
+                          list="shell-group-suggestions"
+                          value={draftGroup}
+                          onChange={(e) => setDraftGroup(e.target.value.toUpperCase())}
+                          placeholder="API, K8S..."
+                          className="h-8 rounded-lg border border-hairline bg-canvas px-2.5 text-xs uppercase outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                        />
+                        <datalist id="shell-group-suggestions">
+                          {groupSuggestions.map((g) => (
+                            <option key={g} value={g} />
+                          ))}
+                        </datalist>
+                      </label>
+
+                      <div className="flex flex-col gap-1">
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                          Ngăn lưu
+                        </span>
+                        <CustomSelect
+                          size="sm"
+                          ariaLabel="Ngăn lưu lệnh"
+                          value={draftScope}
+                          onChange={(v) => setDraftScope(v === 'shared' ? 'shared' : 'personal')}
+                          options={[
+                            { value: 'personal', label: 'Cá nhân' },
+                            { value: 'shared', label: 'Dùng chung (team)' },
+                          ]}
+                          className="w-full"
+                        />
+                      </div>
+
+                      <div className="space-y-1 border-t border-hairline/70 pt-2 text-[10px] text-ink-muted dark:border-gray-800">
+                        <p>
+                          Phím tắt: <code className="rounded bg-canvas px-1 dark:bg-dark">Ctrl+Enter</code> chạy ·{' '}
+                          <code className="rounded bg-canvas px-1 dark:bg-dark">Ctrl+S</code> lưu
+                        </p>
+                        {selectedCmd && (
+                          <p className="truncate font-mono" title={selectedCmd.id}>
+                            ID: {selectedCmd.id}
+                          </p>
+                        )}
+                      </div>
+
+                      {selectedCmd && canModifySelected && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMetaPopoverOpen(false)
+                            void handleDelete(selectedCmd)
+                          }}
+                          className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-red-500/35 bg-red-500/5 text-xs font-semibold text-red-600 transition hover:bg-red-500/15 dark:text-red-400"
+                        >
+                          <Trash2 size={12} /> Xoá API này...
+                        </button>
                       )}
-                    >
-                      <Monitor size={11} /> PC
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setTargetMode('pod')}
-                      className={cn(
-                        'inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-semibold transition',
-                        targetMode === 'pod' ? 'bg-sky-600 text-white' : 'text-ink-muted hover:text-ink',
-                      )}
-                    >
-                      <Server size={11} /> Pod K8s
-                    </button>
-                  </div>
-                  <div className="inline-flex rounded-lg border border-hairline bg-canvas p-0.5 dark:border-gray-700 dark:bg-dark">
-                    <button
-                      type="button"
-                      onClick={() => setCurlInputMode('raw')}
-                      className={cn(
-                        'rounded-md px-2 py-1 text-[10px] font-semibold transition',
-                        curlInputMode === 'raw' ? 'bg-primary text-white' : 'text-ink-muted hover:text-ink',
-                      )}
-                    >
-                      cURL
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCurlInputMode('form')}
-                      className={cn(
-                        'rounded-md px-2 py-1 text-[10px] font-semibold transition',
-                        curlInputMode === 'form' ? 'bg-primary text-white' : 'text-ink-muted hover:text-ink',
-                      )}
-                    >
-                      Form
-                    </button>
-                  </div>
-                  {selectedCmd && (
-                    <button
-                      type="button"
-                      onClick={handleNewDraft}
-                      className="inline-flex h-7 items-center gap-1 rounded-lg border border-hairline bg-canvas px-2 text-[10px] font-semibold text-ink-muted hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark"
-                      title="Tạo lệnh API mới"
-                    >
-                      <Plus size={11} /> Mới
-                    </button>
-                  )}
+                    </PopoverContent>
+                  </Popover>
+
                   {selectedCmd && !canModifySelected && (
-                    <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-200">
+                    <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-200">
                       Chỉ xem
                     </span>
                   )}
                 </div>
-                {renderActionButtons(true)}
+
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={saving || !draftCommand.trim()}
+                    onClick={() => void handleSave(Boolean(selectedCmd && !canModifySelected))}
+                    className={cn(
+                      'inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold transition disabled:opacity-45',
+                      isDirty
+                        ? 'border-primary/50 bg-primary/10 text-primary hover:bg-primary hover:text-white'
+                        : 'border-hairline bg-canvas text-ink-body hover:border-primary/40 hover:text-primary dark:border-gray-700/80 dark:bg-dark dark:text-gray-200',
+                    )}
+                    title={selectedCmd && !canModifySelected ? 'Lưu bản sao vào Cá nhân (Ctrl+S)' : 'Lưu thay đổi (Ctrl+S)'}
+                  >
+                    {saving ? (
+                      <Loader2 size={12} className="animate-spin" />
+                    ) : isDirty ? (
+                      <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+                    ) : (
+                      <Save size={12} />
+                    )}
+                    <span>
+                      {selectedCmd && !canModifySelected
+                        ? 'Lưu bản sao'
+                        : selectedCmd
+                          ? 'Lưu'
+                          : 'Lưu mới'}
+                    </span>
+                  </button>
+
+                  <DropdownMenu modal={false}>
+                    <DropdownMenuTrigger asChild>
+                      <button
+                        type="button"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink-muted transition hover:border-primary/50 hover:text-ink dark:border-gray-700/80 dark:bg-dark dark:hover:text-gray-100"
+                        title="Thêm thao tác"
+                        aria-label="Thêm thao tác"
+                      >
+                        <MoreHorizontal size={14} />
+                      </button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-56">
+                      <DropdownMenuItem
+                        disabled={!draftCommand.trim() || copyingExternalFmt !== null}
+                        onSelect={() => void handleCopyExternalCommand('curl')}
+                      >
+                        <Copy size={13} className="text-ink-muted" />
+                        <span>Copy cURL (đủ value)</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        disabled={!draftCommand.trim() || copyingExternalFmt !== null}
+                        onSelect={() => void handleCopyExternalCommand('wget')}
+                      >
+                        <TerminalIcon size={13} className="text-ink-muted" />
+                        <span>Copy wget (BusyBox)</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => void pasteCurlFnRef.current?.()}>
+                        <ClipboardPaste size={13} className="text-ink-muted" />
+                        <span>Dán cURL từ clipboard</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem onSelect={() => handleNewDraft()}>
+                        <Plus size={13} className="text-ink-muted" />
+                        <span>Tạo API mới</span>
+                      </DropdownMenuItem>
+                      {selectedCmd && (
+                        <DropdownMenuItem onSelect={() => void handleSave(true)}>
+                          <Copy size={13} className="text-ink-muted" />
+                          <span>Lưu bản sao vào Cá nhân</span>
+                        </DropdownMenuItem>
+                      )}
+                      <DropdownMenuItem onSelect={() => setRequestTab('curl')}>
+                        <Code2 size={13} className="text-ink-muted" />
+                        <span>Mở tab cURL gốc &amp; biến</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onSelect={onGoToEnvTab}>
+                        <Variable size={13} className="text-ink-muted" />
+                        <span>Quản lý Env →</span>
+                      </DropdownMenuItem>
+                      {selectedCmd && canModifySelected && (
+                        <>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            onSelect={() => void handleDelete(selectedCmd)}
+                            className="text-red-600 focus:bg-red-500/10 focus:text-red-600 dark:text-red-400"
+                          >
+                            <Trash2 size={13} />
+                            <span>Xoá API này...</span>
+                          </DropdownMenuItem>
+                        </>
+                      )}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
               </div>
             ) : (
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline/60 pb-2 dark:border-gray-800">
@@ -2517,7 +3181,7 @@ function BuildShellTabInner({
                 {selectedCmd && (
                   <button
                     type="button"
-                    onClick={handleNewDraft}
+                    onClick={() => handleNewDraft()}
                     className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-canvas px-2.5 py-1 text-[11px] font-semibold text-ink-muted hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark"
                   >
                     <Plus size={12} /> Lệnh mới
@@ -2526,66 +3190,720 @@ function BuildShellTabInner({
               </div>
             )}
 
-            <div className={cn('space-y-2.5', isSideBySide && 'min-h-0 flex-1 overflow-y-auto p-3')}>
+            <div className={cn('space-y-2.5', isSideBySide && 'flex min-h-0 flex-1 flex-col overflow-y-auto p-3')}>
 
-            {/* Labeled metadata inputs */}
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
-              <label className="flex flex-col gap-1 sm:col-span-6">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-                  Tên lệnh
-                </span>
-                <input
-                  type="text"
-                  value={draftName}
-                  onChange={(e) => setDraftName(e.target.value)}
-                  placeholder={
-                    draftKind === 'curl'
-                      ? 'VD: Login SIT, Lấy thông tin user...'
-                      : 'VD: Kiểm tra pod SIT, Git status...'
-                  }
-                  className="min-h-[38px] rounded-lg border border-hairline bg-canvas px-3 py-1.5 text-xs font-semibold outline-none focus:border-primary sm:min-h-0 dark:border-gray-700 dark:bg-dark dark:text-gray-100"
-                />
-              </label>
+            {/* Labeled metadata inputs (only shown outside api-only mode; api-only uses inline header + Popover) */}
+            {mode !== 'api-only' && (
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
+                <label className="flex flex-col gap-1 sm:col-span-6">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                    Tên lệnh
+                  </span>
+                  <input
+                    type="text"
+                    value={draftName}
+                    onChange={(e) => setDraftName(e.target.value)}
+                    placeholder={
+                      draftKind === 'curl'
+                        ? 'VD: Login SIT, Lấy thông tin user...'
+                        : 'VD: Kiểm tra pod SIT, Git status...'
+                    }
+                    className="min-h-[38px] rounded-lg border border-hairline bg-canvas px-3 py-1.5 text-xs font-semibold outline-none focus:border-primary sm:min-h-0 dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                  />
+                </label>
 
-              <label className="flex flex-col gap-1 sm:col-span-3">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-                  Nhóm / Tag
-                </span>
-                <input
-                  type="text"
-                  list="shell-group-suggestions"
-                  value={draftGroup}
-                  onChange={(e) => setDraftGroup(e.target.value.toUpperCase())}
-                  placeholder="API, K8S..."
-                  className="min-h-[38px] rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 text-xs uppercase outline-none focus:border-primary sm:min-h-0 dark:border-gray-700 dark:bg-dark dark:text-gray-100"
-                />
-                <datalist id="shell-group-suggestions">
-                  {groupSuggestions.map((g) => (
-                    <option key={g} value={g} />
-                  ))}
-                </datalist>
-              </label>
+                <label className="flex flex-col gap-1 sm:col-span-3">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                    Nhóm / Tag
+                  </span>
+                  <input
+                    type="text"
+                    list="shell-group-suggestions"
+                    value={draftGroup}
+                    onChange={(e) => setDraftGroup(e.target.value.toUpperCase())}
+                    placeholder="API, K8S..."
+                    className="min-h-[38px] rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 text-xs uppercase outline-none focus:border-primary sm:min-h-0 dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                  />
+                  <datalist id="shell-group-suggestions">
+                    {groupSuggestions.map((g) => (
+                      <option key={g} value={g} />
+                    ))}
+                  </datalist>
+                </label>
 
-              <div className="flex flex-col gap-1 sm:col-span-3">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-                  Ngăn lưu
-                </span>
-                <CustomSelect
-                  size="sm"
-                  ariaLabel="Ngăn lưu lệnh"
-                  value={draftScope}
-                  onChange={(v) => setDraftScope(v === 'shared' ? 'shared' : 'personal')}
-                  options={[
-                    { value: 'personal', label: 'Cá nhân' },
-                    { value: 'shared', label: 'Dùng chung (team)' },
-                  ]}
-                  className="w-full"
-                />
+                <div className="flex flex-col gap-1 sm:col-span-3">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                    Ngăn lưu
+                  </span>
+                  <CustomSelect
+                    size="sm"
+                    ariaLabel="Ngăn lưu lệnh"
+                    value={draftScope}
+                    onChange={(v) => setDraftScope(v === 'shared' ? 'shared' : 'personal')}
+                    options={[
+                      { value: 'personal', label: 'Cá nhân' },
+                      { value: 'shared', label: 'Dùng chung (team)' },
+                    ]}
+                    className="w-full"
+                  />
+                </div>
               </div>
-            </div>
+            )}
 
             {/* Adaptive Command Editor */}
-            {draftKind === 'curl' ? (
+            {mode === 'api-only' && draftKind === 'curl' ? (
+              <StructuredHttpParamsEditor
+                layout="tabbed"
+                activeTab={requestTab}
+                onActiveTabChange={setRequestTab}
+                hidePasteButton
+                command={draftCommand}
+                onChangeCommand={setDraftCommand}
+                onSwitchToRawMode={() => setRequestTab('curl')}
+                onRegisterInsertTarget={(fn) => {
+                  structuredInsertRef.current = fn
+                }}
+                onParseClipboardCurlRef={(fn) => {
+                  pasteCurlFnRef.current = fn
+                }}
+                hasAuthConfigured={Boolean(selectedTokenPreset)}
+                urlRightSlot={
+                  running ? (
+                    <button
+                      type="button"
+                      onClick={handleStopRun}
+                      className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-red-600 px-3.5 text-xs font-semibold text-white shadow-sm hover:bg-red-700"
+                    >
+                      <Square size={11} className="fill-current" />
+                      <span>Dừng</span>
+                    </button>
+                  ) : !hasActiveTarget ? (
+                    <button
+                      type="button"
+                      onClick={handleTargetClick}
+                      className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-amber-600 px-3.5 text-xs font-semibold text-white shadow-sm hover:bg-amber-700"
+                    >
+                      <Wifi size={12} />
+                      <span>{isMobileMode || onlineAgents.length > 0 ? 'Chọn PC' : 'Kết nối'}</span>
+                    </button>
+                  ) : (
+                    <div className="inline-flex h-9 overflow-hidden rounded-xl shadow-sm">
+                      <button
+                        type="button"
+                        disabled={!draftCommand.trim()}
+                        onClick={() => void handleExecute()}
+                        title="Chạy (Ctrl+Enter)"
+                        className={cn(
+                          'inline-flex h-full items-center gap-1.5 px-3.5 text-xs font-semibold text-white transition disabled:opacity-45',
+                          targetMode === 'pod'
+                            ? 'bg-sky-600 hover:bg-sky-700'
+                            : 'bg-emerald-600 hover:bg-emerald-700',
+                        )}
+                      >
+                        <Play size={12} />
+                        <span>{targetMode === 'pod' ? 'Chạy Pod' : 'Chạy PC'}</span>
+                      </button>
+                      <DropdownMenu modal={false}>
+                        <DropdownMenuTrigger asChild>
+                          <button
+                            type="button"
+                            aria-label="Chọn đích thực thi"
+                            className={cn(
+                              'inline-flex h-full w-6 items-center justify-center border-l border-white/25 text-white transition',
+                              targetMode === 'pod'
+                                ? 'bg-sky-600 hover:bg-sky-700'
+                                : 'bg-emerald-600 hover:bg-emerald-700',
+                            )}
+                          >
+                            <ChevronDown size={12} />
+                          </button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-56">
+                          <DropdownMenuLabel>Đích thực thi</DropdownMenuLabel>
+                          <DropdownMenuCheckboxItem
+                            checked={targetMode === 'pod'}
+                            onCheckedChange={() => setTargetMode('pod')}
+                          >
+                            Chạy trong Pod K8s
+                          </DropdownMenuCheckboxItem>
+                          <DropdownMenuCheckboxItem
+                            checked={targetMode === 'pc'}
+                            onCheckedChange={() => setTargetMode('pc')}
+                          >
+                            Chạy từ Máy PC Agent
+                          </DropdownMenuCheckboxItem>
+                          {selectedTokenPreset && cachedTokenInfo && (
+                            <>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem
+                                onSelect={() => {
+                                  tokenCacheRef.current.delete(getTokenCacheKey(selectedTokenPreset))
+                                  setTokenCacheVersion((n) => n + 1)
+                                  void handleExecute()
+                                }}
+                              >
+                                <RefreshCw size={12} className="text-ink-muted" />
+                                <span>Chạy lại (xoá cache Token)</span>
+                              </DropdownMenuItem>
+                            </>
+                          )}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </div>
+                  )
+                }
+                belowUrlSlot={
+                  <div className="space-y-1.5">
+                    {returnToCommand && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-500/35 bg-sky-500/10 px-2.5 py-1 text-[11px] text-sky-800 dark:text-sky-200">
+                        <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
+                          <Link2 size={12} className="shrink-0 text-sky-500" />
+                          <span className="truncate">
+                            Đang xem API Token từ: <strong>{returnToCommand.name}</strong>
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            handleJumpToCommand(returnToCommand, false)
+                            setReturnToCmdId(null)
+                          }}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-md bg-sky-600 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-sky-700"
+                        >
+                          <ArrowLeft size={10} /> Quay lại
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Slim 1-line Pod + Auth Context Strip */}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {targetMode === 'pod' ? (
+                        <PodApiTargetBar
+                          variant="pill"
+                          activeTemplateId={activeTemplateId}
+                          activeTemplateTitle={activeTemplateTitle}
+                          allTemplateOptions={allTemplateOptions}
+                          cloudK8sConfigs={cloudK8sConfigs}
+                          localK8sConfigs={localK8sConfigs}
+                          transport={k8sTransport}
+                          needsAgentUpgrade={needsPodAgentUpgrade}
+                          onUpgradeAgent={() => onUpgradeAgent?.()}
+                          onOpenK8sSetup={onOpenK8sSetup}
+                          value={podTarget}
+                          onChange={setPodTarget}
+                          onResolvedPodChange={setResolvedPodName}
+                          onInsertUrlHint={(prefix) => {
+                            if (!draftCommand.trim()) {
+                              setDraftCommand(`curl -X GET "${prefix}actuator/health"`)
+                            } else {
+                              void navigator.clipboard
+                                .writeText(prefix)
+                                .then(() => toast.success(`Đã copy ${prefix}`))
+                            }
+                          }}
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setRequestTab('curl')}
+                          className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-hairline bg-canvas px-2 text-[11px] font-medium text-ink-body transition hover:border-emerald-500/50 dark:border-gray-700/80 dark:bg-dark dark:text-gray-200"
+                          title="Đang chạy trực tiếp từ PC Agent — bấm để xem thư mục chạy"
+                        >
+                          <Monitor size={12} className="shrink-0 text-emerald-500" />
+                          <span>Đích: PC</span>
+                        </button>
+                      )}
+
+                      {/* Auth Quick Popover Pill */}
+                      <Popover
+                        open={authQuickPopoverOpen}
+                        onOpenChange={setAuthQuickPopoverOpen}
+                        modal={false}
+                      >
+                        <PopoverTrigger asChild>
+                          <button
+                            type="button"
+                            className={cn(
+                              'inline-flex h-7 max-w-[260px] items-center gap-1.5 rounded-lg border px-2 text-[11px] font-medium transition',
+                              selectedTokenPreset && !selectedTokenPreset.hasSecret
+                                ? 'border-amber-500/45 bg-amber-500/10 text-amber-800 dark:text-amber-200'
+                                : 'border-hairline bg-canvas text-ink-body hover:border-amber-500/50 dark:border-gray-700/80 dark:bg-dark dark:text-gray-200',
+                            )}
+                            title={
+                              selectedTokenPreset
+                                ? `${selectedTokenPreset.name} (${selectedTokenPreset.senderApp} → ${selectedTokenPreset.receiverApp})`
+                                : 'Chọn IAM Token liên kết cho API này'
+                            }
+                          >
+                            <KeyRound size={12} className="shrink-0 text-amber-500" />
+                            <span className="truncate font-mono text-[10.5px] font-semibold">
+                              {selectedTokenPreset
+                                ? `${selectedTokenPreset.senderApp || '?'} → ${selectedTokenPreset.receiverApp || '?'}`
+                                : suggestedPresets.length > 0
+                                  ? `Gợi ý ${suggestedPresets.length} Token`
+                                  : 'Không Token'}
+                            </span>
+                            {selectedTokenPreset && (
+                              <span
+                                className={cn(
+                                  'h-1.5 w-1.5 shrink-0 rounded-full',
+                                  cachedTokenInfo
+                                    ? 'bg-emerald-500'
+                                    : selectedTokenPreset.hasSecret
+                                      ? 'bg-sky-400'
+                                      : 'bg-amber-500',
+                                )}
+                              />
+                            )}
+                            <ChevronDown size={11} className="shrink-0 text-ink-muted" />
+                          </button>
+                        </PopoverTrigger>
+                        <PopoverContent align="start" className="w-80 space-y-2.5 p-3">
+                          <div className="space-y-1.5">
+                            <span className="block text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                              Token liên kết
+                            </span>
+                            <CustomSelect
+                              size="sm"
+                              ariaLabel="Chọn cấu hình Get Token"
+                              value={selectedTokenPresetId}
+                              onChange={(val) => {
+                                if (val === '__new__') {
+                                  setAuthQuickPopoverOpen(false)
+                                  onOpenAuthConfigTab?.({
+                                    createNew: true,
+                                    preferredEnv:
+                                      targetMode === 'pod'
+                                        ? podTarget.envId
+                                        : envFilter !== 'ALL'
+                                          ? envFilter
+                                          : '',
+                                  })
+                                  return
+                                }
+                                void handleSelectAndPersistTokenPreset(val)
+                              }}
+                              options={[
+                                { value: '', label: 'Không dùng Auto Token' },
+                                ...tokenPresets.map((p) => ({
+                                  value: p.id,
+                                  label: `${p.name} (${p.senderApp || '?'} → ${p.receiverApp || '?'})`,
+                                })),
+                                { value: '__new__', label: '+ Tạo cấu hình Get Token mới' },
+                              ]}
+                              className="w-full"
+                            />
+                          </div>
+
+                          {selectedTokenPreset ? (
+                            <>
+                              <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-hairline/70 bg-canvas-card px-2.5 py-1.5 text-[10.5px] dark:border-gray-800 dark:bg-dark">
+                                <span className="truncate font-mono text-ink-muted">
+                                  {cachedTokenInfo ? (
+                                    <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
+                                      <CheckCircle2 size={11} /> {cachedTokenInfo.tokenPreview}
+                                    </span>
+                                  ) : selectedTokenPreset.hasSecret ? (
+                                    'Sẵn sàng tự lấy khi chạy'
+                                  ) : (
+                                    <span className="text-amber-600 dark:text-amber-300">
+                                      Thiếu Secret!
+                                    </span>
+                                  )}
+                                </span>
+                                {cachedTokenInfo && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      tokenCacheRef.current.delete(
+                                        getTokenCacheKey(selectedTokenPreset),
+                                      )
+                                      setTokenCacheVersion((n) => n + 1)
+                                      toast.success('Đã xoá cache token.')
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold text-ink-muted hover:bg-canvas hover:text-primary dark:hover:bg-dark-elevated"
+                                    title="Xoá cache token"
+                                  >
+                                    <RefreshCw size={10} /> Làm mới
+                                  </button>
+                                )}
+                              </div>
+
+                              <div className="grid grid-cols-2 gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={testingToken || !selectedTokenPreset.config?.url?.trim()}
+                                  onClick={() => {
+                                    setAuthQuickPopoverOpen(false)
+                                    void handleTestGetToken({
+                                      id: selectedTokenPreset.id,
+                                      scope: selectedTokenPreset.scope,
+                                      name: selectedTokenPreset.name,
+                                      senderApp: selectedTokenPreset.senderApp,
+                                      receiverApp: selectedTokenPreset.receiverApp,
+                                      secret: selectedTokenPreset.secret || '',
+                                      config: selectedTokenPreset.config,
+                                    })
+                                  }}
+                                  className="inline-flex h-7 items-center justify-center gap-1 rounded-lg border border-hairline bg-canvas text-[11px] font-semibold text-ink-body hover:border-sky-500/50 hover:text-sky-600 disabled:opacity-45 dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                                >
+                                  {testingToken ? (
+                                    <Loader2 size={11} className="animate-spin" />
+                                  ) : (
+                                    <Zap size={11} />
+                                  )}
+                                  <span>Test Token</span>
+                                </button>
+                                {linkedCommandsByPresetId.get(selectedTokenPreset.id)?.length ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setAuthQuickPopoverOpen(false)
+                                      handleFilterByPresetId(selectedTokenPreset.id)
+                                    }}
+                                    className="inline-flex h-7 items-center justify-center gap-1 rounded-lg border border-hairline bg-canvas text-[11px] font-semibold text-ink-body hover:border-primary/50 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                                  >
+                                    <Link2 size={11} />
+                                    <span>
+                                      {linkedCommandsByPresetId.get(selectedTokenPreset.id)?.length} API
+                                    </span>
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setAuthQuickPopoverOpen(false)
+                                      setRequestTab('auth')
+                                    }}
+                                    className="inline-flex h-7 items-center justify-center gap-1 rounded-lg border border-hairline bg-canvas text-[11px] font-semibold text-ink-body hover:border-primary/50 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                                  >
+                                    <span>Mở tab Auth</span>
+                                  </button>
+                                )}
+                              </div>
+
+                              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline/70 pt-2 text-[11px] dark:border-gray-800">
+                                {matchedTokenEndpointCommand &&
+                                  matchedTokenEndpointCommand.id !== selectedCmd?.id && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setAuthQuickPopoverOpen(false)
+                                        handleJumpToCommand(matchedTokenEndpointCommand, true)
+                                      }}
+                                      className="inline-flex items-center gap-1 font-medium text-sky-600 hover:underline dark:text-sky-400"
+                                    >
+                                      <ArrowUpRight size={11} /> API Token gốc
+                                    </button>
+                                  )}
+                                {onOpenAuthConfigTab && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setAuthQuickPopoverOpen(false)
+                                      onOpenAuthConfigTab({
+                                        presetId: selectedTokenPreset.id,
+                                        preferredEnv:
+                                          targetMode === 'pod'
+                                            ? podTarget.envId
+                                            : envFilter !== 'ALL'
+                                              ? envFilter
+                                              : '',
+                                      })
+                                    }}
+                                    className="ml-auto inline-flex items-center gap-1 font-medium text-ink-muted hover:text-primary"
+                                  >
+                                    <Settings2 size={11} /> Cấu hình Authen →
+                                  </button>
+                                )}
+                              </div>
+                            </>
+                          ) : suggestedPresets.length > 0 ? (
+                            <div className="space-y-1">
+                              <span className="text-[10px] font-semibold text-ink-muted">
+                                Gợi ý nhanh:
+                              </span>
+                              <div className="flex flex-wrap gap-1">
+                                {suggestedPresets.map((p) => (
+                                  <button
+                                    key={p.id}
+                                    type="button"
+                                    onClick={() => {
+                                      void handleSelectAndPersistTokenPreset(p.id)
+                                      setAuthQuickPopoverOpen(false)
+                                    }}
+                                    className="rounded-md border border-hairline bg-canvas px-2 py-0.5 text-[10px] font-semibold text-ink hover:border-amber-500/60 hover:text-amber-700 dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                                  >
+                                    + {formatShortTokenPresetLabel(p)}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          ) : null}
+                        </PopoverContent>
+                      </Popover>
+                    </div>
+
+                    {resolvedPreview.missingVars.length > 0 && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-800 dark:text-amber-200">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <AlertTriangle size={13} className="shrink-0" />
+                          <span className="break-words text-[11px]">
+                            Biến chưa khai báo:{' '}
+                            <code className="font-mono font-semibold">
+                              {resolvedPreview.missingVars.map((v) => `{{${v}}}`).join(', ')}
+                            </code>
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={onGoToEnvTab}
+                          className="shrink-0 rounded-md bg-amber-600 px-2 py-0.5 text-[10.5px] font-semibold text-white hover:bg-amber-700"
+                        >
+                          Mở Env
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                }
+                authTabSlot={
+                  <ApiTokenPresetBar
+                    variant="panel"
+                    hideReturnBanner
+                    presets={tokenPresets}
+                    preferredEnvId={targetMode === 'pod' ? podTarget.envId : envFilter !== 'ALL' ? envFilter : ''}
+                    currentUserId={currentUserId}
+                    isAdmin={isAdmin}
+                    selectedPresetId={selectedTokenPresetId}
+                    onSelectPresetId={(id) => void handleSelectAndPersistTokenPreset(id)}
+                    onPresetsChange={(next) => onTokenPresetsChange?.(next)}
+                    cachedTokenInfo={cachedTokenInfo}
+                    testingToken={testingToken}
+                    onTestGetToken={(draftPreset) => void handleTestGetToken(draftPreset)}
+                    onClearCachedToken={() => {
+                      if (selectedTokenPreset) {
+                        tokenCacheRef.current.delete(getTokenCacheKey(selectedTokenPreset))
+                        setTokenCacheVersion((n) => n + 1)
+                        toast.success('Đã xoá cache token — lần chạy tới sẽ gọi lại API Get Token.')
+                      }
+                    }}
+                    isPodMode={targetMode === 'pod'}
+                    linkedCommandsByPresetId={linkedCommandsByPresetId}
+                    currentCommandId={selectedCmd?.id ?? null}
+                    isCurrentTokenEndpoint={isCurrentTokenEndpoint}
+                    tokenEndpointCommand={matchedTokenEndpointCommand}
+                    suggestedPresets={suggestedPresets}
+                    returnToCommand={returnToCommand}
+                    onClearReturnToCommand={() => setReturnToCmdId(null)}
+                    onJumpToCommand={handleJumpToCommand}
+                    onFilterByPresetId={handleFilterByPresetId}
+                    onOpenAuthConfigTab={onOpenAuthConfigTab}
+                  />
+                }
+                rawCurlSlot={
+                  <textarea
+                    ref={textareaRef}
+                    rows={8}
+                    value={draftCommand}
+                    onChange={(e) => handleRawCommandChange(e.target.value)}
+                    placeholder={
+                      'Dán cURL từ DevTools / Postman hoặc gõ vào đây:\ncurl -X POST "{{API_URL}}/auth/login" \\\n  -H "Content-Type: application/json" \\\n  -d \'{"user":"demo"}\''
+                    }
+                    className="w-full rounded-xl border border-hairline bg-[#0d1117] p-3 font-mono text-xs leading-relaxed text-gray-100 placeholder:text-gray-500 outline-none focus:border-primary dark:border-gray-700"
+                  />
+                }
+                extraOptionsSlot={
+                  <div className="space-y-2.5">
+                    {targetMode !== 'pod' && (
+                      <div className="space-y-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setShowApiCwd((v) => !v)}
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-muted hover:text-ink dark:hover:text-gray-200"
+                        >
+                          {showApiCwd ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                          <FolderOpen size={12} />
+                          <span>Thư mục chạy trên PC: {activeCwdLabel}</span>
+                        </button>
+                        {showApiCwd && (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <CustomSelect
+                              size="sm"
+                              ariaLabel="Thư mục chạy lệnh"
+                              value={draftCwd}
+                              onChange={setDraftCwd}
+                              options={cwdOptions.length ? cwdOptions : [{ value: '', label: '(home)' }]}
+                              className="min-w-[200px] max-w-full"
+                            />
+                            {draftCwd && (
+                              <code className="truncate font-mono text-[11px] text-ink-muted" title={draftCwd}>
+                                {draftCwd}
+                              </code>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {varMetaList.length > 0 && (
+                      <div className="rounded-xl border border-hairline/70 bg-canvas/50 dark:border-gray-800 dark:bg-dark/40">
+                        <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setVarsExpanded((v) => {
+                                const next = !v
+                                useUserPrefsStore.getState().patchPrefs('podApi', { varsExpanded: next })
+                                return next
+                              })
+                            }}
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-ink-muted hover:text-ink dark:hover:text-gray-200"
+                          >
+                            {varsExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                            <Variable size={12} className="text-primary" />
+                            <span>
+                              Chèn biến {'{{...}}'} ({filteredVars.length}
+                              {filteredVars.length !== varMetaList.length ? `/${varMetaList.length}` : ''})
+                            </span>
+                          </button>
+                          <div className="flex items-center gap-2">
+                            {varsExpanded && (activeEnvForVars === 'sit' || activeEnvForVars === 'uat') && (
+                              <button
+                                type="button"
+                                onClick={() => setShowAllEnvVars((v) => !v)}
+                                className="text-[10px] font-medium text-ink-muted hover:text-primary"
+                              >
+                                {showAllEnvVars ? `Chỉ ${activeEnvForVars.toUpperCase()}` : 'Hiện cả SIT+UAT'}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={onGoToEnvTab}
+                              className="text-[10px] font-semibold text-primary hover:underline"
+                            >
+                              Quản lý Env →
+                            </button>
+                          </div>
+                        </div>
+
+                        {varsExpanded && (
+                          <div className="space-y-1.5 border-t border-hairline/60 px-2.5 pb-2.5 pt-2 dark:border-gray-800">
+                            {varCounts.template > 0 || varCounts.path > 0 ? (
+                              <div className="flex flex-wrap items-center gap-1">
+                                {(
+                                  [
+                                    { id: 'all', label: `Tất cả (${varCounts.all})` },
+                                    { id: 'shared', label: `Env chung (${varCounts.shared})` },
+                                    { id: 'template', label: `Template (${varCounts.template})` },
+                                    { id: 'path', label: `Đường dẫn (${varCounts.path})` },
+                                  ] as const
+                                ).map((t) => (
+                                  <button
+                                    key={t.id}
+                                    type="button"
+                                    onClick={() => setVarTab(t.id)}
+                                    className={cn(
+                                      'rounded-md px-2 py-0.5 text-[10px] font-semibold transition',
+                                      varTab === t.id
+                                        ? 'bg-primary text-white'
+                                        : 'text-ink-muted hover:bg-canvas-card hover:text-ink dark:hover:bg-dark-elevated',
+                                    )}
+                                  >
+                                    {t.label}
+                                  </button>
+                                ))}
+                              </div>
+                            ) : null}
+
+                            <div className="flex max-h-28 flex-wrap items-center gap-1 overflow-y-auto pr-0.5">
+                              {filteredVars.length === 0 ? (
+                                <span className="text-[11px] text-ink-muted">Không có biến trong nhóm này.</span>
+                              ) : (
+                                filteredVars.map((meta) => (
+                                  <button
+                                    key={meta.key}
+                                    type="button"
+                                    onClick={() => handleInsertVarAtCursor(meta.key)}
+                                    title={
+                                      meta.isSecret
+                                        ? `${meta.key} = •••••• (Secret · ${meta.source})`
+                                        : `${meta.key} = ${meta.value || '(trống)'} (${meta.source})`
+                                    }
+                                    className={cn(
+                                      'rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold transition',
+                                      meta.isSecret
+                                        ? 'bg-amber-500/15 text-amber-800 hover:bg-amber-500 hover:text-white dark:text-amber-200'
+                                        : meta.source === 'path'
+                                          ? 'bg-emerald-500/15 text-emerald-700 hover:bg-emerald-600 hover:text-white dark:text-emerald-300'
+                                          : meta.source === 'template'
+                                            ? 'bg-sky-500/15 text-sky-700 hover:bg-sky-600 hover:text-white dark:text-sky-300'
+                                            : 'bg-primary/10 text-primary hover:bg-primary hover:text-white',
+                                    )}
+                                  >
+                                    {`{{${meta.key}}}`}
+                                  </button>
+                                ))
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {draftCommand.trim() && (
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setShowPreview((v) => !v)}
+                            className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-muted hover:text-ink dark:hover:text-gray-200"
+                          >
+                            {showPreview ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                            <Eye size={12} />
+                            <span>Xem trước lệnh thực tế sau khi thay biến</span>
+                          </button>
+
+                          {showPreview && (
+                            <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                              <div className="inline-flex rounded-md border border-hairline bg-canvas p-0.5 dark:border-gray-700 dark:bg-dark">
+                                {(['curl', 'wget'] as const).map((fmt) => (
+                                  <button
+                                    key={fmt}
+                                    type="button"
+                                    onClick={() => setPreviewHttpFmt(fmt)}
+                                    className={cn(
+                                      'rounded px-1.5 py-0.5 font-mono font-semibold transition',
+                                      previewHttpFmt === fmt
+                                        ? 'bg-primary text-white'
+                                        : 'text-ink-muted hover:text-ink',
+                                    )}
+                                  >
+                                    {fmt === 'curl' ? 'cURL' : 'wget'}
+                                  </button>
+                                ))}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setRevealPreviewValues((v) => !v)}
+                                className="inline-flex items-center gap-1 rounded-md border border-hairline bg-canvas px-1.5 py-0.5 font-semibold text-ink-muted hover:text-ink dark:border-gray-700 dark:bg-dark"
+                              >
+                                {revealPreviewValues ? <EyeOff size={10} /> : <Eye size={10} />}
+                                <span>{revealPreviewValues ? 'Ẩn Secret' : 'Hiện đủ'}</span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                        {showPreview && (
+                          <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-xl border border-hairline bg-[#0d1117] p-2.5 font-mono text-[11px] text-emerald-300 dark:border-gray-700">
+                            {externalPreviewInfo?.text || resolvedPreview.previewCommand}
+                          </pre>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                }
+              />
+            ) : draftKind === 'curl' ? (
               <div className="space-y-2.5">
                 {mode !== 'api-only' ? (
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2616,6 +3934,16 @@ function BuildShellTabInner({
                       <div className="inline-flex rounded-lg border border-hairline bg-canvas p-0.5 dark:border-gray-700 dark:bg-dark">
                         <button
                           type="button"
+                          onClick={() => setCurlInputMode('form')}
+                          className={cn(
+                            'rounded-md px-2.5 py-1 text-[11px] font-semibold transition',
+                            curlInputMode === 'form' ? 'bg-primary text-white' : 'text-ink-muted hover:text-ink',
+                          )}
+                        >
+                          Key-Value
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => setCurlInputMode('raw')}
                           className={cn(
                             'rounded-md px-2.5 py-1 text-[11px] font-semibold transition',
@@ -2624,32 +3952,52 @@ function BuildShellTabInner({
                         >
                           cURL gốc
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => setCurlInputMode('form')}
-                          className={cn(
-                            'rounded-md px-2.5 py-1 text-[11px] font-semibold transition',
-                            curlInputMode === 'form' ? 'bg-primary text-white' : 'text-ink-muted hover:text-ink',
-                          )}
-                        >
-                          Form nhanh
-                        </button>
                       </div>
                     </div>
 
                     {curlSummary && (
-                      <div className="flex min-w-0 max-w-full items-center gap-1.5 rounded-lg bg-canvas px-2.5 py-1 dark:bg-dark">
-                        <span
-                          className={cn(
-                            'shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-bold',
-                            METHOD_BADGE[curlSummary.method] || METHOD_BADGE.GET,
-                          )}
+                      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
+                        <div className="flex min-w-0 max-w-full items-center gap-1.5 rounded-lg bg-canvas px-2.5 py-1 dark:bg-dark">
+                          <span
+                            className={cn(
+                              'shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-bold',
+                              METHOD_BADGE[curlSummary.method] || METHOD_BADGE.GET,
+                            )}
+                          >
+                            {curlSummary.method}
+                          </span>
+                          <span className="truncate font-mono text-[11px] text-ink-muted">
+                            {curlSummary.url || '(chưa có URL)'}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={!draftCommand.trim() || copyingExternalFmt !== null}
+                          onClick={() => void handleCopyExternalCommand('curl')}
+                          className="inline-flex h-7 items-center gap-1 rounded-lg border border-hairline bg-canvas px-2 text-[10px] font-semibold text-ink-body hover:border-emerald-500/50 hover:text-emerald-700 disabled:opacity-45 dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                          title="Copy cURL đầy đủ (đã thay biến, param & Token)"
                         >
-                          {curlSummary.method}
-                        </span>
-                        <span className="truncate font-mono text-[11px] text-ink-muted">
-                          {curlSummary.url || '(chưa có URL)'}
-                        </span>
+                          {copiedExternalFmt === 'curl' ? (
+                            <Check size={11} className="text-emerald-500" />
+                          ) : (
+                            <Copy size={11} />
+                          )}
+                          <span>Copy cURL</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!draftCommand.trim() || copyingExternalFmt !== null}
+                          onClick={() => void handleCopyExternalCommand('wget')}
+                          className="inline-flex h-7 items-center gap-1 rounded-lg border border-hairline bg-canvas px-2 text-[10px] font-semibold text-ink-body hover:border-sky-500/50 hover:text-sky-700 disabled:opacity-45 dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                          title="Copy wget đầy đủ (đã thay biến, param & Token)"
+                        >
+                          {copiedExternalFmt === 'wget' ? (
+                            <Check size={11} className="text-emerald-500" />
+                          ) : (
+                            <Copy size={11} />
+                          )}
+                          <span>Copy wget</span>
+                        </button>
                       </div>
                     )}
                   </div>
@@ -2688,8 +4036,6 @@ function BuildShellTabInner({
                     onInsertUrlHint={(prefix) => {
                       if (!draftCommand.trim()) {
                         setDraftCommand(`curl -X GET "${prefix}actuator/health"`)
-                      } else if (curlInputMode === 'form' && parsedCurlStruct) {
-                        updateStructuredCurl({ url: prefix })
                       } else {
                         void navigator.clipboard
                           .writeText(prefix)
@@ -2727,191 +4073,48 @@ function BuildShellTabInner({
                   onClearReturnToCommand={() => setReturnToCmdId(null)}
                   onJumpToCommand={handleJumpToCommand}
                   onFilterByPresetId={handleFilterByPresetId}
+                  onOpenAuthConfigTab={onOpenAuthConfigTab}
                 />
 
                 {curlInputMode === 'raw' ? (
-                  <textarea
-                    ref={textareaRef}
-                    rows={mode === 'api-only' ? 8 : 6}
-                    value={draftCommand}
-                    onChange={(e) => handleRawCommandChange(e.target.value)}
-                    placeholder={
-                      'Ví dụ (hiện đang trống — dán cURL từ DevTools / Postman hoặc gõ vào đây):\ncurl -X POST "{{API_URL}}/auth/login" \\\n  -H "Content-Type: application/json" \\\n  -d \'{"user":"demo"}\''
-                    }
-                    className="w-full rounded-xl border border-hairline bg-[#0d1117] p-3 font-mono text-xs leading-relaxed text-gray-100 placeholder:text-gray-500 outline-none focus:border-primary dark:border-gray-700"
-                  />
-                ) : parsedCurlStruct?.hasUnsupportedFlags ? (
-                  <div className="space-y-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs text-amber-800 dark:text-amber-200">
-                    <p className="font-semibold">
-                      Lệnh này có cờ / toán tử nâng cao chưa hỗ trợ ở Form nhanh:{' '}
-                      <code className="font-mono">{parsedCurlStruct.unsupportedFlags.join(', ')}</code>
-                    </p>
-                    <p className="text-[11px] opacity-90">
-                      Để tránh làm hỏng lệnh gốc, hãy chỉnh sửa trực tiếp ở chế độ <strong>cURL gốc</strong>.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setCurlInputMode('raw')}
-                      className="inline-flex min-h-[36px] items-center rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 sm:min-h-0"
-                    >
-                      Quay về cURL gốc
-                    </button>
-                  </div>
-                ) : (
-                  <div className="space-y-3 rounded-xl border border-hairline bg-canvas/70 p-3 dark:border-gray-700 dark:bg-dark/60">
-                    <div className="flex flex-col gap-2 sm:flex-row">
-                      <div className="w-full sm:w-28 shrink-0">
-                        <CustomSelect
-                          size="sm"
-                          ariaLabel="HTTP Method"
-                          value={parsedCurlStruct?.method ?? 'GET'}
-                          onChange={(v) =>
-                            updateStructuredCurl({
-                              method: v as 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD',
-                            })
-                          }
-                          options={[
-                            { value: 'GET', label: 'GET' },
-                            { value: 'POST', label: 'POST' },
-                            { value: 'PUT', label: 'PUT' },
-                            { value: 'PATCH', label: 'PATCH' },
-                            { value: 'DELETE', label: 'DELETE' },
-                            { value: 'HEAD', label: 'HEAD' },
-                          ]}
-                          className="w-full"
-                        />
-                      </div>
-                      <input
-                        type="text"
-                        value={parsedCurlStruct?.url ?? ''}
-                        onChange={(e) => updateStructuredCurl({ url: e.target.value })}
-                        placeholder="https://api.example.com/v1/items hoặc {{API_URL}}/items"
-                        className="min-h-[38px] min-w-0 flex-1 rounded-lg border border-hairline bg-canvas-card px-3 py-1.5 font-mono text-xs outline-none focus:border-primary sm:min-h-0 dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
-                      />
-                    </div>
-
-                    {/* Headers */}
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-                          Headers ({parsedCurlStruct?.headers.length ?? 0})
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateStructuredCurl({
-                              headers: [...(parsedCurlStruct?.headers ?? []), { key: '', value: '' }],
-                            })
-                          }
-                          className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary hover:bg-primary hover:text-white"
-                        >
-                          <Plus size={11} /> Thêm Header
-                        </button>
-                      </div>
-                      {(parsedCurlStruct?.headers ?? []).length === 0 ? (
-                        <p className="text-[11px] text-ink-muted">Chưa có header nào.</p>
-                      ) : (
-                        <div className="space-y-1.5">
-                          {(parsedCurlStruct?.headers ?? []).map((h, idx) => (
-                            <div key={idx} className="grid grid-cols-1 gap-1.5 sm:grid-cols-12">
-                              <input
-                                type="text"
-                                value={h.key}
-                                onChange={(e) => {
-                                  const nextHeaders = [...(parsedCurlStruct?.headers ?? [])]
-                                  nextHeaders[idx] = { ...nextHeaders[idx], key: e.target.value }
-                                  updateStructuredCurl({ headers: nextHeaders })
-                                }}
-                                placeholder="Header Key (vd: Authorization)"
-                                className="min-h-[36px] rounded-lg border border-hairline bg-canvas-card px-2.5 py-1 font-mono text-xs outline-none focus:border-primary sm:col-span-4 sm:min-h-0 dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
-                              />
-                              <div className="flex items-center gap-1.5 sm:col-span-8">
-                                <input
-                                  type="text"
-                                  value={h.value}
-                                  onChange={(e) => {
-                                    const nextHeaders = [...(parsedCurlStruct?.headers ?? [])]
-                                    nextHeaders[idx] = { ...nextHeaders[idx], value: e.target.value }
-                                    updateStructuredCurl({ headers: nextHeaders })
-                                  }}
-                                  placeholder="Value (vd: Bearer {{TOKEN}})"
-                                  className="min-h-[36px] min-w-0 flex-1 rounded-lg border border-hairline bg-canvas-card px-2.5 py-1 font-mono text-xs outline-none focus:border-primary sm:min-h-0 dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const nextHeaders = (parsedCurlStruct?.headers ?? []).filter(
-                                      (_, i) => i !== idx,
-                                    )
-                                    updateStructuredCurl({ headers: nextHeaders })
-                                  }}
-                                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-hairline text-ink-muted hover:text-error dark:border-gray-700"
-                                  title="Xoá header"
-                                >
-                                  <Trash2 size={12} />
-                                </button>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Body */}
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-                          Body (JSON / Raw)
-                        </span>
+                  <div className="space-y-1.5">
+                    {draftCommand.trim() && (
+                      <div className="flex items-center justify-end">
                         <button
                           type="button"
                           onClick={() => {
-                            const rawBody = (parsedCurlStruct?.body ?? '').trim()
-                            if (!rawBody) return
-                            try {
-                              updateStructuredCurl({ body: JSON.stringify(JSON.parse(rawBody), null, 2) })
-                              toast.success('Đã format JSON!')
-                            } catch {
-                              toast.error('Body không phải JSON hợp lệ.')
-                            }
+                            setCurlInputMode('form')
+                            useUserPrefsStore.getState().patchPrefs('podApi', { curlInputMode: 'form' })
                           }}
-                          className="rounded-md border border-hairline bg-canvas-card px-2 py-0.5 text-[10px] font-semibold text-ink-muted hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark-elevated"
+                          className="inline-flex items-center gap-1 rounded-md border border-primary/35 bg-primary/10 px-2 py-0.5 text-[10.5px] font-semibold text-primary hover:bg-primary hover:text-white"
                         >
-                          Format JSON
+                          <Sparkles size={11} /> Mở dạng Bảng Key-Value (sửa nhanh Param) →
                         </button>
                       </div>
-                      <textarea
-                        rows={4}
-                        value={parsedCurlStruct?.body ?? ''}
-                        onChange={(e) => updateStructuredCurl({ body: e.target.value })}
-                        placeholder='{"key": "value"}'
-                        className="w-full rounded-lg border border-hairline bg-[#0d1117] p-2.5 font-mono text-xs text-gray-100 placeholder:text-gray-500 outline-none focus:border-primary dark:border-gray-700"
-                      />
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-4 text-[11px] text-ink-body dark:text-gray-300">
-                      <label className="inline-flex cursor-pointer items-center gap-1.5">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(parsedCurlStruct?.insecure)}
-                          onChange={(e) => updateStructuredCurl({ insecure: e.target.checked })}
-                        />
-                        <span>
-                          <code className="font-mono">-k</code> Bỏ qua lỗi SSL nội bộ
-                        </span>
-                      </label>
-                      <label className="inline-flex cursor-pointer items-center gap-1.5">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(parsedCurlStruct?.followRedirects)}
-                          onChange={(e) => updateStructuredCurl({ followRedirects: e.target.checked })}
-                        />
-                        <span>
-                          <code className="font-mono">-L</code> Theo dõi redirect
-                        </span>
-                      </label>
-                    </div>
+                    )}
+                    <textarea
+                      ref={textareaRef}
+                      rows={mode === 'api-only' ? 8 : 6}
+                      value={draftCommand}
+                      onChange={(e) => handleRawCommandChange(e.target.value)}
+                      placeholder={
+                        'Ví dụ (hiện đang trống — dán cURL từ DevTools / Postman hoặc gõ vào đây):\ncurl -X POST "{{API_URL}}/auth/login" \\\n  -H "Content-Type: application/json" \\\n  -d \'{"user":"demo"}\''
+                      }
+                      className="w-full rounded-xl border border-hairline bg-[#0d1117] p-3 font-mono text-xs leading-relaxed text-gray-100 placeholder:text-gray-500 outline-none focus:border-primary dark:border-gray-700"
+                    />
                   </div>
+                ) : (
+                  <StructuredHttpParamsEditor
+                    command={draftCommand}
+                    onChangeCommand={setDraftCommand}
+                    onSwitchToRawMode={() => {
+                      setCurlInputMode('raw')
+                      useUserPrefsStore.getState().patchPrefs('podApi', { curlInputMode: 'raw' })
+                    }}
+                    onRegisterInsertTarget={(fn) => {
+                      structuredInsertRef.current = fn
+                    }}
+                  />
                 )}
 
                 {/* Collapsible optional CWD for API (hidden in Pod mode where PC CWD is irrelevant) */}
@@ -2986,13 +4189,19 @@ function BuildShellTabInner({
               </div>
             )}
 
-            {/* Unified Variable Bar (collapsible in api-only mode so 70 chips never crowd the editor) */}
-            {varMetaList.length > 0 && (
+            {/* Unified Variable Bar (outside api-only mode; in api-only it lives inside the cURL & Tuỳ chọn tab) */}
+            {mode !== 'api-only' && varMetaList.length > 0 && (
               <div className="rounded-xl border border-hairline/70 bg-canvas/50 dark:border-gray-800 dark:bg-dark/40">
                 <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5">
                   <button
                     type="button"
-                    onClick={() => setVarsExpanded((v) => !v)}
+                    onClick={() => {
+                      setVarsExpanded((v) => {
+                        const next = !v
+                        useUserPrefsStore.getState().patchPrefs('podApi', { varsExpanded: next })
+                        return next
+                      })
+                    }}
                     className="inline-flex items-center gap-1 text-[11px] font-semibold text-ink-muted hover:text-ink dark:hover:text-gray-200"
                   >
                     {varsExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
@@ -3003,15 +4212,6 @@ function BuildShellTabInner({
                     </span>
                   </button>
                   <div className="flex items-center gap-2">
-                    {varsExpanded && mode === 'api-only' && (activeEnvForVars === 'sit' || activeEnvForVars === 'uat') && (
-                      <button
-                        type="button"
-                        onClick={() => setShowAllEnvVars((v) => !v)}
-                        className="text-[10px] font-medium text-ink-muted hover:text-primary"
-                      >
-                        {showAllEnvVars ? `Chỉ ${activeEnvForVars.toUpperCase()}` : 'Hiện cả SIT+UAT'}
-                      </button>
-                    )}
                     <button
                       type="button"
                       onClick={onGoToEnvTab}
@@ -3086,8 +4286,8 @@ function BuildShellTabInner({
               </div>
             )}
 
-            {/* Missing variable warning */}
-            {resolvedPreview.missingVars.length > 0 && (
+            {/* Missing variable warning (outside api-only mode; in api-only it sits directly under the URL bar) */}
+            {mode !== 'api-only' && resolvedPreview.missingVars.length > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
                 <div className="flex min-w-0 items-center gap-2">
                   <AlertTriangle size={14} className="shrink-0" />
@@ -3108,48 +4308,84 @@ function BuildShellTabInner({
               </div>
             )}
 
-            {/* Preview rendered command */}
-            {draftCommand.trim() && (
+            {/* Preview rendered command (outside api-only mode) */}
+            {mode !== 'api-only' && draftCommand.trim() && (
               <div className="space-y-1.5">
-                <button
-                  type="button"
-                  onClick={() => setShowPreview((v) => !v)}
-                  className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-muted hover:text-ink dark:hover:text-gray-200"
-                >
-                  {showPreview ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                  <Eye size={12} />
-                  <span>Xem trước lệnh thực tế sau khi thay biến (đã ẩn secret)</span>
-                </button>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowPreview((v) => !v)}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-muted hover:text-ink dark:hover:text-gray-200"
+                  >
+                    {showPreview ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                    <Eye size={12} />
+                    <span>Xem trước lệnh thực tế sau khi thay biến (đã ẩn secret)</span>
+                  </button>
+
+                  {showPreview && draftKind === 'curl' && (
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                      <div className="inline-flex rounded-md border border-hairline bg-canvas p-0.5 dark:border-gray-700 dark:bg-dark">
+                        {(['curl', 'wget'] as const).map((fmt) => (
+                          <button
+                            key={fmt}
+                            type="button"
+                            onClick={() => setPreviewHttpFmt(fmt)}
+                            className={cn(
+                              'rounded px-1.5 py-0.5 font-mono font-semibold transition',
+                              previewHttpFmt === fmt
+                                ? 'bg-primary text-white'
+                                : 'text-ink-muted hover:text-ink',
+                            )}
+                          >
+                            {fmt === 'curl' ? 'cURL' : 'wget'}
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setRevealPreviewValues((v) => !v)}
+                        className="inline-flex items-center gap-1 rounded-md border border-hairline bg-canvas px-1.5 py-0.5 font-semibold text-ink-muted hover:text-ink dark:border-gray-700 dark:bg-dark"
+                      >
+                        {revealPreviewValues ? <EyeOff size={10} /> : <Eye size={10} />}
+                        <span>{revealPreviewValues ? 'Ẩn Secret' : 'Hiện đủ value'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={copyingExternalFmt !== null}
+                        onClick={() => void handleCopyExternalCommand('curl')}
+                        className="inline-flex items-center gap-1 rounded-md bg-emerald-600/15 px-2 py-0.5 font-semibold text-emerald-700 hover:bg-emerald-600 hover:text-white dark:text-emerald-300"
+                      >
+                        <Copy size={10} /> Copy cURL (đủ value)
+                      </button>
+                      <button
+                        type="button"
+                        disabled={copyingExternalFmt !== null}
+                        onClick={() => void handleCopyExternalCommand('wget')}
+                        className="inline-flex items-center gap-1 rounded-md bg-sky-600/15 px-2 py-0.5 font-semibold text-sky-700 hover:bg-sky-600 hover:text-white dark:text-sky-300"
+                      >
+                        <Copy size={10} /> Copy wget (đủ value)
+                      </button>
+                    </div>
+                  )}
+                </div>
                 {showPreview && (
-                  <pre className="max-h-36 overflow-auto whitespace-pre-wrap break-all rounded-xl border border-hairline bg-[#0d1117] p-2.5 font-mono text-[11px] text-emerald-300 dark:border-gray-700">
+                  <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-xl border border-hairline bg-[#0d1117] p-2.5 font-mono text-[11px] text-emerald-300 dark:border-gray-700">
                     {draftKind === 'curl'
-                      ? resolvedPreview.previewCommand
+                      ? externalPreviewInfo?.text || resolvedPreview.previewCommand
                       : normalizeMultilineForExec(resolvedPreview.previewCommand)}
                   </pre>
                 )}
               </div>
             )}
 
-            {/* Action buttons (kept at bottom in shell/all mode; already sticky in top bar for api-only) */}
-            {mode !== 'api-only' ? (
+            {/* Action buttons (kept at bottom in shell/all mode; already in header/URL bar for api-only) */}
+            {mode !== 'api-only' && (
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline/60 pt-2.5 dark:border-gray-800">
                 <span className="hidden text-[10px] text-ink-muted sm:inline">
                   Phím tắt: <code className="rounded bg-canvas px-1 dark:bg-dark">Ctrl+Enter</code> chạy ·{' '}
                   <code className="rounded bg-canvas px-1 dark:bg-dark">Ctrl+S</code> lưu
                 </span>
                 {renderActionButtons(false)}
-              </div>
-            ) : (
-              <div className="flex items-center justify-between text-[10px] text-ink-muted">
-                <span>
-                  Phím tắt: <code className="rounded bg-canvas px-1 dark:bg-dark">Ctrl+Enter</code> chạy ·{' '}
-                  <code className="rounded bg-canvas px-1 dark:bg-dark">Ctrl+S</code> lưu
-                </span>
-                {selectedCmd && (
-                  <span className="truncate font-mono" title={selectedCmd.name}>
-                    ID: {selectedCmd.id.slice(0, 28)}
-                  </span>
-                )}
               </div>
             )}
             </div>
@@ -3167,261 +4403,395 @@ function BuildShellTabInner({
                 ),
             )}
           >
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-gray-800 bg-[#161b22] px-3 py-2">
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                {running || testingToken ? (
-                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
-                    <Loader2 size={13} className="animate-spin" />
-                    <span className="truncate">
-                      {testingToken
-                        ? 'Đang test lấy Token...'
-                        : targetMode === 'pod' && draftKind === 'curl'
-                          ? 'Đang gọi trong Pod K8s...'
-                          : `Đang chạy trên ${targetLabel}...`}
-                    </span>
-                  </span>
-                ) : activeResultKind === 'curl' && lastParsed && lastParsed.statusCode > 0 ? (
-                  <span
-                    className={cn(
-                      'rounded-full px-2 py-0.5 font-mono text-[11px] font-bold',
-                      lastParsed.statusCode >= 200 && lastParsed.statusCode < 300
-                        ? 'bg-emerald-500/20 text-emerald-300'
-                        : lastParsed.statusCode >= 400 && lastParsed.statusCode < 500
-                          ? 'bg-amber-500/20 text-amber-300'
-                          : 'bg-red-500/20 text-red-300',
-                    )}
-                  >
-                    {lastParsed.statusCode} {lastParsed.statusText}
-                  </span>
-                ) : lastExitCode !== null ? (
-                  <span
-                    className={cn(
-                      'rounded-full px-2 py-0.5 font-mono text-[11px] font-bold',
-                      lastExitCode === 0
-                        ? 'bg-emerald-500/20 text-emerald-300'
-                        : lastExitCode === 130
-                          ? 'bg-amber-500/20 text-amber-300'
-                          : 'bg-red-500/20 text-red-300',
-                    )}
-                  >
-                    {lastExitCode === 130 ? 'Đã dừng (130)' : `exit ${lastExitCode}`}
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-300">
-                    {draftKind === 'curl' ? <Globe size={13} className="text-sky-400" /> : <TerminalIcon size={13} />}
-                    Kết quả
-                  </span>
-                )}
+            {/* Response Panel Header (Row 1: Status + Trace Popover + Copy + More menu) */}
+            {(() => {
+              const formatSize = (bytes: number) =>
+                bytes >= 1024 ? `${(bytes / 1024).toFixed(1)}KB` : `${bytes}B`
+              const handleCopyResponse = () => {
+                const displayRaw = running ? streamedRaw : lastRaw
+                const text =
+                  activeResultKind === 'curl' && responseTab === 'body' && lastParsed
+                    ? lastParsed.prettyBody
+                    : activeResultKind === 'curl' && responseTab === 'headers' && lastParsed
+                      ? Object.entries(lastParsed.headers)
+                          .map(([k, v]) => `${k}: ${v}`)
+                          .join('\n')
+                      : displayRaw
+                void navigator.clipboard
+                  .writeText(text)
+                  .then(() => toast.success('Đã copy kết quả!'))
+              }
+              const availableTabs = (
+                [
+                  ...(activeResultKind === 'curl' || extractedJson.ok ? (['body'] as const) : []),
+                  ...(activeResultKind === 'curl' ? (['headers'] as const) : []),
+                  ...(activeResultKind === 'curl' || extractedJson.ok ? (['raw'] as const) : []),
+                  ...(lastStderr ? (['stderr'] as const) : []),
+                  ...(isSideBySide && responseTab === 'history' && selectedCmd?.history.length
+                    ? (['history'] as const)
+                    : []),
+                ] as Array<'body' | 'headers' | 'raw' | 'stderr' | 'history'>
+              )
+              const hasStepFailure = stepTimeline.some((s) => !s.ok)
+              const isJsonBodyActive =
+                !running && responseTab === 'body' && extractedJson.ok
 
-                {!running && !testingToken && (lastDurationMs !== null || lastParsed || lastMachineName || lastPodLabel) && (
-                  <span className="truncate font-mono text-[10px] text-gray-400">
-                    {[
-                      lastDurationMs !== null ? `${lastDurationMs}ms` : null,
-                      activeResultKind === 'curl' && lastParsed && lastParsed.sizeBytes > 0
-                        ? `${lastParsed.sizeBytes}B`
-                        : null,
-                      lastPodLabel ? `Pod: ${lastPodLabel}` : null,
-                      isSideBySide ? null : lastMachineName || null,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </span>
-                )}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1">
-                {(activeResultKind === 'curl' || extractedJson.ok || (isSideBySide && selectedCmd?.history.length)) &&
-                  (
-                    [
-                      ...(activeResultKind === 'curl' || extractedJson.ok ? (['body'] as const) : []),
-                      ...(activeResultKind === 'curl' ? (['headers'] as const) : []),
-                      ...(activeResultKind === 'curl' || extractedJson.ok ? (['raw'] as const) : []),
-                      ...(lastStderr ? (['stderr'] as const) : []),
-                      ...(isSideBySide && selectedCmd && selectedCmd.history.length > 0 ? (['history'] as const) : []),
-                    ] as Array<'body' | 'headers' | 'raw' | 'stderr' | 'history'>
-                  ).map((tab) => (
-                    <button
-                      key={tab}
-                      type="button"
-                      onClick={() => setResponseTab(tab)}
-                      className={cn(
-                        'rounded-md px-2 py-1 text-[10px] font-semibold uppercase',
-                        responseTab === tab ? 'bg-primary text-white' : 'text-gray-400 hover:text-gray-200',
-                      )}
-                    >
-                      {tab === 'body'
-                        ? extractedJson.ok
-                          ? 'Body (JSON)'
-                          : 'Body'
-                        : tab === 'headers'
-                          ? `Hdr (${headerCount})`
-                          : tab === 'stderr'
-                            ? 'Stderr'
-                            : tab === 'history'
-                              ? `Lịch sử (${selectedCmd?.history.length ?? 0})`
-                              : 'Raw'}
-                    </button>
-                  ))}
-                <button
-                  type="button"
-                  onClick={() => setWrapOutput((v) => !v)}
-                  className={cn(
-                    'rounded p-1.5 transition',
-                    wrapOutput ? 'bg-gray-700 text-white' : 'text-gray-400 hover:text-white',
-                  )}
-                  title={wrapOutput ? 'Tắt tự xuống dòng' : 'Bật tự xuống dòng'}
-                >
-                  <WrapText size={12} />
-                </button>
-                {hasResultContent && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const displayRaw = running ? streamedRaw : lastRaw
-                      const text =
-                        activeResultKind === 'curl' && responseTab === 'body' && lastParsed
-                          ? lastParsed.prettyBody
-                          : activeResultKind === 'curl' && responseTab === 'headers' && lastParsed
-                            ? Object.entries(lastParsed.headers)
-                                .map(([k, v]) => `${k}: ${v}`)
-                                .join('\n')
-                            : displayRaw
-                      void navigator.clipboard.writeText(text).then(() => toast.success('Đã copy kết quả!'))
-                    }}
-                    className="rounded p-1.5 text-gray-400 hover:text-white"
-                    title="Copy"
-                  >
-                    <Copy size={12} />
-                  </button>
-                )}
-                {isSideBySide && (
-                  <button
-                    type="button"
-                    onClick={() => setWideResponse((v) => !v)}
-                    className="hidden rounded p-1.5 text-gray-400 hover:text-white lg:inline-flex"
-                    title={wideResponse ? 'Thu hẹp khung Kết quả' : 'Mở rộng khung Kết quả'}
-                  >
-                    {wideResponse ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
-                  </button>
-                )}
-                {mode === 'api-only' && (
-                  <button
-                    type="button"
-                    onClick={toggleSplitLayout}
-                    className="hidden rounded p-1.5 text-gray-400 hover:text-white lg:inline-flex"
-                    title={isSideBySide ? 'Chuyển sang bố cục Trên–Dưới' : 'Chuyển sang bố cục 3 cột Cạnh nhau'}
-                  >
-                    {isSideBySide ? <Rows2 size={12} /> : <Columns2 size={12} />}
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {stepTimeline.length > 0 && (
-              <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-gray-800 bg-[#101620] px-3 py-1.5 text-[11px]">
-                {stepTimeline.map((st, idx) => (
-                  <div key={st.step} className="inline-flex items-center gap-1.5">
-                    {idx > 0 && <span className="text-gray-600">→</span>}
-                    <span
-                      className={cn(
-                        'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold',
-                        st.ok
-                          ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300'
-                          : 'border-red-500/35 bg-red-500/15 text-red-300',
-                      )}
-                    >
-                      <span>Bước {st.step}:</span>
-                      <span className="font-sans">{st.label}</span>
-                      <span>
-                        ({st.status}
-                        {st.durationMs > 0 ? ` · ${st.durationMs}ms` : ''})
-                      </span>
-                    </span>
+              const responseTabsSlot =
+                availableTabs.length > 0 ? (
+                  <div className="inline-flex flex-wrap items-center gap-0.5 rounded-md border border-gray-700/80 bg-[#0d1117] p-0.5">
+                    {availableTabs.map((tab) => (
+                      <button
+                        key={tab}
+                        type="button"
+                        onClick={() => setResponseTab(tab)}
+                        className={cn(
+                          'rounded px-2 py-0.5 text-[10px] font-semibold transition',
+                          responseTab === tab
+                            ? 'bg-gray-700 text-white'
+                            : 'text-gray-400 hover:text-gray-200',
+                        )}
+                      >
+                        {tab === 'body'
+                          ? 'Body'
+                          : tab === 'headers'
+                            ? `Hdr (${headerCount})`
+                            : tab === 'stderr'
+                              ? 'Stderr'
+                              : tab === 'history'
+                                ? `Lịch sử`
+                                : 'Raw'}
+                      </button>
+                    ))}
                   </div>
-                ))}
-              </div>
-            )}
+                ) : null
 
-            {isCurlNetworkError && responseTab !== 'history' && (
-              <div className="flex shrink-0 items-center gap-2 border-b border-red-500/30 bg-red-500/10 px-3 py-2 text-[11px] text-red-200">
-                <AlertTriangle size={13} className="shrink-0" />
-                <span>
-                  cURL không nhận được phản hồi HTTP — hãy kiểm tra URL, Pod đích hoặc biến{' '}
-                  <code className="font-mono">{'{{...}}'}</code>.
-                </span>
-              </div>
-            )}
+              return (
+                <>
+                  <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-gray-800 bg-[#161b22] px-3 py-1.5">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      {running || testingToken ? (
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
+                          <Loader2 size={13} className="animate-spin" />
+                          <span className="truncate">
+                            {testingToken
+                              ? 'Đang test lấy Token...'
+                              : targetMode === 'pod' && draftKind === 'curl'
+                                ? 'Đang gọi trong Pod K8s...'
+                                : `Đang chạy trên ${targetLabel}...`}
+                          </span>
+                        </span>
+                      ) : activeResultKind === 'curl' && lastParsed && lastParsed.statusCode > 0 ? (
+                        <span
+                          className={cn(
+                            'rounded-full px-2 py-0.5 font-mono text-[11px] font-bold',
+                            lastParsed.statusCode >= 200 && lastParsed.statusCode < 300
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : lastParsed.statusCode >= 400 && lastParsed.statusCode < 500
+                                ? 'bg-amber-500/20 text-amber-300'
+                                : 'bg-red-500/20 text-red-300',
+                          )}
+                        >
+                          {lastParsed.statusCode} {lastParsed.statusText}
+                        </span>
+                      ) : lastExitCode !== null ? (
+                        <span
+                          className={cn(
+                            'rounded-full px-2 py-0.5 font-mono text-[11px] font-bold',
+                            lastExitCode === 0
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : lastExitCode === 130
+                                ? 'bg-amber-500/20 text-amber-300'
+                                : 'bg-red-500/20 text-red-300',
+                          )}
+                        >
+                          {lastExitCode === 130 ? 'Đã dừng (130)' : `exit ${lastExitCode}`}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-300">
+                          {draftKind === 'curl' ? (
+                            <Globe size={13} className="text-sky-400" />
+                          ) : (
+                            <TerminalIcon size={13} />
+                          )}
+                          Kết quả
+                        </span>
+                      )}
 
-            {responseTab === 'history' && isSideBySide && selectedCmd && selectedCmd.history.length > 0 ? (
-              <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-3">
-                {selectedCmd.history.slice(0, 10).map((entry, idx) => (
-                  <button
-                    key={`${entry.ranAt}-${idx}`}
-                    type="button"
-                    onClick={() => handleHistoryClick(entry, idx)}
-                    className={cn(
-                      'flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-[11px] transition',
-                      selectedHistoryIdx === idx
-                        ? 'border-primary bg-primary/15 text-white'
-                        : 'border-gray-800 bg-[#161b22] text-gray-300 hover:border-primary/50',
-                    )}
-                  >
-                    <span className="shrink-0 font-mono font-bold text-primary">{entry.status}</span>
-                    <span className="min-w-0 flex-1 truncate text-gray-400">
-                      {entry.machineName || entry.ranBy}
-                    </span>
-                    <span className="shrink-0 font-mono text-[10px] text-gray-400">
-                      {entry.durationMs}ms ·{' '}
-                      {new Date(entry.ranAt).toLocaleTimeString('vi-VN', { hour12: false })}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            ) : !running && !testingToken && !lastRaw && mode === 'api-only' ? (
-              <div className="flex min-h-[220px] flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-                <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-sky-500/30 bg-sky-500/10 text-sky-400">
-                  <Globe size={20} />
-                </div>
-                <div className="max-w-sm space-y-1">
-                  <p className="text-sm font-semibold text-gray-100">Kết quả gọi API sẽ hiển thị tại đây</p>
-                  <p className="text-[11px] leading-relaxed text-gray-400">
-                    Bấm nút <strong className="text-emerald-400">▷</strong> ở danh sách bên trái hoặc{' '}
-                    <strong className="text-sky-300">Chạy Pod</strong> (<code className="rounded bg-gray-800 px-1 text-gray-200">Ctrl+Enter</code>).
-                    HTTP Status, bước tự lấy IAM Token và cây JSON sẽ hiện ngay ở cột này.
-                  </p>
-                </div>
-                {draftCommand.trim() && hasActiveTarget && (
-                  <button
-                    type="button"
-                    onClick={() => void handleExecute()}
-                    className={cn(
-                      'inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-xs font-semibold text-white shadow-sm transition',
-                      targetMode === 'pod'
-                        ? 'bg-sky-600 hover:bg-sky-700'
-                        : 'bg-emerald-600 hover:bg-emerald-700',
-                    )}
-                  >
-                    <Play size={13} />
-                    <span>{targetMode === 'pod' ? 'Chạy trong Pod ngay' : 'Chạy trên PC ngay'}</span>
-                  </button>
-                )}
-              </div>
-            ) : !running && responseTab === 'body' && extractedJson.ok ? (
-              <JsonResponseViewer
-                value={extractedJson.value}
-                pretty={extractedJson.pretty}
-                wrapOutput={wrapOutput}
-                prefixNote={extractedJson.prefixNote}
-                fillHeight={isSideBySide}
-              />
-            ) : (
-              <pre
-                className={cn(
-                  'overflow-auto p-3 font-mono text-xs leading-relaxed text-gray-200',
-                  isSideBySide ? 'min-h-0 flex-1' : 'min-h-[240px] max-h-[52vh] sm:min-h-[280px]',
-                  wrapOutput ? 'whitespace-pre-wrap break-all' : 'whitespace-pre',
-                )}
-              >
+                      {!running && !testingToken && (lastDurationMs !== null || (activeResultKind === 'curl' && lastParsed && lastParsed.sizeBytes > 0)) && (
+                        <span className="truncate font-mono text-[10px] text-gray-400">
+                          {[
+                            lastDurationMs !== null ? `${lastDurationMs}ms` : null,
+                            activeResultKind === 'curl' && lastParsed && lastParsed.sizeBytes > 0
+                              ? formatSize(lastParsed.sizeBytes)
+                              : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </span>
+                      )}
+
+                      {!running && !testingToken && (stepTimeline.length > 0 || lastPodLabel) && (
+                        <Popover
+                          open={tracePopoverOpen}
+                          onOpenChange={setTracePopoverOpen}
+                          modal={false}
+                        >
+                          <PopoverTrigger asChild>
+                            <button
+                              type="button"
+                              className={cn(
+                                'inline-flex h-5 shrink-0 items-center gap-1 rounded-full border px-2 font-mono text-[10px] font-semibold transition',
+                                hasStepFailure
+                                  ? 'border-red-500/45 bg-red-500/15 text-red-300 hover:bg-red-500/25'
+                                  : 'border-gray-700 bg-[#0d1117] text-gray-300 hover:border-gray-500 hover:text-white',
+                              )}
+                              title="Xem chi tiết các bước thực thi & Pod đích"
+                            >
+                              <span
+                                className={cn(
+                                  'h-1.5 w-1.5 rounded-full',
+                                  hasStepFailure ? 'bg-red-400' : 'bg-emerald-400',
+                                )}
+                              />
+                              <span>
+                                {stepTimeline.length > 0
+                                  ? `${stepTimeline.length} bước`
+                                  : 'Chi tiết'}
+                              </span>
+                              <ChevronDown size={10} />
+                            </button>
+                          </PopoverTrigger>
+                          <PopoverContent align="start" className="w-80 space-y-2 p-3">
+                            {stepTimeline.length > 0 && (
+                              <div className="space-y-1.5">
+                                <span className="block text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                                  Chi tiết các bước chạy
+                                </span>
+                                {stepTimeline.map((st) => (
+                                  <div
+                                    key={st.step}
+                                    className={cn(
+                                      'flex items-start justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[11px]',
+                                      st.ok
+                                        ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                                        : 'border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300',
+                                    )}
+                                  >
+                                    <span className="min-w-0 font-medium">
+                                      B{st.step}: {st.label}
+                                    </span>
+                                    <span className="shrink-0 font-mono text-[10px] font-semibold">
+                                      {st.status}
+                                      {st.durationMs > 0 ? ` · ${st.durationMs}ms` : ''}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                            {(lastPodLabel || lastMachineName) && (
+                              <div className="space-y-1 border-t border-hairline/70 pt-2 text-[11px] text-ink-muted dark:border-gray-800">
+                                {lastPodLabel && (
+                                  <p className="truncate font-mono">
+                                    Pod: <span className="text-ink dark:text-gray-200">{lastPodLabel}</span>
+                                  </p>
+                                )}
+                                {lastMachineName && (
+                                  <p className="truncate">
+                                    Máy: <span className="text-ink dark:text-gray-200">{lastMachineName}</span>
+                                  </p>
+                                )}
+                              </div>
+                            )}
+                          </PopoverContent>
+                        </Popover>
+                      )}
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1">
+                      {hasResultContent && (
+                        <button
+                          type="button"
+                          onClick={handleCopyResponse}
+                          className="inline-flex h-7 items-center gap-1 rounded-md border border-gray-700 bg-[#0d1117] px-2 text-[10.5px] font-medium text-gray-300 transition hover:border-gray-500 hover:text-white"
+                          title="Copy kết quả"
+                        >
+                          <Copy size={11} />
+                          <span>Copy</span>
+                        </button>
+                      )}
+                      <DropdownMenu modal={false}>
+                        <DropdownMenuTrigger asChild>
+                          <button
+                            type="button"
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-gray-700 bg-[#0d1117] text-gray-300 transition hover:border-gray-500 hover:text-white"
+                            title="Tuỳ chọn hiển thị kết quả"
+                            aria-label="Tuỳ chọn hiển thị kết quả"
+                          >
+                            <MoreHorizontal size={13} />
+                          </button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-52">
+                          <DropdownMenuCheckboxItem
+                            checked={wrapOutput}
+                            onCheckedChange={(checked) => setWrapOutput(Boolean(checked))}
+                          >
+                            <WrapText size={12} className="mr-1.5 inline text-ink-muted" />
+                            Tự xuống dòng (Wrap)
+                          </DropdownMenuCheckboxItem>
+                          {isSideBySide && (
+                            <DropdownMenuCheckboxItem
+                              checked={wideResponse}
+                              onCheckedChange={(checked) => {
+                                const next = Boolean(checked)
+                                setWideResponse(next)
+                                useUserPrefsStore.getState().patchPrefs('podApi', { wideResponse: next })
+                              }}
+                            >
+                              {wideResponse ? (
+                                <Minimize2 size={12} className="mr-1.5 inline text-ink-muted" />
+                              ) : (
+                                <Maximize2 size={12} className="mr-1.5 inline text-ink-muted" />
+                              )}
+                              Mở rộng khung kết quả
+                            </DropdownMenuCheckboxItem>
+                          )}
+                          {mode === 'api-only' && (
+                            <DropdownMenuItem onSelect={toggleSplitLayout}>
+                              {isSideBySide ? (
+                                <Rows2 size={13} className="text-ink-muted" />
+                              ) : (
+                                <Columns2 size={13} className="text-ink-muted" />
+                              )}
+                              <span>
+                                {isSideBySide ? 'Bố cục Trên–Dưới' : 'Bố cục 3 cột cạnh nhau'}
+                              </span>
+                            </DropdownMenuItem>
+                          )}
+                          {isSideBySide && selectedCmd && selectedCmd.history.length > 0 && (
+                            <>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem onSelect={() => setResponseTab('history')}>
+                                <Clock size={13} className="text-ink-muted" />
+                                <span>Lịch sử chạy ({selectedCmd.history.length})</span>
+                              </DropdownMenuItem>
+                            </>
+                          )}
+                          {lastStderr && (
+                            <DropdownMenuItem onSelect={() => setResponseTab('stderr')}>
+                              <AlertTriangle size={13} className="text-amber-500" />
+                              <span>Xem Stderr</span>
+                            </DropdownMenuItem>
+                          )}
+                          {hasResultContent && (
+                            <>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem onSelect={clearResult}>
+                                <Trash2 size={13} className="text-ink-muted" />
+                                <span>Xoá kết quả đang xem</span>
+                              </DropdownMenuItem>
+                            </>
+                          )}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </div>
+                  </div>
+
+                  {/* Row 2 when NOT using compact JsonResponseViewer toolbar */}
+                  {!isJsonBodyActive && responseTabsSlot && (running || testingToken || lastRaw || responseTab === 'history') && (
+                    <div className="flex shrink-0 items-center justify-between gap-2 border-b border-gray-800/90 bg-[#12171f] px-3 py-1.5">
+                      {responseTabsSlot}
+                    </div>
+                  )}
+
+                  {isCurlNetworkError && responseTab !== 'history' && (
+                    <div className="flex shrink-0 items-center gap-2 border-b border-red-500/30 bg-red-500/10 px-3 py-2 text-[11px] text-red-200">
+                      <AlertTriangle size={13} className="shrink-0" />
+                      <span>
+                        cURL không nhận được phản hồi HTTP — hãy kiểm tra URL, Pod đích hoặc biến{' '}
+                        <code className="font-mono">{'{{...}}'}</code>.
+                      </span>
+                    </div>
+                  )}
+
+                  {responseTab === 'history' && isSideBySide && selectedCmd && selectedCmd.history.length > 0 ? (
+                    <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-3">
+                      {selectedCmd.history.slice(0, 10).map((entry, idx) => (
+                        <button
+                          key={`${entry.ranAt}-${idx}`}
+                          type="button"
+                          onClick={() => handleHistoryClick(entry, idx)}
+                          className={cn(
+                            'flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-[11px] transition',
+                            selectedHistoryIdx === idx
+                              ? 'border-primary bg-primary/15 text-white'
+                              : 'border-gray-800 bg-[#161b22] text-gray-300 hover:border-primary/50',
+                          )}
+                        >
+                          <span className="shrink-0 font-mono font-bold text-primary">{entry.status}</span>
+                          <span className="min-w-0 flex-1 truncate text-gray-400">
+                            {entry.machineName || entry.ranBy}
+                          </span>
+                          <span className="shrink-0 font-mono text-[10px] text-gray-400">
+                            {entry.durationMs}ms ·{' '}
+                            {new Date(entry.ranAt).toLocaleTimeString('vi-VN', { hour12: false })}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  ) : !running && !testingToken && !lastRaw && mode === 'api-only' ? (
+                    <div className="flex min-h-[220px] flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+                      <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-sky-500/30 bg-sky-500/10 text-sky-400">
+                        <Globe size={20} />
+                      </div>
+                      <div className="max-w-sm space-y-1">
+                        <p className="text-sm font-semibold text-gray-100">Kết quả gọi API sẽ hiển thị tại đây</p>
+                        <p className="text-[11px] leading-relaxed text-gray-400">
+                          Bấm nút <strong className="text-emerald-400">▷</strong> ở danh sách bên trái hoặc{' '}
+                          <strong className="text-sky-300">Chạy Pod</strong> (<code className="rounded bg-gray-800 px-1 text-gray-200">Ctrl+Enter</code>).
+                          HTTP Status, bước tự lấy IAM Token và cây JSON sẽ hiện ngay ở cột này.
+                        </p>
+                      </div>
+                      {draftCommand.trim() && hasActiveTarget && (
+                        <button
+                          type="button"
+                          onClick={() => void handleExecute()}
+                          className={cn(
+                            'inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-xs font-semibold text-white shadow-sm transition',
+                            targetMode === 'pod'
+                              ? 'bg-sky-600 hover:bg-sky-700'
+                              : 'bg-emerald-600 hover:bg-emerald-700',
+                          )}
+                        >
+                          <Play size={13} />
+                          <span>{targetMode === 'pod' ? 'Chạy trong Pod ngay' : 'Chạy trên PC ngay'}</span>
+                        </button>
+                      )}
+                    </div>
+                  ) : isJsonBodyActive ? (
+                    <JsonResponseViewer
+                      value={extractedJson.value}
+                      pretty={extractedJson.pretty}
+                      wrapOutput={wrapOutput}
+                      prefixNote={extractedJson.prefixNote}
+                      fillHeight={isSideBySide}
+                      compactToolbar={mode === 'api-only'}
+                      hideCopyButton={mode === 'api-only'}
+                      leadingSlot={responseTabsSlot}
+                    />
+                  ) : (
+                    <pre
+                      onContextMenu={(e) => {
+                        if (!hasResultContent) return
+                        e.preventDefault()
+                        e.stopPropagation()
+                        setRawCtxMenu({ x: e.clientX, y: e.clientY })
+                      }}
+                      className={cn(
+                        'overflow-auto p-3 font-mono text-xs leading-relaxed text-gray-200',
+                        isSideBySide ? 'min-h-0 flex-1' : 'min-h-[240px] max-h-[52vh] sm:min-h-[280px]',
+                        wrapOutput ? 'whitespace-pre-wrap break-all' : 'whitespace-pre',
+                      )}
+                    >
                 {running || testingToken
                   ? streamedRaw ||
                     (testingToken
@@ -3441,10 +4811,161 @@ function BuildShellTabInner({
                           ? Object.entries(lastParsed.headers)
                               .map(([k, v]) => `${k}: ${v}`)
                               .join('\n') || '(Không có headers)'
-                          : lastRaw}
-              </pre>
-            )}
+                                : lastRaw}
+                    </pre>
+                  )}
+                </>
+              )
+            })()}
           </div>
+
+          {/* Non-tree card right-click context menu */}
+          <FloatingPopover
+            open={Boolean(cardCtxMenu)}
+            onOpenChange={(open) => {
+              if (!open) setCardCtxMenu(null)
+            }}
+            point={cardCtxMenu ? { x: cardCtxMenu.x, y: cardCtxMenu.y } : null}
+            className="w-52 select-none p-1.5"
+            modal={false}
+          >
+            {cardCtxMenu && (() => {
+              const cmd = cardCtxMenu.cmd
+              const canEdit =
+                cmd.scope === 'personal'
+                  ? cmd.userId === currentUserId
+                  : cmd.userId === currentUserId || isAdmin
+              return (
+                <div className="flex flex-col gap-0.5 text-xs">
+                  <button
+                    type="button"
+                    disabled={running}
+                    onClick={() => {
+                      setCardCtxMenu(null)
+                      loadCommandIntoEditor(cmd)
+                      void handleExecute(cmd)
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink disabled:opacity-45 dark:text-gray-200 dark:hover:bg-dark"
+                  >
+                    <Play size={13} className="text-emerald-500" />
+                    <span>Chạy ngay</span>
+                  </button>
+                  {canEdit && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCardCtxMenu(null)
+                        void handleRenameCommand(cmd)
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                    >
+                      <Edit3 size={13} className="text-ink-muted" />
+                      <span>Đổi tên...</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCardCtxMenu(null)
+                      handleDuplicateCommand(cmd)
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                  >
+                    <Copy size={13} className="text-ink-muted" />
+                    <span>Nhân bản vào Cá nhân</span>
+                  </button>
+                  {canEdit && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCardCtxMenu(null)
+                        void handleTogglePin(cmd)
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                    >
+                      <Pin size={13} className={cmd.isPinned ? 'text-primary' : 'text-ink-muted'} />
+                      <span>{cmd.isPinned ? 'Bỏ ghim' : 'Ghim lên đầu'}</span>
+                    </button>
+                  )}
+                  {canEdit && (
+                    <>
+                      <div className="my-1 h-px bg-hairline/80 dark:bg-gray-800" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCardCtxMenu(null)
+                          void handleDelete(cmd)
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-red-600 transition hover:bg-red-500/10 dark:text-red-400"
+                      >
+                        <Trash2 size={13} />
+                        <span>Xoá lệnh...</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              )
+            })()}
+          </FloatingPopover>
+
+          {/* Raw response right-click context menu */}
+          <FloatingPopover
+            open={Boolean(rawCtxMenu)}
+            onOpenChange={(open) => {
+              if (!open) setRawCtxMenu(null)
+            }}
+            point={rawCtxMenu}
+            className="w-48 select-none p-1.5"
+            modal={false}
+          >
+            <div className="flex flex-col gap-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  const displayRaw = running ? streamedRaw : lastRaw
+                  const text =
+                    activeResultKind === 'curl' && responseTab === 'body' && lastParsed
+                      ? lastParsed.prettyBody
+                      : activeResultKind === 'curl' && responseTab === 'headers' && lastParsed
+                        ? Object.entries(lastParsed.headers)
+                            .map(([k, v]) => `${k}: ${v}`)
+                            .join('\n')
+                        : displayRaw
+                  setRawCtxMenu(null)
+                  void navigator.clipboard
+                    .writeText(text)
+                    .then(() => toast.success('Đã copy kết quả!'))
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+              >
+                <Copy size={13} className="text-ink-muted" />
+                <span>Copy kết quả</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setRawCtxMenu(null)
+                  setWrapOutput((v) => !v)
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+              >
+                <WrapText size={13} className="text-ink-muted" />
+                <span>{wrapOutput ? 'Tắt tự xuống dòng' : 'Bật tự xuống dòng'}</span>
+              </button>
+              <div className="my-1 h-px bg-hairline/80 dark:bg-gray-800" />
+              <button
+                type="button"
+                onClick={() => {
+                  setRawCtxMenu(null)
+                  clearResult()
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-red-600 transition hover:bg-red-500/10 dark:text-red-400"
+              >
+                <Trash2 size={13} />
+                <span>Xoá kết quả</span>
+              </button>
+            </div>
+          </FloatingPopover>
 
           {/* Last 10 Runs History (below response in stacked mode; tab inside response in side-by-side mode) */}
           {!isSideBySide && selectedCmd && selectedCmd.history.length > 0 && (

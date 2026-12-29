@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
+import { useShallow } from 'zustand/react/shallow'
 import { useUiStore } from '@/shared/store/uiStore'
 import {
   MAX_CUSTOM_SEASONAL_EVENTS,
@@ -97,7 +98,24 @@ export default function SeasonalThemeModal() {
     setPreviewDate,
     closeSeasonalModal,
     resetSeasonalConfig,
-  } = useUiStore()
+  } = useUiStore(
+    useShallow((s) => ({
+      theme: s.theme,
+      seasonalConfig: s.seasonalConfig,
+      activeSeason: s.activeSeason,
+      activeCustomEvent: s.activeCustomEvent,
+      previewDate: s.previewDate,
+      seasonalModalOpen: s.seasonalModalOpen,
+      setSeasonalMode: s.setSeasonalMode,
+      setSeasonalIntensity: s.setSeasonalIntensity,
+      updateSeasonalConfig: s.updateSeasonalConfig,
+      addCustomSeasonalEvent: s.addCustomSeasonalEvent,
+      removeCustomSeasonalEvent: s.removeCustomSeasonalEvent,
+      setPreviewDate: s.setPreviewDate,
+      closeSeasonalModal: s.closeSeasonalModal,
+      resetSeasonalConfig: s.resetSeasonalConfig,
+    })),
+  )
 
   const [evTitle, setEvTitle] = useState('')
   const [evDay, setEvDay] = useState('14')

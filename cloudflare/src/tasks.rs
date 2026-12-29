@@ -8,8 +8,8 @@ use crate::domain::{
 };
 use crate::error::AppError;
 use crate::http::{
-    d1_bool, d1_i64, d1_opt_str, d1_str, decode_uri_component, json_response, now_ms,
-    read_json_body,
+    d1_bool, d1_i64, d1_opt_str, d1_str, decode_uri_component, etag_json_response, json_response,
+    now_ms, read_json_body,
 };
 
 pub async fn handle_tasks_routes(
@@ -33,8 +33,15 @@ pub async fn handle_tasks_routes(
             .into_iter()
             .map(map_task_row)
             .collect();
-        return Ok(Some(json_response(
+        let seed: String = tasks
+            .iter()
+            .map(|t| format!("{}:{}", t.id, t.updated_at.unwrap_or(0)))
+            .collect::<Vec<_>>()
+            .join(",");
+        return Ok(Some(etag_json_response(
+            req,
             &serde_json::json!({ "tasks": tasks }),
+            &seed,
             200,
         )?));
     }

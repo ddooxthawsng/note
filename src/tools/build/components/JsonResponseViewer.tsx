@@ -2,14 +2,17 @@ import { memo, useMemo, useState, type ReactNode } from 'react'
 import {
   ChevronDown,
   ChevronRight,
-  Copy,
   ChevronsDownUp,
   ChevronsUpDown,
+  Copy,
+  FileCode2,
+  ListTree,
   Search,
   Sparkles,
   X,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
+import { FloatingPopover } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 
 export type ExtractedJsonResult =
@@ -104,17 +107,40 @@ function countSearchMatches(value: unknown, queryLower: string): number {
   return count
 }
 
-function nodeContainsQuery(value: unknown, queryLower: string, key?: string): boolean {
-  if (!queryLower) return false
-  if (key !== undefined && key.toLowerCase().includes(queryLower)) return true
-  if (value === null || value === undefined) return String(value).includes(queryLower)
-  if (typeof value !== 'object') return String(value).toLowerCase().includes(queryLower)
-  if (Array.isArray(value)) {
-    return value.some((item) => nodeContainsQuery(item, queryLower))
+function buildMatchingPaths(
+  value: unknown,
+  queryLower: string,
+  path = '',
+  key?: string,
+  out = new Set<string>(),
+): boolean {
+  let selfMatch = key !== undefined && key.toLowerCase().includes(queryLower)
+  if (value === null || value === undefined) {
+    if (String(value).includes(queryLower)) selfMatch = true
+  } else if (typeof value !== 'object') {
+    if (String(value).toLowerCase().includes(queryLower)) selfMatch = true
+  } else if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i += 1) {
+      if (buildMatchingPaths(value[i], queryLower, formatJsonPath(path, i), undefined, out)) {
+        selfMatch = true
+      }
+    }
+  } else {
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (buildMatchingPaths(v, queryLower, formatJsonPath(path, k), k, out)) {
+        selfMatch = true
+      }
+    }
   }
-  return Object.entries(value as Record<string, unknown>).some(([k, v]) =>
-    nodeContainsQuery(v, queryLower, k),
-  )
+  if (selfMatch) out.add(path)
+  return selfMatch
+}
+
+function collectMatchingPaths(value: unknown, queryLower: string): Set<string> | null {
+  if (!queryLower) return null
+  const out = new Set<string>()
+  buildMatchingPaths(value, queryLower, '', undefined, out)
+  return out
 }
 
 function highlightText(text: string, queryLower: string): ReactNode {
@@ -156,6 +182,17 @@ function copyText(text: string, label: string) {
     .catch(() => toast.error('Không copy được'))
 }
 
+interface JsonRowContextPayload {
+  name?: string | number
+  value: unknown
+  path: string
+  isObj: boolean
+  isExpanded: boolean
+  onToggleExpand?: () => void
+  x: number
+  y: number
+}
+
 interface JsonTreeNodeProps {
   name?: string | number
   value: unknown
@@ -164,9 +201,12 @@ interface JsonTreeNodeProps {
   expandEpoch: number
   defaultExpandedMaxDepth: number
   queryLower: string
+  matchingPaths: Set<string> | null
+  onRowContextMenu?: (payload: JsonRowContextPayload) => void
 }
 
 const ARRAY_PAGE_SIZE = 100
+const PRETTY_PAGE_SIZE = 400
 
 function JsonTreeNode({
   name,
@@ -176,11 +216,10 @@ function JsonTreeNode({
   expandEpoch,
   defaultExpandedMaxDepth,
   queryLower,
+  matchingPaths,
+  onRowContextMenu,
 }: JsonTreeNodeProps) {
-  const hasMatchInside = useMemo(
-    () => (queryLower ? nodeContainsQuery(value, queryLower, name !== undefined ? String(name) : undefined) : false),
-    [name, queryLower, value],
-  )
+  const hasMatchInside = matchingPaths ? matchingPaths.has(path) : false
   const [localExpanded, setLocalExpanded] = useState<boolean | null>(null)
   const [nestedExpanded, setNestedExpanded] = useState(false)
   const [visibleCount, setVisibleCount] = useState(ARRAY_PAGE_SIZE)
@@ -261,7 +300,23 @@ function JsonTreeNode({
 
     return (
       <div className="leading-relaxed">
-        <div className="group/row flex items-start rounded px-1 hover:bg-white/5">
+        <div
+          onContextMenu={(e) => {
+            if (!onRowContextMenu) return
+            e.preventDefault()
+            e.stopPropagation()
+            onRowContextMenu({
+              name,
+              value,
+              path,
+              isObj: false,
+              isExpanded: false,
+              x: e.clientX,
+              y: e.clientY,
+            })
+          }}
+          className="group/row flex items-start rounded px-1 hover:bg-white/5"
+        >
           <span className="mr-1 inline-block w-3.5 shrink-0" />
           <span className="min-w-0 break-all">
             {renderKey()}
@@ -288,6 +343,7 @@ function JsonTreeNode({
               expandEpoch={expandEpoch}
               defaultExpandedMaxDepth={defaultExpandedMaxDepth + 2}
               queryLower={queryLower}
+              matchingPaths={null}
             />
           </div>
         )}
@@ -327,6 +383,21 @@ function JsonTreeNode({
         role="button"
         tabIndex={0}
         onClick={() => setLocalExpanded(!expanded)}
+        onContextMenu={(e) => {
+          if (!onRowContextMenu) return
+          e.preventDefault()
+          e.stopPropagation()
+          onRowContextMenu({
+            name,
+            value,
+            path,
+            isObj: true,
+            isExpanded: expanded,
+            onToggleExpand: () => setLocalExpanded(!expanded),
+            x: e.clientX,
+            y: e.clientY,
+          })
+        }}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault()
@@ -370,6 +441,8 @@ function JsonTreeNode({
                 expandEpoch={expandEpoch}
                 defaultExpandedMaxDepth={defaultExpandedMaxDepth}
                 queryLower={queryLower}
+                matchingPaths={matchingPaths}
+                onRowContextMenu={onRowContextMenu}
               />
             )
           })}
@@ -437,6 +510,9 @@ interface JsonResponseViewerProps {
   wrapOutput?: boolean
   prefixNote?: string
   fillHeight?: boolean
+  compactToolbar?: boolean
+  hideCopyButton?: boolean
+  leadingSlot?: ReactNode
 }
 
 function JsonResponseViewerInner({
@@ -445,18 +521,31 @@ function JsonResponseViewerInner({
   wrapOutput = true,
   prefixNote,
   fillHeight = false,
+  compactToolbar = false,
+  hideCopyButton = false,
+  leadingSlot,
 }: JsonResponseViewerProps) {
   const [viewMode, setViewMode] = useState<'tree' | 'pretty'>('tree')
   const [search, setSearch] = useState('')
   const [expandMaxDepth, setExpandMaxDepth] = useState(3)
   const [expandEpoch, setExpandEpoch] = useState(0)
+  const [prettyVisibleCount, setPrettyVisibleCount] = useState(PRETTY_PAGE_SIZE)
+  const [ctxMenu, setCtxMenu] = useState<JsonRowContextPayload | null>(null)
 
   const queryLower = search.trim().toLowerCase()
+  const matchingPaths = useMemo(
+    () => collectMatchingPaths(value, queryLower),
+    [queryLower, value],
+  )
   const matchCount = useMemo(
     () => (queryLower ? countSearchMatches(value, queryLower) : 0),
     [queryLower, value],
   )
   const prettyLines = useMemo(() => (viewMode === 'pretty' ? pretty.split('\n') : []), [pretty, viewMode])
+  const visiblePrettyLines = useMemo(
+    () => (prettyLines.length <= prettyVisibleCount ? prettyLines : prettyLines.slice(0, prettyVisibleCount)),
+    [prettyLines, prettyVisibleCount],
+  )
 
   const handleExpandAll = () => {
     setExpandMaxDepth(99)
@@ -470,84 +559,159 @@ function JsonResponseViewerInner({
   return (
     <div className={cn('flex flex-col', fillHeight && 'min-h-0 flex-1')}>
       {/* Inner JSON toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-800/90 bg-[#12171f] px-3 py-1.5">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <div className="inline-flex rounded-md border border-gray-700 bg-[#0d1117] p-0.5">
+      {compactToolbar ? (
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-gray-800/90 bg-[#12171f] px-3 py-1.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-1">{leadingSlot}</div>
+
+          <div className="flex flex-wrap items-center gap-1">
+            <div className="flex items-center gap-1 rounded-md border border-gray-700 bg-[#0d1117] px-2 py-0.5">
+              <Search size={11} className="shrink-0 text-gray-500" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Tìm JSON..."
+                className="w-24 bg-transparent text-[11px] text-gray-200 placeholder:text-gray-500 outline-none sm:w-32"
+              />
+              {search && (
+                <>
+                  <span className="font-mono text-[10px] text-amber-300">{matchCount}</span>
+                  <button
+                    type="button"
+                    onClick={() => setSearch('')}
+                    className="text-gray-500 hover:text-gray-200"
+                    title="Xoá tìm kiếm"
+                  >
+                    <X size={11} />
+                  </button>
+                </>
+              )}
+            </div>
             <button
               type="button"
-              onClick={() => setViewMode('tree')}
-              className={cn(
-                'rounded px-2 py-0.5 text-[10px] font-semibold transition',
-                viewMode === 'tree' ? 'bg-primary text-white' : 'text-gray-400 hover:text-gray-200',
-              )}
+              onClick={() => setViewMode((m) => (m === 'tree' ? 'pretty' : 'tree'))}
+              className="inline-flex h-6 w-6 items-center justify-center rounded border border-gray-700 bg-[#0d1117] text-gray-300 hover:border-gray-500 hover:text-white"
+              title={viewMode === 'tree' ? 'Chuyển sang Pretty màu' : 'Chuyển sang Cây JSON'}
+              aria-label="Chuyển Cây JSON / Pretty màu"
             >
-              Cây JSON
+              {viewMode === 'tree' ? <FileCode2 size={12} /> : <ListTree size={12} />}
             </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('pretty')}
-              className={cn(
-                'rounded px-2 py-0.5 text-[10px] font-semibold transition',
-                viewMode === 'pretty' ? 'bg-primary text-white' : 'text-gray-400 hover:text-gray-200',
-              )}
-            >
-              Pretty màu
-            </button>
-          </div>
-
-          {viewMode === 'tree' && (
-            <>
-              <button
-                type="button"
-                onClick={handleExpandAll}
-                className="inline-flex items-center gap-1 rounded border border-gray-700 bg-[#0d1117] px-2 py-0.5 text-[10px] font-medium text-gray-300 hover:border-gray-500 hover:text-white"
-              >
-                <ChevronsUpDown size={11} /> Mở tất cả
-              </button>
-              <button
-                type="button"
-                onClick={handleCollapseAll}
-                className="inline-flex items-center gap-1 rounded border border-gray-700 bg-[#0d1117] px-2 py-0.5 text-[10px] font-medium text-gray-300 hover:border-gray-500 hover:text-white"
-              >
-                <ChevronsDownUp size={11} /> Thu gọn
-              </button>
-            </>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          <div className="flex items-center gap-1 rounded-md border border-gray-700 bg-[#0d1117] px-2 py-0.5">
-            <Search size={11} className="shrink-0 text-gray-500" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Tìm key / giá trị..."
-              className="w-32 bg-transparent text-[11px] text-gray-200 placeholder:text-gray-500 outline-none sm:w-44"
-            />
-            {search && (
+            {viewMode === 'tree' && (
               <>
-                <span className="font-mono text-[10px] text-amber-300">{matchCount}</span>
                 <button
                   type="button"
-                  onClick={() => setSearch('')}
-                  className="text-gray-500 hover:text-gray-200"
-                  title="Xoá tìm kiếm"
+                  onClick={handleExpandAll}
+                  className="inline-flex h-6 w-6 items-center justify-center rounded border border-gray-700 bg-[#0d1117] text-gray-300 hover:border-gray-500 hover:text-white"
+                  title="Mở tất cả nhánh"
+                  aria-label="Mở tất cả nhánh"
                 >
-                  <X size={11} />
+                  <ChevronsUpDown size={12} />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCollapseAll}
+                  className="inline-flex h-6 w-6 items-center justify-center rounded border border-gray-700 bg-[#0d1117] text-gray-300 hover:border-gray-500 hover:text-white"
+                  title="Thu gọn tất cả nhánh"
+                  aria-label="Thu gọn tất cả nhánh"
+                >
+                  <ChevronsDownUp size={12} />
+                </button>
+              </>
+            )}
+            {!hideCopyButton && (
+              <button
+                type="button"
+                onClick={() => copyText(pretty, 'JSON')}
+                className="inline-flex h-6 items-center gap-1 rounded border border-gray-700 bg-[#0d1117] px-2 text-[10px] font-medium text-gray-300 hover:border-primary hover:text-white"
+              >
+                <Copy size={11} /> Copy
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-800/90 bg-[#12171f] px-3 py-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {leadingSlot}
+            <div className="inline-flex rounded-md border border-gray-700 bg-[#0d1117] p-0.5">
+              <button
+                type="button"
+                onClick={() => setViewMode('tree')}
+                className={cn(
+                  'rounded px-2 py-0.5 text-[10px] font-semibold transition',
+                  viewMode === 'tree' ? 'bg-primary text-white' : 'text-gray-400 hover:text-gray-200',
+                )}
+              >
+                Cây JSON
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('pretty')}
+                className={cn(
+                  'rounded px-2 py-0.5 text-[10px] font-semibold transition',
+                  viewMode === 'pretty' ? 'bg-primary text-white' : 'text-gray-400 hover:text-gray-200',
+                )}
+              >
+                Pretty màu
+              </button>
+            </div>
+
+            {viewMode === 'tree' && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleExpandAll}
+                  className="inline-flex items-center gap-1 rounded border border-gray-700 bg-[#0d1117] px-2 py-0.5 text-[10px] font-medium text-gray-300 hover:border-gray-500 hover:text-white"
+                >
+                  <ChevronsUpDown size={11} /> Mở tất cả
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCollapseAll}
+                  className="inline-flex items-center gap-1 rounded border border-gray-700 bg-[#0d1117] px-2 py-0.5 text-[10px] font-medium text-gray-300 hover:border-gray-500 hover:text-white"
+                >
+                  <ChevronsDownUp size={11} /> Thu gọn
                 </button>
               </>
             )}
           </div>
-          <button
-            type="button"
-            onClick={() => copyText(pretty, 'JSON')}
-            className="inline-flex items-center gap-1 rounded border border-gray-700 bg-[#0d1117] px-2 py-0.5 text-[10px] font-medium text-gray-300 hover:border-primary hover:text-white"
-          >
-            <Copy size={11} /> Copy JSON
-          </button>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex items-center gap-1 rounded-md border border-gray-700 bg-[#0d1117] px-2 py-0.5">
+              <Search size={11} className="shrink-0 text-gray-500" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Tìm key / giá trị..."
+                className="w-32 bg-transparent text-[11px] text-gray-200 placeholder:text-gray-500 outline-none sm:w-44"
+              />
+              {search && (
+                <>
+                  <span className="font-mono text-[10px] text-amber-300">{matchCount}</span>
+                  <button
+                    type="button"
+                    onClick={() => setSearch('')}
+                    className="text-gray-500 hover:text-gray-200"
+                    title="Xoá tìm kiếm"
+                  >
+                    <X size={11} />
+                  </button>
+                </>
+              )}
+            </div>
+            {!hideCopyButton && (
+              <button
+                type="button"
+                onClick={() => copyText(pretty, 'JSON')}
+                className="inline-flex items-center gap-1 rounded border border-gray-700 bg-[#0d1117] px-2 py-0.5 text-[10px] font-medium text-gray-300 hover:border-primary hover:text-white"
+              >
+                <Copy size={11} /> Copy JSON
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {prefixNote && (
         <div className="border-b border-gray-800/70 bg-amber-500/10 px-3 py-1 font-mono text-[10px] text-amber-200">
@@ -570,10 +734,12 @@ function JsonResponseViewerInner({
             expandEpoch={expandEpoch}
             defaultExpandedMaxDepth={expandMaxDepth}
             queryLower={queryLower}
+            matchingPaths={matchingPaths}
+            onRowContextMenu={setCtxMenu}
           />
         ) : (
           <div className="table w-full">
-            {prettyLines.map((line, i) => (
+            {visiblePrettyLines.map((line, i) => (
               <div key={i} className="table-row hover:bg-white/5">
                 <span className="table-cell select-none pr-3 text-right text-[10px] text-gray-600">
                   {i + 1}
@@ -581,9 +747,115 @@ function JsonResponseViewerInner({
                 <span className="table-cell">{renderHighlightedJsonLine(line, queryLower)}</span>
               </div>
             ))}
+            {prettyLines.length > visiblePrettyLines.length && (
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={() => setPrettyVisibleCount((c) => c + PRETTY_PAGE_SIZE)}
+                  className="rounded bg-gray-800 px-2.5 py-1 font-sans text-[10px] font-semibold text-sky-300 hover:bg-gray-700"
+                >
+                  Hiển thị thêm ({prettyLines.length - visiblePrettyLines.length} dòng còn lại)
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>
+
+      {/* Right-click context menu for JSON tree nodes */}
+      <FloatingPopover
+        open={Boolean(ctxMenu)}
+        onOpenChange={(open) => {
+          if (!open) setCtxMenu(null)
+        }}
+        point={ctxMenu ? { x: ctxMenu.x, y: ctxMenu.y } : null}
+        className="w-56 select-none p-1.5"
+        modal={false}
+      >
+        {ctxMenu && (
+          <div className="flex flex-col gap-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => {
+                const text =
+                  typeof ctxMenu.value === 'string'
+                    ? ctxMenu.value
+                    : JSON.stringify(ctxMenu.value, null, 2)
+                setCtxMenu(null)
+                copyText(text, 'giá trị')
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+            >
+              <Copy size={13} className="text-ink-muted" />
+              <span>Copy giá trị</span>
+            </button>
+            {ctxMenu.path && (
+              <button
+                type="button"
+                onClick={() => {
+                  const p = ctxMenu.path
+                  setCtxMenu(null)
+                  copyText(p, `path ${p}`)
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+              >
+                <Copy size={13} className="text-sky-500" />
+                <span className="truncate">Copy đường dẫn (Path)</span>
+              </button>
+            )}
+            {ctxMenu.name !== undefined && (
+              <button
+                type="button"
+                onClick={() => {
+                  const keyStr =
+                    typeof ctxMenu.name === 'number'
+                      ? String(ctxMenu.name)
+                      : JSON.stringify(ctxMenu.name)
+                  const valStr = JSON.stringify(ctxMenu.value, null, 2)
+                  setCtxMenu(null)
+                  copyText(`${keyStr}: ${valStr}`, '"key": value')
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+              >
+                <Copy size={13} className="text-ink-muted" />
+                <span>Copy &quot;key&quot;: value</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setCtxMenu(null)
+                copyText(pretty, 'toàn bộ JSON')
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+            >
+              <Copy size={13} className="text-emerald-500" />
+              <span>Copy toàn bộ JSON</span>
+            </button>
+            {ctxMenu.isObj && ctxMenu.onToggleExpand && (
+              <>
+                <div className="my-1 h-px bg-hairline/80 dark:bg-gray-800" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const toggle = ctxMenu.onToggleExpand
+                    setCtxMenu(null)
+                    toggle?.()
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                >
+                  {ctxMenu.isExpanded ? (
+                    <ChevronsDownUp size={13} className="text-ink-muted" />
+                  ) : (
+                    <ChevronsUpDown size={13} className="text-ink-muted" />
+                  )}
+                  <span>{ctxMenu.isExpanded ? 'Thu gọn nhánh này' : 'Mở rộng nhánh này'}</span>
+                </button>
+              </>
+            )}
+          </div>
+        )}
+      </FloatingPopover>
     </div>
   )
 }

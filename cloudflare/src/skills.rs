@@ -43,6 +43,26 @@ struct Frontmatter {
     tags: Option<Vec<String>>,
 }
 
+fn is_valid_https_skill_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    let Ok(parsed) = url::Url::parse(trimmed) else {
+        return false;
+    };
+    parsed.scheme() == "https" && parsed.host_str().is_some()
+}
+
+fn build_skills_etag_seed(skills: &[SkillDto], uid: &str) -> String {
+    let mut seed = format!("u:{uid}|");
+    for s in skills {
+        use std::fmt::Write;
+        let _ = write!(seed, "{}:{}|", s.id, s.updated_at);
+    }
+    seed
+}
+
 fn parse_skill_frontmatter(md: &str) -> Frontmatter {
     let mut fm = Frontmatter::default();
     let rest = if let Some(r) = md.strip_prefix("---\r\n") {
@@ -355,17 +375,31 @@ pub async fn handle_skills_routes(
         let user = authenticate(req, env, false, true, false).await?;
         require_feature_permission(&user, FeaturePermission::Skills)?;
         let db = env.d1("DB")?;
-        let res = db
-            .prepare("SELECT * FROM skills ORDER BY default_selected DESC, category ASC, name ASC")
+        let res = if user.role == "admin" {
+            db.prepare("SELECT * FROM skills ORDER BY default_selected DESC, category ASC, name ASC")
+                .all()
+                .await?
+        } else {
+            db.prepare(
+                "SELECT * FROM skills
+                 WHERE created_by IS NULL OR created_by = '' OR created_by = ?
+                    OR EXISTS (SELECT 1 FROM users u WHERE u.uid = skills.created_by AND u.role = 'admin')
+                 ORDER BY default_selected DESC, category ASC, name ASC",
+            )
+            .bind(&[d1_str(&user.uid)])?
             .all()
-            .await?;
+            .await?
+        };
         let skills: Vec<SkillDto> = res
             .results::<SkillRow>()?
             .into_iter()
             .map(map_skill_row)
             .collect();
-        return Ok(Some(json_response(
+        let seed = build_skills_etag_seed(&skills, &user.uid);
+        return Ok(Some(crate::http::etag_json_response(
+            req,
             &serde_json::json!({ "skills": skills }),
+            &seed,
             200,
         )?));
     }
@@ -390,8 +424,22 @@ pub async fn handle_skills_routes(
 
         let mut fetched_md = String::new();
         let mut matched_url: Option<String> = None;
-        for candidate in &parsed.candidates {
-            if let Some((_, text)) = fetch_text_with_headers(candidate, None).await {
+        let api_url = format!(
+            "https://api.github.com/repos/{}/{}",
+            parsed.owner, parsed.repo
+        );
+        let (candidate_results, repo_meta_res) = futures_util::join!(
+            futures_util::future::join_all(
+                parsed
+                    .candidates
+                    .iter()
+                    .take(6)
+                    .map(|c| fetch_text_with_headers(c, None))
+            ),
+            fetch_text_with_headers(&api_url, Some("application/vnd.github+json"))
+        );
+        for (candidate, res) in parsed.candidates.iter().take(6).zip(candidate_results.into_iter()) {
+            if let Some((_, text)) = res {
                 if !text.trim().is_empty() {
                     fetched_md = truncate_utf8(&text, 32_768);
                     matched_url = Some(candidate.clone());
@@ -399,13 +447,26 @@ pub async fn handle_skills_routes(
                 }
             }
         }
-
-        let api_url = format!(
-            "https://api.github.com/repos/{}/{}",
-            parsed.owner, parsed.repo
-        );
-        let repo_meta = fetch_text_with_headers(&api_url, Some("application/vnd.github+json"))
-            .await
+        if matched_url.is_none() && parsed.candidates.len() > 6 {
+            let tail_results = futures_util::future::join_all(
+                parsed
+                    .candidates
+                    .iter()
+                    .skip(6)
+                    .map(|c| fetch_text_with_headers(c, None)),
+            )
+            .await;
+            for (candidate, res) in parsed.candidates.iter().skip(6).zip(tail_results.into_iter()) {
+                if let Some((_, text)) = res {
+                    if !text.trim().is_empty() {
+                        fetched_md = truncate_utf8(&text, 32_768);
+                        matched_url = Some(candidate.clone());
+                        break;
+                    }
+                }
+            }
+        }
+        let repo_meta = repo_meta_res
             .and_then(|(_, text)| serde_json::from_str::<GithubRepoMeta>(&text).ok())
             .unwrap_or(GithubRepoMeta {
                 description: None,
@@ -469,6 +530,11 @@ pub async fn handle_skills_routes(
                 "name is required".to_string(),
             ));
         }
+        if !is_valid_https_skill_url(repo_url) {
+            return Err(AppError::BadRequest(
+                "repoUrl must use https://".to_string(),
+            ));
+        }
 
         let id = body
             .get("id")
@@ -514,6 +580,13 @@ pub async fn handle_skills_routes(
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false);
         let skill_md_url = body.get("skillMdUrl").and_then(|v| v.as_str());
+        if let Some(u) = skill_md_url {
+            if !is_valid_https_skill_url(u) {
+                return Err(AppError::BadRequest(
+                    "skillMdUrl must use https://".to_string(),
+                ));
+            }
+        }
         let description = body
             .get("description")
             .and_then(|v| v.as_str())
@@ -602,10 +675,24 @@ pub async fn handle_skills_routes(
                 .filter(|s| !s.is_empty())
                 .unwrap_or(&existing.repo_url)
                 .to_string();
+            if !is_valid_https_skill_url(&next_repo_url) {
+                return Err(AppError::BadRequest(
+                    "repoUrl must use https://".to_string(),
+                ));
+            }
             let next_skill_md_url = if body.contains_key("skillMdUrl") {
-                body.get("skillMdUrl")
+                let raw = body
+                    .get("skillMdUrl")
                     .and_then(|v| v.as_str())
-                    .map(|s| s.to_string())
+                    .map(|s| s.to_string());
+                if let Some(ref u) = raw {
+                    if !is_valid_https_skill_url(u) {
+                        return Err(AppError::BadRequest(
+                            "skillMdUrl must use https://".to_string(),
+                        ));
+                    }
+                }
+                raw
             } else {
                 existing.skill_md_url.clone()
             };

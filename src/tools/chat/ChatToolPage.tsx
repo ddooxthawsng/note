@@ -3,6 +3,7 @@ import toast from 'react-hot-toast'
 import {
   Bookmark,
   Check,
+  CheckCheck,
   Clock,
   Cloud,
   Copy,
@@ -13,6 +14,7 @@ import {
   Loader2,
   Menu,
   MessageSquare,
+  MoreHorizontal,
   Paperclip,
   Plus,
   Reply,
@@ -28,12 +30,27 @@ import {
   X,
 } from 'lucide-react'
 import { useAuth } from '@/shared/hooks/useAuth'
-import { Dialog, DialogContent, DialogTitle, Sheet, SheetContent, SheetTitle } from '@/shared/ui'
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  FloatingPopover,
+  Sheet,
+  SheetContent,
+  SheetTitle,
+} from '@/shared/ui'
 import { onDataChanged } from '@/shared/lib/localCache'
 import { onChatRemoteEvent } from '@/shared/lib/realtimeEvents'
 import { subscribeToApprovedUsers, type ApprovedUser } from '@/shared/services/authService'
 import { cn } from '@/shared/utils/cn'
-import { confirmDialog } from '@/shared/utils/dialog'
+import { confirmDialog, promptDialog } from '@/shared/utils/dialog'
+import { ensureSafePdfBlob, ensureSafeRasterImageBlob } from '@/shared/utils/download'
 import { hasFeaturePermission } from '@/shared/utils/permissions'
 import AttachmentPreviewModal from './AttachmentPreviewModal'
 import {
@@ -117,6 +134,16 @@ export default function ChatToolPage() {
 
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null)
   const [downloadingIds, setDownloadingIds] = useState<Record<string, number>>({})
+  const [roomCtxMenu, setRoomCtxMenu] = useState<{
+    room: ChatRoom
+    x: number
+    y: number
+  } | null>(null)
+  const [msgCtxMenu, setMsgCtxMenu] = useState<{
+    msg: ChatMessage
+    x: number
+    y: number
+  } | null>(null)
 
   const [previewState, setPreviewState] = useState<{
     attachment: ChatAttachment | null
@@ -135,6 +162,10 @@ export default function ChatToolPage() {
   const activeRoomIdRef = useRef(activeRoomId)
   activeRoomIdRef.current = activeRoomId
 
+  const messageById = useMemo(
+    () => new Map(messages.map((m) => [m.id, m])),
+    [messages],
+  )
   const activeRoom = useMemo(
     () => rooms.find((r) => r.id === activeRoomId) ?? null,
     [rooms, activeRoomId],
@@ -597,30 +628,68 @@ export default function ChatToolPage() {
     }
   }
 
-  async function handleDeleteActiveRoom() {
-    if (!isAdmin || !activeRoom || activeRoom.type !== 'group' || roomActionBusy) return
+  function markRoomRead(roomId: string) {
+    setUnreadByRoom((prev) => {
+      if (!prev[roomId]) return prev
+      const next = { ...prev }
+      delete next[roomId]
+      return next
+    })
+  }
+
+  async function handleRenameRoomById(room: ChatRoom) {
+    if (!isAdmin || room.type !== 'group' || roomActionBusy) return
+    const nextName = await promptDialog(
+      'Đổi tên phòng chat',
+      'Nhập tên mới cho phòng...',
+      room.name,
+    )
+    if (nextName === null) return
+    const trimmed = nextName.trim()
+    if (!trimmed || trimmed === room.name) return
+    setRoomActionBusy(true)
+    try {
+      const updated = await updateRoom(room.id, trimmed)
+      setRooms((prev) => prev.map((r) => (r.id === updated.id ? updated : r)))
+      if (room.id === activeRoomId) setManageRoomName(updated.name)
+      toast.success('Đã đổi tên phòng chat')
+    } catch (err) {
+      toast.error((err as Error).message || 'Không thể đổi tên phòng')
+    } finally {
+      setRoomActionBusy(false)
+    }
+  }
+
+  async function handleDeleteRoomById(room: ChatRoom) {
+    if (!isAdmin || room.type !== 'group' || roomActionBusy) return
     const confirmed = await confirmDialog(
-      `Xóa phòng "${resolveRoomDisplayName(activeRoom, user?.uid)}"?`,
+      `Xóa phòng "${resolveRoomDisplayName(room, user?.uid)}"?`,
       'Toàn bộ tin nhắn và thành viên của phòng sẽ bị xóa vĩnh viễn.',
       'Delete',
     )
     if (!confirmed) return
     setRoomActionBusy(true)
     try {
-      const deletedId = activeRoom.id
-      await deleteRoom(deletedId)
-      const nextRooms = rooms.filter((r) => r.id !== deletedId)
+      await deleteRoom(room.id)
+      const nextRooms = rooms.filter((r) => r.id !== room.id)
       setRooms(nextRooms)
-      const fallbackRoom =
-        nextRooms.find((r) => r.type === 'quick_drop') ?? nextRooms[0] ?? null
-      setActiveRoomId(fallbackRoom?.id ?? '')
-      setManageRoomOpen(false)
+      if (activeRoomId === room.id) {
+        const fallbackRoom =
+          nextRooms.find((r) => r.type === 'quick_drop') ?? nextRooms[0] ?? null
+        setActiveRoomId(fallbackRoom?.id ?? '')
+        setManageRoomOpen(false)
+      }
       toast.success('Đã xóa phòng chat')
     } catch (err) {
       toast.error((err as Error).message || 'Không thể xóa phòng')
     } finally {
       setRoomActionBusy(false)
     }
+  }
+
+  async function handleDeleteActiveRoom() {
+    if (!activeRoom) return
+    await handleDeleteRoomById(activeRoom)
   }
 
   async function handleCreateRoom(input: {
@@ -677,7 +746,11 @@ export default function ChatToolPage() {
       const blob = await fetchAttachmentBlob(attachment, (pct) => {
         setDownloadingIds((prev) => ({ ...prev, [attachment.id]: pct }))
       })
-      const url = URL.createObjectURL(blob)
+      const safeBlob =
+        kind === 'pdf'
+          ? await ensureSafePdfBlob(blob)
+          : await ensureSafeRasterImageBlob(blob, attachment.mimeType)
+      const url = URL.createObjectURL(safeBlob)
       setPreviewState({ attachment, url, kind })
     } catch (err) {
       toast.error((err as Error).message || 'Không thể xem trước file')
@@ -734,7 +807,7 @@ export default function ChatToolPage() {
             setNewChatOpen(true)
           }}
           title={isAdmin ? 'Tạo cuộc trò chuyện hoặc nhóm mới' : 'Nhắn tin 1-1 mới'}
-          className="inline-flex items-center gap-1 rounded-xl bg-primary px-2.5 py-1.5 text-xs font-medium text-white shadow-sm transition hover:bg-primary-hover"
+          className="inline-flex items-center gap-1 rounded-lg border border-primary/30 bg-primary/10 px-2.5 py-1.5 text-xs font-medium text-primary transition hover:bg-primary/15"
         >
           <Plus size={14} />
           <span>{isAdmin ? 'Mới' : 'Nhắn tin'}</span>
@@ -761,18 +834,17 @@ export default function ChatToolPage() {
                 type="button"
                 onClick={() => {
                   setActiveRoomId(room.id)
-                  setUnreadByRoom((prev) => {
-                    if (!prev[room.id]) return prev
-                    const next = { ...prev }
-                    delete next[room.id]
-                    return next
-                  })
+                  markRoomRead(room.id)
                   setDrawerOpen(false)
+                }}
+                onContextMenu={(e) => {
+                  e.preventDefault()
+                  setRoomCtxMenu({ room, x: e.clientX, y: e.clientY })
                 }}
                 className={cn(
                   'flex w-full items-start gap-2.5 rounded-xl px-3 py-2.5 text-left transition',
                   isActive
-                    ? 'bg-primary text-white shadow-sm'
+                    ? 'bg-primary/10 text-primary'
                     : 'text-ink-body hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark-elevated',
                 )}
               >
@@ -780,8 +852,8 @@ export default function ChatToolPage() {
                   className={cn(
                     'mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg',
                     isActive
-                      ? 'bg-white/20 text-white'
-                      : 'bg-primary/10 text-primary',
+                      ? 'bg-primary/15 text-primary'
+                      : 'bg-canvas-card text-ink-muted dark:bg-dark-elevated',
                   )}
                 >
                   {room.type === 'quick_drop' ? (
@@ -794,7 +866,7 @@ export default function ChatToolPage() {
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-1">
-                    <span className="truncate text-sm font-semibold">
+                    <span className={cn('truncate text-sm', isActive ? 'font-semibold' : 'font-medium text-ink dark:text-gray-100')}>
                       {resolveRoomDisplayName(room, user?.uid)}
                     </span>
                     <div className="flex shrink-0 items-center gap-1">
@@ -804,23 +876,13 @@ export default function ChatToolPage() {
                         </span>
                       )}
                       {room.type === 'quick_drop' && (
-                        <span
-                          className={cn(
-                            'rounded px-1.5 py-0.5 text-[10px] font-medium',
-                            isActive ? 'bg-white/20 text-white' : 'bg-primary/15 text-primary',
-                          )}
-                        >
+                        <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
                           Pinned
                         </span>
                       )}
                     </div>
                   </div>
-                  <p
-                    className={cn(
-                      'mt-0.5 truncate text-xs',
-                      isActive ? 'text-white/80' : 'text-ink-muted',
-                    )}
-                  >
+                  <p className="mt-0.5 truncate text-xs text-ink-muted">
                     {room.lastMessage?.text ||
                       (room.type === 'dm'
                         ? 'Bắt đầu nhắn tin 1-1 (lưu 7 ngày)'
@@ -874,87 +936,69 @@ export default function ChatToolPage() {
             </div>
           )}
 
-          {/* Header */}
-          <header className="flex shrink-0 items-center justify-between gap-2 border-b border-hairline/80 bg-canvas/50 px-3 py-3 sm:px-5 dark:border-gray-800 dark:bg-dark/40">
-            <div className="flex min-w-0 items-center gap-2.5">
+          {/* Calm Single-Line Room Header */}
+          <header className="flex min-h-[50px] shrink-0 flex-nowrap items-center justify-between gap-2 border-b border-hairline/80 bg-canvas/50 px-3 py-2 sm:px-4 dark:border-gray-800 dark:bg-dark/40">
+            <div className="flex min-w-0 flex-1 items-center gap-2">
               <button
                 type="button"
                 onClick={() => setDrawerOpen(true)}
                 aria-label="Open rooms"
-                className="rounded-lg p-1.5 text-ink-body hover:bg-canvas-card md:hidden dark:text-gray-300"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink-body hover:bg-canvas-card md:hidden dark:border-gray-700 dark:bg-dark dark:text-gray-300"
               >
-                <Menu size={18} />
+                <Menu size={16} />
               </button>
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h1 className="truncate font-serif text-xl font-normal text-ink dark:text-gray-100">
-                    {activeRoom ? resolveRoomDisplayName(activeRoom, user?.uid) : 'Select a Room'}
-                  </h1>
-                  {activeRoom?.type === 'dm' && (
-                    <span
-                      title="Tin nhắn 1-1 tự động lưu trữ trong 7 ngày"
-                      className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-200"
-                    >
-                      <Clock size={11} />
-                      <span>Lưu {activeRoom.retentionDays ?? 7} ngày</span>
-                    </span>
-                  )}
-                  {activeRoom && (
-                    <span className="hidden sm:inline-flex items-center gap-1 rounded-full border border-hairline px-2 py-0.5 text-[11px] font-medium text-ink-muted dark:border-gray-700">
-                      <span
-                        className={cn(
-                          'h-2 w-2 rounded-full',
-                          activeRoom.type === 'dm'
-                            ? wsStatus !== 'connected'
-                              ? 'bg-amber-500 animate-pulse'
-                              : isDmPeerOnline
-                                ? 'bg-emerald-500'
-                                : 'bg-gray-400'
-                            : wsStatus === 'connected'
-                              ? 'bg-emerald-500'
-                              : wsStatus === 'reconnecting' || wsStatus === 'connecting'
-                                ? 'bg-amber-500 animate-pulse'
-                                : 'bg-gray-400',
-                        )}
-                      />
-                      <span>
-                        {wsStatus === 'connected'
-                          ? activeRoom.type === 'dm'
-                            ? isDmPeerOnline
-                              ? 'Đang online'
-                              : 'Offline'
-                            : `Connected · ${onlineCount} online`
+              <h1 className="truncate font-serif text-lg font-normal text-ink sm:text-xl dark:text-gray-100">
+                {activeRoom ? resolveRoomDisplayName(activeRoom, user?.uid) : 'Select a Room'}
+              </h1>
+              {activeRoom && (
+                <span
+                  title={
+                    activeRoom.type === 'dm'
+                      ? `${isDmPeerOnline ? 'Đang online' : 'Offline'} · Lưu ${activeRoom.retentionDays ?? 7} ngày`
+                      : activeRoom.type === 'group'
+                        ? `${onlineCount} đang online / ${activeRoom.members.length} thành viên`
+                        : wsStatus === 'connected'
+                          ? `Connected · ${onlineCount} online`
                           : wsStatus === 'reconnecting'
                             ? 'Reconnecting...'
-                            : 'Connecting...'}
-                      </span>
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              {isAdmin && activeRoom && activeRoom.type === 'group' && (
-                <button
-                  type="button"
-                  onClick={() => setManageRoomOpen(true)}
-                  title="Quản lý phòng & thành viên (Admin)"
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-hairline bg-canvas px-2.5 py-1.5 text-xs font-medium text-ink-body transition hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                            : 'Connecting...'
+                  }
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-hairline bg-canvas/80 px-2 py-0.5 text-[11px] font-medium text-ink-muted dark:border-gray-700 dark:bg-dark"
                 >
-                  <Settings size={14} />
-                  <span className="hidden sm:inline">Quản lý phòng</span>
-                </button>
-              )}
-              {quota && (
-                <span
-                  title={`Đã dùng ${formatChatBytes(quota.usedBytes)} / ${formatChatBytes(quota.limitBytes)} (${(quota.backend || 'd1').toUpperCase()})`}
-                  className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-hairline bg-canvas-soft/80 px-2.5 py-1 text-[11px] font-medium text-ink-muted dark:border-gray-700 dark:bg-dark-elevated"
-                >
-                  <Cloud size={12} className="text-primary" />
-                  <span>Còn {formatChatBytes(quota.remainingBytes)}</span>
+                  <span
+                    className={cn(
+                      'h-1.5 w-1.5 rounded-full',
+                      activeRoom.type === 'dm'
+                        ? wsStatus !== 'connected'
+                          ? 'bg-amber-500 animate-pulse'
+                          : isDmPeerOnline
+                            ? 'bg-emerald-500'
+                            : 'bg-gray-400'
+                        : wsStatus === 'connected'
+                          ? 'bg-emerald-500'
+                          : wsStatus === 'reconnecting' || wsStatus === 'connecting'
+                            ? 'bg-amber-500 animate-pulse'
+                            : 'bg-gray-400',
+                    )}
+                  />
+                  <span>
+                    {wsStatus !== 'connected'
+                      ? wsStatus === 'reconnecting'
+                        ? 'Nối lại...'
+                        : 'Kết nối...'
+                      : activeRoom.type === 'dm'
+                        ? isDmPeerOnline
+                          ? 'Online'
+                          : 'Offline'
+                        : activeRoom.type === 'group'
+                          ? `${onlineCount}/${activeRoom.members.length}`
+                          : `${onlineCount} online`}
+                  </span>
                 </span>
               )}
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -974,11 +1018,101 @@ export default function ChatToolPage() {
                     : 'Bạn chưa được Admin cấp quyền upload tài liệu.'
                 }
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary transition hover:bg-primary/20 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-hairline bg-canvas px-2.5 text-xs font-medium text-ink-body transition hover:border-primary/40 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:bg-dark dark:text-gray-200"
               >
                 <UploadCloud size={14} />
-                <span className="hidden sm:inline">Upload File</span>
+                <span className="hidden sm:inline">Upload</span>
               </button>
+
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label="Tùy chọn phòng chat"
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink-body transition hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                  >
+                    <MoreHorizontal size={15} />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="min-w-[220px]">
+                  {(quota || activeRoom?.type === 'dm') && (
+                    <>
+                      <DropdownMenuLabel className="flex flex-col gap-0.5 normal-case tracking-normal text-[11px] font-normal text-ink-muted">
+                        {quota && (
+                          <span className="flex items-center gap-1.5">
+                            <Cloud size={12} className="text-primary" />
+                            <span>
+                              Còn {formatChatBytes(quota.remainingBytes)} / {formatChatBytes(quota.limitBytes)} ({(quota.backend || 'd1').toUpperCase()})
+                            </span>
+                          </span>
+                        )}
+                        {activeRoom?.type === 'dm' && (
+                          <span className="flex items-center gap-1.5">
+                            <Clock size={12} className="text-amber-500" />
+                            <span>Tin nhắn 1-1 tự lưu {activeRoom.retentionDays ?? 7} ngày</span>
+                          </span>
+                        )}
+                      </DropdownMenuLabel>
+                      <DropdownMenuSeparator />
+                    </>
+                  )}
+                  <DropdownMenuItem
+                    disabled={!activeRoom || !canUploadFiles}
+                    onSelect={() => fileInputRef.current?.click()}
+                  >
+                    <UploadCloud size={14} className="text-ink-muted" />
+                    <span>Tải file lên</span>
+                  </DropdownMenuItem>
+                  {activeRoom && (
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        const roomName = resolveRoomDisplayName(activeRoom, user?.uid)
+                        void navigator.clipboard
+                          .writeText(roomName)
+                          .then(() => toast.success('Đã copy tên phòng'))
+                          .catch(() => toast.error('Không thể copy'))
+                      }}
+                    >
+                      <Copy size={14} className="text-ink-muted" />
+                      <span>Copy tên phòng</span>
+                    </DropdownMenuItem>
+                  )}
+                  {hasMoreHistory && messages.length >= 30 && (
+                    <DropdownMenuItem
+                      disabled={loadingOlder}
+                      onSelect={() => void handleLoadOlder()}
+                    >
+                      <Clock size={14} className="text-ink-muted" />
+                      <span>Tải tin nhắn cũ hơn</span>
+                    </DropdownMenuItem>
+                  )}
+                  {isAdmin && activeRoom && activeRoom.type === 'group' && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem onSelect={() => setManageRoomOpen(true)}>
+                        <Settings size={14} className="text-ink-muted" />
+                        <span>Quản lý phòng &amp; thành viên</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        disabled={roomActionBusy}
+                        onSelect={() => void handleRenameRoomById(activeRoom)}
+                      >
+                        <Edit3 size={14} className="text-ink-muted" />
+                        <span>Đổi tên phòng...</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        disabled={roomActionBusy}
+                        className="text-error data-[highlighted]:bg-error/10 data-[highlighted]:text-error"
+                        onSelect={() => void handleDeleteRoomById(activeRoom)}
+                      >
+                        <Trash2 size={14} />
+                        <span>Xóa phòng chat...</span>
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           </header>
 
@@ -1023,7 +1157,7 @@ export default function ChatToolPage() {
               messages.map((msg) => {
                 const isMine = msg.senderId === user?.uid
                 const repliedMsg = msg.replyToId
-                  ? messages.find((m) => m.id === msg.replyToId)
+                  ? messageById.get(msg.replyToId) ?? null
                   : null
                 return (
                   <div
@@ -1050,6 +1184,10 @@ export default function ChatToolPage() {
                     </div>
 
                     <div
+                      onContextMenu={(e) => {
+                        e.preventDefault()
+                        setMsgCtxMenu({ msg, x: e.clientX, y: e.clientY })
+                      }}
                       className={cn(
                         'relative max-w-[88%] sm:max-w-[75%] rounded-2xl border px-3.5 py-2.5 shadow-sm',
                         isMine
@@ -1060,7 +1198,7 @@ export default function ChatToolPage() {
                       {/* Hover Actions */}
                       <div
                         className={cn(
-                          'absolute -top-3 z-10 flex items-center gap-1 rounded-lg border border-hairline bg-canvas px-1 py-0.5 opacity-0 shadow-sm transition group-hover:opacity-100 dark:border-gray-700 dark:bg-dark-elevated',
+                          'absolute -top-3 z-10 flex items-center gap-1 rounded-lg border border-hairline bg-canvas px-1 py-0.5 opacity-100 shadow-sm transition md:opacity-0 md:group-hover:opacity-100 dark:border-gray-700 dark:bg-dark-elevated',
                           isMine ? 'right-1' : 'left-1',
                         )}
                       >
@@ -1568,6 +1706,169 @@ export default function ChatToolPage() {
         onClose={() => setPreviewState({ attachment: null, url: null, kind: null })}
         onDownload={(att) => void handleDownload(att)}
       />
+
+      {/* Right-click context menu for chat rooms */}
+      <FloatingPopover
+        open={Boolean(roomCtxMenu)}
+        onOpenChange={(open) => {
+          if (!open) setRoomCtxMenu(null)
+        }}
+        point={roomCtxMenu ? { x: roomCtxMenu.x, y: roomCtxMenu.y } : null}
+        modal={false}
+        className="min-w-[196px] p-1"
+      >
+        {roomCtxMenu && (
+          <div className="flex flex-col text-xs">
+            {(unreadByRoom[roomCtxMenu.room.id] ?? 0) > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const roomId = roomCtxMenu.room.id
+                  setRoomCtxMenu(null)
+                  markRoomRead(roomId)
+                }}
+                className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+              >
+                <CheckCheck size={13} className="text-ink-muted" />
+                <span>Đánh dấu đã đọc</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                const name = resolveRoomDisplayName(roomCtxMenu.room, user?.uid)
+                setRoomCtxMenu(null)
+                void navigator.clipboard
+                  .writeText(name)
+                  .then(() => toast.success('Đã copy tên phòng'))
+                  .catch(() => toast.error('Không thể copy'))
+              }}
+              className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+            >
+              <Copy size={13} className="text-ink-muted" />
+              <span>Copy tên phòng</span>
+            </button>
+            {isAdmin && roomCtxMenu.room.type === 'group' && (
+              <>
+                <div className="my-1 h-px bg-hairline/80 dark:bg-gray-800/80" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = roomCtxMenu.room
+                    setRoomCtxMenu(null)
+                    setActiveRoomId(target.id)
+                    markRoomRead(target.id)
+                    setManageRoomOpen(true)
+                  }}
+                  className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                >
+                  <Settings size={13} className="text-ink-muted" />
+                  <span>Quản lý phòng &amp; thành viên</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={roomActionBusy}
+                  onClick={() => {
+                    const target = roomCtxMenu.room
+                    setRoomCtxMenu(null)
+                    void handleRenameRoomById(target)
+                  }}
+                  className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink disabled:opacity-50 dark:text-gray-200 dark:hover:bg-dark"
+                >
+                  <Edit3 size={13} className="text-ink-muted" />
+                  <span>Đổi tên phòng...</span>
+                </button>
+                <div className="my-1 h-px bg-hairline/80 dark:bg-gray-800/80" />
+                <button
+                  type="button"
+                  disabled={roomActionBusy}
+                  onClick={() => {
+                    const target = roomCtxMenu.room
+                    setRoomCtxMenu(null)
+                    void handleDeleteRoomById(target)
+                  }}
+                  className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-error transition hover:bg-error/10 disabled:opacity-50"
+                >
+                  <Trash2 size={13} />
+                  <span>Xóa phòng chat...</span>
+                </button>
+              </>
+            )}
+          </div>
+        )}
+      </FloatingPopover>
+
+      {/* Right-click context menu for message bubbles */}
+      <FloatingPopover
+        open={Boolean(msgCtxMenu)}
+        onOpenChange={(open) => {
+          if (!open) setMsgCtxMenu(null)
+        }}
+        point={msgCtxMenu ? { x: msgCtxMenu.x, y: msgCtxMenu.y } : null}
+        modal={false}
+        className="min-w-[184px] p-1"
+      >
+        {msgCtxMenu && (
+          <div className="flex flex-col text-xs">
+            <button
+              type="button"
+              onClick={() => {
+                const target = msgCtxMenu.msg
+                setMsgCtxMenu(null)
+                setReplyTo(target)
+              }}
+              className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+            >
+              <Reply size={13} className="text-ink-muted" />
+              <span>Trả lời / Quote</span>
+            </button>
+            {msgCtxMenu.msg.text && (
+              <button
+                type="button"
+                onClick={() => {
+                  const target = msgCtxMenu.msg
+                  setMsgCtxMenu(null)
+                  void handleCopyMessage(target)
+                }}
+                className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+              >
+                <Copy size={13} className="text-ink-muted" />
+                <span>Copy tin nhắn</span>
+              </button>
+            )}
+            {canEditOrDeleteChatMessage(msgCtxMenu.msg, activeRoom?.type, user) && (
+              <>
+                <div className="my-1 h-px bg-hairline/80 dark:bg-gray-800/80" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = msgCtxMenu.msg
+                    setMsgCtxMenu(null)
+                    setEditingMsgId(target.id)
+                    setEditingMsgText(target.text)
+                  }}
+                  className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                >
+                  <Edit3 size={13} className="text-ink-muted" />
+                  <span>Sửa tin nhắn</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = msgCtxMenu.msg
+                    setMsgCtxMenu(null)
+                    void handleDeleteMessage(target)
+                  }}
+                  className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-error transition hover:bg-error/10"
+                >
+                  <Trash2 size={13} />
+                  <span>Xóa tin nhắn...</span>
+                </button>
+              </>
+            )}
+          </div>
+        )}
+      </FloatingPopover>
     </div>
   )
 }

@@ -198,6 +198,36 @@ impl DurableObject for ChatRoomDO {
             return Response::from_json(&serde_json::json!({ "ok": true, "kicked": kicked }));
         }
 
+        if path == "/kick-user" && req.method() == Method::Post {
+            let body = req.text().await.unwrap_or_default();
+            let parsed = serde_json::from_str::<Value>(&body).unwrap_or(Value::Null);
+            let target_uid = parsed
+                .get("uid")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let target_email = parsed
+                .get("email")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_ascii_lowercase())
+                .filter(|s| !s.is_empty());
+            let mut kicked = 0usize;
+            for ws in self.state.get_websockets() {
+                if let Ok(Some(meta)) = ws.deserialize_attachment::<SocketAttachment>() {
+                    let uid_match = target_uid.map(|u| meta.user_id == u).unwrap_or(false);
+                    let email_match = target_email
+                        .as_deref()
+                        .and_then(|e| meta.email.as_deref().map(|me| me.eq_ignore_ascii_case(e)))
+                        .unwrap_or(false);
+                    if uid_match || email_match {
+                        let _ = ws.close(Some(4003), Some("access_revoked"));
+                        kicked += 1;
+                    }
+                }
+            }
+            return Response::from_json(&serde_json::json!({ "ok": true, "kicked": kicked }));
+        }
+
         if path == "/kick-agent" && req.method() == Method::Post {
             let body = req.text().await.unwrap_or_default();
             let parsed = serde_json::from_str::<Value>(&body).unwrap_or(Value::Null);

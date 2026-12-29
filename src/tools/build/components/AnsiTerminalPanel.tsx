@@ -176,6 +176,32 @@ interface AnsiTerminalPanelProps {
   className?: string
 }
 
+function ElapsedDurationBadge({
+  startedAt,
+  durationMs,
+  isRunning,
+  isQueued,
+}: {
+  startedAt: number
+  durationMs?: number
+  isRunning: boolean
+  isQueued: boolean
+}) {
+  const [nowMs, setNowMs] = useState(() => Date.now())
+
+  useEffect(() => {
+    if (!isRunning || durationMs !== undefined) return
+    const timer = window.setInterval(() => setNowMs(Date.now()), 500)
+    return () => window.clearInterval(timer)
+  }, [durationMs, isRunning])
+
+  if (isQueued) {
+    return <span className="font-mono text-[11px] text-gray-400">Đang chờ...</span>
+  }
+  const elapsedMs = durationMs ?? Math.max(0, nowMs - startedAt)
+  return <span className="font-mono text-[11px] text-gray-400">{formatDuration(elapsedMs)}</span>
+}
+
 function AnsiTerminalPanelInner({
   runs,
   activeRunId,
@@ -202,7 +228,6 @@ function AnsiTerminalPanelInner({
   const [isScrolledUp, setIsScrolledUp] = useState(false)
   const [quickCmd, setQuickCmd] = useState('')
   const [quickCwd, setQuickCwd] = useState(defaultCwd)
-  const [nowMs, setNowMs] = useState(() => Date.now())
 
   useEffect(() => {
     if (!quickCwd && defaultCwd) {
@@ -217,12 +242,6 @@ function AnsiTerminalPanelInner({
 
   const runningCount = useMemo(() => runs.filter((r) => r.status === 'running').length, [runs])
   const queuedCount = useMemo(() => runs.filter((r) => r.status === 'queued').length, [runs])
-  const hasRunning = runningCount > 0
-  useEffect(() => {
-    if (!hasRunning) return
-    const timer = window.setInterval(() => setNowMs(Date.now()), 500)
-    return () => window.clearInterval(timer)
-  }, [hasRunning])
 
   const handleScroll = useCallback(() => {
     const el = scrollRef.current
@@ -283,10 +302,6 @@ function AnsiTerminalPanelInner({
     onRunQuickCommand(trimmed, quickCwd || defaultCwd)
     setQuickCmd('')
   }
-
-  const elapsedMs = activeRun
-    ? activeRun.durationMs ?? Math.max(0, nowMs - activeRun.startedAt)
-    : 0
 
   const retryable = Boolean(
     activeRun &&
@@ -364,9 +379,12 @@ function AnsiTerminalPanelInner({
         <div className="flex shrink-0 items-center gap-1.5">
           {activeRun && (
             <>
-              <span className="font-mono text-[11px] text-gray-400">
-                {activeRun.status === 'queued' ? 'Đang chờ...' : formatDuration(elapsedMs)}
-              </span>
+              <ElapsedDurationBadge
+                startedAt={activeRun.startedAt}
+                durationMs={activeRun.durationMs}
+                isRunning={activeRun.status === 'running'}
+                isQueued={activeRun.status === 'queued'}
+              />
               {activeRun.status === 'queued' && (
                 <button
                   type="button"
@@ -560,7 +578,7 @@ function AnsiTerminalPanelInner({
             <div
               ref={scrollRef}
               onScroll={handleScroll}
-              className="h-72 overflow-y-auto px-3 py-2.5 font-mono text-xs leading-relaxed selection:bg-primary/40"
+              className="h-56 max-h-[42dvh] overflow-y-auto px-3 py-2.5 font-mono text-xs leading-relaxed selection:bg-primary/40 sm:h-72 sm:max-h-none"
             >
               {!activeRun || activeRun.lines.length === 0 ? (
                 <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-xs text-gray-500">

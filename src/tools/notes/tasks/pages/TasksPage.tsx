@@ -19,6 +19,7 @@ import {
 import { formatTaskDueDate, isDatePast, isDateToday, parseIsoDate } from '@/shared/utils/format'
 import toast from 'react-hot-toast'
 import { useAuth } from '@/shared/hooks/useAuth'
+import { useUserPrefsStore } from '@/shared/store/userPrefsStore'
 import { useTaskStore, selectFilteredTasks, type TaskFilter } from '@/tools/notes/tasks/store/taskStore'
 import { createTask, deleteTask, toggleTaskCompletion, updateTask } from '@/tools/notes/tasks/services/taskService'
 import type { Task, TaskPriority } from '@/tools/notes/tasks/types/task'
@@ -262,7 +263,7 @@ export default function TasksPage() {
   }
 
   return (
-    <div className="flex-1 overflow-y-auto p-4 sm:p-6 animate-fade-in-up">
+    <div className="flex-1 overflow-y-auto p-4 pb-24 sm:p-6 md:pb-8 animate-fade-in-up">
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-5">
         {/* Header + Stats */}
         <div className="rounded-2xl border border-hairline/80 bg-canvas-card/80 p-4 sm:p-5 backdrop-blur-xl shadow-sm dark:border-gray-800/80 dark:bg-dark-elevated/80">
@@ -279,7 +280,10 @@ export default function TasksPage() {
                 {(['all', 'active', 'completed'] as TaskFilter[]).map((f) => (
                   <button
                     key={f}
-                    onClick={() => setFilter(f)}
+                    onClick={() => {
+                      setFilter(f)
+                      useUserPrefsStore.getState().patchPrefs('notes', { taskFilter: f })
+                    }}
                     className={cn(
                       'rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all capitalize',
                       filter === f

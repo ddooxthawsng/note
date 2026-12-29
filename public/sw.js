@@ -1,26 +1,40 @@
 const CACHE_VERSION = '__SW_VERSION__'
-const CACHE_PREFIX = 'tool-offline-'
-const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION
+const SHELL_PREFIX = 'tool-shell-'
+const SHELL_CACHE_NAME = SHELL_PREFIX + CACHE_VERSION
+const IMMUTABLE_ASSETS_CACHE = 'tool-immutable-assets-v1'
 const FALLBACK_SHELL = ['/', '/index.html', '/tool.svg', '/manifest.webmanifest']
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
-      let assets = FALLBACK_SHELL
+      let shellAssets = FALLBACK_SHELL
       try {
         const res = await fetch('/offline-manifest.json', { cache: 'no-store' })
         if (res.ok) {
           const manifest = await res.json()
-          if (Array.isArray(manifest.assets) && manifest.assets.length > 0) {
-            assets = manifest.assets
-          }
+          const list = Array.isArray(manifest.shellAssets) && manifest.shellAssets.length > 0
+            ? manifest.shellAssets
+            : Array.isArray(manifest.assets) && manifest.assets.length > 0
+              ? manifest.assets
+              : FALLBACK_SHELL
+          shellAssets = list
         }
       } catch {
         // Fallback to minimal shell list if manifest is unreachable
       }
 
-      const cache = await caches.open(CACHE_NAME)
-      await Promise.allSettled(assets.map((url) => cache.add(url)))
+      const shellCache = await caches.open(SHELL_CACHE_NAME)
+      const assetCache = await caches.open(IMMUTABLE_ASSETS_CACHE)
+      const shellUrls = shellAssets.filter((u) => !u.startsWith('/assets/'))
+      const hashedUrls = shellAssets.filter((u) => u.startsWith('/assets/'))
+
+      await Promise.allSettled([
+        ...shellUrls.map((url) => shellCache.add(url)),
+        ...hashedUrls.map(async (url) => {
+          const hit = await assetCache.match(url)
+          if (!hit) await assetCache.add(url)
+        }),
+      ])
       await self.skipWaiting()
     })(),
   )
@@ -32,9 +46,35 @@ self.addEventListener('activate', (event) => {
       const keys = await caches.keys()
       await Promise.all(
         keys
-          .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
+          .filter((key) => (key.startsWith(SHELL_PREFIX) || key.startsWith('tool-offline-')) && key !== SHELL_CACHE_NAME)
           .map((key) => caches.delete(key)),
       )
+      // Prune orphaned immutable /assets/* entries no longer referenced by current manifest
+      try {
+        const res = await fetch('/offline-manifest.json', { cache: 'no-store' })
+        if (res.ok) {
+          const manifest = await res.json()
+          const activeList = Array.isArray(manifest.allAssets) ? manifest.allAssets : manifest.assets
+          if (Array.isArray(activeList) && activeList.length > 0) {
+            const validPaths = new Set(activeList)
+            const assetCache = await caches.open(IMMUTABLE_ASSETS_CACHE)
+            const cachedReqs = await assetCache.keys()
+            await Promise.all(
+              cachedReqs
+                .filter((req) => {
+                  try {
+                    return !validPaths.has(new URL(req.url).pathname)
+                  } catch {
+                    return false
+                  }
+                })
+                .map((req) => assetCache.delete(req)),
+            )
+          }
+        }
+      } catch {
+        // Keep existing immutable assets if offline during activation
+      }
       await self.clients.claim()
     })(),
   )
@@ -50,6 +90,8 @@ self.addEventListener('fetch', (event) => {
     url.pathname.startsWith('/api/') ||
     url.pathname === '/sw.js' ||
     url.pathname === '/offline-manifest.json' ||
+    url.pathname === '/install.ps1' ||
+    url.pathname === '/install.sh' ||
     url.pathname === '/tool-build-agent.mjs' ||
     url.pathname.startsWith('/extensions/') ||
     url.pathname.startsWith('/skills/')
@@ -63,12 +105,12 @@ self.addEventListener('fetch', (event) => {
         try {
           const networkRes = await fetch(request)
           if (networkRes.ok) {
-            const cache = await caches.open(CACHE_NAME)
+            const cache = await caches.open(SHELL_CACHE_NAME)
             void cache.put('/index.html', networkRes.clone())
           }
           return networkRes
         } catch {
-          const cache = await caches.open(CACHE_NAME)
+          const cache = await caches.open(SHELL_CACHE_NAME)
           return (
             (await cache.match('/index.html')) ||
             (await cache.match('/')) ||
@@ -84,9 +126,13 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
+  const targetCacheName = url.pathname.startsWith('/assets/')
+    ? IMMUTABLE_ASSETS_CACHE
+    : SHELL_CACHE_NAME
+
   event.respondWith(
     (async () => {
-      const cache = await caches.open(CACHE_NAME)
+      const cache = await caches.open(targetCacheName)
       const cached = await cache.match(request)
       if (cached) return cached
 

@@ -17,6 +17,7 @@ import {
 import toast from 'react-hot-toast'
 import { apiRequest } from '@/shared/lib/apiClient'
 import { notifyDataChanged } from '@/shared/lib/localCache'
+import { Switch } from '@/shared/ui'
 import { confirmDialog } from '@/shared/utils/dialog'
 import { PRIMARY_ADMIN_EMAIL } from '@/shared/services/authService'
 import {
@@ -222,7 +223,7 @@ export default function UserManagementPage() {
   }
 
   return (
-    <div className="w-full p-3 sm:p-6 flex flex-col min-h-0 flex-1 overflow-hidden animate-fade-in-up">
+    <div className="flex h-full min-h-0 w-full flex-1 flex-col overflow-y-auto p-3 pb-24 sm:p-6 md:pb-8 animate-fade-in-up">
       <div className="mb-6 flex shrink-0 flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="flex items-center gap-2.5 text-3xl font-serif font-normal text-ink dark:text-gray-100 tracking-tight">
@@ -257,7 +258,7 @@ export default function UserManagementPage() {
             <table className="w-full min-w-[780px] border-collapse text-left text-sm text-ink-body dark:text-gray-300">
               <thead>
                 <tr className="border-b border-hairline bg-canvas-soft/50 dark:border-gray-800 dark:bg-dark/20 text-xs font-semibold uppercase tracking-wider text-ink-muted">
-                  <th className="px-4 sm:px-6 py-4">User</th>
+                  <th className="sticky left-0 z-10 bg-canvas-soft px-4 py-4 sm:px-6 dark:bg-dark-soft">User</th>
                   <th className="px-4 sm:px-6 py-4">Email</th>
                   <th className="px-4 sm:px-6 py-4">Role</th>
                   <th className="px-4 sm:px-6 py-4">Status</th>
@@ -276,7 +277,7 @@ export default function UserManagementPage() {
                   return (
                     <Fragment key={u.uid}>
                       <tr className="hover:bg-canvas-soft/30 dark:hover:bg-dark/10 transition-colors">
-                        <td className="px-4 sm:px-6 py-4 font-semibold text-ink dark:text-gray-100">
+                        <td className="sticky left-0 z-10 bg-canvas-card px-4 py-4 font-semibold text-ink sm:px-6 dark:bg-dark-elevated dark:text-gray-100">
                           {u.displayName || 'Unnamed User'}
                           {isPrimaryAdmin && (
                             <span className="ml-2 rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-semibold text-primary">
@@ -492,13 +493,11 @@ export default function UserManagementPage() {
                               {FEATURE_PERMISSION_META.map((item) => {
                                 const enabled = resolved[item.key]
                                 return (
-                                  <button
+                                  <div
                                     key={item.key}
-                                    type="button"
-                                    disabled={isSaving}
-                                    onClick={() => void handleTogglePermission(u, item.key)}
                                     className={cn(
-                                      'flex items-start justify-between gap-2 rounded-lg border p-2.5 text-left transition disabled:opacity-60',
+                                      'flex items-start justify-between gap-2 rounded-lg border p-2.5 text-left transition',
+                                      isSaving && 'opacity-60',
                                       enabled
                                         ? 'border-primary/40 bg-primary/5 dark:bg-primary/10'
                                         : 'border-hairline bg-canvas/70 opacity-75 hover:opacity-100 dark:border-gray-800 dark:bg-dark-elevated/60',
@@ -512,15 +511,14 @@ export default function UserManagementPage() {
                                         {item.description}
                                       </div>
                                     </div>
-                                    <span
-                                      className={cn(
-                                        'mt-0.5 inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors',
-                                        enabled ? 'bg-primary justify-end' : 'bg-gray-300 dark:bg-gray-700 justify-start',
-                                      )}
-                                    >
-                                      <span className="h-4 w-4 rounded-full bg-white shadow-sm" />
-                                    </span>
-                                  </button>
+                                    <Switch
+                                      checked={enabled}
+                                      disabled={isSaving}
+                                      onCheckedChange={() => void handleTogglePermission(u, item.key)}
+                                      aria-label={`${item.label} cho ${u.displayName || u.email || u.uid}`}
+                                      className="mt-0.5 shrink-0"
+                                    />
+                                  </div>
                                 )
                               })}
                             </div>

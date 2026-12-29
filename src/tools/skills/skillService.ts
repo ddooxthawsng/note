@@ -1,4 +1,5 @@
 import { apiRequest } from '@/shared/lib/apiClient'
+import { useUserPrefsStore } from '@/shared/store/userPrefsStore'
 import type { TrendingRepo } from '@/tools/trending/types'
 import { SEEDED_CUSTOM_SKILLS } from './customSeedSkills'
 import { DEFAULT_SKILLS } from './defaultSkills'
@@ -250,24 +251,37 @@ function writeLocalCache(skills: SkillItem[]) {
 }
 
 function readDeletedSeededSlugs(): Set<string> {
+  const result = new Set<string>()
+  const remote = useUserPrefsStore.getState().prefs.skills?.deletedCustomSlugs
+  if (Array.isArray(remote)) {
+    for (const s of remote) {
+      if (typeof s === 'string') result.add(s)
+    }
+  }
   try {
     const raw = localStorage.getItem(DELETED_SEEDED_CUSTOM_KEY)
-    if (!raw) return new Set()
-    const parsed = JSON.parse(raw)
-    return Array.isArray(parsed)
-      ? new Set(parsed.filter((s): s is string => typeof s === 'string'))
-      : new Set()
-  } catch {
-    return new Set()
-  }
-}
-
-function writeDeletedSeededSlugs(slugs: Set<string>) {
-  try {
-    localStorage.setItem(DELETED_SEEDED_CUSTOM_KEY, JSON.stringify(Array.from(slugs)))
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      if (Array.isArray(parsed)) {
+        for (const s of parsed) {
+          if (typeof s === 'string') result.add(s)
+        }
+      }
+    }
   } catch {
     // Ignore storage errors
   }
+  return result
+}
+
+function writeDeletedSeededSlugs(slugs: Set<string>) {
+  const list = Array.from(slugs)
+  try {
+    localStorage.setItem(DELETED_SEEDED_CUSTOM_KEY, JSON.stringify(list))
+  } catch {
+    // Ignore storage errors
+  }
+  useUserPrefsStore.getState().patchPrefs('skills', { deletedCustomSlugs: list })
 }
 
 export function hasDeletedSeededCustomSkills(): boolean {

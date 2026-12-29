@@ -735,8 +735,8 @@ pub async fn handle_ai_routes(
 
             if parts.len() == 2 && parts[1] == "messages" && method == Method::Get {
                 let rows = db
-                    .prepare("SELECT * FROM ai_chat_messages WHERE session_id = ? ORDER BY created_at ASC")
-                    .bind(&[d1_str(&session_id)])?
+                    .prepare("SELECT * FROM ai_chat_messages WHERE session_id = ? AND user_id = ? ORDER BY created_at ASC")
+                    .bind(&[d1_str(&session_id), d1_str(&existing.user_id)])?
                     .all()
                     .await?
                     .results::<AiMessageRow>()?;
@@ -842,6 +842,7 @@ pub async fn handle_ai_routes(
             body.model.as_deref(),
             &messages,
             max_tokens,
+            user.role == "admin",
         )
         .await?;
 
@@ -983,6 +984,7 @@ pub async fn handle_ai_routes(
             effective_model.as_deref(),
             &ai_messages,
             max_tokens,
+            user.role == "admin",
         )
         .await?;
 
@@ -994,6 +996,22 @@ pub async fn handle_ai_routes(
             .filter(|s| !s.is_empty())
             .map(|s| s.to_string())
             .unwrap_or_else(generate_id);
+        if body.session_id.as_deref().map(str::trim).filter(|s| !s.is_empty()).is_some() {
+            #[derive(Deserialize)]
+            struct OwnerRow {
+                user_id: String,
+            }
+            if let Some(ex) = db
+                .prepare("SELECT user_id FROM ai_chat_sessions WHERE id = ? LIMIT 1")
+                .bind(&[d1_str(&session_id)])?
+                .first::<OwnerRow>(None)
+                .await?
+            {
+                if ex.user_id != user.uid {
+                    return Err(AppError::Forbidden("Forbidden".to_string()));
+                }
+            }
+        }
         let now = now_ms();
         let title_seed = if last_user_text.is_empty() {
             "Phân tích hình ảnh".to_string()
@@ -1012,7 +1030,8 @@ pub async fn handle_ai_routes(
                 db.prepare(
                     "INSERT INTO ai_chat_sessions (id, user_id, title, model, is_trashed, created_at, updated_at)
                      VALUES (?, ?, ?, ?, 0, ?, ?)
-                     ON CONFLICT(id) DO UPDATE SET model = excluded.model, updated_at = excluded.updated_at",
+                     ON CONFLICT(id) DO UPDATE SET model = excluded.model, updated_at = excluded.updated_at
+                     WHERE ai_chat_sessions.user_id = excluded.user_id",
                 )
                 .bind(&[
                     d1_str(&session_id),
@@ -1118,7 +1137,7 @@ pub async fn handle_ai_routes(
         ];
 
         let (raw_text, used_provider, used_model) =
-            run_configured_ai(env, None, body.model.as_deref(), &messages, 900).await?;
+            run_configured_ai(env, None, body.model.as_deref(), &messages, 900, user.role == "admin").await?;
         let parsed = parse_ai_search_json(&raw_text);
 
         let mut resolved_matches: Vec<WorkspaceItemRef> = Vec::new();

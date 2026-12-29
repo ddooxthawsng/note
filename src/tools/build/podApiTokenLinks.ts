@@ -1,7 +1,7 @@
 import type { CloudApiTokenPreset, CloudShellCommand } from './buildApiClient'
 
 export function isTokenEndpointCommand(cmd: { id?: string; name?: string; command: string }): boolean {
-  if (/_iam_token$/i.test((cmd.id || '').trim())) return true
+  if (/_iam_token(?:_|$)/i.test((cmd.id || '').trim())) return true
   return /\/oauth2\/token\b/i.test(cmd.command || '')
 }
 
@@ -128,7 +128,8 @@ export function suggestTokenPresetsForCommand(opts: {
     if (/\/external\//i.test(cmd)) preferredSlugs.push('ksgtc_dmtc', 'dmtc_self')
     else preferredSlugs.push('dmtc_self', 'ksgtc_dmtc')
   } else if (group === 'QLDTXDCB' || cmdUpper.includes('QLDTXDCB_K8S_URL')) {
-    preferredSlugs.push('dtxdcb_self')
+    if (/\/external\//i.test(cmd)) preferredSlugs.push('ksgtc_dtxdcb', 'dtxdcb_self')
+    else preferredSlugs.push('dtxdcb_self', 'ksgtc_dtxdcb')
   } else if (group === 'QLKSGTC' || cmdUpper.includes('QLKSGTC_K8S_URL')) {
     preferredSlugs.push('ksgtc_self')
   } else if (group === 'QLNVKHSK' || cmdUpper.includes('QLNVKHSK_K8S_URL')) {

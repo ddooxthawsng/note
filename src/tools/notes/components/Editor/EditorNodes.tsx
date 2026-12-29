@@ -72,7 +72,7 @@ function TelegramMediaView({ node, deleteNode, editor }: NodeViewProps) {
     try {
       const token = getAuthToken()
       const headers: HeadersInit = token ? { Authorization: `Bearer ${token}` } : {}
-      const res = await fetch(getFileDownloadUrl(resolvedKey), { headers })
+      const res = await fetch(getFileDownloadUrl(resolvedKey, { includeTokenQuery: false }), { headers })
       if (!res.ok) throw new Error(`Không thể tải tệp (${res.status})`)
       const blob = await res.blob()
       saveBlob(blob, fileName || 'attachment')

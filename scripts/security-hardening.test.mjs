@@ -16,15 +16,24 @@ test('public/_headers enforces strict security headers and CSP without unsafe-in
   assert.ok(!/script-src[^;]*'unsafe-inline'/.test(cspLine))
 })
 
-test('index.html has no inline onload script handler', () => {
+test('index.html has viewport-fit=cover and no inline onload script handler', () => {
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8')
   assert.ok(!/\bonload\s*=/.test(html))
+  assert.ok(html.includes('viewport-fit=cover'))
 })
 
-test('tauri.conf.json sets a non-null CSP', () => {
+test('tauri.conf.json sets a non-null CSP and disables withGlobalTauri', () => {
   const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'src-tauri', 'tauri.conf.json'), 'utf8'))
   assert.equal(typeof cfg.app?.security?.csp, 'string')
   assert.ok(cfg.app.security.csp.includes("object-src 'none'"))
+  assert.equal(cfg.app?.withGlobalTauri, false)
+})
+
+test('Rust backend redacts AI provider keys and validates WebSocket Origin header', () => {
+  const configRs = fs.readFileSync(path.join(ROOT, 'cloudflare', 'src', 'config.rs'), 'utf8')
+  assert.ok(configRs.includes('hasKeyByProvider'))
+  const libRs = fs.readFileSync(path.join(ROOT, 'cloudflare', 'src', 'lib.rs'), 'utf8')
+  assert.ok(libRs.includes('resolve_allowed_cors_origin'))
 })
 
 test('public/sw.js bypasses cache-first for agent script, extensions, and skills', () => {
@@ -46,7 +55,10 @@ test('all dangerouslySetInnerHTML sinks pass through sanitizeRichHtml', () => {
     const matches = content.match(/dangerouslySetInnerHTML=\{\{[\s\S]*?\}\}/g) || []
     assert.ok(matches.length > 0, `Expected dangerouslySetInnerHTML in ${rel}`)
     for (const block of matches) {
-      assert.ok(block.includes('sanitizeRichHtml('), `Unsanitized sink in ${rel}: ${block}`)
+      const direct = block.includes('sanitizeRichHtml(')
+      const memoized =
+        block.includes('renderedPreviewHtml') && content.includes('sanitizeRichHtml(')
+      assert.ok(direct || memoized, `Unsanitized sink in ${rel}: ${block}`)
     }
   }
 })

@@ -20,3 +20,15 @@
 
 /skills/*
   Cache-Control: public, max-age=3600
+
+/install.ps1
+  Cache-Control: public, max-age=0, must-revalidate
+  Content-Type: text/plain; charset=utf-8
+
+/install.sh
+  Cache-Control: public, max-age=0, must-revalidate
+  Content-Type: text/plain; charset=utf-8
+
+/tool-build-agent.mjs
+  Cache-Control: public, max-age=0, must-revalidate
+  Content-Type: text/plain; charset=utf-8

@@ -1,4 +1,5 @@
 import { escapePsSingleQuoted } from '@/shared/utils/format'
+import { useUserPrefsStore } from '@/shared/store/userPrefsStore'
 import {
   createStorageFolder,
   fetchStorageBlob,
@@ -259,6 +260,10 @@ export function saveWindowsSyncTargetConfig(
 }
 
 export function getWindowsSyncIgnorePatterns(userId: string): string[] {
+  const remote = useUserPrefsStore.getState().prefs.storage?.winSyncIgnorePatterns
+  if (Array.isArray(remote) && remote.length > 0) {
+    return parseIgnorePatterns(remote.join('\n'))
+  }
   try {
     const key = getIgnoreStorageKey(userId)
     const raw = localStorage.getItem(key)
@@ -280,6 +285,7 @@ export function saveWindowsSyncIgnorePatterns(userId: string, patterns: string[]
   } catch {
     // Ignore storage quota / private mode errors
   }
+  useUserPrefsStore.getState().patchPrefs('storage', { winSyncIgnorePatterns: normalized })
   return normalized
 }
 
@@ -290,6 +296,7 @@ export function resetWindowsSyncIgnorePatterns(userId: string): string[] {
   } catch {
     // Ignore missing/invalid userId or storage errors
   }
+  useUserPrefsStore.getState().patchPrefs('storage', { winSyncIgnorePatterns: null as unknown as undefined })
   return [...DEFAULT_WIN_SYNC_IGNORE_PATTERNS]
 }
 

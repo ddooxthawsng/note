@@ -253,6 +253,38 @@ export default function SeasonalEffects() {
     const burstParticles: BurstParticle[] = []
     const rockets: FireworkRocket[] = []
 
+    const glowSpriteCache = new Map<string, HTMLCanvasElement>()
+    const getGlowSprite = (color: string, radius: number): HTMLCanvasElement => {
+      const rKey = Math.max(2, Math.round(radius))
+      const key = `${color}:${rKey}`
+      const existing = glowSpriteCache.get(key)
+      if (existing) return existing
+      const pad = Math.ceil(rKey * 2.2)
+      const size = (rKey + pad) * 2
+      const off = document.createElement('canvas')
+      off.width = size
+      off.height = size
+      const octx = off.getContext('2d')
+      if (octx) {
+        const half = size / 2
+        const grad = octx.createRadialGradient(half, half, 0, half, half, half)
+        grad.addColorStop(0, color)
+        grad.addColorStop(0.32, color)
+        grad.addColorStop(1, 'rgba(0,0,0,0)')
+        octx.fillStyle = grad
+        octx.beginPath()
+        octx.arc(half, half, half, 0, Math.PI * 2)
+        octx.fill()
+      }
+      glowSpriteCache.set(key, off)
+      return off
+    }
+    const drawGlowSprite = (color: string, radius: number) => {
+      const sprite = getGlowSprite(color, radius)
+      const half = sprite.width / 2
+      ctx.drawImage(sprite, -half, -half)
+    }
+
     const spawnBurst = (bx: number, by: number, amount = 18, paletteOverride?: string[]) => {
       const colors = paletteOverride ?? BURST_COLORS[kind]
       for (let i = 0; i < amount; i += 1) {
@@ -438,14 +470,21 @@ export default function SeasonalEffects() {
             p.variant > 0.66 ? '#d96b38' : p.variant > 0.33 ? '#c2410c' : '#d4a017'
           drawLeaf(ctx, p.size)
         } else if (kind === 'lantern') {
-          ctx.fillStyle = p.variant > 0.45 ? '#e26c48' : '#f4b942'
-          ctx.shadowColor = '#f59e0b'
-          ctx.shadowBlur = 10
+          const fill = p.variant > 0.45 ? '#e26c48' : '#f4b942'
+          if (intensity !== 'subtle') {
+            ctx.save()
+            ctx.globalAlpha *= 0.45
+            drawGlowSprite('#f59e0b', p.size * 0.9)
+            ctx.restore()
+          }
+          ctx.fillStyle = fill
           drawLantern(ctx, p.size)
         } else if (kind === 'firefly') {
-          ctx.fillStyle = p.variant > 0.4 ? '#38bdf8' : '#fbbf24'
-          ctx.shadowColor = ctx.fillStyle
-          ctx.shadowBlur = 8
+          const fill = p.variant > 0.4 ? '#38bdf8' : '#fbbf24'
+          if (intensity !== 'subtle') {
+            drawGlowSprite(fill, p.size * 1.1)
+          }
+          ctx.fillStyle = fill
           ctx.beginPath()
           ctx.arc(0, 0, p.size * 0.65, 0, Math.PI * 2)
           ctx.fill()
@@ -454,9 +493,11 @@ export default function SeasonalEffects() {
             ctx.fillStyle = isDark ? '#c4b5fd' : '#4c1d95'
             drawBat(ctx, p.size * 1.4, elapsed * 8 + p.phase)
           } else {
-            ctx.fillStyle = p.variant > 0.45 ? '#f07c2e' : '#a78bfa'
-            ctx.shadowColor = ctx.fillStyle
-            ctx.shadowBlur = 8
+            const fill = p.variant > 0.45 ? '#f07c2e' : '#a78bfa'
+            if (intensity !== 'subtle') {
+              drawGlowSprite(fill, p.size * 1.1)
+            }
+            ctx.fillStyle = fill
             ctx.beginPath()
             ctx.arc(0, 0, p.size * 0.72, 0, Math.PI * 2)
             ctx.fill()

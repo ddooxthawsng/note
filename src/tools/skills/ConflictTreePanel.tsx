@@ -217,7 +217,7 @@ export default function ConflictTreePanel({
           </div>
 
           {/* Filter Mode Segmented Switch */}
-          <div className="inline-flex rounded-lg border border-hairline bg-canvas/85 p-0.5 dark:border-gray-700 dark:bg-dark">
+          <div className="inline-flex flex-wrap sm:flex-nowrap rounded-lg border border-hairline bg-canvas/85 p-0.5 dark:border-gray-700 dark:bg-dark">
             {(
               [
                 { id: 'all', label: 'Toàn bộ cây (5 tầng)' },

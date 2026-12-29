@@ -10,6 +10,7 @@ import {
 } from '@/shared/lib/localCache'
 import { normalizeEmail, normalizeSharePayload, sortFoldersList } from '@/tools/notes/utils/noteCore'
 import { waitForActiveBootstrap } from '@/shared/services/authService'
+import { isRealtimeEventsConnected } from '@/shared/lib/realtimeEvents'
 import { collectDescendantFolderIds } from '@/tools/storage/selectionUtils'
 import type { Folder } from '@/tools/notes/types/folder'
 import type { Note, SharePermission } from '@/tools/notes/types/note'
@@ -101,7 +102,10 @@ export function subscribeToFolders(
     document.addEventListener('visibilitychange', handleVisibility)
   }
   const timer = setInterval(() => {
-    if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+    if (
+      !isRealtimeEventsConnected() &&
+      (typeof document === 'undefined' || document.visibilityState === 'visible')
+    ) {
       void refresh()
     }
   }, POLL_INTERVAL_MS)

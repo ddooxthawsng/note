@@ -118,6 +118,13 @@ interface ApiTokenPresetBarProps {
   onClearReturnToCommand?: () => void
   onJumpToCommand?: (cmd: CloudShellCommand, rememberCurrent?: boolean) => void
   onFilterByPresetId?: (presetId: string) => void
+  onOpenAuthConfigTab?: (opts?: {
+    presetId?: string
+    createNew?: boolean
+    preferredEnv?: string
+  }) => void
+  variant?: 'bar' | 'panel'
+  hideReturnBanner?: boolean
 }
 
 function ApiTokenPresetBarInner({
@@ -142,6 +149,9 @@ function ApiTokenPresetBarInner({
   onClearReturnToCommand,
   onJumpToCommand,
   onFilterByPresetId,
+  onOpenAuthConfigTab,
+  variant = 'bar',
+  hideReturnBanner = false,
 }: ApiTokenPresetBarProps) {
   const [creating, setCreating] = useState(false)
   const [detailsOpen, setDetailsOpen] = useState(false)
@@ -193,9 +203,16 @@ function ApiTokenPresetBarInner({
     setShowSecret(false)
   }, [creating, selectedPreset])
 
-  const isExpanded = creating || (selectedPreset !== null && (detailsOpen || !selectedPreset.hasSecret))
+  const isExternalAuthMode = Boolean(onOpenAuthConfigTab)
+  const isExpanded =
+    !isExternalAuthMode &&
+    (creating || (selectedPreset !== null && (detailsOpen || !selectedPreset.hasSecret)))
 
   const handleStartCreate = () => {
+    if (onOpenAuthConfigTab) {
+      onOpenAuthConfigTab({ createNew: true, preferredEnv: preferredEnvId })
+      return
+    }
     setCreating(true)
     setShowEndpointCfg(true)
     setShowSecret(false)
@@ -211,6 +228,10 @@ function ApiTokenPresetBarInner({
 
   const handleSelectChange = (val: string) => {
     if (val === '__new__') {
+      if (onOpenAuthConfigTab) {
+        onOpenAuthConfigTab({ createNew: true, preferredEnv: preferredEnvId })
+        return
+      }
       handleStartCreate()
       return
     }
@@ -231,8 +252,13 @@ function ApiTokenPresetBarInner({
   }
 
   const handleSavePreset = async () => {
-    if (!draft.name.trim()) {
-      toast.error('Nhập tên cấu hình Token (vd: KHSK → KSG SIT).')
+    const autoName =
+      draft.senderApp.trim() && draft.receiverApp.trim()
+        ? `${preferredEnvId ? `[${preferredEnvId.toUpperCase()}] ` : ''}${draft.senderApp.trim()} → ${draft.receiverApp.trim()}`
+        : ''
+    const finalName = draft.name.trim() || autoName
+    if (!finalName) {
+      toast.error('Nhập tên cấu hình Token (vd: KSG → DTXDCB SIT).')
       return
     }
     if (!draft.config.url.trim()) {
@@ -244,7 +270,7 @@ function ApiTokenPresetBarInner({
       if (creating || !selectedPreset) {
         const created = await createTokenPreset({
           scope: draft.scope,
-          name: draft.name.trim(),
+          name: finalName,
           senderApp: draft.senderApp.trim(),
           receiverApp: draft.receiverApp.trim(),
           secret: draft.secret,
@@ -259,7 +285,7 @@ function ApiTokenPresetBarInner({
       } else {
         const updated = await patchTokenPreset(selectedPreset.id, {
           scope: draft.scope,
-          name: draft.name.trim(),
+          name: finalName,
           senderApp: draft.senderApp.trim(),
           receiverApp: draft.receiverApp.trim(),
           secret: draft.secret,
@@ -326,10 +352,19 @@ function ApiTokenPresetBarInner({
     .filter((item) => item.count > 0)
   const totalProviderLinkedApis = activeProviderPresetsWithLinks.reduce((acc, i) => acc + i.count, 0)
 
+  const isPanel = variant === 'panel'
+
   return (
-    <div className="space-y-2 rounded-xl border border-amber-500/30 bg-amber-500/5 px-2.5 py-1.5 dark:border-amber-500/25 dark:bg-amber-950/15">
+    <div
+      className={cn(
+        'space-y-2.5 rounded-xl border px-3 py-2.5',
+        isPanel
+          ? 'border-hairline/80 bg-canvas/60 dark:border-gray-800 dark:bg-dark/50'
+          : 'border-amber-500/30 bg-amber-500/5 px-2.5 py-1.5 dark:border-amber-500/25 dark:bg-amber-950/15',
+      )}
+    >
       {/* Return Breadcrumb when jumped here from a linked Business API */}
-      {returnToCommand && onJumpToCommand && (
+      {!hideReturnBanner && returnToCommand && onJumpToCommand && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-500/35 bg-sky-500/10 px-2 py-1 text-[11px] text-sky-800 dark:text-sky-200">
           <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
             <Link2 size={12} className="shrink-0 text-sky-500" />
@@ -350,11 +385,17 @@ function ApiTokenPresetBarInner({
         </div>
       )}
 
-      {/* Compact Header row */}
-      <div className="flex flex-wrap items-center justify-between gap-1.5">
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-amber-800 dark:text-amber-200">
-            <KeyRound size={12} /> {selectedPreset ? 'Token liên kết' : 'Token'}
+      {/* Row 1: Preset selector & primary authen actions */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className={cn('flex min-w-0 flex-wrap items-center gap-1.5', isPanel && 'flex-1')}>
+          <span
+            className={cn(
+              'inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold',
+              isPanel ? 'text-ink-muted' : 'text-amber-800 dark:text-amber-200',
+            )}
+          >
+            <KeyRound size={12} className={isPanel ? 'text-amber-500' : undefined} />{' '}
+            {isPanel ? 'IAM Token' : selectedPreset ? 'Token liên kết' : 'Token'}
           </span>
           <CustomSelect
             size="sm"
@@ -372,99 +413,242 @@ function ApiTokenPresetBarInner({
               }),
               { value: '__new__', label: '+ Tạo cấu hình Get Token mới' },
             ]}
-            className="min-w-[190px] max-w-[330px]"
+            className={isPanel ? 'min-w-[200px] flex-1 max-w-[440px]' : 'min-w-[190px] max-w-[330px]'}
           />
-          {selectedPreset && !creating && (
-            <span className="inline-flex shrink-0 items-center gap-1 rounded border border-amber-500/30 bg-canvas-card px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-800 dark:bg-dark-elevated dark:text-amber-200">
-              {selectedPreset.senderApp || '?'} → {selectedPreset.receiverApp || '?'}
-              {selectedPreset.hasSecret ? (
-                <CheckCircle2 size={10} className="text-emerald-500" />
-              ) : (
-                <span className="text-red-500">!</span>
+          {!isPanel && selectedPreset && !creating && (
+            <>
+              <span className="inline-flex shrink-0 items-center gap-1 rounded border border-amber-500/30 bg-canvas-card px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-800 dark:bg-dark-elevated dark:text-amber-200">
+                {selectedPreset.senderApp || '?'} → {selectedPreset.receiverApp || '?'}
+                {selectedPreset.hasSecret ? (
+                  <CheckCircle2 size={10} className="text-emerald-500" />
+                ) : (
+                  <span className="text-red-500" title="Thiếu Secret">
+                    !
+                  </span>
+                )}
+              </span>
+              {isExternalAuthMode && (
+                <span
+                  className="hidden shrink-0 items-center rounded border border-hairline bg-canvas-card px-1.5 py-0.5 font-mono text-[10px] text-ink-muted sm:inline-flex dark:border-gray-700 dark:bg-dark-elevated"
+                  title="Header tự động chèn vào request khi chạy"
+                >
+                  {selectedPreset.config?.injectHeaderName || 'Authorization'}:{' '}
+                  {(selectedPreset.config?.injectPrefix ?? 'Bearer ').trim() || ''} &lt;token&gt;
+                </span>
               )}
-            </span>
+            </>
           )}
           {!creating && (
             <button
               type="button"
               onClick={handleStartCreate}
-              className="inline-flex h-6 items-center gap-1 rounded-md border border-amber-500/35 bg-canvas-card px-2 text-[10px] font-semibold text-amber-800 hover:bg-amber-500 hover:text-white dark:bg-dark-elevated dark:text-amber-200"
+              className={cn(
+                'inline-flex h-7 items-center gap-1 rounded-md border px-2 text-[10.5px] font-semibold transition',
+                isPanel
+                  ? 'border-hairline bg-canvas-card text-ink-body hover:border-primary/50 hover:text-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-200'
+                  : 'h-6 border-amber-500/35 bg-canvas-card text-[10px] text-amber-800 hover:bg-amber-500 hover:text-white dark:bg-dark-elevated dark:text-amber-200',
+              )}
             >
-              <Plus size={10} /> Mới
+              <Plus size={11} /> {isExternalAuthMode ? 'Tạo mới' : 'Mới'}
+            </button>
+          )}
+          {isPanel && isExternalAuthMode && onOpenAuthConfigTab && (
+            <button
+              type="button"
+              onClick={() =>
+                onOpenAuthConfigTab({
+                  presetId: selectedPreset?.id,
+                  preferredEnv: preferredEnvId,
+                })
+              }
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-hairline bg-canvas-card px-2 text-[10.5px] font-semibold text-ink-muted transition hover:border-primary/50 hover:text-primary dark:border-gray-700 dark:bg-dark-elevated"
+              title="Chỉnh sửa chi tiết, Secret và Endpoint tại tab Authen"
+            >
+              <Settings2 size={11} />
+              <span>Cấu hình Authen →</span>
             </button>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          {cachedTokenInfo && !creating && selectedPreset && (
-            <>
-              <span
-                className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300"
-                title={`Lấy lúc ${new Date(cachedTokenInfo.fetchedAt).toLocaleTimeString('vi-VN')}${cachedTokenInfo.matchedPath ? ` · path: ${cachedTokenInfo.matchedPath}` : ''}`}
-              >
-                <CheckCircle2 size={10} /> {cachedTokenInfo.tokenPreview}
-              </span>
+        {!isPanel && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {!selectedPreset && !creating && isExternalAuthMode && onOpenAuthConfigTab && (
               <button
                 type="button"
-                onClick={onClearCachedToken}
-                className="inline-flex h-6 items-center gap-1 rounded-md border border-hairline bg-canvas-card px-1.5 text-[10px] font-medium text-ink-muted hover:text-primary dark:border-gray-700 dark:bg-dark-elevated"
-                title="Xoá cache token để lấy lại token mới ở lần chạy tiếp theo"
+                onClick={() => onOpenAuthConfigTab({ preferredEnv: preferredEnvId })}
+                className="inline-flex h-6 items-center gap-1 rounded-md border border-amber-500/35 bg-canvas-card px-2 text-[10px] font-semibold text-amber-800 hover:bg-amber-500 hover:text-white dark:bg-dark-elevated dark:text-amber-200"
+                title="Mở tab Cấu hình Authen để quản lý, test token và xem JWT"
               >
-                <RefreshCw size={10} />
+                <Settings2 size={10} />
+                <span>Quản lý Authen ({presets.length}) →</span>
               </button>
-            </>
-          )}
-          {selectedPreset && !creating && (
-            <>
-              {linkedForSelected.length > 0 && (
+            )}
+            {cachedTokenInfo && !creating && selectedPreset && (
+              <>
+                <span
+                  className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300"
+                  title={`Lấy lúc ${new Date(cachedTokenInfo.fetchedAt).toLocaleTimeString('vi-VN')}${cachedTokenInfo.matchedPath ? ` · path: ${cachedTokenInfo.matchedPath}` : ''}`}
+                >
+                  <CheckCircle2 size={10} /> {cachedTokenInfo.tokenPreview}
+                </span>
                 <button
                   type="button"
-                  onClick={() => setShowLinkedApis((v) => !v)}
-                  className={cn(
-                    'inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[10px] font-semibold transition',
-                    showLinkedApis
-                      ? 'border-primary bg-primary text-white'
-                      : 'border-primary/35 bg-primary/10 text-primary hover:bg-primary hover:text-white',
-                  )}
-                  title="Xem danh sách các API đang dùng chung Token này"
+                  onClick={onClearCachedToken}
+                  className="inline-flex h-6 items-center gap-1 rounded-md border border-hairline bg-canvas-card px-1.5 text-[10px] font-medium text-ink-muted hover:text-primary dark:border-gray-700 dark:bg-dark-elevated"
+                  title="Xoá cache token để lấy lại token mới ở lần chạy tiếp theo"
                 >
-                  <Link2 size={10} />
-                  <span>{linkedForSelected.length} API {showLinkedApis ? '▴' : '▾'}</span>
+                  <RefreshCw size={10} />
                 </button>
-              )}
-              {tokenEndpointCommand &&
-                tokenEndpointCommand.id !== currentCommandId &&
-                onJumpToCommand && (
+              </>
+            )}
+            {selectedPreset && !creating && (
+              <>
+                {linkedForSelected.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => onJumpToCommand(tokenEndpointCommand, true)}
-                    className="inline-flex h-6 items-center gap-1 rounded-md border border-sky-500/40 bg-canvas-card px-2 text-[10px] font-semibold text-sky-700 hover:bg-sky-600 hover:text-white dark:bg-dark-elevated dark:text-sky-300"
-                    title={`Mở lệnh API Lấy Token gốc: ${tokenEndpointCommand.name}`}
+                    onClick={() => setShowLinkedApis((v) => !v)}
+                    className={cn(
+                      'inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[10px] font-semibold transition',
+                      showLinkedApis
+                        ? 'border-primary bg-primary text-white'
+                        : 'border-primary/35 bg-primary/10 text-primary hover:bg-primary hover:text-white',
+                    )}
+                    title="Xem danh sách các API đang dùng chung Token này"
                   >
-                    <ArrowUpRight size={10} />
-                    <span>API Token gốc</span>
+                    <Link2 size={10} />
+                    <span>{linkedForSelected.length} API {showLinkedApis ? '▴' : '▾'}</span>
                   </button>
                 )}
-              <button
-                type="button"
-                disabled={testingToken || !draft.config.url.trim()}
-                onClick={() => onTestGetToken(draft)}
-                className="inline-flex h-6 items-center gap-1 rounded-md border border-sky-500/40 bg-sky-500/10 px-2 text-[10px] font-semibold text-sky-700 hover:bg-sky-600 hover:text-white disabled:opacity-45 dark:text-sky-300"
-              >
-                {testingToken ? <Loader2 size={10} className="animate-spin" /> : <Zap size={10} />}
-                <span>Test</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setDetailsOpen((v) => !v)}
-                className="inline-flex h-6 items-center gap-1 rounded-md border border-amber-500/35 bg-canvas-card px-2 text-[10px] font-semibold text-amber-800 hover:bg-amber-500 hover:text-white dark:bg-dark-elevated dark:text-amber-200"
-              >
-                <span>{isExpanded ? 'Thu gọn ▴' : 'Sửa / Chi tiết ▾'}</span>
-              </button>
-            </>
-          )}
-        </div>
+                {tokenEndpointCommand &&
+                  tokenEndpointCommand.id !== currentCommandId &&
+                  onJumpToCommand && (
+                    <button
+                      type="button"
+                      onClick={() => onJumpToCommand(tokenEndpointCommand, true)}
+                      className="inline-flex h-6 items-center gap-1 rounded-md border border-sky-500/40 bg-canvas-card px-2 text-[10px] font-semibold text-sky-700 hover:bg-sky-600 hover:text-white dark:bg-dark-elevated dark:text-sky-300"
+                      title={`Mở lệnh API Lấy Token gốc: ${tokenEndpointCommand.name}`}
+                    >
+                      <ArrowUpRight size={10} />
+                      <span>API Token gốc</span>
+                    </button>
+                  )}
+                <button
+                  type="button"
+                  disabled={testingToken || !draft.config.url.trim()}
+                  onClick={() => onTestGetToken(draft)}
+                  className="inline-flex h-6 items-center gap-1 rounded-md border border-sky-500/40 bg-sky-500/10 px-2 text-[10px] font-semibold text-sky-700 hover:bg-sky-600 hover:text-white disabled:opacity-45 dark:text-sky-300"
+                >
+                  {testingToken ? <Loader2 size={10} className="animate-spin" /> : <Zap size={10} />}
+                  <span>Test</span>
+                </button>
+                {isExternalAuthMode && onOpenAuthConfigTab ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenAuthConfigTab({ presetId: selectedPreset.id, preferredEnv: preferredEnvId })
+                    }
+                    className="inline-flex h-6 items-center gap-1 rounded-md border border-amber-500/40 bg-canvas-card px-2 text-[10px] font-semibold text-amber-800 hover:bg-amber-500 hover:text-white dark:bg-dark-elevated dark:text-amber-200"
+                    title="Chỉnh sửa chi tiết, Secret và Endpoint tại tab Cấu hình Authen"
+                  >
+                    <Settings2 size={10} />
+                    <span>Cấu hình Authen →</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setDetailsOpen((v) => !v)}
+                    className="inline-flex h-6 items-center gap-1 rounded-md border border-amber-500/35 bg-canvas-card px-2 text-[10px] font-semibold text-amber-800 hover:bg-amber-500 hover:text-white dark:bg-dark-elevated dark:text-amber-200"
+                  >
+                    <span>{isExpanded ? 'Thu gọn ▴' : 'Sửa / Chi tiết ▾'}</span>
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        )}
       </div>
+
+      {/* Row 2 (panel mode only): clean metadata & token actions */}
+      {isPanel && selectedPreset && !creating && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline/70 pt-2 dark:border-gray-800">
+          <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+            <span className="inline-flex items-center gap-1 rounded-md border border-hairline bg-canvas-card px-2 py-0.5 font-mono font-semibold text-ink dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-200">
+              {selectedPreset.senderApp || '?'} → {selectedPreset.receiverApp || '?'}
+              {selectedPreset.hasSecret ? (
+                <CheckCircle2 size={10} className="text-emerald-500" />
+              ) : (
+                <span className="text-red-500" title="Thiếu Secret">
+                  !
+                </span>
+              )}
+            </span>
+            <span
+              className="inline-flex items-center rounded-md border border-hairline bg-canvas-card px-2 py-0.5 font-mono text-[10px] text-ink-muted dark:border-gray-700 dark:bg-dark-elevated"
+              title="Header tự động chèn vào request khi chạy"
+            >
+              {selectedPreset.config?.injectHeaderName || 'Authorization'}:{' '}
+              {(selectedPreset.config?.injectPrefix ?? 'Bearer ').trim() || ''} &lt;token&gt;
+            </span>
+            {cachedTokenInfo && (
+              <>
+                <span
+                  className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-700 dark:text-emerald-300"
+                  title={`Lấy lúc ${new Date(cachedTokenInfo.fetchedAt).toLocaleTimeString('vi-VN')}${cachedTokenInfo.matchedPath ? ` · path: ${cachedTokenInfo.matchedPath}` : ''}`}
+                >
+                  <CheckCircle2 size={10} /> {cachedTokenInfo.tokenPreview}
+                </span>
+                <button
+                  type="button"
+                  onClick={onClearCachedToken}
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-hairline bg-canvas-card text-ink-muted hover:text-primary dark:border-gray-700 dark:bg-dark-elevated"
+                  title="Xoá cache token để lấy lại token mới"
+                >
+                  <RefreshCw size={10} />
+                </button>
+              </>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {linkedForSelected.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowLinkedApis((v) => !v)}
+                className={cn(
+                  'inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[10px] font-semibold transition',
+                  showLinkedApis
+                    ? 'border-primary/60 bg-primary/10 text-primary'
+                    : 'border-hairline bg-canvas-card text-ink-body hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-200',
+                )}
+              >
+                <Link2 size={10} />
+                <span>{linkedForSelected.length} API {showLinkedApis ? '▴' : '▾'}</span>
+              </button>
+            )}
+            {tokenEndpointCommand &&
+              tokenEndpointCommand.id !== currentCommandId &&
+              onJumpToCommand && (
+                <button
+                  type="button"
+                  onClick={() => onJumpToCommand(tokenEndpointCommand, true)}
+                  className="inline-flex h-6 items-center gap-1 rounded-md border border-hairline bg-canvas-card px-2 text-[10px] font-semibold text-ink-body hover:border-sky-500/50 hover:text-sky-600 dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-200"
+                >
+                  <ArrowUpRight size={10} />
+                  <span>API Token gốc</span>
+                </button>
+              )}
+            <button
+              type="button"
+              disabled={testingToken || !draft.config.url.trim()}
+              onClick={() => onTestGetToken(draft)}
+              className="inline-flex h-6 items-center gap-1 rounded-md border border-hairline bg-canvas-card px-2 text-[10px] font-semibold text-ink-body hover:border-sky-500/50 hover:text-sky-600 disabled:opacity-45 dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-200"
+            >
+              {testingToken ? <Loader2 size={10} className="animate-spin" /> : <Zap size={10} />}
+              <span>Test Token</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Inline Sibling APIs Explorer when [🔗 N API ▾] is open */}
       {selectedPreset && !creating && showLinkedApis && linkedForSelected.length > 0 && (
@@ -571,6 +755,40 @@ function ApiTokenPresetBarInner({
       {/* Expanded 3-Field Form (App gửi, App nhận, Secret) + Collapsible Endpoint Config */}
       {isExpanded && (
         <div className="space-y-2.5 border-t border-amber-500/20 pt-2.5">
+          {creating && (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
+              <label className="flex flex-col gap-1 sm:col-span-8">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                  Tên cấu hình Preset
+                </span>
+                <input
+                  type="text"
+                  value={draft.name}
+                  onChange={(e) => setDraft((prev) => ({ ...prev, name: e.target.value }))}
+                  placeholder="VD: [SIT] QLKSGTC → QLDTXDCB (để trống sẽ tự đặt theo App gửi → App nhận)"
+                  className="min-h-[34px] rounded-lg border border-hairline bg-canvas-card px-2.5 py-1 text-xs outline-none focus:border-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+                />
+              </label>
+              <div className="flex flex-col gap-1 sm:col-span-4">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                  Phạm vi lưu
+                </span>
+                <CustomSelect
+                  size="sm"
+                  value={draft.scope}
+                  onChange={(v) =>
+                    setDraft((prev) => ({ ...prev, scope: v === 'shared' ? 'shared' : 'personal' }))
+                  }
+                  options={[
+                    { value: 'personal', label: 'Cá nhân' },
+                    { value: 'shared', label: 'Dùng chung team' },
+                  ]}
+                  className="w-full"
+                />
+              </div>
+            </div>
+          )}
+
           {/* Top 3 core fields for end-users */}
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
             <label className="flex flex-col gap-1 sm:col-span-4">

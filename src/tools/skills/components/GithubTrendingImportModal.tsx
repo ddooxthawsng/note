@@ -79,7 +79,7 @@ export default function GithubTrendingImportModal({
         if (!next) onClose()
       }}
     >
-      <DialogContent size="4xl" hideCloseButton className="max-h-[88vh]">
+      <DialogContent size="4xl" hideCloseButton className="max-h-[88dvh]">
         <div className="flex items-center justify-between border-b border-hairline px-5 py-3.5 dark:border-gray-800">
           <div className="flex items-center gap-2">
             <Flame size={18} className="text-primary" />

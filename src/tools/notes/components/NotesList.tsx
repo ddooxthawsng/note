@@ -80,8 +80,11 @@ export default function NotesList({
     return () => observer.disconnect()
   }, [hasMore, renderedCount])
 
-  const gridClass = viewMode === 'title' ? 'grid gap-2' : 'grid gap-3'
-  const gridStyle = { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }
+  const gridClass =
+    viewMode === 'title'
+      ? 'grid gap-2 grid-cols-1 sm:grid-cols-2 lg:[grid-template-columns:repeat(var(--note-cols,3),minmax(0,1fr))]'
+      : 'grid gap-3 grid-cols-1 sm:grid-cols-2 lg:[grid-template-columns:repeat(var(--note-cols,3),minmax(0,1fr))]'
+  const gridStyle = { '--note-cols': columns } as React.CSSProperties
   const dropAxis = viewMode === 'title' || columns === 1 ? 'vertical' : 'horizontal'
 
   if (loading) {

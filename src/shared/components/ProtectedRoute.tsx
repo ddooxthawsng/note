@@ -10,7 +10,7 @@ export default function ProtectedRoute({ children }: { children: React.ReactNode
 
   if (loading) {
     return (
-      <div className="flex h-screen items-center justify-center bg-canvas dark:bg-dark">
+      <div className="flex h-[100dvh] items-center justify-center bg-canvas dark:bg-dark">
         <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
       </div>
     )
@@ -18,6 +18,10 @@ export default function ProtectedRoute({ children }: { children: React.ReactNode
 
   if (!user) {
     return <Navigate to="/login" state={{ from: location }} replace />
+  }
+
+  if (user.mustChangePassword && location.pathname !== '/settings') {
+    return <Navigate to="/settings" replace />
   }
 
   if (user.status === 'pending' || user.status === 'rejected') {

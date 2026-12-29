@@ -13,6 +13,7 @@ import {
   setSnapshot,
 } from '@/shared/lib/localCache'
 import { waitForActiveBootstrap } from '@/shared/services/authService'
+import { isRealtimeEventsConnected } from '@/shared/lib/realtimeEvents'
 import { useNoteStore } from '@/tools/notes/store/noteStore'
 import { countWords, normalizeSharePayload } from '@/tools/notes/utils/noteCore'
 import { appendCoalescedNoteHistory } from '@/tools/notes/utils/noteHistory'
@@ -65,6 +66,47 @@ function notesCacheKey(userId: string): string {
 
 function trashCacheKey(userId: string): string {
   return `trash:${userId}`
+}
+
+function toSlimNote(note: Note): Note {
+  const MAX_PREVIEW = 800
+  const content = note.content ?? ''
+  const truncated = content.length > MAX_PREVIEW
+  return {
+    ...note,
+    content: truncated ? content.slice(0, MAX_PREVIEW) : content,
+    contentTruncated: note.contentTruncated || truncated,
+    history: [],
+  }
+}
+
+let listFlushTimer: ReturnType<typeof setTimeout> | null = null
+let pendingListKey: string | null = null
+let pendingListNotes: Note[] | null = null
+
+function scheduleListSnapshotWrite(listKey: string, notes: Note[], immediate = false): void {
+  pendingListKey = listKey
+  pendingListNotes = notes
+  if (listFlushTimer !== null) {
+    clearTimeout(listFlushTimer)
+    listFlushTimer = null
+  }
+  if (immediate) {
+    const k = pendingListKey
+    const data = pendingListNotes
+    pendingListKey = null
+    pendingListNotes = null
+    if (k && data) void setSnapshot(k, data)
+    return
+  }
+  listFlushTimer = setTimeout(() => {
+    listFlushTimer = null
+    const k = pendingListKey
+    const data = pendingListNotes
+    pendingListKey = null
+    pendingListNotes = null
+    if (k && data) void setSnapshot(k, data)
+  }, 1500)
 }
 
 function noteCacheKey(noteId: string): string {
@@ -177,7 +219,10 @@ export function subscribeToNotes(
     document.addEventListener('visibilitychange', handleVisibility)
   }
   const timer = setInterval(() => {
-    if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+    if (
+      !isRealtimeEventsConnected() &&
+      (typeof document === 'undefined' || document.visibilityState === 'visible')
+    ) {
       void refresh()
     }
   }, POLL_INTERVAL_MS)
@@ -272,7 +317,10 @@ export function subscribeToNote(
     document.addEventListener('visibilitychange', handleVisibility)
   }
   const timer = setInterval(() => {
-    if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+    if (
+      !isRealtimeEventsConnected() &&
+      (typeof document === 'undefined' || document.visibilityState === 'visible')
+    ) {
       void refresh()
     }
   }, POLL_INTERVAL_MS)
@@ -395,7 +443,7 @@ export async function createNote(userId: string, input: NewNoteInput = {}): Prom
 
 export async function getNote(
   noteId: string,
-  options?: { bypassCache?: boolean },
+  options?: { bypassCache?: boolean; includeHistory?: boolean },
 ): Promise<Note | null> {
   if (pendingNoteCreates.has(noteId)) {
     const created = await waitForPendingNoteCreate(noteId)
@@ -414,8 +462,9 @@ export async function getNote(
   }
 
   try {
+    const query = options?.includeHistory ? '?includeHistory=1' : ''
     const res = await apiRequest<{ note?: Note | null }>(
-      `/api/notes/${encodeURIComponent(noteId)}`,
+      `/api/notes/${encodeURIComponent(noteId)}${query}`,
       options?.bypassCache ? { cache: 'no-store' } : undefined,
     )
     if (res.note) {
@@ -488,9 +537,10 @@ async function applyOptimisticNotePatch(
     useNoteStore.getState().upsertNote(updated)
     await setSnapshot(singleKey, updated)
     if (listKey) {
-      await setSnapshot(
+      const slimUpdated = toSlimNote(updated)
+      scheduleListSnapshotWrite(
         listKey,
-        list.map((n) => (n.id === noteId ? updated : n)),
+        list.map((n) => (n.id === noteId ? slimUpdated : n)),
       )
     }
   }

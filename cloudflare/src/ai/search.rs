@@ -117,12 +117,15 @@ pub(super) async fn collect_workspace_candidates(
 ) -> Result<Vec<WorkspaceItemRef>, AppError> {
     let query_lower = query.trim().to_lowercase();
     let tokens = tokenize_query(query);
-    let email_like = format!("%{}%", normalize_email(Some(&user.email)));
+    let email_like = format!(
+        "%{}%",
+        crate::domain::escape_sql_like(&normalize_email(Some(&user.email)))
+    );
 
     let note_sql = crate::notes::notes_accessible_sql(Some(120));
     let note_rows = db
         .prepare(note_sql)
-        .bind(&[d1_str(&user.uid), d1_str(&email_like)])?
+        .bind(&[d1_str(&user.uid), d1_str(&user.uid), d1_str(&email_like)])?
         .all()
         .await?
         .results::<NoteRow>()?;
@@ -172,7 +175,7 @@ pub(super) async fn collect_workspace_candidates(
         let can_storage = require_feature_permission(user, FeaturePermission::Storage).is_ok();
         if can_skills {
         if let Ok(skill_res) = db
-            .prepare("SELECT * FROM skills ORDER BY updated_at DESC LIMIT 80")
+            .prepare("SELECT id, slug, name, repo_url, skill_md_url, description, category, tags_json, '' AS cached_skill_md, default_selected, created_by, created_at, updated_at FROM skills ORDER BY updated_at DESC LIMIT 80")
             .all()
             .await
         {

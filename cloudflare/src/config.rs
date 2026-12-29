@@ -2,7 +2,7 @@ use serde_json::{Map, Value};
 use worker::{Env, Method, Request, Response};
 
 use crate::auth::authenticate;
-use crate::crypto::{decrypt_if_encrypted, encrypt_if_plaintext, get_app_enc_secret};
+use crate::crypto::{encrypt_if_plaintext, get_app_enc_secret};
 use crate::domain::{safe_json_parse, AppConfigRow};
 use crate::error::AppError;
 use crate::http::{d1_i64, d1_str, decode_uri_component, json_response_with_headers, now_ms, read_json_body};
@@ -55,38 +55,38 @@ pub async fn handle_config_routes(
 
         let mut data: Map<String, Value> = safe_json_parse(row.data_json.as_deref(), Map::new());
         if doc_id == "ai" {
-            if user.role != "admin" {
-                let has_key_in_map = data
-                    .get("providerKeys")
-                    .and_then(|v| v.as_object())
-                    .map(|m| m.values().any(|val| val.as_str().map(|s| !s.trim().is_empty()).unwrap_or(false)))
+            let mut has_key_by_provider = Map::new();
+            let mut has_external_key = false;
+            let pk_map = data.get("providerKeys").and_then(|v| v.as_object()).cloned().unwrap_or_default();
+            for p in ["gemini", "groq", "openrouter", "cerebras", "mistral", "nvidia"] {
+                let present = pk_map
+                    .get(p)
+                    .and_then(|v| v.as_str())
+                    .map(|s| !s.trim().is_empty())
                     .unwrap_or(false);
-                let has_external_key = has_key_in_map
-                    || data
-                        .get("apiKey")
-                        .and_then(|v| v.as_str())
-                        .map(|s| !s.trim().is_empty())
-                        .unwrap_or(false);
-                data.remove("apiKey");
-                data.remove("providerKeys");
-                data.insert("hasExternalKey".to_string(), Value::Bool(has_external_key));
-            } else if let Ok(enc_secret) = get_app_enc_secret(env) {
-                if let Some(Value::String(raw_k)) = data.get("apiKey").cloned() {
-                    if let Ok(dec) = decrypt_if_encrypted(&raw_k, &enc_secret) {
-                        data.insert("apiKey".to_string(), Value::String(dec));
-                    }
+                if present {
+                    has_external_key = true;
                 }
-                if let Some(Value::Object(mut pk)) = data.get("providerKeys").cloned() {
-                    for (_, v) in pk.iter_mut() {
-                        if let Value::String(raw_k) = v {
-                            if let Ok(dec) = decrypt_if_encrypted(raw_k, &enc_secret) {
-                                *raw_k = dec;
-                            }
-                        }
+                has_key_by_provider.insert(p.to_string(), Value::Bool(present));
+            }
+            if data
+                .get("apiKey")
+                .and_then(|v| v.as_str())
+                .map(|s| !s.trim().is_empty())
+                .unwrap_or(false)
+            {
+                has_external_key = true;
+                if let Some(p) = data.get("provider").and_then(|v| v.as_str()) {
+                    if p != "cloudflare" {
+                        has_key_by_provider.insert(p.to_string(), Value::Bool(true));
                     }
-                    data.insert("providerKeys".to_string(), Value::Object(pk));
                 }
             }
+            // Never return raw or encrypted AI API keys to browsers (even admin)
+            data.remove("apiKey");
+            data.remove("providerKeys");
+            data.insert("hasExternalKey".to_string(), Value::Bool(has_external_key));
+            data.insert("hasKeyByProvider".to_string(), Value::Object(has_key_by_provider));
         }
         return Ok(Some(json_response_with_headers(
             &serde_json::json!({
@@ -130,25 +130,77 @@ pub async fn handle_config_routes(
             payload_data
         };
 
-        let response_data = merged_data.clone();
+        let mut response_data = merged_data.clone();
         if doc_id == "ai" {
             let enc_secret = get_app_enc_secret(env)?;
+            let existing_data: Map<String, Value> = existing
+                .as_ref()
+                .map(|ex| safe_json_parse(ex.data_json.as_deref(), Map::new()))
+                .unwrap_or_default();
+            let existing_pk: Map<String, Value> = existing_data
+                .get("providerKeys")
+                .and_then(|v| v.as_object())
+                .cloned()
+                .unwrap_or_default();
+
+            let clear_providers: std::collections::HashSet<String> = merged_data
+                .remove("clearProviders")
+                .and_then(|v| v.as_array().cloned())
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|v| v.as_str().map(|s| s.trim().to_ascii_lowercase()))
+                .collect();
+
             if let Some(Value::String(raw_k)) = merged_data.get("apiKey").cloned() {
-                if !raw_k.trim().is_empty() {
+                if !raw_k.trim().is_empty() && !raw_k.contains("••••") {
                     let enc = encrypt_if_plaintext(&raw_k, &enc_secret)?;
                     merged_data.insert("apiKey".to_string(), Value::String(enc));
+                } else if let Some(prev) = existing_data.get("apiKey").cloned() {
+                    merged_data.insert("apiKey".to_string(), prev);
+                } else {
+                    merged_data.remove("apiKey");
                 }
+            } else if let Some(prev) = existing_data.get("apiKey").cloned() {
+                merged_data.insert("apiKey".to_string(), prev);
             }
-            if let Some(Value::Object(mut pk)) = merged_data.get("providerKeys").cloned() {
-                for (_, v) in pk.iter_mut() {
+
+            let mut next_pk = existing_pk;
+            for p in &clear_providers {
+                next_pk.remove(p);
+            }
+            if let Some(Value::Object(incoming_pk)) = merged_data.get("providerKeys").cloned() {
+                for (k, v) in incoming_pk {
+                    if clear_providers.contains(&k.to_ascii_lowercase()) {
+                        continue;
+                    }
                     if let Value::String(raw_k) = v {
-                        if !raw_k.trim().is_empty() {
-                            *raw_k = encrypt_if_plaintext(raw_k, &enc_secret)?;
+                        if !raw_k.trim().is_empty() && !raw_k.contains("••••") {
+                            let enc = encrypt_if_plaintext(&raw_k, &enc_secret)?;
+                            next_pk.insert(k, Value::String(enc));
                         }
                     }
                 }
-                merged_data.insert("providerKeys".to_string(), Value::Object(pk));
             }
+            merged_data.insert("providerKeys".to_string(), Value::Object(next_pk.clone()));
+
+            let mut has_key_by_provider = Map::new();
+            let mut has_external_key = false;
+            for p in ["gemini", "groq", "openrouter", "cerebras", "mistral", "nvidia"] {
+                let present = next_pk
+                    .get(p)
+                    .and_then(|v| v.as_str())
+                    .map(|s| !s.trim().is_empty())
+                    .unwrap_or(false);
+                if present {
+                    has_external_key = true;
+                }
+                has_key_by_provider.insert(p.to_string(), Value::Bool(present));
+            }
+            response_data.remove("apiKey");
+            response_data.remove("providerKeys");
+            response_data.remove("clearProviders");
+            response_data.insert("hasExternalKey".to_string(), Value::Bool(has_external_key));
+            response_data.insert("hasKeyByProvider".to_string(), Value::Object(has_key_by_provider));
         }
 
         let now = now_ms();

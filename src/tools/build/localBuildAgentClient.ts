@@ -1,4 +1,12 @@
-import { ApiError } from '@/shared/lib/apiClient'
+import {
+  buildUnixInstallCommand,
+  buildUnixInstallerShContent,
+  buildWindowsInstallCommand,
+  buildWindowsInstallerBatContent,
+  resolveAgentScriptUrl,
+  resolveInstallerOrigin,
+} from './agentInstallerScripts'
+import { ApiError, getApiBaseUrl, getAuthToken } from '@/shared/lib/apiClient'
 import { CLIENT_TAB_ID } from '@/shared/lib/localCache'
 import { getNote, updateNote } from '@/tools/notes/services/noteService'
 import {
@@ -52,6 +60,15 @@ function classifyBrowserK8sSync(currentImage: string, targetImage: string): 'alr
     if (cmp !== null && cmp > 0) return 'cluster-ahead'
   }
   return 'patch'
+}
+
+export {
+  buildUnixInstallCommand,
+  buildUnixInstallerShContent,
+  buildWindowsInstallCommand,
+  buildWindowsInstallerBatContent,
+  resolveAgentScriptUrl,
+  resolveInstallerOrigin,
 }
 
 export {
@@ -404,15 +421,22 @@ export async function autoPairAgent(
   agentUrl: string,
 ): Promise<AgentHealthResponse & { token: string }> {
   const url = `${normalizeAgentUrl(agentUrl)}/api/pair`
+  const userJwt = getAuthToken() || ''
+  const cloudApiBase = getApiBaseUrl() || (typeof window !== 'undefined' ? window.location.origin : '')
   const controller = new AbortController()
-  const timeout = window.setTimeout(() => controller.abort(), 3500)
+  const timeout = window.setTimeout(() => controller.abort(), 6500)
   try {
     const res = await fetch(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'X-Tool-Note-Pair': '1',
+        ...(userJwt ? { 'X-Tool-Note-User-Jwt': userJwt } : {}),
       },
+      body: JSON.stringify({
+        cloudApiBase,
+        ...(userJwt ? { userJwt } : {}),
+      }),
       signal: controller.signal,
     })
     if (!res.ok) {
@@ -460,24 +484,6 @@ export function triggerLocalAgentProtocol(): void {
   window.setTimeout(() => link.remove(), 500)
 }
 
-function encodeUtf8Base64(text: string): string {
-  const bytes = new TextEncoder().encode(text)
-  let binary = ''
-  const chunkSize = 0x8000
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize))
-  }
-  return btoa(binary)
-}
-
-function wrapBase64Lines(b64: string, width = 76): string[] {
-  const lines: string[] = []
-  for (let i = 0; i < b64.length; i += width) {
-    lines.push(b64.slice(i, i + width))
-  }
-  return lines
-}
-
 function triggerFileDownload(content: string, fileName: string, mimeType: string): void {
   const blob = new Blob([content], { type: mimeType })
   const url = URL.createObjectURL(blob)
@@ -491,90 +497,19 @@ function triggerFileDownload(content: string, fileName: string, mimeType: string
 }
 
 export async function downloadWindowsOneClickInstaller(): Promise<void> {
-  const res = await fetch('/tool-build-agent.mjs', { cache: 'no-store' })
-  if (!res.ok) {
-    throw new Error('Không tải được file /tool-build-agent.mjs')
-  }
-  const scriptSource = await res.text()
-  const b64Lines = wrapBase64Lines(encodeUtf8Base64(scriptSource))
-  const batLines = [
-    '@echo off',
-    'setlocal EnableExtensions',
-    'chcp 65001 >nul',
-    'echo ======================================================',
-    'echo   Cai dat Tool Note Local Build Agent (1-Click)',
-    'echo ======================================================',
-    'where node >nul 2>nul',
-    'if errorlevel 1 (',
-    '  echo [LOI] Khong tim thay Node.js! Hay cai Node.js 18+ truoc: https://nodejs.org',
-    '  pause',
-    '  exit /b 1',
-    ')',
-    'set "SELF=%~f0"',
-    'set "DIR=%USERPROFILE%\\.tool-note"',
-    'if not exist "%DIR%" mkdir "%DIR%"',
-    'echo [1/3] Ghi file tool-build-agent.mjs...',
-    'powershell -NoProfile -ExecutionPolicy Bypass -Command "$lines = Get-Content -LiteralPath $env:SELF; $idx = [Array]::IndexOf($lines, (\'::___PAYLOAD\' + \'_START___\')); if ($idx -lt 0) { throw \'Marker not found\' }; $b64 = (($lines[($idx+1)..($lines.Length-1)]) -join \'\') -replace \'\\s+\',\'\'; [System.IO.File]::WriteAllBytes((Join-Path $env:DIR \'tool-build-agent.mjs\'), [Convert]::FromBase64String($b64))"',
-    'if errorlevel 1 (',
-    '  echo [LOI] Khong ghi duoc file agent.',
-    '  pause',
-    '  exit /b 1',
-    ')',
-    '> "%DIR%\\start-agent.cmd" echo @echo off',
-    '>> "%DIR%\\start-agent.cmd" echo node "%DIR%\\tool-build-agent.mjs"',
-    '> "%DIR%\\start-agent-hidden.vbs" echo Set sh = CreateObject("WScript.Shell")',
-    '>> "%DIR%\\start-agent-hidden.vbs" echo sh.Run "cmd /c """ ^& sh.ExpandEnvironmentStrings("%USERPROFILE%\\.tool-note\\start-agent.cmd") ^& """", 0, False',
-    'echo [2/3] Dang ky giao thuc toolnote-agent:// ^& tu chay an cung Windows (khong can Admin)...',
-    'reg add "HKCU\\Software\\Classes\\toolnote-agent" /ve /d "URL:Tool Note Local Agent" /f >nul',
-    'reg add "HKCU\\Software\\Classes\\toolnote-agent" /v "URL Protocol" /d "" /f >nul',
-    'reg add "HKCU\\Software\\Classes\\toolnote-agent\\shell\\open\\command" /ve /d "wscript.exe \\"%DIR%\\start-agent-hidden.vbs\\"" /f >nul',
-    'reg add "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run" /v "ToolNoteBuildAgent" /d "wscript.exe \\"%DIR%\\start-agent-hidden.vbs\\"" /f >nul',
-    'echo [3/3] Khoi dong lai Local Agent (chay an)...',
-    'powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-CimInstance Win32_Process | Where-Object { $_.Name -eq \'node.exe\' -and $_.CommandLine -like \'*tool-build-agent.mjs*\' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"',
-    'timeout /t 1 >nul',
-    'wscript.exe "%DIR%\\start-agent-hidden.vbs"',
-    'echo.',
-    'echo [XONG] Da cai xong! Agent se chay an cung Windows, khong hien cua so terminal nua.',
-    'timeout /t 3 >nul',
-    'exit /b 0',
-    '::___PAYLOAD_START___',
-    ...b64Lines,
-    '',
-  ]
-  triggerFileDownload(batLines.join('\r\n'), 'install-tool-build-agent.bat', 'application/octet-stream')
+  triggerFileDownload(
+    buildWindowsInstallerBatContent(),
+    'install-tool-build-agent.bat',
+    'text/plain;charset=utf-8',
+  )
 }
 
 export async function downloadUnixOneClickInstaller(): Promise<void> {
-  const res = await fetch('/tool-build-agent.mjs', { cache: 'no-store' })
-  if (!res.ok) {
-    throw new Error('Không tải được file /tool-build-agent.mjs')
-  }
-  const scriptSource = await res.text()
-  const b64Lines = wrapBase64Lines(encodeUtf8Base64(scriptSource))
-  const shLines = [
-    '#!/usr/bin/env bash',
-    'set -euo pipefail',
-    'if ! command -v node >/dev/null 2>&1; then',
-    '  echo "[ERROR] Node.js not found. Please install Node.js 18+ first."',
-    '  exit 1',
-    'fi',
-    'DIR="$HOME/.tool-note"',
-    'mkdir -p "$DIR"',
-    'base64 -d <<\'EOF_B64\' > "$DIR/tool-build-agent.mjs"',
-    ...b64Lines,
-    'EOF_B64',
-    'cat > "$DIR/start-agent.sh" <<\'EOF_START\'',
-    '#!/usr/bin/env bash',
-    'nohup node "$HOME/.tool-note/tool-build-agent.mjs" > "$HOME/.tool-note/agent.log" 2>&1 &',
-    'echo "Started Tool Note Build Agent (log: $HOME/.tool-note/agent.log)"',
-    'EOF_START',
-    'chmod +x "$DIR/start-agent.sh"',
-    'pkill -f "tool-build-agent.mjs" >/dev/null 2>&1 || true',
-    'bash "$DIR/start-agent.sh"',
-    'echo "[DONE] Open Tool Note -> Build Tool to auto-connect."',
-    '',
-  ]
-  triggerFileDownload(shLines.join('\n'), 'install-tool-build-agent.sh', 'text/x-shellscript;charset=utf-8')
+  triggerFileDownload(
+    buildUnixInstallerShContent(),
+    'install-tool-build-agent.sh',
+    'text/x-shellscript;charset=utf-8',
+  )
 }
 
 export async function checkWorkspacePaths(

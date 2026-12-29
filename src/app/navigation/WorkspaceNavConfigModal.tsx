@@ -788,16 +788,16 @@ export default function WorkspaceNavConfigModal() {
                               className="shrink-0 text-ink-muted/60"
                               aria-hidden="true"
                             />
-                            <div className="flex shrink-0 flex-col">
+                            <div className="flex shrink-0 items-center gap-0.5 sm:flex-col sm:gap-0">
                               <button
                                 type="button"
                                 onClick={() => moveToolInGroup(group.id, toolId, 'up')}
                                 disabled={toolIdx === 0}
                                 title="Lên"
                                 aria-label={`Đưa ${tool.title} lên`}
-                                className="rounded p-0.5 text-ink-muted hover:text-ink disabled:opacity-25 dark:hover:text-gray-100"
+                                className="flex h-8 w-8 items-center justify-center rounded text-ink-muted hover:text-ink disabled:opacity-25 sm:h-4 sm:w-5 dark:hover:text-gray-100"
                               >
-                                <ChevronUp size={12} />
+                                <ChevronUp size={13} />
                               </button>
                               <button
                                 type="button"
@@ -805,9 +805,9 @@ export default function WorkspaceNavConfigModal() {
                                 disabled={toolIdx === permittedToolsInGroup.length - 1}
                                 title="Xuống"
                                 aria-label={`Đưa ${tool.title} xuống`}
-                                className="rounded p-0.5 text-ink-muted hover:text-ink disabled:opacity-25 dark:hover:text-gray-100"
+                                className="flex h-8 w-8 items-center justify-center rounded text-ink-muted hover:text-ink disabled:opacity-25 sm:h-4 sm:w-5 dark:hover:text-gray-100"
                               >
-                                <ChevronDown size={12} />
+                                <ChevronDown size={13} />
                               </button>
                             </div>
 

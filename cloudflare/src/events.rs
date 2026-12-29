@@ -109,7 +109,7 @@ pub async fn notify_users_by_emails(
         let placeholders = vec!["?"; chunk.len()].join(",");
         let binds: Vec<_> = chunk.iter().map(|e| d1_str(e)).collect();
         let sql = format!(
-            "SELECT uid FROM users WHERE status = 'approved' AND LOWER(email) IN ({placeholders})"
+            "SELECT uid FROM users WHERE status = 'approved' AND email IN ({placeholders})"
         );
         if let Ok(stmt) = db.prepare(sql).bind(&binds) {
             if let Ok(res) = stmt.all().await {

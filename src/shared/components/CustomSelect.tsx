@@ -222,7 +222,7 @@ export default function CustomSelect({
           }
         }}
         style={{
-          minWidth: `max(var(--radix-popover-trigger-width), ${effectiveMinWidth}px)`,
+          minWidth: `min(max(var(--radix-popover-trigger-width), ${effectiveMinWidth}px), calc(100vw - 16px))`,
           maxWidth: maxWidthExpr,
           width:
             searchable || hasQuickFilters

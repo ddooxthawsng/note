@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { NavLink } from 'react-router-dom'
 import { ArrowDownUp, ChevronDown, ChevronRight, FileText, Folder, ListTodo, PanelLeftClose, PanelLeftOpen, Plus, Share2, Star, Trash2, Users, X } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { useAuth } from '@/shared/hooks/useAuth'
 import { useUiStore } from '@/shared/store/uiStore'
+import { useUserPrefsStore } from '@/shared/store/userPrefsStore'
 import { Sheet, SheetContent, SheetTitle } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 import { confirmDialog, promptDialog } from '@/shared/utils/dialog'
@@ -48,7 +49,15 @@ export default function NotesSidebar({
   const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null)
   const [folderReorderEnabled, setFolderReorderEnabled] = useState(false)
   const [folderDropTargetId, setFolderDropTargetId] = useState<string | null>(null)
-  const [collapsedFolderIds, setCollapsedFolderIds] = useState<Set<string>>(new Set())
+  const savedCollapsedIds = useUserPrefsStore((s) => s.prefs.notes?.collapsedFolderIds)
+  const prefsHydratedUid = useUserPrefsStore((s) => s.hydratedUid)
+  const [collapsedFolderIds, setCollapsedFolderIds] = useState<Set<string>>(() =>
+    new Set(Array.isArray(savedCollapsedIds) ? savedCollapsedIds : []),
+  )
+  useEffect(() => {
+    if (!user?.uid || prefsHydratedUid !== user.uid || !Array.isArray(savedCollapsedIds)) return
+    setCollapsedFolderIds(new Set(savedCollapsedIds))
+  }, [prefsHydratedUid, savedCollapsedIds, user?.uid])
   const [sharingFolderId, setSharingFolderId] = useState<string | null>(null)
   const sharingFolder: FolderType | undefined = folders.find((f) => f.id === sharingFolderId)
 
@@ -73,7 +82,9 @@ export default function NotesSidebar({
       if (parentId) {
         setCollapsedFolderIds((ids) => {
           const next = new Set(ids)
-          next.delete(parentId)
+          if (next.delete(parentId)) {
+            useUserPrefsStore.getState().patchPrefs('notes', { collapsedFolderIds: Array.from(next) })
+          }
           return next
         })
       }
@@ -268,6 +279,7 @@ export default function NotesSidebar({
             onClick={() => setCollapsedFolderIds((ids) => {
               const next = new Set(ids)
               next.has(folder.id) ? next.delete(folder.id) : next.add(folder.id)
+              useUserPrefsStore.getState().patchPrefs('notes', { collapsedFolderIds: Array.from(next) })
               return next
             })}
             aria-label={collapsed ? 'Expand folder' : 'Collapse folder'}
@@ -310,7 +322,9 @@ export default function NotesSidebar({
             title={isFolderOwner ? 'Chia sẻ thư mục' : 'Xem thông tin chia sẻ'}
             className={cn(
               'rounded p-1 transition hover:text-primary',
-              (folder.sharedWith?.length ?? 0) > 0 ? 'text-primary opacity-100' : 'text-ink-muted opacity-0 group-hover:opacity-100',
+              (folder.sharedWith?.length ?? 0) > 0
+                ? 'text-primary opacity-100'
+                : 'text-ink-muted opacity-100 md:opacity-0 md:group-hover:opacity-100',
             )}
           >
             <Share2 size={12} />
@@ -322,7 +336,7 @@ export default function NotesSidebar({
                 onClick={() => handleNewFolder(folder.id)}
                 aria-label={`Add subfolder to ${folder.name}`}
                 title="Add subfolder"
-                className="rounded p-1 text-ink-muted opacity-60 transition hover:text-primary hover:opacity-100"
+                className="rounded p-1 text-ink-muted opacity-70 transition hover:text-primary hover:opacity-100"
               >
                 <Plus size={12} />
               </button>
@@ -330,7 +344,7 @@ export default function NotesSidebar({
                 type="button"
                 onClick={(e) => handleDeleteFolder(e, folder.id, folder.name)}
                 aria-label="Delete folder"
-                className="rounded p-1 text-ink-muted opacity-0 transition hover:text-error group-hover:opacity-100"
+                className="rounded p-1 text-ink-muted opacity-100 transition hover:text-error md:opacity-0 md:group-hover:opacity-100"
               >
                 <Trash2 size={12} />
               </button>

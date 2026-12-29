@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
+  ChevronDown,
   Download,
   Loader2,
   RefreshCw,
@@ -9,6 +10,7 @@ import {
   Sparkles,
 } from 'lucide-react'
 import CustomSelect from '@/shared/components/CustomSelect'
+import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 import type { CloudK8sConfigMeta, ShellCommandPodTarget } from '../buildApiClient'
 import type { K8sEnvConfig } from '../buildProfiles'
@@ -34,6 +36,7 @@ interface PodApiTargetBarProps {
   onChange: (next: ShellCommandPodTarget) => void
   onInsertUrlHint: (urlPrefix: string) => void
   onResolvedPodChange?: (podName: string | null) => void
+  variant?: 'inline' | 'pill'
 }
 
 function getServiceShortName(workload?: string): string {
@@ -56,12 +59,14 @@ function PodApiTargetBarInner({
   onChange,
   onInsertUrlHint,
   onResolvedPodChange,
+  variant = 'inline',
 }: PodApiTargetBarProps) {
   const [loadingPods, setLoadingPods] = useState(false)
   const [podsError, setPodsError] = useState<string | null>(null)
   const [namespaces, setNamespaces] = useState<string[]>([])
   const [pods, setPods] = useState<K8sPodSummary[]>([])
   const [expanded, setExpanded] = useState(false)
+  const [pillOpen, setPillOpen] = useState(false)
   const autoLoadKeyRef = useRef('')
 
   const effectiveConfigId = value.configId || activeTemplateId
@@ -182,7 +187,7 @@ function PodApiTargetBarInner({
   }, [activePod, onResolvedPodChange])
 
   const containerList = useMemo(
-    () => (activePod ? [...activePod.initContainers, ...activePod.containers] : []),
+    () => (activePod ? activePod.containers : []),
     [activePod],
   )
 
@@ -231,94 +236,15 @@ function PodApiTargetBarInner({
       ? 'border-purple-500/35 bg-purple-500/15 text-purple-700 dark:text-purple-300'
       : 'border-emerald-500/35 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
 
-  if (!showFullControls) {
-    return (
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-500/30 bg-sky-500/5 px-2.5 py-1.5 dark:border-sky-500/25 dark:bg-sky-950/20">
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-[11px]">
-          <Server size={13} className="shrink-0 text-sky-600 dark:text-sky-300" />
-          <span
-            className={cn(
-              'shrink-0 rounded border px-1.5 py-0 font-mono text-[10px] font-bold uppercase',
-              envBadgeClass,
-            )}
-          >
-            {effectiveEnvId.toUpperCase()}
-          </span>
-          <span
-            className="truncate font-mono text-[11px] font-semibold text-ink dark:text-gray-100"
-            title={`${effectiveNs || 'default'} · ${selectionMode === 'pod' ? value.podName : value.workload}`}
-          >
-            {effectiveNs || 'default'} · {selectionMode === 'pod' ? value.podName : value.workload}
-          </span>
-          {activePod ? (
-            <span
-              className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2 py-0 font-mono text-[10px] font-semibold text-emerald-700 dark:text-emerald-300"
-              title={`Pod đang dùng: ${activePod.name} [${activePod.statusReason}]`}
-            >
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              <span className="max-w-[160px] truncate">{activePod.name}</span>
-              <span>
-                [{activePod.readyCount}/{activePod.totalContainers}]
-              </span>
-            </span>
-          ) : loadingPods ? (
-            <span className="inline-flex shrink-0 items-center gap-1 text-[10px] text-sky-700 dark:text-sky-300">
-              <Loader2 size={11} className="animate-spin" /> Đang dò Pod...
-            </span>
-          ) : (
-            <span className="text-[10px] text-ink-muted">Tự chọn Pod sống khi chạy</span>
-          )}
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1.5">
-          {value.preferTool === 'wget' && (
-            <span className="rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-amber-800 dark:text-amber-200">
-              wget
-            </span>
-          )}
-          <span className="hidden items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 sm:inline-flex dark:text-emerald-300">
-            <ShieldCheck size={10} /> HTTP-Only
-          </span>
-          {needsAgentUpgrade && (
-            <button
-              type="button"
-              onClick={onUpgradeAgent}
-              className="inline-flex items-center gap-1 rounded-lg bg-primary px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-primary-hover"
-            >
-              <Download size={10} /> Agent v2.4.0
-            </button>
-          )}
-          <button
-            type="button"
-            disabled={loadingPods || !transport || !sourceRef}
-            onClick={() => void handleLoadPods()}
-            className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-hairline bg-canvas-card text-ink-muted hover:border-primary/50 hover:text-primary disabled:opacity-50 dark:border-gray-700 dark:bg-dark-elevated"
-            title="Tải lại danh sách Pods"
-            aria-label="Tải lại danh sách Pods"
-          >
-            {loadingPods ? <Loader2 size={11} className="animate-spin" /> : <RefreshCw size={11} />}
-          </button>
-          <button
-            type="button"
-            onClick={() => setExpanded(true)}
-            className="inline-flex h-6 items-center gap-1 rounded-md border border-sky-500/35 bg-canvas-card px-2 text-[10px] font-semibold text-sky-700 hover:bg-sky-600 hover:text-white dark:bg-dark-elevated dark:text-sky-300"
-          >
-            Đổi Pod ▾
-          </button>
-        </div>
-      </div>
-    )
-  }
-
-  return (
-    <div className="space-y-2 rounded-xl border border-sky-500/35 bg-sky-500/5 p-2.5 dark:border-sky-500/30 dark:bg-sky-950/20">
+  const renderFullSelectorContent = (inPopover: boolean) => (
+    <div className={cn('space-y-2', !inPopover && 'rounded-xl border border-sky-500/35 bg-sky-500/5 p-2.5 dark:border-sky-500/30 dark:bg-sky-950/20')}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-sky-700 dark:text-sky-300">
             <Server size={13} /> Đích gọi trong Pod K8s
           </span>
           <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
-            <ShieldCheck size={11} /> HTTP-Only · Không sh -c · Timeout ≤30s
+            <ShieldCheck size={11} /> HTTP-Only · Timeout ≤30s
           </span>
         </div>
 
@@ -341,7 +267,7 @@ function PodApiTargetBarInner({
             {loadingPods ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}
             <span>Tải Pods</span>
           </button>
-          {hasConfiguredTarget && !podsError && (
+          {!inPopover && hasConfiguredTarget && !podsError && (
             <button
               type="button"
               onClick={() => setExpanded(false)}
@@ -590,14 +516,14 @@ function PodApiTargetBarInner({
               </div>
               <div className="flex flex-wrap items-center gap-1">
                 <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-ink-muted">
-                  <Sparkles size={10} /> Chèn URL nhanh:
+                  <Sparkles size={10} /> Chèn URL:
                 </span>
                 <button
                   type="button"
                   onClick={() => onInsertUrlHint('http://127.0.0.1:8080/')}
                   className="rounded border border-sky-500/30 bg-canvas-card px-1.5 py-0.5 font-mono text-[10px] text-sky-700 hover:bg-sky-500 hover:text-white dark:bg-dark-elevated dark:text-sky-300"
                 >
-                  http://127.0.0.1:8080/
+                  127.0.0.1:8080
                 </button>
                 {serviceShortName && (
                   <button
@@ -605,7 +531,7 @@ function PodApiTargetBarInner({
                     onClick={() => onInsertUrlHint(`http://${serviceShortName}:8080/`)}
                     className="rounded border border-sky-500/30 bg-canvas-card px-1.5 py-0.5 font-mono text-[10px] text-sky-700 hover:bg-sky-500 hover:text-white dark:bg-dark-elevated dark:text-sky-300"
                   >
-                    {`http://${serviceShortName}:8080/`}
+                    {`${serviceShortName}:8080`}
                   </button>
                 )}
               </div>
@@ -621,6 +547,148 @@ function PodApiTargetBarInner({
       )}
     </div>
   )
+
+  if (variant === 'pill') {
+    const shortTarget =
+      selectionMode === 'pod'
+        ? value.podName
+        : serviceShortName || value.workload
+    const hasAlert = Boolean(podsError) || needsAgentUpgrade || !hasConfiguredTarget || envOptions.length === 0
+    return (
+      <Popover open={pillOpen} onOpenChange={setPillOpen} modal={false}>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            className={cn(
+              'inline-flex h-7 max-w-full items-center gap-1.5 rounded-lg border px-2 text-[11px] font-medium transition',
+              podsError
+                ? 'border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300'
+                : hasAlert
+                  ? 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200'
+                  : 'border-hairline bg-canvas text-ink-body hover:border-sky-500/50 dark:border-gray-700/80 dark:bg-dark dark:text-gray-200',
+            )}
+            title={
+              activePod
+                ? `Pod đang dùng: ${activePod.name} [${activePod.statusReason} ${activePod.readyCount}/${activePod.totalContainers}] — Bấm để đổi Pod/Namespace`
+                : 'Chọn Pod K8s đích thực thi'
+            }
+          >
+            <Server size={12} className="shrink-0 text-sky-500" />
+            {effectiveEnvId && (
+              <span className="shrink-0 font-mono text-[10px] font-bold uppercase text-ink-muted">
+                {effectiveEnvId}
+              </span>
+            )}
+            <span className="max-w-[170px] truncate font-mono text-[11px] font-semibold text-ink dark:text-gray-100">
+              {shortTarget || 'Chọn Pod'}
+            </span>
+            {loadingPods ? (
+              <Loader2 size={10} className="shrink-0 animate-spin text-sky-500" />
+            ) : podsError ? (
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-red-500" />
+            ) : activePod ? (
+              <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[10px] text-ink-muted">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                <span>
+                  {activePod.readyCount}/{activePod.totalContainers}
+                </span>
+              </span>
+            ) : null}
+            {value.preferTool === 'wget' && (
+              <span className="shrink-0 rounded bg-amber-500/15 px-1 font-mono text-[9px] font-bold uppercase text-amber-700 dark:text-amber-300">
+                wget
+              </span>
+            )}
+            <ChevronDown size={11} className="shrink-0 text-ink-muted" />
+          </button>
+        </PopoverTrigger>
+        <PopoverContent align="start" className="w-[560px] max-w-[92vw] p-3">
+          {renderFullSelectorContent(true)}
+        </PopoverContent>
+      </Popover>
+    )
+  }
+
+  if (!showFullControls) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-500/30 bg-sky-500/5 px-2.5 py-1.5 dark:border-sky-500/25 dark:bg-sky-950/20">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-[11px]">
+          <Server size={13} className="shrink-0 text-sky-600 dark:text-sky-300" />
+          <span
+            className={cn(
+              'shrink-0 rounded border px-1.5 py-0 font-mono text-[10px] font-bold uppercase',
+              envBadgeClass,
+            )}
+          >
+            {effectiveEnvId.toUpperCase()}
+          </span>
+          <span
+            className="truncate font-mono text-[11px] font-semibold text-ink dark:text-gray-100"
+            title={`${effectiveNs || 'default'} · ${selectionMode === 'pod' ? value.podName : value.workload}`}
+          >
+            {effectiveNs || 'default'} · {selectionMode === 'pod' ? value.podName : value.workload}
+          </span>
+          {activePod ? (
+            <span
+              className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2 py-0 font-mono text-[10px] font-semibold text-emerald-700 dark:text-emerald-300"
+              title={`Pod đang dùng: ${activePod.name} [${activePod.statusReason}]`}
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              <span className="max-w-[160px] truncate">{activePod.name}</span>
+              <span>
+                [{activePod.readyCount}/{activePod.totalContainers}]
+              </span>
+            </span>
+          ) : loadingPods ? (
+            <span className="inline-flex shrink-0 items-center gap-1 text-[10px] text-sky-700 dark:text-sky-300">
+              <Loader2 size={11} className="animate-spin" /> Đang dò Pod...
+            </span>
+          ) : (
+            <span className="text-[10px] text-ink-muted">Tự chọn Pod sống khi chạy</span>
+          )}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          {value.preferTool === 'wget' && (
+            <span className="rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-amber-800 dark:text-amber-200">
+              wget
+            </span>
+          )}
+          <span className="hidden items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 sm:inline-flex dark:text-emerald-300">
+            <ShieldCheck size={10} /> HTTP-Only
+          </span>
+          {needsAgentUpgrade && (
+            <button
+              type="button"
+              onClick={onUpgradeAgent}
+              className="inline-flex items-center gap-1 rounded-lg bg-primary px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-primary-hover"
+            >
+              <Download size={10} /> Agent v2.4.0
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={loadingPods || !transport || !sourceRef}
+            onClick={() => void handleLoadPods()}
+            className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-hairline bg-canvas-card text-ink-muted hover:border-primary/50 hover:text-primary disabled:opacity-50 dark:border-gray-700 dark:bg-dark-elevated"
+            title="Tải lại danh sách Pods"
+            aria-label="Tải lại danh sách Pods"
+          >
+            {loadingPods ? <Loader2 size={11} className="animate-spin" /> : <RefreshCw size={11} />}
+          </button>
+          <button
+            type="button"
+            onClick={() => setExpanded(true)}
+            className="inline-flex h-6 items-center gap-1 rounded-md border border-sky-500/35 bg-canvas-card px-2 text-[10px] font-semibold text-sky-700 hover:bg-sky-600 hover:text-white dark:bg-dark-elevated dark:text-sky-300"
+          >
+            Đổi Pod ▾
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  return renderFullSelectorContent(false)
 }
 
 const PodApiTargetBar = memo(PodApiTargetBarInner)

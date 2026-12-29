@@ -6,23 +6,90 @@ use serde_json::{Map, Value};
 use worker::{D1Database, Env, Method, Request, RequestInit, Response};
 
 use crate::crypto::{
-    decrypt_if_encrypted, encrypt_if_plaintext, generate_temp_password, get_app_enc_secret,
-    hash_password_async, sign_jwt, verify_jwt, verify_password_async, PRIMARY_ADMIN_EMAIL,
+    encrypt_if_plaintext, generate_temp_password, get_app_enc_secret, hash_password_async,
+    sign_jwt, verify_jwt, verify_password_async, PRIMARY_ADMIN_EMAIL,
 };
 use crate::domain::{
-    apply_permissions_map, generate_id, map_user_row, normalize_email, AuthUser, CountRow,
-    UserPermissions, UserRow,
+    apply_permissions_map, generate_id, is_valid_signup_email, map_user_row, normalize_email,
+    AuthUser, CountRow, UserPermissions, UserRow,
 };
 use crate::error::AppError;
 use crate::http::{
-    d1_i64, d1_opt_str, d1_str, decode_uri_component, json_response, json_response_with_headers,
-    now_ms, read_json_body,
+    d1_i64, d1_opt_str, d1_str, decode_uri_component, etag_json_response, json_response,
+    json_response_with_headers, now_ms, read_json_body,
 };
 use crate::storage::compute_storage_quota;
 
-pub const USER_CACHE_TTL_MS: i64 = 10_000;
+pub const USER_CACHE_TTL_MS: i64 = 60_000;
 const MAX_PASSWORD_BYTES: usize = 256;
 const MIN_PASSWORD_CHARS: usize = 8;
+const MAX_PREFERENCES_BYTES: usize = 65_536;
+const ALLOWED_PREF_SECTIONS: &[&str] = &[
+    "ui",
+    "workspaceNav",
+    "notes",
+    "storage",
+    "build",
+    "podApi",
+    "logs",
+    "ai",
+    "skills",
+    "trending",
+];
+
+fn is_allowed_while_must_change_password(pathname: &str) -> bool {
+    matches!(
+        pathname,
+        "/api/auth/me" | "/api/auth/change-password" | "/api/auth/logout" | "/api/preferences"
+    )
+}
+
+pub fn merge_user_preferences(
+    existing: &Map<String, Value>,
+    patch: &Map<String, Value>,
+) -> Result<Map<String, Value>, AppError> {
+    let mut merged = existing.clone();
+    for (section, val) in patch {
+        if !ALLOWED_PREF_SECTIONS.contains(&section.as_str()) {
+            continue;
+        }
+        match val {
+            Value::Null => {
+                merged.remove(section);
+            }
+            Value::Object(section_patch) => {
+                let mut target_obj = merged
+                    .get(section)
+                    .and_then(|v| v.as_object())
+                    .cloned()
+                    .unwrap_or_default();
+                for (k, v) in section_patch {
+                    if k.is_empty() || k.len() > 80 {
+                        continue;
+                    }
+                    if v.is_null() {
+                        target_obj.remove(k);
+                    } else {
+                        target_obj.insert(k.clone(), v.clone());
+                    }
+                }
+                merged.insert(section.clone(), Value::Object(target_obj));
+            }
+            _ => {
+                return Err(AppError::BadRequest(format!(
+                    "Preference section '{section}' must be an object or null"
+                )));
+            }
+        }
+    }
+    let serialized = serde_json::to_string(&merged)?;
+    if serialized.len() > MAX_PREFERENCES_BYTES {
+        return Err(AppError::PayloadTooLarge(
+            "User preferences exceed 64 KB limit".to_string(),
+        ));
+    }
+    Ok(merged)
+}
 
 struct CachedUser {
     user: AuthUser,
@@ -39,7 +106,20 @@ fn check_rate_limit(key: &str, max_attempts: usize, window_ms: i64) -> Result<()
     let allowed = AUTH_RATE_LIMIT.with(|rl| {
         let mut map = rl.borrow_mut();
         if map.len() > 2048 {
-            map.clear();
+            map.retain(|_, v| {
+                v.retain(|&ts| now.saturating_sub(ts) < window_ms);
+                !v.is_empty()
+            });
+            if map.len() > 2048 {
+                let mut keys_with_oldest: Vec<(String, i64)> = map
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.iter().copied().max().unwrap_or(0)))
+                    .collect();
+                keys_with_oldest.sort_by_key(|(_, ts)| *ts);
+                for (k, _) in keys_with_oldest.into_iter().take(512) {
+                    map.remove(&k);
+                }
+            }
         }
         let entries = map.entry(key.to_string()).or_default();
         entries.retain(|&ts| now.saturating_sub(ts) < window_ms);
@@ -84,19 +164,13 @@ async fn kick_user_sessions(env: &Env, uid: &str) {
 
 fn sanitize_user_for_admin_list(mut user: AuthUser) -> AuthUser {
     user.gemini_api_key = None;
+    user.preferences.clear();
+    user.preferences_updated_at = 0;
     user
 }
 
-fn decrypt_user_api_key(env: &Env, mut user: AuthUser) -> AuthUser {
-    if let Some(ref raw) = user.gemini_api_key {
-        if raw.starts_with("v1:") {
-            if let Ok(secret) = get_app_enc_secret(env) {
-                user.gemini_api_key = decrypt_if_encrypted(raw, &secret).ok();
-            } else {
-                user.gemini_api_key = None;
-            }
-        }
-    }
+fn sanitize_user_for_client(mut user: AuthUser) -> AuthUser {
+    user.gemini_api_key = None;
     user
 }
 
@@ -206,6 +280,15 @@ pub async fn authenticate(
 
     if claims.tv.unwrap_or(1) != user.token_version {
         return Err(AppError::Unauthorized("Session expired or revoked".to_string()));
+    }
+
+    if user.must_change_password {
+        let req_path = req.path();
+        if !is_allowed_while_must_change_password(&req_path) {
+            return Err(AppError::Forbidden(
+                "Vui lòng đổi mật khẩu tạm thời trước khi tiếp tục.".to_string(),
+            ));
+        }
     }
 
     if require_approved && user.status != "approved" {
@@ -361,12 +444,23 @@ pub async fn handle_auth_routes(
         check_rate_limit(&format!("login:{ip}:{email}"), 10, 5 * 60 * 1000)?;
 
         let db = env.d1("DB")?;
-        let row = db
+        let Some(row) = db
             .prepare("SELECT * FROM users WHERE email = ?")
             .bind(&[d1_str(&email)])?
             .first::<UserRow>(None)
             .await?
-            .ok_or_else(|| AppError::Unauthorized("Invalid email or password".to_string()))?;
+        else {
+            // Equalize timing for non-existent accounts
+            let _ = verify_password_async(
+                &password,
+                "00112233445566778899aabbccddeeff",
+                "0000000000000000000000000000000000000000000000000000000000000000",
+            )
+            .await;
+            return Err(AppError::Unauthorized(
+                "Invalid email or password".to_string(),
+            ));
+        };
 
         let valid = verify_password_async(
             &password,
@@ -380,7 +474,7 @@ pub async fn handle_auth_routes(
             ));
         }
 
-        let user = decrypt_user_api_key(env, map_user_row(row));
+        let user = sanitize_user_for_client(map_user_row(row));
         let token = issue_token(&user, &get_jwt_secret(env)?)?;
         return Ok(Some(json_response_with_headers(
             &serde_json::json!({ "token": token, "user": user }),
@@ -418,8 +512,14 @@ pub async fn handle_auth_routes(
         });
         let email = normalize_email(body.email.as_deref());
         let password = body.password.unwrap_or_default();
-        let display_name = body.display_name.unwrap_or_default().trim().to_string();
-        if email.is_empty() || !email.contains('@') {
+        let display_name: String = body
+            .display_name
+            .unwrap_or_default()
+            .trim()
+            .chars()
+            .take(120)
+            .collect();
+        if !is_valid_signup_email(&email) {
             return Err(AppError::BadRequest("Valid email is required".to_string()));
         }
         if password.len() < MIN_PASSWORD_CHARS || password.len() > MAX_PASSWORD_BYTES {
@@ -494,9 +594,86 @@ pub async fn handle_auth_routes(
         )?));
     }
 
+    if pathname == "/api/preferences" && method == Method::Get {
+        let user = authenticate(req, env, false, false, false).await?;
+        if user.status == "rejected" {
+            return Err(AppError::Forbidden("Account is rejected".to_string()));
+        }
+        return Ok(Some(json_response_with_headers(
+            &serde_json::json!({
+                "preferences": user.preferences,
+                "updatedAt": user.preferences_updated_at,
+            }),
+            200,
+            &[("Cache-Control", "no-store")],
+        )?));
+    }
+
+    if pathname == "/api/preferences" && method == Method::Patch {
+        let auth_user = authenticate(req, env, false, false, false).await?;
+        if auth_user.status == "rejected" {
+            return Err(AppError::Forbidden("Account is rejected".to_string()));
+        }
+        let body: Map<String, Value> = read_json_body(req).await?;
+        let patch_obj = body
+            .get("patch")
+            .and_then(|v| v.as_object())
+            .ok_or_else(|| AppError::BadRequest("patch object is required".to_string()))?;
+        let actor_client_id = body
+            .get("clientId")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string());
+
+        let db = env.d1("DB")?;
+        let row = fetch_user_by_uid(&db, &auth_user.uid)
+            .await?
+            .ok_or_else(|| AppError::NotFound("User not found".to_string()))?;
+        let existing_prefs: Map<String, Value> =
+            crate::domain::safe_json_parse(row.preferences_json.as_deref(), Map::new());
+        let merged = merge_user_preferences(&existing_prefs, patch_obj)?;
+        let prefs_json = serde_json::to_string(&merged)?;
+        let now = now_ms();
+
+        db.prepare(
+            "UPDATE users SET preferences_json = ?, preferences_updated_at = ?, updated_at = ? WHERE uid = ?",
+        )
+        .bind(&[
+            d1_str(&prefs_json),
+            d1_i64(now),
+            d1_i64(now),
+            d1_str(&auth_user.uid),
+        ])?
+        .run()
+        .await?;
+
+        invalidate_user_cache(Some(&auth_user.uid));
+        let mut evt = serde_json::json!({
+            "type": "user_preferences_changed",
+            "preferences": &merged,
+            "updatedAt": now,
+        });
+        if let Some(cid) = actor_client_id {
+            if let Some(obj) = evt.as_object_mut() {
+                obj.insert("actorClientId".to_string(), Value::String(cid));
+            }
+        }
+        crate::events::notify_users_by_uids(env, std::slice::from_ref(&auth_user.uid), &evt).await;
+
+        return Ok(Some(json_response_with_headers(
+            &serde_json::json!({
+                "preferences": merged,
+                "updatedAt": now,
+            }),
+            200,
+            &[("Cache-Control", "no-store")],
+        )?));
+    }
+
     if pathname == "/api/auth/me" && method == Method::Get {
         let user = authenticate(req, env, false, false, false).await?;
-        let safe_user = decrypt_user_api_key(env, user);
+        let safe_user = sanitize_user_for_client(user);
         return Ok(Some(json_response_with_headers(
             &serde_json::json!({ "user": safe_user }),
             200,
@@ -509,6 +686,7 @@ pub async fn handle_auth_routes(
         if auth_user.status == "rejected" {
             return Err(AppError::Forbidden("Account is rejected".to_string()));
         }
+        check_rate_limit(&format!("chgpw:{}", auth_user.uid), 8, 5 * 60 * 1000)?;
         let body: ChangePasswordBody = read_json_body(req).await.unwrap_or(ChangePasswordBody {
             current_password: None,
             new_password: None,
@@ -556,8 +734,9 @@ pub async fn handle_auth_routes(
         .await?;
 
         invalidate_user_cache(Some(&auth_user.uid));
+        kick_user_sessions(env, &auth_user.uid).await;
         let updated = fetch_user_by_uid(&db, &auth_user.uid).await?;
-        let out_user = decrypt_user_api_key(env, updated.map(map_user_row).unwrap_or(auth_user));
+        let out_user = sanitize_user_for_client(updated.map(map_user_row).unwrap_or(auth_user));
         let fresh_token = issue_token(&out_user, &get_jwt_secret(env)?)?;
         return Ok(Some(json_response_with_headers(
             &serde_json::json!({ "ok": true, "token": fresh_token, "user": out_user }),
@@ -578,8 +757,17 @@ pub async fn handle_auth_routes(
             .await?
             .ok_or_else(|| AppError::NotFound("User not found".to_string()))?;
 
-        let display_name = opt_trimmed_str(&body, "displayName").unwrap_or(row.display_name);
+        let display_name = opt_trimmed_str(&body, "displayName")
+            .map(|opt| opt.map(|s| s.chars().take(120).collect::<String>()))
+            .unwrap_or(row.display_name);
         let photo_url = opt_trimmed_str(&body, "photoURL").unwrap_or(row.photo_url);
+        if let Some(ref url_str) = photo_url {
+            if url_str.len() > 512 || !url_str.starts_with("https://") {
+                return Err(AppError::BadRequest(
+                    "photoURL must be an https:// URL (max 512 chars)".to_string(),
+                ));
+            }
+        }
         let gemini_api_key = match opt_trimmed_str(&body, "geminiApiKey") {
             Some(Some(raw_k)) => {
                 let enc_secret = get_app_enc_secret(env)?;
@@ -605,7 +793,7 @@ pub async fn handle_auth_routes(
 
         invalidate_user_cache(Some(&auth_user.uid));
         let updated = fetch_user_by_uid(&db, &auth_user.uid).await?;
-        let out_user = decrypt_user_api_key(env, updated.map(map_user_row).unwrap_or(auth_user));
+        let out_user = sanitize_user_for_client(updated.map(map_user_row).unwrap_or(auth_user));
         return Ok(Some(json_response_with_headers(
             &serde_json::json!({ "user": out_user }),
             200,
@@ -652,8 +840,15 @@ pub async fn handle_auth_routes(
                 }
             })
             .collect();
-        return Ok(Some(json_response(
+        let seed: String = users
+            .iter()
+            .map(|u| format!("{}:{}|{}", u.uid, u.role, u.display_name))
+            .collect::<Vec<_>>()
+            .join("\n");
+        return Ok(Some(etag_json_response(
+            req,
             &serde_json::json!({ "users": users }),
+            &seed,
             200,
         )?));
     }
@@ -782,8 +977,13 @@ pub async fn handle_auth_routes(
                         &[("Cache-Control", "no-store")],
                     )?));
                 } else {
+                    let prev_role = target.role.as_deref().unwrap_or("user");
+                    let prev_perms_json = target.permissions_json.as_deref().unwrap_or("");
                     let status_revoked = next_status != "approved";
-                    if status_revoked {
+                    let role_changed = next_role != prev_role;
+                    let perms_changed = next_permissions_json != prev_perms_json;
+                    let should_revoke = status_revoked || role_changed || perms_changed;
+                    if should_revoke {
                         db.prepare(
                             "UPDATE users SET role = ?, status = ?, can_upload = ?, permissions_json = ?, display_name = ?, token_version = COALESCE(token_version, 1) + 1, updated_at = ? WHERE uid = ?",
                         )
@@ -816,7 +1016,7 @@ pub async fn handle_auth_routes(
                     }
 
                     invalidate_user_cache(Some(&target_uid));
-                    if status_revoked {
+                    if should_revoke {
                         kick_user_sessions(env, &target_uid).await;
                     }
                     let updated = fetch_user_by_uid(&db, &target_uid)
@@ -988,4 +1188,30 @@ pub async fn handle_auth_routes(
     }
 
     Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn test_merge_user_preferences_allowlist_and_delete() {
+        let mut existing = Map::new();
+        existing.insert("ui".to_string(), json!({ "theme": "light", "lang": "vi" }));
+        existing.insert("notes".to_string(), json!({ "columns": 3 }));
+
+        let mut patch = Map::new();
+        patch.insert("ui".to_string(), json!({ "theme": "dark", "lang": null }));
+        patch.insert("evilSection".to_string(), json!({ "x": 1 }));
+
+        let merged = merge_user_preferences(&existing, &patch).expect("merge ok");
+        assert_eq!(merged.get("ui"), Some(&json!({ "theme": "dark" })));
+        assert_eq!(merged.get("notes"), Some(&json!({ "columns": 3 })));
+        assert!(merged.get("evilSection").is_none());
+
+        let mut bad = Map::new();
+        bad.insert("ui".to_string(), json!("not-an-object"));
+        assert!(merge_user_preferences(&existing, &bad).is_err());
+    }
 }

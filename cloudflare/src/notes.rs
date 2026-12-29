@@ -46,8 +46,8 @@ pub fn notes_accessible_sql(limit: Option<usize>) -> String {
     format!(
         "SELECT * FROM (
             SELECT {NOTE_LIST_COLUMNS} FROM notes WHERE is_deleted = 0 AND user_id = ?
-            UNION
-            SELECT {NOTE_LIST_COLUMNS} FROM notes WHERE is_deleted = 0 AND shared_with_json IS NOT NULL AND shared_with_json != '[]' AND LOWER(shared_with_json) LIKE ?
+            UNION ALL
+            SELECT {NOTE_LIST_COLUMNS} FROM notes WHERE is_deleted = 0 AND user_id != ? AND shared_with_json IS NOT NULL AND shared_with_json != '[]' AND LOWER(shared_with_json) LIKE ? ESCAPE '\\'
         ) ORDER BY updated_at DESC{limit_clause}"
     )
 }
@@ -163,6 +163,49 @@ pub fn extract_template_variables_for_broadcast(content: &str) -> Option<Map<Str
         return None;
     }
     Some(map)
+}
+
+pub fn is_variables_only_build_content_change(prev: &str, next: &str) -> bool {
+    let (Ok(mut prev_val), Ok(mut next_val)) = (
+        serde_json::from_str::<Value>(prev),
+        serde_json::from_str::<Value>(next),
+    ) else {
+        return false;
+    };
+    let (Some(prev_obj), Some(next_obj)) = (prev_val.as_object_mut(), next_val.as_object_mut())
+    else {
+        return false;
+    };
+    let prev_vars = prev_obj.remove("variables");
+    let next_vars = next_obj.remove("variables");
+    if prev_obj != next_obj {
+        return false;
+    }
+    match (prev_vars, next_vars) {
+        (Some(Value::Array(pv)), Some(Value::Array(nv))) => {
+            if pv.len() != nv.len() {
+                return false;
+            }
+            for (p_item, n_item) in pv.iter().zip(nv.iter()) {
+                let (Some(p_map), Some(n_map)) = (p_item.as_object(), n_item.as_object()) else {
+                    return false;
+                };
+                if p_map.get("key") != n_map.get("key") {
+                    return false;
+                }
+                let mut pc = p_map.clone();
+                let mut nc = n_map.clone();
+                pc.remove("value");
+                nc.remove("value");
+                if pc != nc {
+                    return false;
+                }
+            }
+            true
+        }
+        (None, None) => true,
+        _ => false,
+    }
 }
 
 pub fn can_access_build_note_without_notes_perm(
@@ -284,11 +327,14 @@ pub async fn handle_notes_routes(
             )?));
         }
 
-        let email_like = format!("%{}%", normalize_email(Some(&user.email)));
+        let email_like = format!(
+            "%{}%",
+            crate::domain::escape_sql_like(&normalize_email(Some(&user.email)))
+        );
         let sql = notes_accessible_sql(None);
         let res = db
             .prepare(sql)
-            .bind(&[d1_str(&user.uid), d1_str(&email_like)])?
+            .bind(&[d1_str(&user.uid), d1_str(&user.uid), d1_str(&email_like)])?
             .all()
             .await?;
 
@@ -520,19 +566,33 @@ pub async fn handle_notes_routes(
             )?));
         }
 
+        #[derive(Deserialize)]
+        struct ReorderNoteRow {
+            id: String,
+            user_id: String,
+            #[serde(default)]
+            shared_with_json: Option<String>,
+            #[serde(default)]
+            shared_permissions_json: Option<String>,
+            #[serde(default)]
+            sort_order: Option<f64>,
+            #[serde(default)]
+            is_pinned: Option<i64>,
+        }
         let db = env.d1("DB")?;
         let mut by_id = std::collections::HashMap::new();
         for chunk in ids.chunks(80) {
             let placeholders = vec!["?"; chunk.len()].join(",");
             let bind_vals: Vec<_> = chunk.iter().map(|s| d1_str(s)).collect();
             let res = db
-                .prepare(format!("SELECT * FROM notes WHERE id IN ({placeholders})"))
+                .prepare(format!(
+                    "SELECT id, user_id, shared_with_json, shared_permissions_json, sort_order, is_pinned FROM notes WHERE id IN ({placeholders})"
+                ))
                 .bind(&bind_vals)?
                 .all()
                 .await?;
-            for row in res.results::<NoteRow>()? {
-                let note = map_note_row(row);
-                by_id.insert(note.id.clone(), note);
+            for row in res.results::<ReorderNoteRow>()? {
+                by_id.insert(row.id.clone(), row);
             }
         }
 
@@ -540,18 +600,25 @@ pub async fn handle_notes_routes(
         for pos in &body.positions {
             let Some(ref id) = pos.id else { continue };
             let Some(note) = by_id.get(id) else { continue };
+            let shared_with: Vec<String> =
+                safe_json_parse(note.shared_with_json.as_deref(), Vec::new());
+            let shared_permissions: std::collections::BTreeMap<String, String> =
+                safe_json_parse(
+                    note.shared_permissions_json.as_deref(),
+                    std::collections::BTreeMap::new(),
+                );
             let role = resolve_access_role(
                 &note.user_id,
-                &note.shared_with,
-                &note.shared_permissions,
+                &shared_with,
+                &shared_permissions,
                 Some(&user.uid),
                 Some(&user.email),
             );
             if role != AccessRole::Owner && role != AccessRole::Edit {
                 continue;
             }
-            let next_order = pos.order.or(note.order);
-            let next_pinned = pos.is_pinned.unwrap_or(note.is_pinned);
+            let next_order = pos.order.or(note.sort_order);
+            let next_pinned = pos.is_pinned.unwrap_or(note.is_pinned.unwrap_or(0) != 0);
             stmts.push(
                 db.prepare("UPDATE notes SET sort_order = ?, is_pinned = ? WHERE id = ?")
                     .bind(&[d1_opt_f64(next_order), d1_bool(next_pinned), d1_str(id)])?,
@@ -686,8 +753,21 @@ pub async fn handle_notes_routes(
         let db = env.d1("DB")?;
 
         if method == Method::Get {
+            let include_history = req
+                .url()?
+                .query_pairs()
+                .any(|(k, v)| k == "includeHistory" && (v == "1" || v == "true"));
+            let sql = if include_history {
+                "SELECT * FROM notes WHERE id = ?"
+            } else {
+                "SELECT id, user_id, title, content, 0 AS content_truncated, folder_id, tags_json,
+                        is_pinned, is_favorite, type, word_count, color, is_deleted, is_shared,
+                        shared_with_json, shared_permissions_json, last_edited_by, sort_order,
+                        '[]' AS history_json, attachments_json, created_at, updated_at, deleted_at
+                 FROM notes WHERE id = ?"
+            };
             let row = db
-                .prepare("SELECT * FROM notes WHERE id = ?")
+                .prepare(sql)
                 .bind(&[d1_str(&note_id)])?
                 .first::<NoteRow>(None)
                 .await?
@@ -695,13 +775,14 @@ pub async fn handle_notes_routes(
             let note = map_note_row(row);
 
             let note_etag_seed = format!(
-                "{}|{}|{}|{}|{}|{}",
+                "{}|{}|{}|{}|{}|{}|{}",
                 note.id,
                 note.updated_at.unwrap_or(0),
                 note.is_pinned as u8,
                 note.order.map(|o| o.to_string()).unwrap_or_default(),
                 note.history.len(),
-                note.attachments.len()
+                note.attachments.len(),
+                if include_history { "h1" } else { "h0" }
             );
             if let Some(user) = try_authenticate(req, env, false).await {
                 if user.status == "approved" || user.role == "admin" {
@@ -809,10 +890,20 @@ pub async fn handle_notes_routes(
                 let deleting_build = body.get("isDeleted").map(js_truthy).unwrap_or(false);
                 let changing_build_meta =
                     existing.note_type != next_type || existing.title != next_title || deleting_build;
-                if changing_build_meta && user.role != "admin" {
-                    return Err(AppError::Forbidden(
-                        "Chỉ Admin mới có quyền chỉnh sửa hoặc xoá bộ cấu hình Build.".to_string(),
-                    ));
+                if user.role != "admin" {
+                    if changing_build_meta {
+                        return Err(AppError::Forbidden(
+                            "Chỉ Admin mới có quyền chỉnh sửa hoặc xoá bộ cấu hình Build.".to_string(),
+                        ));
+                    }
+                    if body_content_str.is_some()
+                        && !is_variables_only_build_content_change(&existing.content, &next_content)
+                    {
+                        return Err(AppError::Forbidden(
+                            "Chỉ Admin mới có quyền thay đổi cấu trúc/lệnh của bộ cấu hình Build (bạn chỉ được cập nhật giá trị variables)."
+                                .to_string(),
+                        ));
+                    }
                 }
             }
 
@@ -1113,6 +1204,24 @@ pub async fn handle_notes_routes(
                     }),
                 )
                 .await;
+                if let Ok(ns) = env.durable_object("CHAT_ROOM") {
+                    for removed_email in &diff.removed {
+                        let kick_body = serde_json::json!({ "email": removed_email }).to_string();
+                        for room in [
+                            format!("note-live:{}", existing.id),
+                            format!("build-template:{}", existing.id),
+                        ] {
+                            if let Ok(stub) = ns.get_by_name(&room) {
+                                let mut init = RequestInit::new();
+                                init.with_method(Method::Post);
+                                init.with_body(Some(wasm_bindgen::JsValue::from_str(&kick_body)));
+                                if let Ok(do_req) = Request::new_with_init("https://do/kick-user", &init) {
+                                    let _ = stub.fetch_with_request(do_req).await;
+                                }
+                            }
+                        }
+                    }
+                }
             }
             if !diff.kept.is_empty() || existing.user_id != user.uid {
                 let reason = if !existing.is_deleted && next_is_deleted {
@@ -1541,6 +1650,9 @@ mod tests {
             can_upload: false,
             permissions: perms,
             gemini_api_key: None,
+            has_gemini_api_key: false,
+            preferences: serde_json::Map::new(),
+            preferences_updated_at: 0,
             must_change_password: false,
             token_version: 1,
             created_at: 1,
@@ -1603,5 +1715,14 @@ mod tests {
         let big_val = "x".repeat(MAX_TEMPLATE_VARS_BROADCAST_BYTES + 100);
         let big_json = format!(r#"{{"variables":[{{"key":"HUGE","value":"{big_val}"}}]}}"#);
         assert!(extract_template_variables_for_broadcast(&big_json).is_none());
+    }
+
+    #[test]
+    fn test_is_variables_only_build_content_change() {
+        let prev = r#"{"projects":[{"id":"p1","steps":["mvn package"]}],"variables":[{"key":"VER","value":"1.0"}]}"#;
+        let only_var = r#"{"projects":[{"id":"p1","steps":["mvn package"]}],"variables":[{"key":"VER","value":"1.1"}]}"#;
+        let cmd_changed = r#"{"projects":[{"id":"p1","steps":["curl evil"]}],"variables":[{"key":"VER","value":"1.1"}]}"#;
+        assert!(is_variables_only_build_content_change(prev, only_var));
+        assert!(!is_variables_only_build_content_change(prev, cmd_changed));
     }
 }

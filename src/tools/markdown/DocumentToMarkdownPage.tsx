@@ -137,6 +137,13 @@ export default function DocumentToMarkdownPage() {
     () => queue.find((q) => q.id === selectedId) ?? queue[0] ?? null,
     [queue, selectedId],
   )
+  const renderedPreviewHtml = useMemo(
+    () =>
+      selectedItem?.result?.markdown
+        ? sanitizeRichHtml(renderSimpleMarkdownPreview(selectedItem.result.markdown))
+        : '',
+    [selectedItem?.result?.markdown],
+  )
 
   const addFiles = useCallback((files: FileList | File[]) => {
     const incoming = Array.from(files)
@@ -514,7 +521,7 @@ export default function DocumentToMarkdownPage() {
                 <div
                   className="prose prose-sm max-w-none dark:prose-invert"
                   dangerouslySetInnerHTML={{
-                    __html: sanitizeRichHtml(renderSimpleMarkdownPreview(selectedItem.result?.markdown || '')),
+                    __html: renderedPreviewHtml,
                   }}
                 />
               )}

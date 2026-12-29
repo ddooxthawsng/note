@@ -653,10 +653,12 @@ pub async fn handle_trending_routes(
                 );
             }
 
-            let mut pinned_dtos = Vec::with_capacity(pin_entries.len());
-            for (full_name, note) in pin_entries {
-                pinned_dtos.push(fetch_pinned_repo(&full_name, note, token.as_deref()).await);
-            }
+            let pinned_dtos = futures_util::future::join_all(
+                pin_entries
+                    .iter()
+                    .map(|(full_name, note)| fetch_pinned_repo(full_name, note.clone(), token.as_deref())),
+            )
+            .await;
             merge_and_rank_trending(pinned_dtos, search_dtos)
         } else {
             let rank_offset = (page - 1) * limit;

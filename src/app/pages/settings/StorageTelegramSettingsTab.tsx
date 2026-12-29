@@ -13,6 +13,7 @@ import toast from 'react-hot-toast'
 import { useAuth } from '@/shared/hooks/useAuth'
 import { apiRequest } from '@/shared/lib/apiClient'
 import { notifyDataChanged } from '@/shared/lib/localCache'
+import { Switch } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 
 type StorageFormat = 'auto' | 'jpeg' | 'png' | 'webp'
@@ -233,21 +234,14 @@ export default function StorageTelegramSettingsTab() {
                     Tự động tối ưu ảnh trên trình duyệt trước khi gửi lên server.
                   </div>
                 </div>
-                <button
-                  type="button"
+                <Switch
+                  checked={storageConfig.autoCompress}
                   disabled={!isAdmin}
-                  onClick={() =>
-                    setStorageConfig((prev) => ({ ...prev, autoCompress: !prev.autoCompress }))
+                  onCheckedChange={(checked) =>
+                    setStorageConfig((prev) => ({ ...prev, autoCompress: checked }))
                   }
-                  className={cn(
-                    'inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors disabled:opacity-60',
-                    storageConfig.autoCompress
-                      ? 'bg-primary justify-end'
-                      : 'bg-gray-300 dark:bg-gray-700 justify-start',
-                  )}
-                >
-                  <span className="h-5 w-5 rounded-full bg-white shadow-sm" />
-                </button>
+                  aria-label="Tự động nén ảnh khi Upload"
+                />
               </div>
 
               <div>
@@ -421,16 +415,11 @@ export default function StorageTelegramSettingsTab() {
                     <span className="text-xs font-medium text-ink dark:text-gray-100">
                       Kích hoạt Telegram Bot fallback &amp; backup
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => setTgConfig((prev) => ({ ...prev, enabled: !prev.enabled }))}
-                      className={cn(
-                        'inline-flex h-5 w-10 items-center rounded-full p-0.5 transition-colors',
-                        tgConfig.enabled ? 'bg-primary justify-end' : 'bg-gray-300 dark:bg-gray-700 justify-start',
-                      )}
-                    >
-                      <span className="h-4 w-4 rounded-full bg-white shadow-sm" />
-                    </button>
+                    <Switch
+                      checked={tgConfig.enabled}
+                      onCheckedChange={(checked) => setTgConfig((prev) => ({ ...prev, enabled: checked }))}
+                      aria-label="Kích hoạt Telegram Bot fallback và backup"
+                    />
                   </div>
 
                   <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">

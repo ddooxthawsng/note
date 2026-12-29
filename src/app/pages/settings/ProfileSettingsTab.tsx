@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { CalendarDays, Check, KeyRound, Lock, Moon, SlidersHorizontal, Sparkles, Sun } from 'lucide-react'
 import toast from 'react-hot-toast'
+import { useShallow } from 'zustand/react/shallow'
 import { useAuth } from '@/shared/hooks/useAuth'
 import { useUiStore } from '@/shared/store/uiStore'
 import { useAuthStore } from '@/shared/store/authStore'
@@ -34,7 +35,20 @@ export default function ProfileSettingsTab() {
     setSeasonalEffects,
     setSeasonalIntensity,
     openSeasonalModal,
-  } = useUiStore()
+  } = useUiStore(
+    useShallow((s) => ({
+      theme: s.theme,
+      toggleTheme: s.toggleTheme,
+      seasonalConfig: s.seasonalConfig,
+      seasonalMode: s.seasonalMode,
+      activeSeason: s.activeSeason,
+      seasonalEffects: s.seasonalEffects,
+      setSeasonalMode: s.setSeasonalMode,
+      setSeasonalEffects: s.setSeasonalEffects,
+      setSeasonalIntensity: s.setSeasonalIntensity,
+      openSeasonalModal: s.openSeasonalModal,
+    })),
+  )
   const activeSeasonMeta = SEASONAL_THEMES[activeSeason]
   const calendarSeasonId = useMemo(
     () => resolveSeasonForDate(undefined, seasonalConfig.customEvents),
@@ -104,6 +118,11 @@ export default function ProfileSettingsTab() {
 
   return (
         <div className="space-y-6">
+          {user?.mustChangePassword && (
+            <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-700 dark:text-amber-300">
+              <strong className="font-semibold">Bắt buộc đổi mật khẩu:</strong> Bạn đang đăng nhập bằng mật khẩu tạm thời. Vui lòng đổi sang mật khẩu mới ở mục <em>Đổi mật khẩu Email</em> bên dưới để tiếp tục sử dụng toàn bộ công cụ.
+            </div>
+          )}
           <section className="rounded-xl border border-hairline bg-canvas-card/85 backdrop-blur-md p-5 dark:border-gray-800 dark:bg-dark-elevated/85">
             <h2 className="mb-4 font-serif text-[19px] font-medium text-ink dark:text-gray-100">Hồ sơ cá nhân</h2>
             <div className="mb-4 flex items-center gap-4">

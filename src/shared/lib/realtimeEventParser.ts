@@ -27,6 +27,13 @@ export type ChatRoomsChangedEvent = {
   preview?: string
 }
 
+export type UserPreferencesChangedEvent = {
+  type: 'user_preferences_changed'
+  preferences: Record<string, unknown>
+  updatedAt: number
+  actorClientId?: string
+}
+
 export type PongEvent = {
   type: 'pong'
   ts?: number
@@ -41,6 +48,7 @@ export type RealtimeEvent =
   | NotesChangedEvent
   | FoldersChangedEvent
   | ChatRoomsChangedEvent
+  | UserPreferencesChangedEvent
   | PongEvent
   | UnknownRealtimeEvent
 
@@ -101,6 +109,20 @@ export function parseRealtimeEvent(raw: string): RealtimeEvent | null {
       if (senderId) evt.senderId = senderId
       if (senderName) evt.senderName = senderName
       if (preview) evt.preview = preview
+      return evt
+    }
+    case 'user_preferences_changed': {
+      const prefs =
+        obj.preferences && typeof obj.preferences === 'object' && !Array.isArray(obj.preferences)
+          ? (obj.preferences as Record<string, unknown>)
+          : {}
+      const evt: UserPreferencesChangedEvent = {
+        type: 'user_preferences_changed',
+        preferences: prefs,
+        updatedAt: typeof obj.updatedAt === 'number' ? obj.updatedAt : Date.now(),
+      }
+      const actorClientId = optionalString(obj.actorClientId)
+      if (actorClientId) evt.actorClientId = actorClientId
       return evt
     }
     case 'pong':

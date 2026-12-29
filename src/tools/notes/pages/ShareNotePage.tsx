@@ -96,7 +96,7 @@ export default function ShareNotePage() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-canvas dark:bg-dark">
+      <div className="flex min-h-[100dvh] items-center justify-center bg-canvas dark:bg-dark">
         <Loader2 className="animate-spin text-primary" size={36} />
       </div>
     )
@@ -104,7 +104,7 @@ export default function ShareNotePage() {
 
   if (error || !note) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-canvas p-6 text-center dark:bg-dark">
+      <div className="flex min-h-[100dvh] flex-col items-center justify-center bg-canvas p-6 text-center dark:bg-dark">
         <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-error/10 text-error">
           <FileWarning size={24} />
         </div>
@@ -115,8 +115,8 @@ export default function ShareNotePage() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-canvas dark:bg-dark">
-      <header className="flex h-14 items-center justify-between border-b border-hairline/80 bg-canvas/90 px-6 backdrop-blur dark:border-gray-850 dark:bg-dark/95">
+    <div className="min-h-[100dvh] flex flex-col bg-canvas dark:bg-dark">
+      <header className="flex h-14 items-center justify-between border-b border-hairline/80 bg-canvas/90 px-4 pt-[env(safe-area-inset-top)] backdrop-blur sm:px-6 dark:border-gray-850 dark:bg-dark/95">
         <div className="flex items-center gap-2 font-serif text-lg font-normal text-ink dark:text-gray-100">
           <NotebookPen size={18} className="text-primary" />
           <span className="font-serif font-medium tracking-tight">Tool Share</span>
@@ -124,10 +124,10 @@ export default function ShareNotePage() {
         <div className="text-xs font-semibold text-ink-muted">Public Quick View</div>
       </header>
 
-      <main className="flex-1 flex justify-center p-6 md:p-12 overflow-y-auto">
+      <main className="flex-1 flex justify-center overflow-y-auto p-3 sm:p-6 md:p-12 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
         <div
           className={cn(
-            'w-full max-w-3xl rounded-2xl border p-8 md:p-10 shadow-lg select-text',
+            'w-full max-w-3xl rounded-2xl border p-4 sm:p-8 md:p-10 shadow-lg select-text',
             note.color
               ? cardColors[note.color]
               : 'border-hairline bg-canvas-card dark:border-gray-800 dark:bg-dark-elevated text-ink-body dark:text-gray-300',

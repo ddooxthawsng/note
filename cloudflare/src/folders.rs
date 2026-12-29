@@ -61,8 +61,8 @@ struct FolderParentRow {
 
 pub const FOLDERS_ACCESSIBLE_SQL: &str = "SELECT * FROM (
     SELECT * FROM folders WHERE user_id = ?
-    UNION
-    SELECT * FROM folders WHERE shared_with_json IS NOT NULL AND shared_with_json != '[]' AND LOWER(shared_with_json) LIKE ?
+    UNION ALL
+    SELECT * FROM folders WHERE user_id != ? AND shared_with_json IS NOT NULL AND shared_with_json != '[]' AND LOWER(shared_with_json) LIKE ? ESCAPE '\\'
 ) ORDER BY COALESCE(sort_order, created_at) ASC";
 
 pub async fn handle_folders_routes(
@@ -75,11 +75,14 @@ pub async fn handle_folders_routes(
     if pathname == "/api/folders" && method == Method::Get {
         let user = authenticate(req, env, false, true, false).await?;
         require_feature_permission(&user, FeaturePermission::Notes)?;
-        let email_like = format!("%{}%", normalize_email(Some(&user.email)));
+        let email_like = format!(
+            "%{}%",
+            crate::domain::escape_sql_like(&normalize_email(Some(&user.email)))
+        );
         let db = env.d1("DB")?;
         let res = db
             .prepare(FOLDERS_ACCESSIBLE_SQL)
-            .bind(&[d1_str(&user.uid), d1_str(&email_like)])?
+            .bind(&[d1_str(&user.uid), d1_str(&user.uid), d1_str(&email_like)])?
             .all()
             .await?;
 

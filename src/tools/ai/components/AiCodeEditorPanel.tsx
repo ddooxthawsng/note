@@ -204,7 +204,7 @@ ${originalContent}`
   )
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 p-3 sm:p-4 lg:flex-row">
+    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 pb-20 sm:p-4 lg:flex-row lg:overflow-hidden lg:pb-4">
       {/* File Tree */}
       <aside className="flex max-h-64 w-full shrink-0 flex-col rounded-xl border border-hairline bg-canvas/70 lg:max-h-none lg:w-72 dark:border-gray-800 dark:bg-dark/60">
         <div className="flex items-center justify-between gap-2 border-b border-hairline px-3 py-2.5 dark:border-gray-800">

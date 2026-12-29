@@ -202,6 +202,78 @@ function persistHistory(
   }
 }
 
+export function sanitizeK8sPickerHistoryObject(raw: unknown): K8sPickerHistoryStore | null {
+  if (!raw || typeof raw !== 'object') return null
+  const obj = raw as Record<string, unknown>
+
+  const recentTargets: RecentK8sLogTarget[] = []
+  const seenIds = new Set<string>()
+  if (Array.isArray(obj.recentTargets)) {
+    for (const item of obj.recentTargets) {
+      const clean = sanitizeTarget(item)
+      if (clean && !seenIds.has(clean.id)) {
+        seenIds.add(clean.id)
+        recentTargets.push(clean)
+        if (recentTargets.length >= MAX_RECENT_TARGETS) break
+      }
+    }
+  }
+
+  const recentConfigIds: string[] = []
+  if (Array.isArray(obj.recentConfigIds)) {
+    for (const c of obj.recentConfigIds) {
+      if (typeof c === 'string' && c.trim() && !recentConfigIds.includes(c.trim())) {
+        recentConfigIds.push(c.trim())
+        if (recentConfigIds.length >= MAX_RECENT_CONFIGS) break
+      }
+    }
+  }
+
+  const recentNamespacesByKey: Record<string, string[]> = {}
+  if (obj.recentNamespacesByKey && typeof obj.recentNamespacesByKey === 'object') {
+    for (const [k, v] of Object.entries(obj.recentNamespacesByKey as Record<string, unknown>)) {
+      if (!Array.isArray(v)) continue
+      const cleanList: string[] = []
+      for (const ns of v) {
+        if (typeof ns === 'string' && ns.trim() && !cleanList.includes(ns.trim())) {
+          cleanList.push(ns.trim())
+          if (cleanList.length >= MAX_RECENT_NAMESPACES) break
+        }
+      }
+      if (cleanList.length > 0) recentNamespacesByKey[k] = cleanList
+    }
+  }
+
+  let pinnedWorkloads: string[]
+  if (Array.isArray(obj.pinnedWorkloads)) {
+    pinnedWorkloads = []
+    const seenPins = new Set<string>()
+    for (const item of obj.pinnedWorkloads) {
+      if (typeof item !== 'string') continue
+      const normalized = normalizePinWorkload(item)
+      if (normalized && !seenPins.has(normalized)) {
+        seenPins.add(normalized)
+        pinnedWorkloads.push(normalized)
+        if (pinnedWorkloads.length >= MAX_PINNED_WORKLOADS) break
+      }
+    }
+  } else {
+    pinnedWorkloads = [...DEFAULT_PINNED_POD_WORKLOADS]
+  }
+
+  const showOnlyPinnedPods =
+    typeof obj.showOnlyPinnedPods === 'boolean' ? obj.showOnlyPinnedPods : true
+
+  return {
+    lastState: sanitizeLastState(obj.lastState),
+    recentTargets,
+    recentConfigIds,
+    recentNamespacesByKey,
+    pinnedWorkloads,
+    showOnlyPinnedPods,
+  }
+}
+
 export function loadK8sPickerHistory(
   uid?: string | null,
   storage?: Pick<Storage, 'getItem'>,
@@ -212,77 +284,7 @@ export function loadK8sPickerHistory(
     const raw = s.getItem(getStorageKey(uid))
     if (!raw) return createEmptyK8sPickerHistory()
     const parsed = JSON.parse(raw) as unknown
-    if (!parsed || typeof parsed !== 'object') return createEmptyK8sPickerHistory()
-    const obj = parsed as Record<string, unknown>
-
-    const recentTargets: RecentK8sLogTarget[] = []
-    const seenIds = new Set<string>()
-    if (Array.isArray(obj.recentTargets)) {
-      for (const item of obj.recentTargets) {
-        const clean = sanitizeTarget(item)
-        if (clean && !seenIds.has(clean.id)) {
-          seenIds.add(clean.id)
-          recentTargets.push(clean)
-          if (recentTargets.length >= MAX_RECENT_TARGETS) break
-        }
-      }
-    }
-
-    const recentConfigIds: string[] = []
-    if (Array.isArray(obj.recentConfigIds)) {
-      for (const c of obj.recentConfigIds) {
-        if (typeof c === 'string' && c.trim() && !recentConfigIds.includes(c.trim())) {
-          recentConfigIds.push(c.trim())
-          if (recentConfigIds.length >= MAX_RECENT_CONFIGS) break
-        }
-      }
-    }
-
-    const recentNamespacesByKey: Record<string, string[]> = {}
-    if (obj.recentNamespacesByKey && typeof obj.recentNamespacesByKey === 'object') {
-      for (const [k, v] of Object.entries(obj.recentNamespacesByKey as Record<string, unknown>)) {
-        if (!Array.isArray(v)) continue
-        const cleanList: string[] = []
-        for (const ns of v) {
-          if (typeof ns === 'string' && ns.trim() && !cleanList.includes(ns.trim())) {
-            cleanList.push(ns.trim())
-            if (cleanList.length >= MAX_RECENT_NAMESPACES) break
-          }
-        }
-        if (cleanList.length > 0) recentNamespacesByKey[k] = cleanList
-      }
-    }
-
-    let pinnedWorkloads: string[]
-    if (Array.isArray(obj.pinnedWorkloads)) {
-      pinnedWorkloads = []
-      const seenPins = new Set<string>()
-      for (const item of obj.pinnedWorkloads) {
-        if (typeof item !== 'string') continue
-        const normalized = normalizePinWorkload(item)
-        if (normalized && !seenPins.has(normalized)) {
-          seenPins.add(normalized)
-          pinnedWorkloads.push(normalized)
-          if (pinnedWorkloads.length >= MAX_PINNED_WORKLOADS) break
-        }
-      }
-    } else if (obj.pinnedWorkloads === undefined) {
-      pinnedWorkloads = [...DEFAULT_PINNED_POD_WORKLOADS]
-    } else {
-      pinnedWorkloads = [...DEFAULT_PINNED_POD_WORKLOADS]
-    }
-
-    const showOnlyPinnedPods =
-      typeof obj.showOnlyPinnedPods === 'boolean' ? obj.showOnlyPinnedPods : true
-
-    return {
-      lastState: sanitizeLastState(obj.lastState),
-      recentTargets,
-      recentConfigIds,
-      recentNamespacesByKey,
-      pinnedWorkloads,
-      showOnlyPinnedPods,
-    }
+    return sanitizeK8sPickerHistoryObject(parsed) ?? createEmptyK8sPickerHistory()
   } catch {
     return createEmptyK8sPickerHistory()
   }

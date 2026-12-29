@@ -1,16 +1,14 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   CheckCircle2,
+  ChevronDown,
   Globe,
+  KeyRound,
   Loader2,
   Monitor,
-  Pencil,
-  Plus,
   RefreshCw,
-  Server,
-  Terminal,
-  Trash2,
+  Settings2,
   Variable,
   Wifi,
   WifiOff,
@@ -23,18 +21,19 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
 } from '@/shared/ui'
 import { useAuth } from '@/shared/hooks/useAuth'
 import { CLIENT_TAB_ID } from '@/shared/lib/localCache'
+import { useUserPrefsStore } from '@/shared/store/userPrefsStore'
 import { cn } from '@/shared/utils/cn'
-import { confirmDialog } from '@/shared/utils/dialog'
 import {
-  deleteSharedEnv,
   fetchBuildBootstrap,
   fetchSharedEnvFast,
   fetchTokenPresets,
   getCachedBuildBootstrap,
-  upsertSharedEnv,
   type CloudApiTokenPreset,
   type CloudK8sConfigMeta,
   type CloudSharedEnvItem,
@@ -67,9 +66,18 @@ import {
   stopBuildRun,
   type AgentHealthResponse,
 } from '@/tools/build/localBuildAgentClient'
+import { useShallow } from 'zustand/react/shallow'
 import { useNoteStore } from '@/tools/notes/store/noteStore'
+import { detectPresetEnv } from '@/tools/build/podApiTokenLinks'
+import {
+  buildLogicalEnvPairs,
+  expandSharedEnvWithActiveAliases,
+  type ActivePodEnv,
+} from './podEnvVariables'
 
 const BuildShellTab = lazy(() => import('@/tools/build/components/BuildShellTab'))
+const PodAuthConfigTab = lazy(() => import('./PodAuthConfigTab'))
+const PodEnvManagerTab = lazy(() => import('./PodEnvManagerTab'))
 
 interface PendingRemoteExec {
   onOutputChunk?: (chunk: string) => void
@@ -83,9 +91,85 @@ interface PendingRemoteExec {
 export default function PodApiToolPage() {
   const { user } = useAuth()
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const tabParam = searchParams.get('tab')
+  const activeTab: 'call' | 'auth' | 'env' =
+    tabParam === 'auth' ? 'auth' : tabParam === 'env' ? 'env' : 'call'
+  const setActiveTab = useCallback(
+    (nextTab: 'call' | 'auth' | 'env') => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev)
+          if (nextTab === 'auth' || nextTab === 'env') next.set('tab', nextTab)
+          else next.delete('tab')
+          return next
+        },
+        { replace: true },
+      )
+    },
+    [setSearchParams],
+  )
+
+  const remoteEnvPref = useUserPrefsStore((s) => s.prefs.podApi?.envFilter)
+  const prefsHydratedUid = useUserPrefsStore((s) => s.hydratedUid)
+  const [activeEnv, setActiveEnvState] = useState<ActivePodEnv>(() =>
+    remoteEnvPref === 'uat' || remoteEnvPref === 'ALL' ? remoteEnvPref : 'sit',
+  )
+  useEffect(() => {
+    if (!prefsHydratedUid) return
+    if (remoteEnvPref === 'sit' || remoteEnvPref === 'uat' || remoteEnvPref === 'ALL') {
+      setActiveEnvState(remoteEnvPref)
+    }
+  }, [prefsHydratedUid, remoteEnvPref])
+  const setActiveEnv = useCallback((nextEnv: ActivePodEnv) => {
+    setActiveEnvState(nextEnv)
+    useUserPrefsStore.getState().patchPrefs('podApi', { envFilter: nextEnv })
+  }, [])
+
+  const [personalEnvVars, setPersonalEnvVarsState] = useState<Record<string, string>>({})
+  useEffect(() => {
+    if (!user?.uid) {
+      setPersonalEnvVarsState({})
+      return
+    }
+    try {
+      const raw = window.localStorage.getItem(`tool-note:pod-api-personal-env:${user.uid}`)
+      if (raw) {
+        const parsed = JSON.parse(raw)
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          setPersonalEnvVarsState(parsed as Record<string, string>)
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [user?.uid])
+  const setPersonalEnvVars = useCallback(
+    (next: Record<string, string>) => {
+      setPersonalEnvVarsState(next)
+      if (!user?.uid) return
+      try {
+        window.localStorage.setItem(
+          `tool-note:pod-api-personal-env:${user.uid}`,
+          JSON.stringify(next),
+        )
+      } catch {
+        // ignore storage errors
+      }
+    },
+    [user?.uid],
+  )
+  const [authFocusIntent, setAuthFocusIntent] = useState<{
+    presetId?: string
+    createNew?: boolean
+    preferredEnv?: 'ALL' | 'SIT' | 'UAT'
+  } | null>(null)
+  const [pendingSelectCommandId, setPendingSelectCommandId] = useState<string | null>(null)
   const isAdmin = user?.role === 'admin'
   const isMobileMode = useMemo(() => isMobileOrTauriAndroid(), [])
-  const storeNotes = useNoteStore((s) => s.notes)
+  const storeNotes = useNoteStore(
+    useShallow((s) => s.notes.filter((n) => !n.isDeleted && n.type === 'build')),
+  )
 
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -100,14 +184,9 @@ export default function PodApiToolPage() {
   const [checkingAgent, setCheckingAgent] = useState(false)
   const [pairedTokenOverride, setPairedTokenOverride] = useState('')
 
-  // Inline modals
+  // Inline modals & popovers
   const [pcPickerOpen, setPcPickerOpen] = useState(false)
-  const [envModalOpen, setEnvModalOpen] = useState(false)
-  const [envKeyDraft, setEnvKeyDraft] = useState('')
-  const [envValueDraft, setEnvValueDraft] = useState('')
-  const [envDescDraft, setEnvDescDraft] = useState('')
-  const [envSecretDraft, setEnvSecretDraft] = useState(false)
-  const [savingEnvItem, setSavingEnvItem] = useState(false)
+  const [statusPopoverOpen, setStatusPopoverOpen] = useState(false)
 
   const envEtagRef = useRef<string | null>(null)
   const onlineAgentsRef = useRef<OnlinePcAgent[]>([])
@@ -321,19 +400,32 @@ export default function PodApiToolPage() {
     }
   }, [activeTemplateId, templateOptions])
 
+  const effectiveSharedEnv = useMemo(
+    () => expandSharedEnvWithActiveAliases(cloudSharedEnv, activeEnv),
+    [activeEnv, cloudSharedEnv],
+  )
+
+  const mergedProfileEnvVars = useMemo(
+    () => ({
+      ...(effectiveProfile.envVars ?? {}),
+      ...personalEnvVars,
+    }),
+    [effectiveProfile.envVars, personalEnvVars],
+  )
+
   const effectiveTerminalEnvVars = useMemo(() => {
     const out: Record<string, string> = {}
-    for (const item of cloudSharedEnv) {
+    for (const item of effectiveSharedEnv) {
       if (item.envKey && item.envValue) out[item.envKey] = item.envValue
     }
     for (const [k, v] of Object.entries(templateVars)) {
       if (v) out[k] = v
     }
-    for (const [k, v] of Object.entries(effectiveProfile.envVars ?? {})) {
+    for (const [k, v] of Object.entries(mergedProfileEnvVars)) {
       if (v) out[k] = v
     }
     return out
-  }, [cloudSharedEnv, effectiveProfile.envVars, templateVars])
+  }, [effectiveSharedEnv, mergedProfileEnvVars, templateVars])
 
   const handleRunPcApiCommand = useCallback(
     async (opts: {
@@ -467,63 +559,29 @@ export default function PodApiToolPage() {
     [agentHealth, effectiveProfile, effectiveTerminalEnvVars, isMobileMode, selectedRemoteProfileId],
   )
 
-  const handleSaveSharedEnv = async () => {
-    const key = envKeyDraft.trim().toUpperCase().replace(/[^A-Z0-9_]/g, '_')
-    if (!key) {
-      toast.error('Nhập tên biến Env (vd: IAM_POD_URL).')
-      return
-    }
-    setSavingEnvItem(true)
-    try {
-      const saved = await upsertSharedEnv(key, {
-        value: envValueDraft,
-        isSecret: envSecretDraft,
-        description: envDescDraft.trim(),
-      })
-      setCloudSharedEnv((prev) => {
-        const idx = prev.findIndex((i) => i.envKey === saved.envKey)
-        if (idx >= 0) {
-          const next = [...prev]
-          next[idx] = saved
-          return next
-        }
-        return [saved, ...prev].sort((a, b) => a.envKey.localeCompare(b.envKey))
-      })
-      setEnvKeyDraft('')
-      setEnvValueDraft('')
-      setEnvDescDraft('')
-      setEnvSecretDraft(false)
-      toast.success(`Đã lưu biến ${saved.envKey}`)
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Không lưu được biến Env')
-    } finally {
-      setSavingEnvItem(false)
-    }
-  }
-
-  const handleDeleteSharedEnv = async (envKey: string) => {
-    const ok = await confirmDialog('Xoá biến Env dùng chung?', `Xoá biến "${envKey}"?`, 'Xoá')
-    if (!ok) return
-    try {
-      await deleteSharedEnv(envKey)
-      setCloudSharedEnv((prev) => prev.filter((i) => i.envKey !== envKey))
-      toast.success(`Đã xoá ${envKey}`)
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Không xoá được biến Env')
-    }
-  }
-
   const apiCommands = useMemo(
     () => cloudShellCommands.filter((c) => c.kind === 'curl'),
     [cloudShellCommands],
   )
-  const sharedApiCount = useMemo(
-    () => apiCommands.filter((c) => c.scope === 'shared').length,
-    [apiCommands],
-  )
-  const personalApiCount = useMemo(
-    () => apiCommands.filter((c) => c.scope === 'personal').length,
-    [apiCommands],
+
+  const visibleEnvApiCount = useMemo(() => {
+    if (activeEnv === 'ALL') return apiCommands.length
+    const tagRe = new RegExp(`^\\[${activeEnv}\\]`, 'i')
+    return apiCommands.filter(
+      (c) =>
+        c.meta?.podTarget?.envId?.toLowerCase() === activeEnv ||
+        tagRe.test(c.name.trim()),
+    ).length
+  }, [activeEnv, apiCommands])
+
+  const visibleEnvPresetCount = useMemo(() => {
+    if (activeEnv === 'ALL') return cloudTokenPresets.length
+    return cloudTokenPresets.filter((p) => detectPresetEnv(p) === activeEnv).length
+  }, [activeEnv, cloudTokenPresets])
+
+  const logicalEnvPairsCount = useMemo(
+    () => buildLogicalEnvPairs(cloudSharedEnv).length,
+    [cloudSharedEnv],
   )
 
   const activeRemoteAgent = useMemo(
@@ -542,6 +600,21 @@ export default function PodApiToolPage() {
         ? 'Chọn PC Online'
         : 'Kết nối Agent'
 
+  const activeTemplateTitle = useMemo(() => {
+    const match = templateOptions.find((t) => t.id === activeTemplateId)
+    return match?.title || ''
+  }, [activeTemplateId, templateOptions])
+  const shortMachineLabel = activeRemoteAgent
+    ? activeRemoteAgent.machineName
+    : agentHealth
+      ? effectiveProfile.name
+      : isMobileMode || onlineAgents.length > 0
+        ? 'Chọn PC'
+        : 'Offline'
+  const shortTemplateLabel = activeTemplateTitle
+    ? activeTemplateTitle.replace(/\s*\([^)]*\)\s*/g, '').trim().slice(0, 22)
+    : ''
+
   const handleHeaderAgentClick = () => {
     if (onlineAgents.length > 0 || isMobileMode || hasActiveTarget) {
       setPcPickerOpen(true)
@@ -553,90 +626,222 @@ export default function PodApiToolPage() {
   return (
     <div className="flex w-full min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 py-2 sm:px-3 lg:h-full lg:overflow-hidden">
       {/* Single Compact 1-Line Top Header Bar */}
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-hairline/80 bg-canvas-card/90 px-3 py-2 shadow-sm backdrop-blur-xl dark:border-gray-800 dark:bg-dark-elevated/90">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-hairline/80 bg-canvas-card/90 px-3 py-1.5 shadow-sm backdrop-blur-xl dark:border-gray-800 dark:bg-dark-elevated/90">
         <div
-          className="flex min-w-0 flex-wrap items-center gap-2"
+          className="flex min-w-0 flex-wrap items-center gap-2.5"
           title="Gọi HTTP/cURL trực tiếp trong Pod K8s (HTTP-only an toàn), tự lấy IAM S2S Token & xem JSON Tree."
         >
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sky-500/15 text-sky-600 dark:text-sky-300">
-            <Globe size={16} />
+          <div className="flex items-center gap-2">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-sky-500/10 text-sky-600 dark:text-sky-400">
+              <Globe size={15} />
+            </div>
+            <h1 className="font-serif text-base font-semibold leading-none text-ink dark:text-gray-100">
+              Pod API
+            </h1>
           </div>
-          <h1 className="font-serif text-base font-semibold leading-none text-ink dark:text-gray-100">
-            Pod API
-          </h1>
-          <span className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300">
-            {sharedApiCount} dùng chung · {personalApiCount} cá nhân · {cloudTokenPresets.length} Preset
-          </span>
+
+          <div className="inline-flex rounded-lg border border-hairline bg-canvas p-0.5 dark:border-gray-700/80 dark:bg-dark">
+            <button
+              type="button"
+              onClick={() => setActiveTab('call')}
+              className={cn(
+                'inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11.5px] font-semibold transition',
+                activeTab === 'call'
+                  ? 'bg-canvas-card text-ink shadow-sm ring-1 ring-hairline/80 dark:bg-dark-elevated dark:text-gray-100 dark:ring-gray-700'
+                  : 'text-ink-muted hover:text-ink dark:hover:text-gray-200',
+              )}
+            >
+              <Globe size={12} className="text-sky-500" />
+              <span>Gọi API Pod</span>
+              <span className="font-mono text-[10px] font-medium text-ink-muted">{visibleEnvApiCount}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('auth')}
+              className={cn(
+                'inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11.5px] font-semibold transition',
+                activeTab === 'auth'
+                  ? 'bg-canvas-card text-ink shadow-sm ring-1 ring-hairline/80 dark:bg-dark-elevated dark:text-gray-100 dark:ring-gray-700'
+                  : 'text-ink-muted hover:text-ink dark:hover:text-gray-200',
+              )}
+            >
+              <KeyRound size={12} className="text-amber-500" />
+              <span>Authen</span>
+              <span className="font-mono text-[10px] font-medium text-ink-muted">{visibleEnvPresetCount}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('env')}
+              className={cn(
+                'inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11.5px] font-semibold transition',
+                activeTab === 'env'
+                  ? 'bg-canvas-card text-ink shadow-sm ring-1 ring-hairline/80 dark:bg-dark-elevated dark:text-gray-100 dark:ring-gray-700'
+                  : 'text-ink-muted hover:text-ink dark:hover:text-gray-200',
+              )}
+            >
+              <Variable size={12} className="text-emerald-500" />
+              <span>Env</span>
+              <span className="font-mono text-[10px] font-medium text-ink-muted">{logicalEnvPairsCount}</span>
+            </button>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            disabled={checkingAgent}
-            onClick={handleHeaderAgentClick}
-            className={cn(
-              'inline-flex h-8 max-w-[230px] items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold transition',
-              hasActiveTarget
-                ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/25 dark:text-emerald-300'
-                : 'border-amber-500/45 bg-amber-500/15 text-amber-800 hover:bg-amber-500/25 dark:text-amber-200',
-            )}
-            title="Chọn máy tính thực thi hoặc kết nối Local Agent"
+          {/* Global Environment Switcher (calm neutral pill + 6px dot) */}
+          <div
+            className="inline-flex h-8 items-center rounded-lg border border-hairline bg-canvas p-0.5 text-[11px] font-semibold dark:border-gray-700/80 dark:bg-dark"
+            title="Chuyển môi trường SIT / UAT đồng bộ cho cả Gọi API Pod, Authen và biến {{TEN_BIEN}}"
           >
-            {checkingAgent ? (
-              <Loader2 size={12} className="shrink-0 animate-spin" />
-            ) : hasActiveTarget ? (
-              <>
-                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
-                {activeRemoteAgent ? <Monitor size={12} className="shrink-0" /> : <Wifi size={12} className="shrink-0" />}
-              </>
-            ) : (
-              <WifiOff size={12} className="shrink-0" />
-            )}
-            <span className="truncate">{targetLabel}</span>
-          </button>
+            {(
+              [
+                { id: 'sit', label: 'SIT', dot: 'bg-emerald-500' },
+                { id: 'uat', label: 'UAT', dot: 'bg-sky-500' },
+                { id: 'ALL', label: 'Tất cả', dot: '' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setActiveEnv(opt.id)}
+                className={cn(
+                  'inline-flex h-full items-center gap-1.5 rounded-md px-2 transition',
+                  activeEnv === opt.id
+                    ? 'bg-canvas-card text-ink shadow-sm ring-1 ring-hairline/70 dark:bg-dark-elevated dark:text-gray-100 dark:ring-gray-700'
+                    : 'text-ink-muted hover:text-ink dark:hover:text-gray-200',
+                )}
+              >
+                {opt.dot && <span className={cn('h-1.5 w-1.5 rounded-full', opt.dot)} />}
+                <span>{opt.label}</span>
+              </button>
+            ))}
+          </div>
 
-          {templateOptions.length > 0 && (
-            <CustomSelect
-              size="sm"
-              ariaLabel="Chọn cấu hình K8s"
-              value={activeTemplateId}
-              onChange={setActiveTemplateId}
-              options={templateOptions.map((t) => ({ value: t.id, label: `K8s: ${t.title}` }))}
-              className="min-w-[170px] max-w-[230px]"
-            />
-          )}
+          {/* Merged Agent + K8s Status Popover Pill */}
+          <Popover open={statusPopoverOpen} onOpenChange={setStatusPopoverOpen} modal={false}>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                className={cn(
+                  'inline-flex h-8 max-w-[300px] items-center gap-1.5 rounded-lg border bg-canvas px-2.5 text-[11px] font-medium text-ink-body transition hover:border-primary/50 dark:bg-dark dark:text-gray-200',
+                  hasActiveTarget
+                    ? 'border-hairline dark:border-gray-700/80'
+                    : 'border-amber-500/45 text-amber-800 dark:text-amber-200',
+                )}
+                title="Chọn máy tính (Agent) thực thi & cấu hình K8s"
+              >
+                {checkingAgent ? (
+                  <Loader2 size={12} className="shrink-0 animate-spin text-ink-muted" />
+                ) : (
+                  <span
+                    className={cn(
+                      'h-1.5 w-1.5 shrink-0 rounded-full',
+                      hasActiveTarget ? 'bg-emerald-500' : 'bg-amber-500',
+                    )}
+                  />
+                )}
+                <span className="truncate font-semibold">{shortMachineLabel}</span>
+                {shortTemplateLabel && (
+                  <>
+                    <span className="text-ink-muted/60">·</span>
+                    <span className="max-w-[140px] truncate text-ink-muted">{shortTemplateLabel}</span>
+                  </>
+                )}
+                <ChevronDown size={12} className="shrink-0 text-ink-muted" />
+              </button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-80 space-y-3 p-3">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                    Máy thực thi (Agent)
+                  </span>
+                  <span
+                    className={cn(
+                      'inline-flex items-center gap-1 text-[10px] font-semibold',
+                      hasActiveTarget
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-amber-600 dark:text-amber-300',
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'h-1.5 w-1.5 rounded-full',
+                        hasActiveTarget ? 'bg-emerald-500' : 'bg-amber-500',
+                      )}
+                    />
+                    {hasActiveTarget ? 'Online' : 'Offline'}
+                  </span>
+                </div>
+                <p className="truncate text-xs text-ink dark:text-gray-100">{targetLabel}</p>
+                <button
+                  type="button"
+                  disabled={checkingAgent}
+                  onClick={() => {
+                    setStatusPopoverOpen(false)
+                    handleHeaderAgentClick()
+                  }}
+                  className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-hairline bg-canvas-card px-2.5 text-xs font-semibold text-ink transition hover:border-primary/50 hover:text-primary disabled:opacity-50 dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                >
+                  {checkingAgent ? (
+                    <Loader2 size={12} className="animate-spin" />
+                  ) : activeRemoteAgent ? (
+                    <Monitor size={12} />
+                  ) : hasActiveTarget ? (
+                    <Wifi size={12} />
+                  ) : (
+                    <WifiOff size={12} />
+                  )}
+                  <span>
+                    {onlineAgents.length > 0 || isMobileMode || hasActiveTarget
+                      ? 'Chọn PC / Đổi Agent'
+                      : 'Kết nối Local Agent'}
+                  </span>
+                </button>
+              </div>
 
-          <button
-            type="button"
-            onClick={() => setEnvModalOpen(true)}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-canvas px-2.5 text-[11px] font-semibold text-ink-body transition hover:border-primary/50 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
-          >
-            <Variable size={13} className="text-primary" />
-            <span>Env ({cloudSharedEnv.length})</span>
-          </button>
+              {templateOptions.length > 0 && (
+                <div className="space-y-1.5 border-t border-hairline/70 pt-2.5 dark:border-gray-800">
+                  <span className="block text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                    Cấu hình K8s
+                  </span>
+                  <CustomSelect
+                    size="sm"
+                    ariaLabel="Chọn cấu hình K8s"
+                    value={activeTemplateId}
+                    onChange={setActiveTemplateId}
+                    options={templateOptions.map((t) => ({ value: t.id, label: t.title }))}
+                    className="w-full"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStatusPopoverOpen(false)
+                      navigate('/tools/build')
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-muted transition hover:text-primary"
+                  >
+                    <Settings2 size={11} />
+                    <span>Cấu hình K8s (Build Tool) →</span>
+                  </button>
+                </div>
+              )}
+            </PopoverContent>
+          </Popover>
 
           <button
             type="button"
             disabled={refreshing}
             onClick={() => void refreshBootstrap(false)}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink-muted transition hover:border-primary/50 hover:text-primary disabled:opacity-50 dark:border-gray-700 dark:bg-dark"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink-muted transition hover:border-primary/50 hover:text-primary disabled:opacity-50 dark:border-gray-700/80 dark:bg-dark"
             title="Làm mới danh sách API & Token Preset"
+            aria-label="Làm mới danh sách API & Token Preset"
           >
             <RefreshCw size={13} className={cn(refreshing && 'animate-spin')} />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigate('/tools/build')}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-canvas px-2.5 text-[11px] font-semibold text-ink-body transition hover:border-primary/50 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
-          >
-            <Terminal size={13} />
-            <span className="hidden sm:inline">Build Tool →</span>
           </button>
         </div>
       </header>
 
-      {/* Main API-Only Workspace */}
+      {/* Main 2-Tab Workspace (Gọi API Pod | Cấu hình Authen) */}
       {loading && cloudShellCommands.length === 0 ? (
         <div className="flex min-h-0 flex-1 items-center justify-center rounded-2xl border border-hairline bg-canvas-card/70 p-12 text-sm text-ink-muted dark:border-gray-800 dark:bg-dark-elevated/70">
           <Loader2 size={20} className="mr-2 animate-spin text-primary" />
@@ -648,46 +853,126 @@ export default function PodApiToolPage() {
             fallback={
               <div className="flex flex-1 items-center justify-center p-10 text-xs text-ink-muted">
                 <Loader2 size={18} className="mr-2 animate-spin text-primary" />
-                Đang tải giao diện Pod API...
+                Đang tải giao diện {activeTab === 'auth' ? 'Cấu hình Authen' : 'Pod API'}...
               </div>
             }
           >
-            <BuildShellTab
-              commands={cloudShellCommands}
-              mode="api-only"
-              hideExecutionBar
-              currentUserId={user.uid}
-            isAdmin={isAdmin}
-            sharedEnv={cloudSharedEnv}
-            templateVars={templateVars}
-            profileEnvVars={effectiveProfile.envVars ?? {}}
-            pathEnvMap={{}}
-            cwdOptions={cwdOptions}
-            defaultCwd={(effectiveProfile.workspaceRoot || '').trim()}
-            activeProfileName={effectiveProfile.name}
-            localAgentShell={agentHealth?.defaultShell ?? null}
-            onlineAgents={onlineAgents}
-            selectedRemoteProfileId={selectedRemoteProfileId}
-            localAgentConnected={Boolean(agentHealth)}
-            localAgentUrl={effectiveProfile.agentUrl}
-            localAgentToken={effectiveProfile.token}
-            localAgentVersion={agentHealth?.version}
-            activeTemplateId={activeTemplateId}
-            activeTemplateTitle={activeBuildNote?.title || ''}
-            allTemplateOptions={templateOptions}
-            cloudK8sConfigs={cloudK8sConfigs}
-            localK8sConfigs={effectiveProfile.k8sConfigs ?? {}}
-            tokenPresets={cloudTokenPresets}
-            onTokenPresetsChange={setCloudTokenPresets}
-            onUpgradeAgent={() => void downloadWindowsOneClickInstaller()}
-            onOpenK8sSetup={() => navigate('/tools/build')}
-            isMobileMode={isMobileMode}
-            onOpenPcPicker={() => setPcPickerOpen(true)}
-            onConnectLocalAgent={() => void connectLocalAgent()}
-            onGoToEnvTab={() => setEnvModalOpen(true)}
-            onCommandsChange={setCloudShellCommands}
-            onRunCommand={handleRunPcApiCommand}
-          />
+            {activeTab === 'env' ? (
+              <PodEnvManagerTab
+                activeEnv={activeEnv}
+                onSelectActiveEnv={setActiveEnv}
+                sharedEnv={cloudSharedEnv}
+                onSharedEnvChange={setCloudSharedEnv}
+                personalEnvVars={personalEnvVars}
+                onPersonalEnvVarsChange={setPersonalEnvVars}
+                commands={cloudShellCommands}
+                isAdmin={isAdmin}
+                activeTemplateId={activeTemplateId}
+                onSelectTemplateId={setActiveTemplateId}
+                templateOptions={templateOptions}
+                cloudK8sConfigs={cloudK8sConfigs}
+                localK8sConfigs={effectiveProfile.k8sConfigs ?? {}}
+                onOpenK8sSetup={() => navigate('/tools/build')}
+                onOpenApiInCallTab={(commandId) => {
+                  setPendingSelectCommandId(commandId)
+                  setActiveTab('call')
+                }}
+              />
+            ) : activeTab === 'auth' ? (
+              <PodAuthConfigTab
+                presets={cloudTokenPresets}
+                onPresetsChange={setCloudTokenPresets}
+                commands={cloudShellCommands}
+                onCommandsChange={setCloudShellCommands}
+                sharedEnv={effectiveSharedEnv}
+                templateVars={templateVars}
+                profileEnvVars={mergedProfileEnvVars}
+                currentUserId={user.uid}
+                isAdmin={isAdmin}
+                activeTemplateId={activeTemplateId}
+                activeTemplateTitle={activeBuildNote?.title || ''}
+                allTemplateOptions={templateOptions}
+                cloudK8sConfigs={cloudK8sConfigs}
+                localK8sConfigs={effectiveProfile.k8sConfigs ?? {}}
+                onlineAgents={onlineAgents}
+                selectedRemoteProfileId={selectedRemoteProfileId}
+                activeProfileName={effectiveProfile.name}
+                localAgentConnected={Boolean(agentHealth)}
+                localAgentUrl={effectiveProfile.agentUrl}
+                localAgentToken={effectiveProfile.token}
+                localAgentVersion={agentHealth?.version}
+                isMobileMode={isMobileMode}
+                onUpgradeAgent={() => void downloadWindowsOneClickInstaller()}
+                onOpenK8sSetup={() => navigate('/tools/build')}
+                onOpenPcPicker={() => setPcPickerOpen(true)}
+                onConnectLocalAgent={() => void connectLocalAgent()}
+                onRunPcCommand={handleRunPcApiCommand}
+                initialSelectedPresetId={authFocusIntent?.presetId}
+                initialCreateNew={authFocusIntent?.createNew}
+                initialEnvFilter={authFocusIntent?.preferredEnv}
+                controlledEnv={activeEnv === 'ALL' ? 'ALL' : activeEnv === 'uat' ? 'UAT' : 'SIT'}
+                onControlledEnvChange={(next) =>
+                  setActiveEnv(next === 'ALL' ? 'ALL' : next === 'UAT' ? 'uat' : 'sit')
+                }
+                onConsumeInitialIntent={() => setAuthFocusIntent(null)}
+                onOpenApiInCallTab={(commandId) => {
+                  setPendingSelectCommandId(commandId)
+                  setActiveTab('call')
+                }}
+              />
+            ) : (
+              <BuildShellTab
+                commands={cloudShellCommands}
+                mode="api-only"
+                hideExecutionBar
+                currentUserId={user.uid}
+                isAdmin={isAdmin}
+                sharedEnv={effectiveSharedEnv}
+                templateVars={templateVars}
+                profileEnvVars={mergedProfileEnvVars}
+                pathEnvMap={{}}
+                cwdOptions={cwdOptions}
+                defaultCwd={(effectiveProfile.workspaceRoot || '').trim()}
+                activeProfileName={effectiveProfile.name}
+                localAgentShell={agentHealth?.defaultShell ?? null}
+                onlineAgents={onlineAgents}
+                selectedRemoteProfileId={selectedRemoteProfileId}
+                localAgentConnected={Boolean(agentHealth)}
+                localAgentUrl={effectiveProfile.agentUrl}
+                localAgentToken={effectiveProfile.token}
+                localAgentVersion={agentHealth?.version}
+                activeTemplateId={activeTemplateId}
+                activeTemplateTitle={activeBuildNote?.title || ''}
+                allTemplateOptions={templateOptions}
+                cloudK8sConfigs={cloudK8sConfigs}
+                localK8sConfigs={effectiveProfile.k8sConfigs ?? {}}
+                tokenPresets={cloudTokenPresets}
+                onTokenPresetsChange={setCloudTokenPresets}
+                onUpgradeAgent={() => void downloadWindowsOneClickInstaller()}
+                onOpenK8sSetup={() => navigate('/tools/build')}
+                isMobileMode={isMobileMode}
+                externalSelectCommandId={pendingSelectCommandId}
+                onConsumeExternalSelectCommand={() => setPendingSelectCommandId(null)}
+                controlledEnvFilter={activeEnv}
+                onControlledEnvFilterChange={setActiveEnv}
+                onOpenAuthConfigTab={(opts) => {
+                  const envUpper = opts?.preferredEnv?.trim().toUpperCase()
+                  if (envUpper === 'UAT') setActiveEnv('uat')
+                  else if (envUpper === 'SIT') setActiveEnv('sit')
+                  setAuthFocusIntent({
+                    presetId: opts?.presetId,
+                    createNew: opts?.createNew,
+                    preferredEnv: envUpper === 'UAT' ? 'UAT' : envUpper === 'SIT' ? 'SIT' : undefined,
+                  })
+                  setActiveTab('auth')
+                }}
+                onOpenPcPicker={() => setPcPickerOpen(true)}
+                onConnectLocalAgent={() => void connectLocalAgent()}
+                onGoToEnvTab={() => setActiveTab('env')}
+                onCommandsChange={setCloudShellCommands}
+                onRunCommand={handleRunPcApiCommand}
+              />
+            )}
           </Suspense>
         </div>
       ) : null}
@@ -795,133 +1080,6 @@ export default function PodApiToolPage() {
                 })
               )}
             </div>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* Shared Env Manager Dialog */}
-      <Dialog open={envModalOpen} onOpenChange={setEnvModalOpen}>
-        <DialogContent size="lg" className="max-h-[85vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Variable size={16} className="text-primary" />
-              Biến Env dùng chung ({cloudSharedEnv.length})
-            </DialogTitle>
-            <DialogDescription>
-              Dùng cú pháp <code className="font-mono text-primary">{'{{TEN_BIEN}}'}</code> trong URL, Header hoặc Body.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-3 pt-1">
-            {isAdmin && (
-              <div className="space-y-2 rounded-xl border border-hairline bg-canvas/70 p-3 dark:border-gray-700 dark:bg-dark/60">
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
-                  <input
-                    type="text"
-                    value={envKeyDraft}
-                    onChange={(e) => setEnvKeyDraft(e.target.value.toUpperCase())}
-                    placeholder="TEN_BIEN (VD: IAM_POD_URL)"
-                    className="min-h-[34px] rounded-lg border border-hairline bg-canvas-card px-2.5 py-1 font-mono text-xs outline-none focus:border-primary sm:col-span-4 dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
-                  />
-                  <input
-                    type={envSecretDraft ? 'password' : 'text'}
-                    value={envValueDraft}
-                    onChange={(e) => setEnvValueDraft(e.target.value)}
-                    placeholder="Giá trị URL / key..."
-                    className="min-h-[34px] rounded-lg border border-hairline bg-canvas-card px-2.5 py-1 font-mono text-xs outline-none focus:border-primary sm:col-span-5 dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
-                  />
-                  <button
-                    type="button"
-                    disabled={savingEnvItem}
-                    onClick={() => void handleSaveSharedEnv()}
-                    className="inline-flex min-h-[34px] items-center justify-center gap-1 rounded-lg bg-primary px-3 text-xs font-semibold text-white hover:bg-primary-hover disabled:opacity-50 sm:col-span-3"
-                  >
-                    {savingEnvItem ? <Loader2 size={12} className="animate-spin" /> : <Plus size={12} />}
-                    <span>Lưu biến</span>
-                  </button>
-                </div>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <input
-                    type="text"
-                    value={envDescDraft}
-                    onChange={(e) => setEnvDescDraft(e.target.value)}
-                    placeholder="Mô tả ngắn (tuỳ chọn)"
-                    className="min-w-[200px] flex-1 rounded-lg border border-hairline bg-canvas-card px-2.5 py-1 text-[11px] outline-none focus:border-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
-                  />
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-ink-muted">
-                    <input
-                      type="checkbox"
-                      checked={envSecretDraft}
-                      onChange={(e) => setEnvSecretDraft(e.target.checked)}
-                    />
-                    <span>Ẩn / mã hóa Secret</span>
-                  </label>
-                </div>
-              </div>
-            )}
-
-            <div className="max-h-[48vh] space-y-1.5 overflow-y-auto pr-1">
-              {cloudSharedEnv.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-hairline p-5 text-center text-xs text-ink-muted dark:border-gray-700">
-                  Chưa có biến Env dùng chung nào.
-                </p>
-              ) : (
-                cloudSharedEnv.map((item) => (
-                  <div
-                    key={item.envKey}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-hairline bg-canvas p-2.5 text-xs dark:border-gray-800 dark:bg-dark"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <code className="font-mono font-semibold text-primary">{`{{${item.envKey}}}`}</code>
-                        {item.isSecret && (
-                          <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-bold uppercase text-amber-800 dark:text-amber-200">
-                            Secret
-                          </span>
-                        )}
-                      </div>
-                      <p className="truncate font-mono text-[11px] text-ink-body dark:text-gray-300">
-                        {item.isSecret ? '••••••••••' : item.envValue}
-                      </p>
-                      {item.description && (
-                        <p className="text-[10px] text-ink-muted">{item.description}</p>
-                      )}
-                    </div>
-                    {isAdmin && (
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEnvKeyDraft(item.envKey)
-                            setEnvValueDraft(item.isSecret ? '' : item.envValue)
-                            setEnvDescDraft(item.description || '')
-                            setEnvSecretDraft(item.isSecret)
-                          }}
-                          className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-hairline text-ink-muted hover:text-primary dark:border-gray-700"
-                          title="Sửa biến"
-                        >
-                          <Pencil size={11} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleDeleteSharedEnv(item.envKey)}
-                          className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-hairline text-ink-muted hover:text-error dark:border-gray-700"
-                          title="Xoá biến"
-                        >
-                          <Trash2 size={11} />
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                ))
-              )}
-            </div>
-
-            {!isAdmin && (
-              <p className="flex items-center gap-1.5 text-[11px] text-ink-muted">
-                <Server size={12} /> Chỉ Admin mới có thể chỉnh sửa biến Env dùng chung.
-              </p>
-            )}
           </div>
         </DialogContent>
       </Dialog>

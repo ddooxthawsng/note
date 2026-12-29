@@ -50,11 +50,14 @@ function writeStoredConfig(uid: string | null, config: WorkspaceNavConfig): void
   }
 }
 
+import { useUserPrefsStore } from '@/shared/store/userPrefsStore'
+
 interface WorkspaceNavState {
   activeUid: string | null
   config: WorkspaceNavConfig
   configModalOpen: boolean
   syncForUser: (uid: string | null) => void
+  applyRemoteNavConfig: (uid: string, rawConfig: Record<string, unknown>) => void
   openConfigModal: () => void
   closeConfigModal: () => void
   toggleToolHidden: (toolId: ToolId) => void
@@ -88,8 +91,12 @@ export const useWorkspaceNavStore = create<WorkspaceNavState>((set, get) => {
     const current = get().config
     const next = updater(current)
     if (next === current) return
-    writeStoredConfig(get().activeUid, next)
+    const uid = get().activeUid
+    writeStoredConfig(uid, next)
     set({ config: next })
+    if (uid) {
+      useUserPrefsStore.getState().patchPrefs('workspaceNav', next as unknown as Record<string, unknown>)
+    }
   }
 
   return {
@@ -103,6 +110,14 @@ export const useWorkspaceNavStore = create<WorkspaceNavState>((set, get) => {
         activeUid: uid,
         config: readStoredConfig(uid),
       })
+    },
+
+    applyRemoteNavConfig: (uid, rawConfig) => {
+      const sanitized = sanitizeWorkspaceNavConfig(rawConfig)
+      writeStoredConfig(uid, sanitized)
+      if (uid === get().activeUid) {
+        set({ config: sanitized })
+      }
     },
 
     openConfigModal: () => set({ configModalOpen: true }),
@@ -134,8 +149,12 @@ export const useWorkspaceNavStore = create<WorkspaceNavState>((set, get) => {
 
     resetConfig: () => {
       const defaults = createDefaultWorkspaceNavConfig()
-      writeStoredConfig(get().activeUid, defaults)
+      const uid = get().activeUid
+      writeStoredConfig(uid, defaults)
       set({ config: defaults })
+      if (uid) {
+        useUserPrefsStore.getState().patchPrefs('workspaceNav', defaults as unknown as Record<string, unknown>)
+      }
     },
   }
 })

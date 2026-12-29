@@ -526,7 +526,7 @@ h1, h2, h3, h4, h5, h6 {
 
 /* Tiptap editor surface */
 .ProseMirror {
-  @apply min-h-[60vh] outline-none font-sans text-ink-body dark:text-gray-300 text-[16px] leading-relaxed;
+  @apply min-h-[40dvh] sm:min-h-[60dvh] outline-none font-sans text-ink-body dark:text-gray-300 text-[16px] leading-relaxed;
 }
 
 .ProseMirror p.is-editor-empty:first-child::before {
@@ -553,7 +553,7 @@ h1, h2, h3, h4, h5, h6 {
   @apply border-l-4 border-gray-300 pl-4 italic text-gray-600 dark:border-gray-600 dark:text-gray-400;
 }
 .ProseMirror pre {
-  @apply my-2 rounded-lg bg-gray-900 p-4 font-mono text-sm text-gray-100;
+  @apply my-2 max-w-full overflow-x-auto rounded-lg bg-gray-900 p-4 font-mono text-sm text-gray-100;
 }
 .ProseMirror code {
   @apply rounded bg-gray-200 px-1 py-0.5 font-mono text-sm dark:bg-gray-800;
@@ -792,7 +792,6 @@ h1, h2, h3, h4, h5, h6 {
     transform 0.42s cubic-bezier(0.22, 1, 0.36, 1),
     border-color 0.28s cubic-bezier(0.22, 1, 0.36, 1),
     box-shadow 0.42s cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: transform;
 }
 
 .glass-card-pro::before {
@@ -810,13 +809,15 @@ h1, h2, h3, h4, h5, h6 {
   transition: opacity 0.35s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.glass-card-pro:hover::before,
-.glass-card-pro:focus-within::before {
-  opacity: 1;
-}
-
-.glass-card-pro:hover {
-  transform: perspective(950px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translate3d(0, -3px, 0);
+@media (hover: hover) and (pointer: fine) {
+  .glass-card-pro:hover {
+    will-change: transform;
+    transform: perspective(950px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translate3d(0, -3px, 0);
+  }
+  .glass-card-pro:hover::before,
+  .glass-card-pro:focus-within::before {
+    opacity: 1;
+  }
 }
 
 /* Accessible focus-visible ring */

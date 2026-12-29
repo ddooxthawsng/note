@@ -4,6 +4,7 @@ import toast from 'react-hot-toast'
 import { useAuth } from '@/shared/hooks/useAuth'
 import { apiRequest } from '@/shared/lib/apiClient'
 import { notifyDataChanged } from '@/shared/lib/localCache'
+import { Switch } from '@/shared/ui'
 import {
   ALL_PERMISSIONS_TRUE,
   FEATURE_PERMISSION_META,
@@ -12,7 +13,6 @@ import {
   type FeaturePermissionKey,
   type UserPermissions,
 } from '@/shared/utils/permissions'
-import { cn } from '@/shared/utils/cn'
 
 interface AdminUserRow {
   uid: string
@@ -133,7 +133,7 @@ export default function PermissionsSettingsTab() {
               <table className="w-full min-w-[920px] border-collapse text-left text-xs">
                 <thead>
                   <tr className="border-b border-hairline bg-canvas-soft/60 text-[11px] font-semibold uppercase tracking-wider text-ink-muted dark:border-gray-800 dark:bg-dark/40">
-                    <th className="px-3 py-3">Tài khoản</th>
+                    <th className="sticky left-0 z-10 bg-canvas-soft px-3 py-3 dark:bg-dark-soft">Tài khoản</th>
                     {FEATURE_PERMISSION_META.map((meta) => (
                       <th key={meta.key} className="px-2 py-3 text-center" title={meta.description}>
                         {meta.label}
@@ -149,7 +149,7 @@ export default function PermissionsSettingsTab() {
                     const isSaving = savingUid === u.uid
                     return (
                       <tr key={u.uid} className="hover:bg-canvas-soft/30 dark:hover:bg-dark/20">
-                        <td className="px-3 py-3">
+                        <td className="sticky left-0 z-10 bg-canvas-card px-3 py-3 dark:bg-dark-elevated">
                           <div className="font-semibold text-ink dark:text-gray-100">
                             {u.displayName || 'Unnamed'}
                             {isUserAdmin && (
@@ -164,20 +164,13 @@ export default function PermissionsSettingsTab() {
                           const enabled = resolved[meta.key]
                           return (
                             <td key={meta.key} className="px-2 py-3 text-center">
-                              <button
-                                type="button"
+                              <Switch
+                                checked={enabled}
                                 disabled={isUserAdmin || isSaving}
-                                onClick={() => void handleToggleMatrixPermission(u, meta.key)}
+                                onCheckedChange={() => void handleToggleMatrixPermission(u, meta.key)}
+                                aria-label={`${meta.label}: ${enabled ? 'Đang bật' : 'Đang tắt'}`}
                                 title={`${meta.label}: ${enabled ? 'Đang bật' : 'Đang tắt'}`}
-                                className={cn(
-                                  'inline-flex h-5 w-9 items-center rounded-full p-0.5 transition-colors disabled:opacity-50',
-                                  enabled
-                                    ? 'bg-primary justify-end'
-                                    : 'bg-gray-300 dark:bg-gray-700 justify-start',
-                                )}
-                              >
-                                <span className="h-4 w-4 rounded-full bg-white shadow-sm" />
-                              </button>
+                              />
                             </td>
                           )
                         })}

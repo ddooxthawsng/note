@@ -83,7 +83,7 @@ function getDefaultEnvProfile(envId) {
       [`IAM_INGRESS_URL_${ENV}`]: `${ingress}/iam-be`,
       [`KEYCLOAK_K8S_URL_${ENV}`]: 'http://keycloak-service.cdt-qtht.svc.cluster.local:8080/sso',
       [`QLDMTC_K8S_URL_${ENV}`]: 'http://qldmtc-service.spec-finance-asset.svc.cluster.local:8080/qldmtc-be',
-      [`QLDTXDCB_K8S_URL_${ENV}`]: `http://qldtxdcb-service.spec-finance-asset.svc.cluster.local:8080${isSit ? '/qldtxdcb' : '/qldtxdcb-be'}`,
+      [`QLDTXDCB_K8S_URL_${ENV}`]: 'http://qldtxdcb-service.spec-finance-asset.svc.cluster.local:8080/qldtxdcb-be',
       [`QLKSGTC_K8S_URL_${ENV}`]: 'http://qlksgtc-service.spec-finance-asset.svc.cluster.local:8080/qlksgtc-be',
       [`QLNVKHSK_K8S_URL_${ENV}`]: 'http://qlnvkhsk-service.spec-finance-asset.svc.cluster.local:8080/qlnvkhsk-be',
       [`QLTS_K8S_URL_${ENV}`]: 'http://qlts-service.spec-finance-asset.svc.cluster.local:8080/qlts-be',
@@ -107,7 +107,7 @@ function getDefaultEnvProfile(envId) {
     },
     contexts: {
       dmtc: '/qldmtc-be',
-      dtxdcb: isSit ? '/qldtxdcb' : '/qldtxdcb-be',
+      dtxdcb: '/qldtxdcb-be',
       ksgtc: '/qlksgtc-be',
       nvkhsk: '/qlnvkhsk-be',
       qlts: '/qlts-be',
@@ -134,6 +134,7 @@ function getDefaultEnvProfile(envId) {
     qlcbAppCode: 'qtht',
     secrets: {
       [`IAM_BASIC_DMTC_${ENV}`]: b64(`gsgdck:${SYNTHETIC}`),
+      [`IAM_BASIC_KSG_${ENV}`]: b64(`${isSit ? 'APP_012' : 'app_012'}:${SYNTHETIC}`),
       [`QLCB_API_KEY_${ENV}`]: SYNTHETIC,
       [`QLDTHD_API_KEY_${ENV}`]: SYNTHETIC,
       [`DMDC_API_KEY_${ENV}`]: SYNTHETIC,
@@ -210,6 +211,27 @@ async function readSecretSafe(parsed, ns, name) {
   }
 }
 
+async function readDeploymentEnvMapSafe(parsed, ns) {
+  const out = {}
+  try {
+    const list = await k8sGetJson(parsed, `/apis/apps/v1/namespaces/${ns}/deployments`)
+    for (const dep of list?.items || []) {
+      const name = dep?.metadata?.name
+      if (!name) continue
+      const envMap = {}
+      for (const c of dep?.spec?.template?.spec?.containers || []) {
+        for (const e of c?.env || []) {
+          if (e?.name && typeof e?.value === 'string') envMap[e.name] = e.value
+        }
+      }
+      out[name] = envMap
+    }
+  } catch (err) {
+    console.warn(`[seed-cdt-pod-apis] Warning: unable to read deployments in ${ns} (${err.message})`)
+  }
+  return out
+}
+
 export async function loadLiveEnvProfile(envId, kubeconfigPath) {
   const profile = getDefaultEnvProfile(envId)
   const ENV = profile.ENV
@@ -220,7 +242,7 @@ export async function loadLiveEnvProfile(envId, kubeconfigPath) {
     throw new Error(`Invalid kubeconfig for ${ENV}: ${kubeconfigPath}`)
   }
 
-  const [dmtc, dtxdcb, ksgtc, nvkhsk, qldthd, qlts, iamEnv] = await Promise.all([
+  const [dmtc, dtxdcb, ksgtc, nvkhsk, qldthd, qlts, iamEnv, depEnvs] = await Promise.all([
     readSecretSafe(parsed, 'spec-finance-asset', 'qldmtc-service-secret'),
     readSecretSafe(parsed, 'spec-finance-asset', 'qldtxdcb-service-secret'),
     readSecretSafe(parsed, 'spec-finance-asset', 'qlksgtc-service-secret'),
@@ -228,15 +250,16 @@ export async function loadLiveEnvProfile(envId, kubeconfigPath) {
     readSecretSafe(parsed, 'spec-finance-asset', 'qldthd-service-secret'),
     readSecretSafe(parsed, 'spec-finance-asset', 'qlts-secret'),
     readSecretSafe(parsed, 'cdt-qtht', 'iam-be-env'),
+    readDeploymentEnvMapSafe(parsed, 'spec-finance-asset'),
   ])
 
-  // Real context paths
-  const ctxDmtc = ensurePrefix(dmtc.CONTEXT_PATH) || profile.contexts.dmtc
-  const ctxDtxdcb = ensurePrefix(dtxdcb.CONTEXT_PATH) || profile.contexts.dtxdcb
-  const ctxKsgtc = ensurePrefix(ksgtc.CONTEXT_PATH) || profile.contexts.ksgtc
-  const ctxNvkhsk = ensurePrefix(nvkhsk.CONTEXT_PATH) || profile.contexts.nvkhsk
-  const ctxQlts = ensurePrefix(qlts.CONTEXT_PATH) || profile.contexts.qlts
-  const ctxQldthd = ensurePrefix(qldthd.CONTEXT_PATH) || profile.contexts.qldthd
+  // Real context paths (Deployment container env overrides Secret when both exist, e.g. SIT qldtxdcb-service)
+  const ctxDmtc = ensurePrefix(depEnvs['qldmtc-service']?.CONTEXT_PATH || dmtc.CONTEXT_PATH) || profile.contexts.dmtc
+  const ctxDtxdcb = ensurePrefix(depEnvs['qldtxdcb-service']?.CONTEXT_PATH || dtxdcb.CONTEXT_PATH) || profile.contexts.dtxdcb
+  const ctxKsgtc = ensurePrefix(depEnvs['qlksgtc-service']?.CONTEXT_PATH || ksgtc.CONTEXT_PATH) || profile.contexts.ksgtc
+  const ctxNvkhsk = ensurePrefix(depEnvs['qlnvkhsk-service']?.CONTEXT_PATH || nvkhsk.CONTEXT_PATH) || profile.contexts.nvkhsk
+  const ctxQlts = ensurePrefix(depEnvs['qlts-service']?.CONTEXT_PATH || qlts.CONTEXT_PATH) || profile.contexts.qlts
+  const ctxQldthd = ensurePrefix(depEnvs['qldthd-service']?.CONTEXT_PATH || qldthd.CONTEXT_PATH) || profile.contexts.qldthd
   profile.contexts = {
     ...profile.contexts,
     dmtc: ctxDmtc,
@@ -311,6 +334,10 @@ export async function loadLiveEnvProfile(envId, kubeconfigPath) {
     `IAM_BASIC_DMTC_${ENV}`,
     profile.iamClients.dmtc.secret ? b64(`${profile.iamClients.dmtc.id}:${profile.iamClients.dmtc.secret}`) : '',
   )
+  setIfVal(
+    `IAM_BASIC_KSG_${ENV}`,
+    profile.iamClients.ksgtc.secret ? b64(`${profile.iamClients.ksgtc.id}:${profile.iamClients.ksgtc.secret}`) : '',
+  )
   setIfVal(`QLCB_API_KEY_${ENV}`, dmtc.QLDMTC_QLCB_API_KEY || ksgtc.QLKSGTC_QLCB_API_KEY || qldthd.HR_API_KEY || '')
   setIfVal(`QLDTHD_API_KEY_${ENV}`, dmtc.QLDMTC_QLDTHD_API_KEY || dtxdcb.QLDTXDCB_QLDTHD_API_KEY || qlts.QLTS_INTEGRATION_DTHD_API_KEY || '')
   setIfVal(`DMDC_API_KEY_${ENV}`, qldthd.DMDC_API_KEY || iamEnv.DMDC_API_KEY || '')
@@ -374,6 +401,7 @@ function buildPresetsForEnv(profile) {
     ['dtxdcb_iam', 'QLDTXDCB → IAM Directory', iamClients.dtxdcb, 'IAM'],
     ['dtxdcb_self', 'QLDTXDCB → Self (GDTCK)', iamClients.dtxdcb, 'GDTCK'],
     ['ksgtc_dmtc', 'QLKSGTC → QLDMTC Định mức TC', iamClients.ksgtc, 'GSGDCK'],
+    ['ksgtc_dtxdcb', 'QLKSGTC → QLDTXDCB Đầu tư XDCB', iamClients.ksgtc, envId === 'sit' ? 'GSGDCK' : 'GDTCK'],
     ['ksgtc_fis', 'QLKSGTC → FIS Quản lý hàng', iamClients.ksgtc, 'APP_011'],
     ['ksgtc_qlvb', 'QLKSGTC → QLVB Quản lý văn bản', iamClients.ksgtc, 'APP_025'],
     ['ksgtc_iam', 'QLKSGTC → IAM Directory', iamClients.ksgtc, 'IAM'],
@@ -423,10 +451,13 @@ function buildCommandsForEnv(profile, configId) {
   })
 
   return [
-    // === 1. IAM (11) ===
+    // === 1. IAM (12) ===
     // Run from Deployment/qlts-service (cross-pod) to avoid self-ClusterIP hairpin NAT timeout on iam-be
     mk('iam_token', 'IAM', '[IAM] Lấy S2S Token (client_credentials)',
       `curl -X POST "{{IAM_K8S_URL_${ENV}}}/oauth2/token" \\\n  -H "Authorization: Basic {{IAM_BASIC_DMTC_${ENV}}}" \\\n  -H "Content-Type: application/x-www-form-urlencoded" \\\n  -H "Accept: application/json" \\\n  --data-raw 'grant_type=client_credentials&audience=APP_011'`,
+      { podTarget: podCurl }),
+    mk('iam_token_ksg_dtxdcb', 'IAM', '[IAM] Lấy S2S Token (KSG → DTXDCB)',
+      `curl -X POST "{{IAM_K8S_URL_${ENV}}}/oauth2/token" \\\n  -H "Authorization: Basic {{IAM_BASIC_KSG_${ENV}}}" \\\n  -H "Content-Type: application/x-www-form-urlencoded" \\\n  -H "Accept: application/json" \\\n  --data-raw 'grant_type=client_credentials&audience=${envId === 'sit' ? 'GSGDCK' : 'GDTCK'}'`,
       { podTarget: podCurl }),
     mk('iam_jwks', 'IAM', '[IAM] Lấy JWKS public keys (K8s)',
       `curl -X GET "{{IAM_K8S_URL_${ENV}}}/.well-known/jwks.json"`,
@@ -666,19 +697,19 @@ function buildCommandsForEnv(profile, configId) {
     // === 9. QLDTXDCB (15) ===
     mk('dtxdcb_ext_projects', 'QLDTXDCB', '[QLDTXDCB] External: Danh sách dự án',
       `curl -X GET "{{QLDTXDCB_K8S_URL_${ENV}}}/external/projects"`,
-      { tokenPresetId: preset('dtxdcb_self') }),
+      { tokenPresetId: preset('ksgtc_dtxdcb') }),
     mk('dtxdcb_ext_decisions', 'QLDTXDCB', '[QLDTXDCB] External: QĐ phê duyệt dự án',
       `curl -X GET "{{QLDTXDCB_K8S_URL_${ENV}}}/external/project-approval-decisions?investorOrgCode=G12.32"`,
-      { tokenPresetId: preset('dtxdcb_self') }),
+      { tokenPresetId: preset('ksgtc_dtxdcb') }),
     mk('dtxdcb_ext_partial_accept', 'QLDTXDCB', '[QLDTXDCB] External: Nghiệm thu từng phần',
       `curl -X GET "{{QLDTXDCB_K8S_URL_${ENV}}}/external/partial-acceptances?contractNo=HD-2026-001"`,
-      { tokenPresetId: preset('dtxdcb_self') }),
+      { tokenPresetId: preset('ksgtc_dtxdcb') }),
     mk('dtxdcb_ext_comp_accept', 'QLDTXDCB', '[QLDTXDCB] External: Nghiệm thu hoàn thành',
       `curl -X GET "{{QLDTXDCB_K8S_URL_${ENV}}}/external/completion-acceptances?contractNo=HD-2026-001"`,
-      { tokenPresetId: preset('dtxdcb_self') }),
+      { tokenPresetId: preset('ksgtc_dtxdcb') }),
     mk('dtxdcb_ext_repair_periods', 'QLDTXDCB', '[QLDTXDCB] External: Kỳ dự toán sửa chữa',
-      `curl -X GET "{{QLDTXDCB_K8S_URL_${ENV}}}/external/repair-estimate-periods?year=2026&periodType=ANNUAL"`,
-      { tokenPresetId: preset('dtxdcb_self') }),
+      `curl -X GET "{{QLDTXDCB_K8S_URL_${ENV}}}/external/repair-estimate-periods?year=2026&periodType=INITIAL"`,
+      { tokenPresetId: preset('ksgtc_dtxdcb') }),
     mk('dtxdcb_proj_sync_avail', 'QLDTXDCB', '[QLDTXDCB] Project Sync: Khả dụng',
       `curl -X GET "{{QLDTXDCB_K8S_URL_${ENV}}}/api/v1/public-projects/PROJECT_ID/sync/availability"`,
       { tokenPresetId: preset('dtxdcb_self') }),

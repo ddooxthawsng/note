@@ -107,7 +107,7 @@ export default function TrashPage() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-6xl p-4 sm:p-6 lg:p-8">
+    <div className="mx-auto w-full max-w-6xl p-4 pb-24 sm:p-6 md:pb-8 lg:p-8">
       <header className="mb-6 overflow-hidden rounded-2xl border border-hairline bg-canvas-card shadow-sm dark:border-gray-800 dark:bg-dark-elevated">
         <div className="flex flex-col gap-5 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
           <div className="flex items-center gap-4">

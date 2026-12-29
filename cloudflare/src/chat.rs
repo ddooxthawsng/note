@@ -179,16 +179,16 @@ struct ChatMessageDto {
 }
 
 async fn ensure_quick_drop_room(db: &D1Database, user_id: &str) -> Result<(), AppError> {
+    let room_id = format!("qd-{user_id}");
     let existing = db
-        .prepare("SELECT id FROM chat_rooms WHERE owner_id = ? AND type = 'quick_drop' LIMIT 1")
-        .bind(&[d1_str(user_id)])?
+        .prepare("SELECT id FROM chat_rooms WHERE id = ? LIMIT 1")
+        .bind(&[d1_str(&room_id)])?
         .first::<IdOnlyRow>(None)
         .await?;
     if existing.is_some() {
         return Ok(());
     }
 
-    let room_id = format!("qd-{user_id}");
     let now = now_ms();
     db.batch(vec![
         db.prepare(
@@ -897,6 +897,17 @@ pub async fn handle_chat_routes(
                 ])
                 .await?;
 
+                if let Ok(ns) = env.durable_object("CHAT_ROOM") {
+                    if let Ok(stub) = ns.get_by_name(&room_id) {
+                        let kick_body = serde_json::json!({ "uid": &target_uid }).to_string();
+                        let mut init = RequestInit::new();
+                        init.with_method(Method::Post);
+                        init.with_body(Some(wasm_bindgen::JsValue::from_str(&kick_body)));
+                        if let Ok(do_req) = Request::new_with_init("https://do/kick-user", &init) {
+                            let _ = stub.fetch_with_request(do_req).await;
+                        }
+                    }
+                }
                 let mut rooms = build_room_payload(&db, &[room_id]).await?;
                 let room = rooms.pop();
                 return Ok(Some(json_response(
@@ -1453,6 +1464,9 @@ mod tests {
             can_upload: true,
             permissions: UserPermissions::all_true(),
             gemini_api_key: None,
+            has_gemini_api_key: false,
+            preferences: serde_json::Map::new(),
+            preferences_updated_at: 0,
             must_change_password: false,
             token_version: 1,
             created_at: 0,

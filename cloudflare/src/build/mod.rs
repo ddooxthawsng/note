@@ -240,7 +240,7 @@ pub async fn handle_build_routes(
             let env_id = decode_uri_component(parts.next().unwrap_or(""));
             if !config_id.is_empty() && !env_id.is_empty() && parts.next().is_none() {
                 let (user, _profile) = authenticate_machine_token(req, env, &db).await?;
-                check_config_read_access(&db, &user, &config_id).await?;
+                check_config_material_access(&db, &user, &config_id).await?;
                 let payload = load_k8s_material_payload(&db, env, &config_id, &env_id).await?;
                 return Ok(Some(json_response_with_headers(
                     &payload,
@@ -258,7 +258,7 @@ pub async fn handle_build_routes(
         let user = authenticate(req, env, false, true, false).await?;
         require_feature_permission(&user, FeaturePermission::BuildTool)?;
         let enc_secret = get_k8s_enc_secret(env)?;
-        let email_like = format!("%{}%", user.email.to_lowercase());
+        let _ = &enc_secret;
 
         let batch_fut = db.batch(vec![
             db.prepare("SELECT * FROM build_profiles WHERE user_id = ? ORDER BY is_default DESC, updated_at DESC")
@@ -271,7 +271,10 @@ pub async fn handle_build_routes(
                  FROM build_k8s_configs ORDER BY config_id, env_id",
             ),
             db.prepare(
-                "SELECT * FROM build_shell_commands
+                "SELECT id, scope, user_id, owner_name, name, group_tag, kind, command,
+                        cwd_override, is_pinned, last_status, last_duration_ms, last_run_at,
+                        '[]' AS history_json, meta_json, created_at, updated_at
+                 FROM build_shell_commands
                  WHERE scope = 'shared' OR (scope = 'personal' AND user_id = ?)
                  ORDER BY is_pinned DESC, updated_at DESC",
             )
@@ -279,9 +282,8 @@ pub async fn handle_build_routes(
             db.prepare(
                 "SELECT id, user_id, type, is_shared, is_deleted, shared_with_json, shared_permissions_json
                  FROM notes
-                 WHERE is_deleted = 0 AND (user_id = ? OR is_shared = 1 OR LOWER(shared_with_json) LIKE ?)",
-            )
-            .bind(&[d1_str(&user.uid), d1_str(&email_like)])?,
+                 WHERE is_deleted = 0 AND id IN (SELECT DISTINCT config_id FROM build_k8s_configs)",
+            ),
             db.prepare(
                 "SELECT * FROM build_api_token_presets
                  WHERE scope = 'shared' OR (scope = 'personal' AND user_id = ?)
@@ -354,11 +356,12 @@ pub async fn handle_build_routes(
             }
         }
 
-        let shared_env: Vec<SharedEnvDto> = raw_shared_env_rows
+        let all_shared_env: Vec<SharedEnvDto> = raw_shared_env_rows
             .into_iter()
             .map(|r| map_shared_env_row(r, &enc_secret))
             .collect();
-        set_cached_shared_env_at(shared_env.clone(), now_ms());
+        set_cached_shared_env_at(all_shared_env.clone(), now_ms());
+        let shared_env = redact_shared_env_for_user(&all_shared_env, user.role == "admin");
 
         let accessible_notes: std::collections::HashSet<String> = results
             .get(4)
@@ -788,19 +791,15 @@ pub async fn handle_build_routes(
     if pathname == "/api/build/env" && method == Method::Get {
         let user = authenticate(req, env, false, true, false).await?;
         require_feature_permission(&user, FeaturePermission::BuildTool)?;
-        let enc_secret = get_k8s_enc_secret(env)?;
-        let res = db
-            .prepare("SELECT * FROM build_shared_env ORDER BY env_key ASC")
-            .all()
-            .await?;
-        let rows: Vec<SharedEnvRow> = res.results()?;
-        let shared_env: Vec<SharedEnvDto> = rows
-            .into_iter()
-            .map(|r| map_shared_env_row(r, &enc_secret))
-            .collect();
-        set_cached_shared_env_at(shared_env.clone(), now_ms());
+        let all_shared_env = load_shared_env_cached(&db, env).await?;
+        let is_admin = user.role == "admin";
+        let shared_env = redact_shared_env_for_user(&all_shared_env, is_admin);
 
-        let seed = build_shared_env_etag_seed(&shared_env);
+        let seed = format!(
+            "{}|{}",
+            if is_admin { "admin" } else { "user" },
+            build_shared_env_etag_seed(&shared_env)
+        );
         let etag = make_weak_etag(&seed);
         let if_none_match = req.headers().get("If-None-Match")?;
         if is_etag_match(if_none_match.as_deref(), &etag) {
@@ -937,6 +936,7 @@ pub async fn handle_build_routes(
                     &serde_json::json!({
                         "env": SharedEnvDto {
                             env_key,
+                            has_value: !raw_value.is_empty(),
                             env_value: raw_value,
                             is_secret: requested_is_secret,
                             has_decrypt_error: false,
@@ -995,7 +995,7 @@ pub async fn handle_build_routes(
             require_feature_permission(&user, FeaturePermission::BuildTool)?;
             let config_id = decode_uri_component(parts[0]);
             let env_id = decode_uri_component(parts[1]);
-            check_config_read_access(&db, &user, &config_id).await?;
+            check_config_material_access(&db, &user, &config_id).await?;
             let payload = load_k8s_material_payload(&db, env, &config_id, &env_id).await?;
             return Ok(Some(json_response_with_headers(
                 &payload,
@@ -1169,12 +1169,24 @@ pub async fn handle_build_routes(
     if pathname == "/api/build/shell-commands" && method == Method::Get {
         let user = authenticate(req, env, false, true, false).await?;
         require_feature_permission(&user, FeaturePermission::BuildTool)?;
+        let include_history = req
+            .url()?
+            .query_pairs()
+            .any(|(k, v)| k == "includeHistory" && (v == "1" || v == "true"));
+        let sql = if include_history {
+            "SELECT * FROM build_shell_commands
+             WHERE scope = 'shared' OR (scope = 'personal' AND user_id = ?)
+             ORDER BY is_pinned DESC, updated_at DESC"
+        } else {
+            "SELECT id, scope, user_id, owner_name, name, group_tag, kind, command,
+                    cwd_override, is_pinned, last_status, last_duration_ms, last_run_at,
+                    '[]' AS history_json, meta_json, created_at, updated_at
+             FROM build_shell_commands
+             WHERE scope = 'shared' OR (scope = 'personal' AND user_id = ?)
+             ORDER BY is_pinned DESC, updated_at DESC"
+        };
         let res = db
-            .prepare(
-                "SELECT * FROM build_shell_commands
-                 WHERE scope = 'shared' OR (scope = 'personal' AND user_id = ?)
-                 ORDER BY is_pinned DESC, updated_at DESC",
-            )
+            .prepare(sql)
             .bind(&[d1_str(&user.uid)])?
             .all()
             .await?;
@@ -1211,6 +1223,11 @@ pub async fn handle_build_routes(
             Some("shared") => "shared",
             _ => "personal",
         };
+        if scope == "shared" && user.role != "admin" {
+            return Err(AppError::Forbidden(
+                "Chỉ Admin mới có quyền thêm lệnh vào ngăn Dùng chung.".to_string(),
+            ));
+        }
         let kind = match body.get("kind").and_then(|v| v.as_str()) {
             Some("curl") => "curl",
             _ => "shell",
@@ -1420,7 +1437,7 @@ pub async fn handle_build_routes(
             let can_modify = if existing.scope == "personal" {
                 existing.user_id == user.uid
             } else {
-                existing.user_id == user.uid || user.role == "admin"
+                user.role == "admin"
             };
             if !can_modify {
                 return Err(AppError::Forbidden(
@@ -1435,6 +1452,11 @@ pub async fn handle_build_routes(
                     Some("personal") => "personal".to_string(),
                     _ => existing.scope.clone(),
                 };
+                if next_scope == "shared" && user.role != "admin" {
+                    return Err(AppError::Forbidden(
+                        "Chỉ Admin mới có quyền chuyển lệnh sang ngăn Dùng chung.".to_string(),
+                    ));
+                }
                 let next_kind = match body.get("kind").and_then(|v| v.as_str()) {
                     Some("curl") => "curl".to_string(),
                     Some("shell") => "shell".to_string(),
@@ -1600,6 +1622,11 @@ pub async fn handle_build_routes(
             Some("shared") => "shared",
             _ => "personal",
         };
+        if scope == "shared" && user.role != "admin" {
+            return Err(AppError::Forbidden(
+                "Chỉ Admin mới có quyền tạo Token Preset Dùng chung.".to_string(),
+            ));
+        }
         let sender_app = body
             .get("senderApp")
             .and_then(|v| v.as_str())
@@ -1702,7 +1729,7 @@ pub async fn handle_build_routes(
             let can_modify = if existing.scope == "personal" {
                 existing.user_id == user.uid
             } else {
-                existing.user_id == user.uid || user.role == "admin"
+                user.role == "admin"
             };
             if !can_modify {
                 return Err(AppError::Forbidden(
@@ -1717,6 +1744,11 @@ pub async fn handle_build_routes(
                     Some("personal") => "personal".to_string(),
                     _ => existing.scope.clone(),
                 };
+                if next_scope == "shared" && user.role != "admin" {
+                    return Err(AppError::Forbidden(
+                        "Chỉ Admin mới có quyền chuyển Token Preset sang ngăn Dùng chung.".to_string(),
+                    ));
+                }
                 let next_name = if body.contains_key("name") {
                     body.get("name")
                         .and_then(|v| v.as_str())
@@ -1752,6 +1784,10 @@ pub async fn handle_build_routes(
                         "App gửi / App nhận tối đa 200 ký tự.".to_string(),
                     ));
                 }
+                let keep_existing_secret = body
+                    .get("keepExistingSecret")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
                 let next_secret_enc = if body.contains_key("secret") {
                     let raw_secret = body.get("secret").and_then(|v| v.as_str()).unwrap_or("");
                     if raw_secret.len() > MAX_TOKEN_PRESET_SECRET_BYTES {
@@ -1760,7 +1796,11 @@ pub async fn handle_build_routes(
                         ));
                     }
                     if raw_secret.is_empty() {
-                        String::new()
+                        if keep_existing_secret {
+                            existing.secret_enc.unwrap_or_default()
+                        } else {
+                            String::new()
+                        }
                     } else {
                         encrypt_secret(raw_secret, &enc_secret)?
                     }
@@ -1902,6 +1942,7 @@ mod tests {
         let sample = vec![SharedEnvDto {
             env_key: "API_URL".to_string(),
             env_value: "https://example.com".to_string(),
+            has_value: true,
             is_secret: false,
             has_decrypt_error: false,
             description: String::new(),
@@ -1976,6 +2017,7 @@ mod tests {
         let base = vec![SharedEnvDto {
             env_key: "REGISTRY".to_string(),
             env_value: "reg-a.local".to_string(),
+            has_value: true,
             is_secret: false,
             has_decrypt_error: false,
             description: "primary".to_string(),

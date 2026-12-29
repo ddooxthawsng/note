@@ -14,7 +14,6 @@ import {
 
 type Theme = 'light' | 'dark'
 
-const MIC_CONTROLS_KEY = 'show_mic_controls'
 const SEASONAL_CONFIG_V2_KEY = 'seasonal_theme_config_v2'
 const LEGACY_SEASONAL_MODE_KEY = 'seasonal_theme_mode'
 const LEGACY_SEASONAL_EFFECTS_KEY = 'seasonal_theme_effects'
@@ -91,10 +90,10 @@ interface UiState {
   seasonalEffects: boolean
   previewDate: string | null
   seasonalModalOpen: boolean
-  showMicControls: boolean
   editingNoteId: string | null
   contextMenu: ContextMenuConfig | null
   toggleTheme: () => void
+  applyRemoteUiPrefs: (prefs: { theme?: Theme; seasonal?: Record<string, unknown> }) => void
   setSeasonalMode: (mode: SeasonalThemeMode) => void
   setSeasonalEffects: (enabled: boolean) => void
   setSeasonalIntensity: (intensity: SeasonalIntensity) => void
@@ -106,10 +105,11 @@ interface UiState {
   closeSeasonalModal: () => void
   resetSeasonalConfig: () => void
   refreshSeasonalTheme: (now?: Date) => void
-  toggleMicControls: () => void
   setEditingNoteId: (id: string | null) => void
   setContextMenu: (menu: ContextMenuConfig | null) => void
 }
+
+import { useUserPrefsStore } from '@/shared/store/userPrefsStore'
 
 export const useUiStore = create<UiState>((set, get) => {
   const theme = getInitialTheme()
@@ -118,7 +118,11 @@ export const useUiStore = create<UiState>((set, get) => {
   applyTheme(theme)
   applySeasonDom(activeSeason, seasonalConfig)
 
-  const commitConfig = (nextConfig: SeasonalSettings, previewDateOverride?: string | null) => {
+  const commitConfig = (
+    nextConfig: SeasonalSettings,
+    previewDateOverride?: string | null,
+    opts?: { skipCloudSync?: boolean },
+  ) => {
     const previewDate = previewDateOverride === undefined ? get().previewDate : previewDateOverride
     saveSeasonalConfig(nextConfig)
     const computed = computeActive(nextConfig, previewDate)
@@ -131,6 +135,11 @@ export const useUiStore = create<UiState>((set, get) => {
       activeCustomEvent: computed.activeCustomEvent,
       previewDate,
     })
+    if (!opts?.skipCloudSync) {
+      useUserPrefsStore.getState().patchPrefs('ui', {
+        seasonal: nextConfig as unknown as Record<string, unknown>,
+      })
+    }
   }
 
   return {
@@ -142,13 +151,27 @@ export const useUiStore = create<UiState>((set, get) => {
     seasonalEffects: seasonalConfig.effects,
     previewDate: null,
     seasonalModalOpen: false,
-    showMicControls: localStorage.getItem(MIC_CONTROLS_KEY) !== 'false',
     editingNoteId: null,
     contextMenu: null,
     toggleTheme: () => {
       const next: Theme = get().theme === 'dark' ? 'light' : 'dark'
       applyTheme(next)
       set({ theme: next })
+      useUserPrefsStore.getState().patchPrefs('ui', { theme: next })
+    },
+    applyRemoteUiPrefs: (prefs) => {
+      if (prefs.theme === 'light' || prefs.theme === 'dark') {
+        if (prefs.theme !== get().theme) {
+          applyTheme(prefs.theme)
+          set({ theme: prefs.theme })
+        }
+      }
+      if (prefs.seasonal && typeof prefs.seasonal === 'object') {
+        const sanitized = sanitizeSeasonalSettings(prefs.seasonal)
+        if (JSON.stringify(sanitized) !== JSON.stringify(get().seasonalConfig)) {
+          commitConfig(sanitized, undefined, { skipCloudSync: true })
+        }
+      }
     },
     setSeasonalMode: (mode) => {
       // Exiting date simulator when manually choosing a mode so change is unmistakable
@@ -212,11 +235,6 @@ export const useUiStore = create<UiState>((set, get) => {
           activeCustomEvent: computed.activeCustomEvent,
         })
       }
-    },
-    toggleMicControls: () => {
-      const next = !get().showMicControls
-      localStorage.setItem(MIC_CONTROLS_KEY, String(next))
-      set({ showMicControls: next })
     },
     setEditingNoteId: (editingNoteId) => set({ editingNoteId }),
     setContextMenu: (contextMenu) => set({ contextMenu }),

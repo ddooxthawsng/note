@@ -21,7 +21,7 @@ function getAttachmentSize(attachment: NoteAttachment): number {
 }
 
 function getAttachmentDownloadTarget(attachment: NoteAttachment): string | null {
-  if (attachment.fileKey) return getFileDownloadUrl(attachment.fileKey)
+  if (attachment.fileKey) return getFileDownloadUrl(attachment.fileKey, { includeTokenQuery: false })
   if (attachment.url) return attachment.url
   return null
 }

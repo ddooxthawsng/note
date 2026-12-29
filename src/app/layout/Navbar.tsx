@@ -23,6 +23,7 @@ import toast from 'react-hot-toast'
 import { SeasonIcon } from '@/shared/components/SeasonIcon'
 import { SeasonalLogoAccent, SeasonalNavbarGarland } from '@/shared/components/SeasonalDecor'
 import { triggerSeasonalBurst } from '@/shared/theme/seasonalBurst'
+import { useShallow } from 'zustand/react/shallow'
 import { useAuth } from '@/shared/hooks/useAuth'
 import { useNetworkStore } from '@/shared/store/networkStore'
 import { useUiStore } from '@/shared/store/uiStore'
@@ -88,7 +89,20 @@ export default function Navbar() {
     setSeasonalEffects,
     setSeasonalIntensity,
     openSeasonalModal,
-  } = useUiStore()
+  } = useUiStore(
+    useShallow((s) => ({
+      theme: s.theme,
+      toggleTheme: s.toggleTheme,
+      seasonalConfig: s.seasonalConfig,
+      seasonalMode: s.seasonalMode,
+      activeSeason: s.activeSeason,
+      seasonalEffects: s.seasonalEffects,
+      setSeasonalMode: s.setSeasonalMode,
+      setSeasonalEffects: s.setSeasonalEffects,
+      setSeasonalIntensity: s.setSeasonalIntensity,
+      openSeasonalModal: s.openSeasonalModal,
+    })),
+  )
   const activeSeasonMeta = SEASONAL_THEMES[activeSeason]
   const calendarSeasonMeta = SEASONAL_THEMES[resolveSeasonForDate(undefined, seasonalConfig.customEvents)]
   const isOnline = useNetworkStore((s) => s.isOnline)
@@ -918,13 +932,13 @@ export function MobileBottomNav() {
       </Sheet>
 
       <nav className="md:hidden shrink-0 border-t border-hairline/80 bg-canvas/90 backdrop-blur-xl pb-[env(safe-area-inset-bottom)] dark:border-gray-800/80 dark:bg-dark/90">
-        <div className="flex items-center justify-around gap-0.5 px-1 py-1">
+        <div className="grid grid-cols-6 gap-0.5 px-1 py-1">
           <NavLink
             to="/"
             end
             className={({ isActive }) =>
               cn(
-                'flex min-w-[54px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 py-1.5 text-[11px] font-medium transition',
+                'flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 py-1.5 text-[10px] font-medium transition',
                 isActive
                   ? 'text-primary bg-primary/10 font-semibold'
                   : 'text-ink-muted hover:text-ink dark:text-gray-400',
@@ -932,7 +946,7 @@ export function MobileBottomNav() {
             }
           >
             <LayoutDashboard size={18} />
-            <span className="truncate">Home</span>
+            <span className="max-w-full truncate">Home</span>
           </NavLink>
 
           {quickTools.map((toolId) => {
@@ -945,7 +959,7 @@ export function MobileBottomNav() {
                 to={tool.href}
                 className={({ isActive }) =>
                   cn(
-                    'flex min-w-[54px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 py-1.5 text-[11px] font-medium transition',
+                    'flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 py-1.5 text-[10px] font-medium transition',
                     isActive
                       ? 'text-primary bg-primary/10 font-semibold'
                       : 'text-ink-muted hover:text-ink dark:text-gray-400',
@@ -953,7 +967,7 @@ export function MobileBottomNav() {
                 }
               >
                 <Icon size={18} />
-                <span className="truncate">{tool.mobileLabel}</span>
+                <span className="max-w-full truncate">{tool.mobileLabel}</span>
               </NavLink>
             )
           })}
@@ -962,21 +976,21 @@ export function MobileBottomNav() {
             type="button"
             onClick={() => setSheetOpen(true)}
             className={cn(
-              'flex min-w-[54px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 py-1.5 text-[11px] font-medium transition',
+              'flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 py-1.5 text-[10px] font-medium transition',
               sheetOpen
                 ? 'text-primary bg-primary/10 font-semibold'
                 : 'text-ink-muted hover:text-ink dark:text-gray-400',
             )}
           >
             <LayoutGrid size={18} />
-            <span className="truncate">Công cụ</span>
+            <span className="max-w-full truncate">Công cụ</span>
           </button>
 
           <NavLink
             to="/settings"
             className={({ isActive }) =>
               cn(
-                'flex min-w-[54px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 py-1.5 text-[11px] font-medium transition',
+                'flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 py-1.5 text-[10px] font-medium transition',
                 isActive
                   ? 'text-primary bg-primary/10 font-semibold'
                   : 'text-ink-muted hover:text-ink dark:text-gray-400',
@@ -984,7 +998,7 @@ export function MobileBottomNav() {
             }
           >
             <Settings size={18} />
-            <span className="truncate">Settings</span>
+            <span className="max-w-full truncate">Cài đặt</span>
           </NavLink>
         </div>
       </nav>

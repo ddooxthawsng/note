@@ -29,7 +29,7 @@ export default function AttachmentPreviewModal({
         size="4xl"
         hideCloseButton
         overlayClassName="bg-black/70 backdrop-blur-sm"
-        className="max-h-[92vh]"
+        className="max-h-[92dvh]"
       >
         {attachment && previewUrl && kind && (
           <>
@@ -72,13 +72,14 @@ export default function AttachmentPreviewModal({
                 <img
                   src={previewUrl}
                   alt={attachment.fileName}
-                  className="max-h-[75vh] max-w-full rounded-lg object-contain shadow-md"
+                  className="max-h-[75dvh] max-w-full rounded-lg object-contain shadow-md"
                 />
               ) : (
                 <iframe
                   src={previewUrl}
                   title={attachment.fileName}
-                  className="h-[75vh] w-full rounded-lg border border-hairline bg-white dark:border-gray-800"
+                  sandbox=""
+                  className="h-[75dvh] w-full rounded-lg border border-hairline bg-white dark:border-gray-800"
                 />
               )}
             </div>

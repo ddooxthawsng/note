@@ -1,6 +1,6 @@
-import { ApiError, apiRequest, apiUpload, getAuthToken, getFileDownloadUrl } from '@/shared/lib/apiClient'
+import { ApiError, apiRequest, apiUpload, getFileDownloadUrl } from '@/shared/lib/apiClient'
 import { getSnapshot, notifyDataChanged, setSnapshot } from '@/shared/lib/localCache'
-import { saveBlob } from '@/shared/utils/download'
+import { fetchAuthenticatedBlob, saveBlob } from '@/shared/utils/download'
 import { formatBytes } from '@/shared/utils/format'
 import type { ChatAttachment } from './types'
 
@@ -165,19 +165,14 @@ export async function fetchAttachmentBlob(
   onProgress?: (percent: number) => void,
 ): Promise<Blob> {
   const key = attachment.r2Key ?? attachment.fileKey
-  const url = key ? getFileDownloadUrl(key) : attachment.url
+  const url = key ? getFileDownloadUrl(key, { includeTokenQuery: false }) : attachment.url
   if (!url) {
     throw new Error('Tệp đính kèm cũ không còn khả dụng trên Cloudflare.')
   }
 
-  const token = getAuthToken()
-  const headers: HeadersInit = token ? { Authorization: `Bearer ${token}` } : {}
-  const response = await fetch(url, { headers })
-  if (!response.ok) {
-    throw new Error(`Không thể tải file từ Cloudflare (${response.status}).`)
-  }
+  const blob = await fetchAuthenticatedBlob(url, 'Không thể tải file từ Cloudflare')
   onProgress?.(100)
-  return await response.blob()
+  return blob
 }
 
 export async function downloadChatAttachment(

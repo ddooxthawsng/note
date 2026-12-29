@@ -296,7 +296,7 @@ export default function CloudflareMonitorPage() {
             <h1 className="text-3xl font-serif font-normal text-ink dark:text-gray-100">
               Cloudflare Monitor
             </h1>
-            <p className="mt-1 text-xs text-ink-muted font-mono">{apiBase}</p>
+            <p className="mt-1 break-all text-xs text-ink-muted font-mono">{apiBase}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex rounded-lg border border-hairline bg-canvas p-0.5 text-xs dark:border-gray-800 dark:bg-dark-soft">

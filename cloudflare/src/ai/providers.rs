@@ -418,7 +418,7 @@ pub(super) async fn run_workers_ai(
         ));
     }
 
-    let cf_model = if ALLOWED_FREE_CF_MODELS.contains(&model) || model.starts_with("@cf/") {
+    let cf_model = if ALLOWED_FREE_CF_MODELS.contains(&model) {
         model.to_string()
     } else {
         DEFAULT_CF_MODEL.to_string()
@@ -493,12 +493,40 @@ pub(super) async fn run_openai_compatible(
         .ok_or_else(|| AppError::Internal(format!("Empty response from AI provider '{provider}'")))
 }
 
+pub(crate) fn is_model_allowed_for_user(
+    cfg: &LoadedAiConfig,
+    provider: &str,
+    model: &str,
+    is_admin: bool,
+) -> bool {
+    if is_admin {
+        return true;
+    }
+    let clean_provider = normalize_provider_name(provider);
+    let clean_model = model.trim();
+    if clean_provider == cfg.provider && clean_model == cfg.model {
+        return true;
+    }
+    if cfg
+        .enabled_models
+        .iter()
+        .any(|m| normalize_provider_name(&m.provider) == clean_provider && m.id.trim() == clean_model)
+    {
+        return true;
+    }
+    if clean_provider == "cloudflare" && ALLOWED_FREE_CF_MODELS.contains(&clean_model) {
+        return true;
+    }
+    false
+}
+
 pub(crate) async fn run_configured_ai(
     env: &Env,
     req_provider: Option<&str>,
     req_model: Option<&str>,
     messages: &[Value],
     max_tokens: u32,
+    is_admin: bool,
 ) -> Result<(String, String, String), AppError> {
     let clean_req_model = req_model
         .map(str::trim)
@@ -510,7 +538,7 @@ pub(crate) async fn run_configured_ai(
         .filter(|s| !s.is_empty())
         .map(normalize_provider_name);
 
-    // Explicit Cloudflare provider or @cf/ model always uses Workers AI binding
+    // Explicit Cloudflare provider or allowed free @cf/ model uses Workers AI binding
     if requested_provider.as_deref() == Some("cloudflare")
         || (requested_provider.is_none()
             && clean_req_model
@@ -518,12 +546,22 @@ pub(crate) async fn run_configured_ai(
                 .unwrap_or(false))
     {
         let chosen = clean_req_model.unwrap_or(&cfg.model);
+        if !is_model_allowed_for_user(&cfg, "cloudflare", chosen, is_admin) {
+            return Err(AppError::Forbidden(
+                "Model AI này chưa được Admin bật cho tài khoản người dùng.".to_string(),
+            ));
+        }
         let (text, used_model) = run_workers_ai(env, chosen, messages, max_tokens).await?;
         return Ok((text, "cloudflare".to_string(), used_model));
     }
 
     let provider = requested_provider.unwrap_or_else(|| cfg.provider.clone());
     let chosen_model = clean_req_model.unwrap_or(&cfg.model);
+    if !is_model_allowed_for_user(&cfg, &provider, chosen_model, is_admin) {
+        return Err(AppError::Forbidden(
+            "Model AI này chưa được Admin bật cho tài khoản người dùng.".to_string(),
+        ));
+    }
     let api_key = cfg.key_for(&provider);
 
     if provider != "cloudflare" {
