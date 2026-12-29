@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import toast from 'react-hot-toast'
 import {
   BookOpen,
@@ -161,8 +161,17 @@ export default function SkillsToolPage() {
     () => new Set(['fork-plan-exec']),
   )
 
+  const hydratedSkillsUidRef = useRef<string | null>(null)
+
   useEffect(() => {
-    if (!user?.uid || prefsHydratedUid !== user.uid || !remoteSkillsPrefs) return
+    if (!user?.uid) {
+      hydratedSkillsUidRef.current = null
+      return
+    }
+    if (prefsHydratedUid !== user.uid) return
+    if (hydratedSkillsUidRef.current === user.uid) return
+    hydratedSkillsUidRef.current = user.uid
+    if (!remoteSkillsPrefs) return
     if (typeof remoteSkillsPrefs.includeCore === 'boolean') setIncludeCore(remoteSkillsPrefs.includeCore)
     if (typeof remoteSkillsPrefs.includeCustom === 'boolean') setIncludeCustom(remoteSkillsPrefs.includeCustom)
     if (remoteSkillsPrefs.selectedStacks === null) setSelectedStacks(null)
@@ -1391,17 +1400,21 @@ export default function SkillsToolPage() {
                       const coreSlugs = skills
                         .filter((s) => s.source !== 'custom' && (s.profile ?? 'core') === 'core')
                         .map((s) => s.slug)
-                      setIncludedSlugs((prev) => {
-                        const next = new Set(prev)
-                        for (const sl of coreSlugs) next.delete(sl)
-                        return next
+                      const nextInc = new Set(includedSlugs)
+                      const nextExc = new Set(excludedSlugs)
+                      for (const sl of coreSlugs) {
+                        nextInc.delete(sl)
+                        nextExc.delete(sl)
+                      }
+                      const nextIncludeCore = !includeCore
+                      setIncludedSlugs(nextInc)
+                      setExcludedSlugs(nextExc)
+                      setIncludeCore(nextIncludeCore)
+                      useUserPrefsStore.getState().patchPrefs('skills', {
+                        includeCore: nextIncludeCore,
+                        includedSlugs: Array.from(nextInc),
+                        excludedSlugs: Array.from(nextExc),
                       })
-                      setExcludedSlugs((prev) => {
-                        const next = new Set(prev)
-                        for (const sl of coreSlugs) next.delete(sl)
-                        return next
-                      })
-                      setIncludeCore((prev) => !prev)
                     }}
                     className={cn(
                       'inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-medium transition',
@@ -1427,17 +1440,21 @@ export default function SkillsToolPage() {
                       type="button"
                       onClick={() => {
                         const customSlugs = customSkills.map((s) => s.slug)
-                        setIncludedSlugs((prev) => {
-                          const next = new Set(prev)
-                          for (const sl of customSlugs) next.delete(sl)
-                          return next
+                        const nextInc = new Set(includedSlugs)
+                        const nextExc = new Set(excludedSlugs)
+                        for (const sl of customSlugs) {
+                          nextInc.delete(sl)
+                          nextExc.delete(sl)
+                        }
+                        const nextIncludeCustom = !includeCustom
+                        setIncludedSlugs(nextInc)
+                        setExcludedSlugs(nextExc)
+                        setIncludeCustom(nextIncludeCustom)
+                        useUserPrefsStore.getState().patchPrefs('skills', {
+                          includeCustom: nextIncludeCustom,
+                          includedSlugs: Array.from(nextInc),
+                          excludedSlugs: Array.from(nextExc),
                         })
-                        setExcludedSlugs((prev) => {
-                          const next = new Set(prev)
-                          for (const sl of customSlugs) next.delete(sl)
-                          return next
-                        })
-                        setIncludeCustom((prev) => !prev)
                       }}
                       className={cn(
                         'inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-medium transition',
@@ -1516,17 +1533,20 @@ export default function SkillsToolPage() {
                           const styleSlugs = skills
                             .filter((s) => s.profile === 'optional-style')
                             .map((s) => s.slug)
-                          setIncludedSlugs((prev) => {
-                            const next = new Set(prev)
-                            for (const sl of styleSlugs) next.delete(sl)
-                            return next
-                          })
-                          setExcludedSlugs((prev) => {
-                            const next = new Set(prev)
-                            for (const sl of styleSlugs) next.delete(sl)
-                            return next
-                          })
+                          const nextInc = new Set(includedSlugs)
+                          const nextExc = new Set(excludedSlugs)
+                          for (const sl of styleSlugs) {
+                            nextInc.delete(sl)
+                            nextExc.delete(sl)
+                          }
+                          setIncludedSlugs(nextInc)
+                          setExcludedSlugs(nextExc)
                           setStyleMode(opt.id)
+                          useUserPrefsStore.getState().patchPrefs('skills', {
+                            styleMode: opt.id,
+                            includedSlugs: Array.from(nextInc),
+                            excludedSlugs: Array.from(nextExc),
+                          })
                         }}
                         className={cn(
                           'inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-medium transition',
