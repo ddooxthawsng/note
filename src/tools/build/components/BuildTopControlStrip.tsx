@@ -99,7 +99,7 @@ function BuildTopControlStripInner(props: BuildTopControlStripProps) {
   })
 
   return (
-    <section className="relative rounded-xl border border-hairline/80 bg-canvas-card/90 px-2.5 py-2 shadow-sm backdrop-blur-xl dark:border-gray-800/80 dark:bg-dark-elevated/90">
+    <section className="relative rounded-xl border border-line bg-panel px-2.5 py-2 shadow-sm">
       <div className="flex flex-wrap items-center gap-2">
         {/* PC / Profile Selector (neutral + emerald/amber semantic dot) */}
         <div className="flex min-w-0 items-center gap-1.5">
@@ -108,8 +108,8 @@ function BuildTopControlStripInner(props: BuildTopControlStripProps) {
               type="button"
               onClick={props.onOpenPcPicker}
               className={cn(
-                'inline-flex h-9 items-center gap-1.5 rounded-lg border bg-canvas px-2.5 text-xs font-medium text-ink transition hover:border-primary/40 dark:bg-dark dark:text-gray-100',
-                isTargetOnline ? 'border-emerald-500/40' : 'border-hairline dark:border-gray-700',
+                'inline-flex h-9 items-center gap-1.5 rounded-lg border bg-ground px-2.5 text-xs font-medium text-ink transition hover:border-accent/40',
+                isTargetOnline ? 'border-emerald-500/40' : 'border-line',
               )}
             >
               <span
@@ -151,8 +151,8 @@ function BuildTopControlStripInner(props: BuildTopControlStripProps) {
                   type="button"
                   onClick={props.onOpenPcPicker}
                   className={cn(
-                    'inline-flex h-8 items-center gap-1.5 rounded-lg border bg-canvas px-2 text-[11px] font-medium text-ink-body transition hover:border-primary/40 hover:text-ink dark:bg-dark dark:text-gray-200',
-                    selectedRemote ? 'border-emerald-500/40' : 'border-hairline dark:border-gray-700',
+                    'inline-flex h-8 items-center gap-1.5 rounded-lg border bg-ground px-2 text-[11px] font-medium text-ink-body transition hover:border-accent/40 hover:text-ink',
+                    selectedRemote ? 'border-emerald-500/40' : 'border-line',
                   )}
                   title="Chọn PC đang online để build từ xa"
                 >
@@ -177,18 +177,18 @@ function BuildTopControlStripInner(props: BuildTopControlStripProps) {
             value={props.workspaceRoot}
             onChange={(e) => props.onChangeWorkspaceRoot(e.target.value)}
             placeholder="C:\Work\a1-factory"
-            className="h-8 min-w-0 flex-1 rounded-lg border border-hairline bg-canvas px-2 font-mono text-[11px] text-ink outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+            className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-ground px-2 font-mono text-[11px] text-ink outline-none focus:border-accent"
           />
           <button
             type="button"
             onClick={props.onCheckPaths}
             disabled={props.checkingPaths || !isTargetOnline}
-            className="inline-flex h-8 items-center gap-1 rounded-lg border border-hairline bg-canvas px-2 text-[11px] font-medium text-ink-body transition hover:border-primary/40 hover:text-ink disabled:opacity-45 dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+            className="inline-flex h-8 items-center gap-1 rounded-lg border border-line bg-ground px-2 text-[11px] font-medium text-ink-body transition hover:border-accent/40 hover:text-ink disabled:opacity-45"
             title="Kiểm tra thư mục dự án"
           >
             <FolderSearch size={12} className={cn(props.checkingPaths && 'animate-pulse')} />
             {pathEntries.length > 0 && (
-              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-ink-body dark:text-gray-200">
+              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-ink-body">
                 <span
                   className={cn(
                     'h-1.5 w-1.5 rounded-full',
@@ -204,7 +204,7 @@ function BuildTopControlStripInner(props: BuildTopControlStripProps) {
               type="button"
               onClick={props.onAiDetectPaths}
               disabled={props.aiDetectingPaths || !isTargetOnline || !props.workspaceRoot.trim()}
-              className="inline-flex h-8 items-center gap-1 rounded-lg border border-hairline bg-canvas px-2 text-[11px] font-medium text-ink-body transition hover:border-primary/40 hover:text-ink disabled:opacity-45 dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-line bg-ground px-2 text-[11px] font-medium text-ink-body transition hover:border-accent/40 hover:text-ink disabled:opacity-45"
               title="Dùng AI quét Workspace Root và tự xác định đường dẫn từng service"
             >
               {props.aiDetectingPaths ? (
@@ -220,10 +220,10 @@ function BuildTopControlStripInner(props: BuildTopControlStripProps) {
         {/* Auto-Deploy K8s calm neutral pill */}
         <label
           className={cn(
-            'inline-flex h-8 cursor-pointer select-none items-center gap-1.5 rounded-lg border bg-canvas px-2.5 text-[11px] font-medium transition focus-within:ring-2 focus-within:ring-primary/40 dark:bg-dark',
+            'inline-flex h-8 cursor-pointer select-none items-center gap-1.5 rounded-lg border bg-ground px-2.5 text-[11px] font-medium transition focus-within:ring-2 focus-within:ring-accent/40',
             props.autoDeployK8s
-              ? 'border-emerald-500/45 text-ink dark:text-gray-100'
-              : 'border-hairline text-ink-body hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:text-gray-200',
+              ? 'border-emerald-500/45 text-ink'
+              : 'border-line text-ink-body hover:border-accent/40 hover:text-ink',
           )}
           title="Tự động đẩy image lên K8s ngay sau khi build & push thành công (bỏ qua nếu ver đã đồng bộ)"
         >
@@ -247,7 +247,7 @@ function BuildTopControlStripInner(props: BuildTopControlStripProps) {
         <button
           type="button"
           onClick={props.onOpenK8sDrawer}
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-canvas px-2.5 text-[11px] font-medium text-ink-body transition hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-ground px-2.5 text-[11px] font-medium text-ink-body transition hover:border-accent/40 hover:text-ink"
           title={props.k8sScanning ? 'Đang tự động quét lại K8s...' : 'Mở Drawer cấu hình & đối chiếu K8s / YAML'}
         >
           {props.k8sScanning ? (
@@ -257,7 +257,7 @@ function BuildTopControlStripInner(props: BuildTopControlStripProps) {
           )}
           <span>K8s</span>
           {props.k8sDiffCount > 0 ? (
-            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-ink dark:text-gray-100">
+            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-ink">
               <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
               {props.k8sDiffCount}
             </span>
@@ -270,7 +270,7 @@ function BuildTopControlStripInner(props: BuildTopControlStripProps) {
           <button
             type="button"
             onClick={props.onOpenSetupDrawer}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-canvas px-2 text-[11px] font-medium text-ink-body transition hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-ground px-2 text-[11px] font-medium text-ink-body transition hover:border-accent/40 hover:text-ink"
             title="Mở danh sách lệnh chuẩn bị / setup"
           >
             <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
@@ -288,10 +288,10 @@ function BuildTopControlStripInner(props: BuildTopControlStripProps) {
                 aria-label="Cài đặt & hiển thị"
                 title="Cài đặt & hiển thị"
                 className={cn(
-                  'inline-flex h-8 w-8 items-center justify-center rounded-lg border bg-canvas transition dark:bg-dark',
+                  'inline-flex h-8 w-8 items-center justify-center rounded-lg border bg-ground transition',
                   settingsOpen
-                    ? 'border-primary/50 text-ink dark:text-gray-100'
-                    : 'border-hairline text-ink-muted hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:hover:text-gray-100',
+                    ? 'border-accent/50 text-ink'
+                    : 'border-line text-ink-muted hover:border-accent/40 hover:text-ink',
                 )}
               >
                 <Settings size={14} />
@@ -303,15 +303,15 @@ function BuildTopControlStripInner(props: BuildTopControlStripProps) {
               sideOffset={6}
               className="w-[min(92vw,340px)] space-y-3.5 p-3.5"
             >
-              <div className="flex items-center justify-between border-b border-hairline/70 pb-2 dark:border-gray-800">
-                <span className="text-xs font-semibold text-ink dark:text-gray-100">
+              <div className="flex items-center justify-between border-b border-line pb-2">
+                <span className="text-xs font-semibold text-ink">
                   Cài đặt &amp; hiển thị
                 </span>
                 <button
                   type="button"
                   onClick={() => setSettingsOpen(false)}
                   aria-label="Đóng cài đặt"
-                  className="rounded p-0.5 text-ink-muted hover:text-ink dark:hover:text-gray-100"
+                  className="rounded p-0.5 text-ink-muted hover:text-ink"
                 >
                   <X size={13} />
                 </button>
@@ -320,11 +320,11 @@ function BuildTopControlStripInner(props: BuildTopControlStripProps) {
               {/* Display toggles: Card Density, Columns & Split Layout */}
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-medium text-ink-body dark:text-gray-300">
+                  <span className="text-[11px] font-medium text-ink-body">
                     Số card / dòng
                   </span>
                   <div
-                    className="inline-flex h-8 items-center rounded-lg border border-hairline bg-canvas p-0.5 dark:border-gray-700 dark:bg-dark"
+                    className="inline-flex h-8 items-center rounded-lg border border-line bg-ground p-0.5"
                     title="Số card service hiển thị trên 1 dòng"
                   >
                     {([1, 2, 3, 4, 5] as const).map((cols) => (
@@ -335,7 +335,7 @@ function BuildTopControlStripInner(props: BuildTopControlStripProps) {
                         className={cn(
                           'inline-flex h-7 w-7 items-center justify-center rounded-md text-[11px] font-semibold transition',
                           props.cardColumns === cols
-                            ? 'border border-hairline/80 bg-canvas-card text-ink shadow-sm dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100'
+                            ? 'border border-line bg-panel text-ink shadow-sm'
                             : 'border border-transparent text-ink-muted hover:text-ink dark:hover:text-white',
                         )}
                       >
@@ -346,11 +346,11 @@ function BuildTopControlStripInner(props: BuildTopControlStripProps) {
                 </div>
 
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-medium text-ink-body dark:text-gray-300">
+                  <span className="text-[11px] font-medium text-ink-body">
                     Mật độ card
                   </span>
                   <div
-                    className="inline-flex h-8 items-center rounded-lg border border-hairline bg-canvas p-0.5 dark:border-gray-700 dark:bg-dark"
+                    className="inline-flex h-8 items-center rounded-lg border border-line bg-ground p-0.5"
                     title="Chế độ hiển thị Service Card"
                   >
                     <button
@@ -359,7 +359,7 @@ function BuildTopControlStripInner(props: BuildTopControlStripProps) {
                       className={cn(
                         'inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[11px] font-medium transition',
                         props.cardDensity === 'compact'
-                          ? 'border border-hairline/80 bg-canvas-card text-ink shadow-sm dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100'
+                          ? 'border border-line bg-panel text-ink shadow-sm'
                           : 'border border-transparent text-ink-muted hover:text-ink dark:hover:text-white',
                       )}
                     >
@@ -372,7 +372,7 @@ function BuildTopControlStripInner(props: BuildTopControlStripProps) {
                       className={cn(
                         'inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[11px] font-medium transition',
                         props.cardDensity === 'full'
-                          ? 'border border-hairline/80 bg-canvas-card text-ink shadow-sm dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100'
+                          ? 'border border-line bg-panel text-ink shadow-sm'
                           : 'border border-transparent text-ink-muted hover:text-ink dark:hover:text-white',
                       )}
                     >
@@ -383,11 +383,11 @@ function BuildTopControlStripInner(props: BuildTopControlStripProps) {
                 </div>
 
                 <div className="hidden items-center justify-between gap-2 lg:flex">
-                  <span className="text-[11px] font-medium text-ink-body dark:text-gray-300">
+                  <span className="text-[11px] font-medium text-ink-body">
                     Bố cục terminal
                   </span>
                   <div
-                    className="inline-flex h-8 items-center rounded-lg border border-hairline bg-canvas p-0.5 dark:border-gray-700 dark:bg-dark"
+                    className="inline-flex h-8 items-center rounded-lg border border-line bg-ground p-0.5"
                     title="Bố cục Service Cards & Terminal"
                   >
                     <button
@@ -396,7 +396,7 @@ function BuildTopControlStripInner(props: BuildTopControlStripProps) {
                       className={cn(
                         'inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[11px] font-medium transition',
                         props.layoutMode === 'vertical'
-                          ? 'border border-hairline/80 bg-canvas-card text-ink shadow-sm dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100'
+                          ? 'border border-line bg-panel text-ink shadow-sm'
                           : 'border border-transparent text-ink-muted hover:text-ink dark:hover:text-white',
                       )}
                     >
@@ -409,7 +409,7 @@ function BuildTopControlStripInner(props: BuildTopControlStripProps) {
                       className={cn(
                         'inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[11px] font-medium transition',
                         props.layoutMode === 'horizontal'
-                          ? 'border border-hairline/80 bg-canvas-card text-ink shadow-sm dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100'
+                          ? 'border border-line bg-panel text-ink shadow-sm'
                           : 'border border-transparent text-ink-muted hover:text-ink dark:hover:text-white',
                       )}
                     >
@@ -421,7 +421,7 @@ function BuildTopControlStripInner(props: BuildTopControlStripProps) {
               </div>
 
               {/* Mobile Workspace Root & AI Path */}
-              <div className="space-y-1.5 border-t border-hairline/70 pt-3 md:hidden dark:border-gray-800">
+              <div className="space-y-1.5 border-t border-line pt-3 md:hidden">
                 <label className="block text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
                   Workspace Root
                 </label>
@@ -430,7 +430,7 @@ function BuildTopControlStripInner(props: BuildTopControlStripProps) {
                   value={props.workspaceRoot}
                   onChange={(e) => props.onChangeWorkspaceRoot(e.target.value)}
                   placeholder="C:\Work\a1-factory"
-                  className="w-full rounded-lg border border-hairline bg-canvas px-2 py-1.5 font-mono text-xs outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                  className="w-full rounded-lg border border-line bg-ground px-2 py-1.5 font-mono text-xs outline-none focus:border-accent"
                 />
                 {props.onAiDetectPaths && (
                   <button
@@ -440,7 +440,7 @@ function BuildTopControlStripInner(props: BuildTopControlStripProps) {
                       props.onAiDetectPaths?.()
                     }}
                     disabled={props.aiDetectingPaths || !isTargetOnline || !props.workspaceRoot.trim()}
-                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 text-xs font-medium text-ink-body transition hover:border-primary/40 hover:text-ink disabled:opacity-45 dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-line bg-ground px-2.5 py-1.5 text-xs font-medium text-ink-body transition hover:border-accent/40 hover:text-ink disabled:opacity-45"
                   >
                     {props.aiDetectingPaths ? (
                       <Loader2 size={12} className="animate-spin text-ink-muted" />
@@ -453,7 +453,7 @@ function BuildTopControlStripInner(props: BuildTopControlStripProps) {
               </div>
 
               {/* Profile CRUD */}
-              <div className="space-y-2 border-t border-hairline/70 pt-3 dark:border-gray-800">
+              <div className="space-y-2 border-t border-line pt-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
                     Quản lý Profile máy
@@ -462,14 +462,14 @@ function BuildTopControlStripInner(props: BuildTopControlStripProps) {
                     <button
                       type="button"
                       onClick={props.onToggleCreatingProfile}
-                      className="inline-flex h-6 items-center gap-0.5 rounded-md border border-hairline bg-canvas px-1.5 text-[10px] font-medium text-ink-body hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                      className="inline-flex h-6 items-center gap-0.5 rounded-md border border-line bg-ground px-1.5 text-[10px] font-medium text-ink-body hover:border-accent/40 hover:text-ink"
                     >
                       <Plus size={10} /> Mới
                     </button>
                     <button
                       type="button"
                       onClick={() => props.onStartRenameProfile(props.activeProfile)}
-                      className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-hairline bg-canvas text-ink-muted hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:bg-dark"
+                      className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-line bg-ground text-ink-muted hover:border-accent/40 hover:text-ink"
                       title="Đổi tên profile"
                     >
                       <Pencil size={10} />
@@ -481,7 +481,7 @@ function BuildTopControlStripInner(props: BuildTopControlStripProps) {
                         setSettingsOpen(false)
                         props.onDeleteProfile(props.activeProfile)
                       }}
-                      className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-hairline bg-canvas text-ink-muted hover:border-error/50 hover:text-error disabled:opacity-40 dark:border-gray-700 dark:bg-dark"
+                      className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-line bg-ground text-ink-muted hover:border-status-err/50 hover:text-status-err disabled:opacity-40"
                       title="Xoá profile"
                     >
                       <Trash2 size={10} />
@@ -496,9 +496,9 @@ function BuildTopControlStripInner(props: BuildTopControlStripProps) {
                       autoFocus
                       value={props.renameProfileDraft}
                       onChange={(e) => props.onChangeRenameProfileDraft(e.target.value)}
-                      className="h-7 min-w-0 flex-1 rounded-lg border border-primary/50 bg-canvas px-2 text-xs outline-none dark:bg-dark dark:text-gray-100"
+                      className="h-7 min-w-0 flex-1 rounded-lg border border-accent/50 bg-ground px-2 text-xs outline-none"
                     />
-                    <button type="submit" className="rounded-md bg-primary px-2 py-1 text-[10px] font-semibold text-white hover:bg-primary-hover">
+                    <button type="submit" className="rounded-md bg-accent px-2 py-1 text-[10px] font-semibold text-white hover:bg-accent-hover">
                       Lưu
                     </button>
                     <button
@@ -512,16 +512,16 @@ function BuildTopControlStripInner(props: BuildTopControlStripProps) {
                 )}
 
                 {props.creatingProfile && (
-                  <form onSubmit={props.onSubmitCreateProfile} className="space-y-1.5 rounded-lg border border-hairline bg-canvas p-2 dark:border-gray-700 dark:bg-dark">
+                  <form onSubmit={props.onSubmitCreateProfile} className="space-y-1.5 rounded-lg border border-line bg-ground p-2">
                     <input
                       type="text"
                       autoFocus
                       value={props.newProfileName}
                       onChange={(e) => props.onChangeNewProfileName(e.target.value)}
                       placeholder="Tên profile (vd: PC Nhà)"
-                      className="w-full rounded border border-hairline bg-canvas-card px-2 py-1 text-xs outline-none focus:border-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+                      className="w-full rounded border border-line bg-panel px-2 py-1 text-xs outline-none focus:border-accent"
                     />
-                    <label className="flex items-center gap-1.5 text-[10px] text-ink-body dark:text-gray-300">
+                    <label className="flex items-center gap-1.5 text-[10px] text-ink-body">
                       <input
                         type="checkbox"
                         checked={props.cloneCurrentProfile}
@@ -533,11 +533,11 @@ function BuildTopControlStripInner(props: BuildTopControlStripProps) {
                       <button
                         type="button"
                         onClick={props.onCancelCreateProfile}
-                        className="rounded border border-hairline px-2 py-0.5 text-[10px] text-ink-muted hover:text-ink dark:border-gray-700"
+                        className="rounded border border-line px-2 py-0.5 text-[10px] text-ink-muted hover:text-ink"
                       >
                         Huỷ
                       </button>
-                      <button type="submit" className="rounded bg-primary px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-primary-hover">
+                      <button type="submit" className="rounded bg-accent px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-accent-hover">
                         Tạo
                       </button>
                     </div>
@@ -546,7 +546,7 @@ function BuildTopControlStripInner(props: BuildTopControlStripProps) {
               </div>
 
               {/* Strategy & Concurrency Selects */}
-              <div className="space-y-2.5 border-t border-hairline/70 pt-3 dark:border-gray-800">
+              <div className="space-y-2.5 border-t border-line pt-3">
                 <div className="space-y-1">
                   <label className="block text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
                     Quy tắc nâng version
@@ -592,14 +592,14 @@ function BuildTopControlStripInner(props: BuildTopControlStripProps) {
               </div>
 
               {props.onOpenAgentSettings && (
-                <div className="border-t border-hairline/70 pt-2.5 dark:border-gray-800">
+                <div className="border-t border-line pt-2.5">
                   <button
                     type="button"
                     onClick={() => {
                       setSettingsOpen(false)
                       props.onOpenAgentSettings?.()
                     }}
-                    className="inline-flex w-full items-center justify-center rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 text-[11px] font-medium text-ink-body transition hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                    className="inline-flex w-full items-center justify-center rounded-lg border border-line bg-ground px-2.5 py-1.5 text-[11px] font-medium text-ink-body transition hover:border-accent/40 hover:text-accent-text"
                   >
                     Cài đặt Local Agent &amp; Profiles →
                   </button>

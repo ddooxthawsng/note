@@ -38,17 +38,17 @@ export default function BuildPendingGuardModal({
       <DialogContent
         size="md"
         hideCloseButton
-        className="space-y-4 border-amber-500/40 bg-canvas-card p-5 dark:bg-dark-elevated"
+        className="space-y-4 border-amber-500/40 bg-panel p-5"
       >
         {pendingGuard && (
           <>
             <div>
-              <DialogTitle className="font-sans text-base font-semibold text-ink dark:text-gray-100">
+              <DialogTitle className="font-sans text-base font-semibold text-ink">
                 Bản vừa build chưa được đẩy lên K8s!
               </DialogTitle>
               <DialogDescription className="mt-1 text-xs text-ink-muted">
                 <strong>{pendingGuard.project.name}</strong> ({pendingGuard.envId.toUpperCase()}) đang có version{' '}
-                <code className="rounded bg-primary/10 px-1 font-bold text-primary">
+                <code className="rounded bg-accent/10 px-1 font-bold text-accent-text">
                   {pendingGuard.builtValue}
                 </code>{' '}
                 chưa deploy (K8s hiện ở <code>{pendingGuard.k8sTag || '?'}</code>). Bạn muốn xử lý thế nào?
@@ -74,7 +74,7 @@ export default function BuildPendingGuardModal({
                   onClose()
                   onBuildNext(g)
                 }}
-                className="w-full rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-white hover:bg-primary-hover"
+                className="w-full rounded-xl bg-accent px-4 py-2.5 text-xs font-semibold text-white hover:bg-accent-hover"
               >
                 2. Vẫn build version mới tiếp theo
               </button>
@@ -94,7 +94,7 @@ export default function BuildPendingGuardModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="w-full rounded-xl border border-hairline px-4 py-2 text-xs font-medium text-ink-muted hover:text-ink dark:border-gray-700"
+                className="w-full rounded-xl border border-line px-4 py-2 text-xs font-medium text-ink-muted hover:text-ink"
               >
                 Hủy
               </button>

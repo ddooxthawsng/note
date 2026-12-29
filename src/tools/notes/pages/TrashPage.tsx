@@ -108,16 +108,16 @@ export default function TrashPage() {
 
   return (
     <div className="mx-auto w-full max-w-6xl p-4 pb-24 sm:p-6 md:pb-8 lg:p-8">
-      <header className="mb-6 overflow-hidden rounded-2xl border border-hairline bg-canvas-card shadow-sm dark:border-gray-800 dark:bg-dark-elevated">
+      <header className="mb-6 overflow-hidden rounded-2xl border border-line bg-panel shadow-sm">
         <div className="flex flex-col gap-5 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
           <div className="flex items-center gap-4">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-error/10 text-error">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-status-err/10 text-status-err">
               <Trash2 size={23} />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="font-serif text-2xl text-ink dark:text-gray-100">Trash</h1>
-                {!loading && <span className="rounded-full bg-canvas-soft px-2 py-0.5 text-xs font-semibold text-ink-muted dark:bg-dark">{notes.length}</span>}
+                <h1 className="text-2xl text-ink">Trash</h1>
+                {!loading && <span className="rounded-full bg-rail px-2 py-0.5 text-xs font-semibold text-ink-muted">{notes.length}</span>}
               </div>
               <p className="mt-1 text-sm text-ink-muted">Restore notes or permanently remove them with their attachments.</p>
             </div>
@@ -127,7 +127,7 @@ export default function TrashPage() {
               type="button"
               disabled={busy}
               onClick={() => purge(notes.map((note) => note.id), true)}
-              className="inline-flex items-center justify-center gap-2 rounded-lg border border-error/25 px-3.5 py-2 text-sm font-semibold text-error transition hover:bg-error/10 disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-2 rounded-lg border border-status-err/25 px-3.5 py-2 text-sm font-semibold text-status-err transition hover:bg-status-err/10 disabled:opacity-50"
             >
               <Trash2 size={15} /> Empty Trash
             </button>
@@ -135,18 +135,18 @@ export default function TrashPage() {
         </div>
 
         {notes.length > 0 && (
-          <div className="flex flex-col gap-3 border-t border-hairline bg-canvas-soft/55 px-5 py-3 dark:border-gray-800 dark:bg-dark/30 sm:flex-row sm:items-center">
+          <div className="flex flex-col gap-3 border-t border-line bg-rail px-5 py-3 sm:flex-row sm:items-center">
             <label className="relative min-w-0 flex-1">
               <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted" />
               <input
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Search deleted notes..."
-                className="w-full rounded-lg border border-hairline bg-canvas py-2 pl-9 pr-3 text-sm text-ink outline-none transition focus:border-primary dark:border-gray-800 dark:bg-dark-elevated dark:text-gray-200"
+                className="w-full rounded-lg border border-line bg-ground py-2 pl-9 pr-3 text-sm text-ink outline-none transition focus:border-accent"
               />
             </label>
-            <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-ink-body dark:text-gray-300">
-              <input type="checkbox" checked={allVisibleSelected} onChange={toggleAllVisible} className="h-4 w-4 accent-primary" />
+            <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-ink-body">
+              <input type="checkbox" checked={allVisibleSelected} onChange={toggleAllVisible} className="h-4 w-4 accent-accent" />
               Select visible
             </label>
           </div>
@@ -154,13 +154,13 @@ export default function TrashPage() {
       </header>
 
       {selected.size > 0 && (
-        <div className="sticky top-3 z-20 mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/25 bg-canvas/95 px-4 py-3 shadow-lg backdrop-blur dark:bg-dark-elevated/95">
-          <span className="text-sm font-semibold text-ink dark:text-gray-100">{selected.size} selected</span>
+        <div className="sticky top-3 z-20 mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent/25 bg-ground px-4 py-3 shadow-lg">
+          <span className="text-sm font-semibold text-ink">{selected.size} selected</span>
           <div className="flex gap-2">
-            <button type="button" onClick={() => restore([...selected])} disabled={busy} className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-sm font-semibold text-white transition hover:bg-primary-hover disabled:opacity-50">
+            <button type="button" onClick={() => restore([...selected])} disabled={busy} className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-white transition hover:bg-accent-hover disabled:opacity-50">
               <RotateCcw size={14} /> Restore
             </button>
-            <button type="button" onClick={() => purge([...selected])} disabled={busy} className="inline-flex items-center gap-1.5 rounded-lg border border-error/25 px-3 py-1.5 text-sm font-semibold text-error transition hover:bg-error/10 disabled:opacity-50">
+            <button type="button" onClick={() => purge([...selected])} disabled={busy} className="inline-flex items-center gap-1.5 rounded-lg border border-status-err/25 px-3 py-1.5 text-sm font-semibold text-status-err transition hover:bg-status-err/10 disabled:opacity-50">
               <Trash2 size={14} /> Delete
             </button>
           </div>
@@ -169,18 +169,18 @@ export default function TrashPage() {
 
       {loading ? (
         <div className="grid gap-3 sm:grid-cols-2">
-          {Array.from({ length: 4 }).map((_, index) => <div key={index} className="h-36 animate-pulse rounded-2xl bg-canvas-card dark:bg-dark-elevated" />)}
+          {Array.from({ length: 4 }).map((_, index) => <div key={index} className="h-36 animate-pulse rounded-2xl bg-panel" />)}
         </div>
       ) : notes.length === 0 ? (
-        <div className="flex min-h-[420px] flex-col items-center justify-center rounded-2xl border border-dashed border-hairline bg-canvas-card/40 px-6 text-center dark:border-gray-800 dark:bg-dark-elevated/30">
-          <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-canvas-soft text-ink-muted dark:bg-dark">
+        <div className="flex min-h-[420px] flex-col items-center justify-center rounded-2xl border border-dashed border-line bg-panel px-6 text-center">
+          <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-rail text-ink-muted">
             <Trash2 size={30} />
           </div>
-          <p className="font-serif text-xl text-ink dark:text-gray-100">Trash is empty</p>
+          <p className="text-xl text-ink">Trash is empty</p>
           <p className="mt-1 max-w-sm text-sm text-ink-muted">Deleted notes will appear here so you can restore them before permanent deletion.</p>
         </div>
       ) : visibleNotes.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-hairline py-20 text-center text-ink-muted dark:border-gray-800">
+        <div className="rounded-2xl border border-dashed border-line py-20 text-center text-ink-muted">
           <Search size={28} className="mx-auto mb-3 opacity-60" />
           <p className="font-medium">No deleted notes match “{query}”</p>
         </div>
@@ -197,13 +197,13 @@ export default function TrashPage() {
                   event.stopPropagation()
                   setContextMenu({ x: event.clientX, y: event.clientY, type: 'trash-note', targetId: note.id, data: note })
                 }}
-                className={`group relative flex min-h-36 flex-col rounded-2xl border p-4 transition ${checked ? 'border-primary bg-primary/5 shadow-sm' : 'border-hairline bg-canvas-card hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-md dark:border-gray-800 dark:bg-dark-elevated'}`}
+                className={`group relative flex min-h-36 flex-col rounded-2xl border p-4 transition ${checked ? 'border-accent bg-accent/5 shadow-sm' : 'border-line bg-panel hover:-translate-y-0.5 hover:border-accent/30 hover:shadow-md'}`}
               >
                 <div className="flex items-start gap-3">
-                  <input aria-label={`Select ${note.title || 'Untitled Note'}`} type="checkbox" checked={checked} onChange={() => toggleSelected(note.id)} className="mt-1 h-4 w-4 shrink-0 accent-primary" />
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-canvas-soft text-ink-muted dark:bg-dark"><FileText size={17} /></div>
+                  <input aria-label={`Select ${note.title || 'Untitled Note'}`} type="checkbox" checked={checked} onChange={() => toggleSelected(note.id)} className="mt-1 h-4 w-4 shrink-0 accent-accent" />
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rail text-ink-muted"><FileText size={17} /></div>
                   <div className="min-w-0 flex-1">
-                    <h2 className="truncate font-serif text-lg text-ink dark:text-gray-100">{note.title || 'Untitled Note'}</h2>
+                    <h2 className="truncate text-lg text-ink">{note.title || 'Untitled Note'}</h2>
                     <p className="mt-1 line-clamp-2 text-sm leading-5 text-ink-muted">{preview || 'No text content'}</p>
                   </div>
                 </div>
@@ -213,8 +213,8 @@ export default function TrashPage() {
                     {note.deletedAt && <p className="mt-0.5 opacity-70">{formatDateLong(note.deletedAt)}</p>}
                   </div>
                   <div className="flex gap-1">
-                    <button type="button" title="Restore note" disabled={busy} onClick={() => restore([note.id])} className="rounded-lg p-2 text-primary transition hover:bg-primary/10 disabled:opacity-50"><RotateCcw size={16} /></button>
-                    <button type="button" title="Delete permanently" disabled={busy} onClick={() => purge([note.id])} className="rounded-lg p-2 text-error transition hover:bg-error/10 disabled:opacity-50"><Trash2 size={16} /></button>
+                    <button type="button" title="Restore note" disabled={busy} onClick={() => restore([note.id])} className="rounded-lg p-2 text-accent-text transition hover:bg-accent/10 disabled:opacity-50"><RotateCcw size={16} /></button>
+                    <button type="button" title="Delete permanently" disabled={busy} onClick={() => purge([note.id])} className="rounded-lg p-2 text-status-err transition hover:bg-status-err/10 disabled:opacity-50"><Trash2 size={16} /></button>
                   </div>
                 </div>
               </article>
@@ -224,8 +224,8 @@ export default function TrashPage() {
       )}
 
       {notes.length > 0 && (
-        <div className="mt-6 flex items-start gap-2 rounded-xl border border-warning/20 bg-warning/5 p-3 text-xs text-ink-muted">
-          <AlertTriangle size={15} className="mt-0.5 shrink-0 text-warning" />
+        <div className="mt-6 flex items-start gap-2 rounded-xl border border-status-warn/20 bg-status-warn/5 p-3 text-xs text-ink-muted">
+          <AlertTriangle size={15} className="mt-0.5 shrink-0 text-status-warn" />
           Permanent deletion also removes Telegram attachment metadata. This action cannot be undone.
         </div>
       )}

@@ -85,7 +85,7 @@ function TelegramMediaView({ node, deleteNode, editor }: NodeViewProps) {
 
   return (
     <NodeViewWrapper className="my-3 select-none" contentEditable={false}>
-      <div className="group relative overflow-hidden rounded-xl border border-hairline bg-canvas-soft/80 shadow-sm dark:border-gray-800 dark:bg-dark-elevated/80">
+      <div className="group relative overflow-hidden rounded-xl border border-line bg-rail shadow-sm">
         {isImage ? (
           <div className="relative flex min-h-32 items-center justify-center bg-black/5 dark:bg-black/25">
             {imageUrl ? (
@@ -97,16 +97,16 @@ function TelegramMediaView({ node, deleteNode, editor }: NodeViewProps) {
               </div>
             ) : (
               <div className="flex items-center gap-2 p-6 text-xs text-ink-muted">
-                <Loader2 size={18} className="animate-spin text-primary" /> Đang tải ảnh từ Cloudflare...
+                <Loader2 size={18} className="animate-spin text-accent-text" /> Đang tải ảnh từ Cloudflare...
               </div>
             )}
           </div>
         ) : null}
 
         <div className="flex items-center gap-3 px-3.5 py-2.5">
-          {!isImage && <FileArchive size={18} className="shrink-0 text-primary" />}
+          {!isImage && <FileArchive size={18} className="shrink-0 text-accent-text" />}
           <div className="min-w-0 flex-1">
-            <p className="truncate text-xs font-semibold text-ink dark:text-gray-100">{fileName}</p>
+            <p className="truncate text-xs font-semibold text-ink">{fileName}</p>
             <p className="text-[11px] text-ink-muted">{formatBytes(Number(size) || 0)} · Kho lưu trữ Cloudflare</p>
           </div>
           <button
@@ -114,7 +114,7 @@ function TelegramMediaView({ node, deleteNode, editor }: NodeViewProps) {
             disabled={!resolvedKey || downloading}
             onClick={() => void handleDownload()}
             title="Download"
-            className="rounded-lg p-1.5 text-ink-muted transition hover:bg-canvas hover:text-primary disabled:opacity-40 dark:hover:bg-dark"
+            className="rounded-lg p-1.5 text-ink-muted transition hover:bg-ground hover:text-accent-text disabled:opacity-40"
           >
             {downloading ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
           </button>
@@ -123,7 +123,7 @@ function TelegramMediaView({ node, deleteNode, editor }: NodeViewProps) {
               type="button"
               onClick={deleteNode}
               title="Remove from note"
-              className="rounded-lg p-1.5 text-ink-muted transition hover:bg-error/10 hover:text-error"
+              className="rounded-lg p-1.5 text-ink-muted transition hover:bg-status-err/10 hover:text-status-err"
             >
               <Trash2 size={15} />
             </button>
@@ -320,13 +320,13 @@ function CopyBlockView({ node, editor, getPos, extension }: NodeViewProps) {
   }
 
   const btnClass =
-    'inline-flex items-center justify-center gap-1 rounded-md border border-primary/30 bg-canvas/90 px-2 py-1 text-[11px] font-semibold leading-none text-primary shadow-sm transition hover:bg-primary hover:text-white active:scale-95 dark:bg-dark-elevated/90'
+    'inline-flex items-center justify-center gap-1 rounded-md border border-accent/30 bg-ground px-2 py-1 text-[11px] font-semibold leading-none text-accent-text shadow-sm transition hover:bg-accent-hover hover:text-white active:scale-95'
 
   return (
     <NodeViewWrapper className="my-2.5">
-      <div className="group relative flex items-start gap-2.5 rounded-xl border border-primary/30 bg-primary/5 px-3.5 py-2.5 transition hover:border-primary/60 dark:bg-primary/10">
-        <NodeViewContent className="copy-block-content min-h-[1.5rem] min-w-0 flex-1 whitespace-pre-wrap break-words font-mono text-sm text-ink dark:text-gray-100 outline-none" />
-        <div contentEditable={false} className="flex shrink-0 flex-col gap-1 border-l border-primary/15 pl-2">
+      <div className="group relative flex items-start gap-2.5 rounded-xl border border-accent/30 bg-accent/5 px-3.5 py-2.5 transition hover:border-accent/60">
+        <NodeViewContent className="copy-block-content min-h-[1.5rem] min-w-0 flex-1 whitespace-pre-wrap break-words font-mono text-sm text-ink outline-none" />
+        <div contentEditable={false} className="flex shrink-0 flex-col gap-1 border-l border-accent/15 pl-2">
           <button
             type="button"
             onMouseDown={(e) => e.preventDefault()}
@@ -334,7 +334,7 @@ function CopyBlockView({ node, editor, getPos, extension }: NodeViewProps) {
             className={`${btnClass} w-full`}
             title="Copy nội dung khối này"
           >
-            {copied ? <Check size={12} className="text-success" /> : <ClipboardCopy size={12} />}
+            {copied ? <Check size={12} className="text-status-ok" /> : <ClipboardCopy size={12} />}
             <span>{copied ? 'Copied' : 'Copy'}</span>
           </button>
           {editor.isEditable && enableEnvTools && (
@@ -346,7 +346,7 @@ function CopyBlockView({ node, editor, getPos, extension }: NodeViewProps) {
                 className={`${btnClass} w-full`}
                 title="Copy nội dung rồi tăng tất cả ô số +1"
               >
-                {copied ? <Check size={12} className="text-success" /> : <CopyPlus size={12} />}
+                {copied ? <Check size={12} className="text-status-ok" /> : <CopyPlus size={12} />}
                 <span>Copy +1</span>
               </button>
               <div className="grid grid-cols-2 gap-1">

@@ -136,9 +136,9 @@ function QuickChatAttachmentCard({
   const isCloud = attachment.storageType === 'r2'
 
   return (
-    <div className="rounded-xl border border-hairline/80 bg-canvas/90 p-2 dark:border-gray-700 dark:bg-dark-elevated/90">
+    <div className="rounded-xl border border-line bg-ground p-2">
       {isImage && (thumbUrl || thumbLoading) && (
-        <div className="mb-1.5 overflow-hidden rounded-lg border border-hairline/60 bg-canvas-soft/60 dark:border-gray-700 dark:bg-dark/60">
+        <div className="mb-1.5 overflow-hidden rounded-lg border border-line bg-rail">
           {thumbUrl ? (
             <img
               src={thumbUrl}
@@ -147,7 +147,7 @@ function QuickChatAttachmentCard({
             />
           ) : (
             <div className="flex h-20 items-center justify-center text-[11px] text-ink-muted">
-              <Loader2 size={14} className="mr-1.5 animate-spin text-primary" />
+              <Loader2 size={14} className="mr-1.5 animate-spin text-accent-text" />
               Đang tải ảnh...
             </div>
           )}
@@ -156,11 +156,11 @@ function QuickChatAttachmentCard({
 
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent-text">
             <FileIcon size={14} />
           </span>
           <div className="min-w-0">
-            <div className="truncate text-xs font-semibold text-ink dark:text-gray-100">
+            <div className="truncate text-xs font-semibold text-ink">
               {attachment.fileName}
             </div>
             <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-ink-muted">
@@ -192,7 +192,7 @@ function QuickChatAttachmentCard({
           disabled={downloadProgress !== undefined}
           onClick={() => onDownload(attachment)}
           title="Tải xuống"
-          className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-primary/15 px-2 py-1 text-[11px] font-medium text-primary transition hover:bg-primary/25 disabled:opacity-60"
+          className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-accent/15 px-2 py-1 text-[11px] font-medium text-accent-text transition hover:bg-accent/25 disabled:opacity-60"
         >
           {downloadProgress !== undefined ? (
             <>
@@ -642,7 +642,7 @@ export default function NotesQuickChat() {
           onClick={() => setIsOpen(true)}
           aria-label="Mở khung chat nhanh"
           title="Mở khung chat nhanh"
-          className="group relative flex min-h-[48px] min-w-[48px] h-12 w-12 md:h-14 md:w-14 items-center justify-center rounded-full bg-gradient-to-tr from-primary via-primary to-accent-teal text-white shadow-lg transition-transform duration-200 hover:scale-105 hover:shadow-xl active:scale-95"
+          className="group relative flex min-h-[48px] min-w-[48px] h-12 w-12 md:h-14 md:w-14 items-center justify-center rounded-full bg-accent text-accent-ink shadow-popover transition-[background-color,transform] duration-150 hover:bg-accent-hover active:scale-95"
         >
           <span className="pointer-events-none absolute inset-0 rounded-full bg-gradient-to-tr from-white/0 via-white/15 to-white/0 opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
           <MessageSquareText size={22} className="relative z-10 transition-transform duration-200 group-hover:scale-105" />
@@ -657,7 +657,7 @@ export default function NotesQuickChat() {
                   : 'Đang kết nối...'
             }
             className={cn(
-              'absolute bottom-0.5 right-0.5 z-20 h-3 w-3 rounded-full border-2 border-canvas dark:border-dark',
+              'absolute bottom-0.5 right-0.5 z-20 h-3 w-3 rounded-full border-2 border-line dark:border-dark',
               wsStatus === 'connected'
                 ? 'bg-emerald-500'
                 : wsStatus === 'connecting' || wsStatus === 'reconnecting'
@@ -668,7 +668,7 @@ export default function NotesQuickChat() {
 
           {/* Unread badge count */}
           {unreadCount > 0 && (
-            <span className="absolute -right-1 -top-1 z-20 flex min-h-[20px] min-w-[20px] items-center justify-center rounded-full bg-error px-1.5 text-[10px] font-bold text-white shadow-sm ring-2 ring-canvas dark:ring-dark">
+            <span className="absolute -right-1 -top-1 z-20 flex min-h-[20px] min-w-[20px] items-center justify-center rounded-full bg-status-err px-1.5 text-[10px] font-bold text-white shadow-sm ring-2 ring-ground">
               {unreadCount > 99 ? '99+' : unreadCount}
             </span>
           )}
@@ -682,13 +682,13 @@ export default function NotesQuickChat() {
           onDragOver={(e) => e.preventDefault()}
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
-          className="relative flex w-[calc(100vw-2rem)] sm:w-[420px] h-[540px] max-h-[78dvh] flex-col overflow-hidden rounded-2xl border border-hairline bg-canvas/95 shadow-2xl backdrop-blur-xl dark:border-gray-800 dark:bg-dark-elevated/95 animate-scale-in"
+          className="relative flex w-[calc(100vw-2rem)] sm:w-[420px] h-[540px] max-h-[78dvh] flex-col overflow-hidden rounded-2xl border border-line bg-ground shadow-2xl animate-scale-in"
         >
           {/* Drag & Drop Overlay */}
           {draggingOver && (
-            <div className="pointer-events-none absolute inset-0 z-30 m-2 flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-primary bg-primary/15 backdrop-blur-sm animate-fade-in">
-              <UploadCloud size={36} className="text-primary" />
-              <p className="mt-2 font-serif text-xl text-ink dark:text-gray-100">
+            <div className="pointer-events-none absolute inset-0 z-30 m-2 flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-accent bg-accent/15 animate-fade-in">
+              <UploadCloud size={36} className="text-accent-text" />
+              <p className="mt-2 text-xl text-ink">
                 {canUploadFiles ? 'Thả file để gửi ngay' : 'Chưa được cấp quyền upload'}
               </p>
               <p className="text-[11px] text-ink-muted">
@@ -700,7 +700,7 @@ export default function NotesQuickChat() {
           )}
 
           {/* Header */}
-          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-hairline/80 bg-canvas-soft/60 px-3 py-2.5 dark:border-gray-800 dark:bg-dark/60">
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line bg-rail px-3 py-2.5">
             <div className="flex min-w-0 flex-1 items-center gap-2">
               <span
                 title={wsStatus === 'connected' ? 'Realtime connected' : wsStatus}
@@ -715,7 +715,7 @@ export default function NotesQuickChat() {
               />
               {roomsLoading ? (
                 <span className="flex items-center gap-1.5 text-xs text-ink-muted">
-                  <Loader2 size={13} className="animate-spin text-primary" />
+                  <Loader2 size={13} className="animate-spin text-accent-text" />
                   Đang tải phòng...
                 </span>
               ) : (
@@ -744,9 +744,9 @@ export default function NotesQuickChat() {
               {quota && activeRoom?.type !== 'dm' && (
                 <span
                   title={`Đã dùng ${formatChatBytes(quota.usedBytes)} / ${formatChatBytes(quota.limitBytes)}`}
-                  className="hidden sm:inline-flex items-center gap-1 rounded-full border border-hairline bg-canvas px-2 py-0.5 text-[10px] font-medium text-ink-muted dark:border-gray-700 dark:bg-dark-elevated"
+                  className="hidden sm:inline-flex items-center gap-1 rounded-full border border-line bg-ground px-2 py-0.5 text-[10px] font-medium text-ink-muted"
                 >
-                  <Cloud size={10} className="text-primary" />
+                  <Cloud size={10} className="text-accent-text" />
                   <span>Còn {formatChatBytes(quota.remainingBytes)}</span>
                 </span>
               )}
@@ -755,7 +755,7 @@ export default function NotesQuickChat() {
                 onClick={() => setNewChatOpen(true)}
                 title={user.role === 'admin' ? 'Tạo cuộc trò chuyện mới' : 'Nhắn tin 1-1 mới'}
                 aria-label="Tạo cuộc trò chuyện mới"
-                className="rounded-lg p-1.5 text-ink-muted transition hover:bg-canvas-card hover:text-primary dark:hover:bg-dark"
+                className="rounded-lg p-1.5 text-ink-muted transition hover:bg-panel hover:text-accent-text"
               >
                 <Plus size={16} />
               </button>
@@ -767,7 +767,7 @@ export default function NotesQuickChat() {
                 }}
                 title="Mở toàn màn hình Chat"
                 aria-label="Mở toàn màn hình Chat"
-                className="rounded-lg p-1.5 text-ink-muted transition hover:bg-canvas-card hover:text-primary dark:hover:bg-dark"
+                className="rounded-lg p-1.5 text-ink-muted transition hover:bg-panel hover:text-accent-text"
               >
                 <ExternalLink size={16} />
               </button>
@@ -776,7 +776,7 @@ export default function NotesQuickChat() {
                 onClick={() => setIsOpen(false)}
                 title="Đóng"
                 aria-label="Đóng khung chat nhanh"
-                className="rounded-lg p-1.5 text-ink-muted transition hover:bg-canvas-card hover:text-ink dark:hover:bg-dark"
+                className="rounded-lg p-1.5 text-ink-muted transition hover:bg-panel hover:text-ink"
               >
                 <X size={17} />
               </button>
@@ -787,13 +787,13 @@ export default function NotesQuickChat() {
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
             {messagesLoading ? (
               <div className="flex h-full items-center justify-center text-xs text-ink-muted">
-                <Loader2 size={18} className="mr-2 animate-spin text-primary" />
+                <Loader2 size={18} className="mr-2 animate-spin text-accent-text" />
                 Đang tải tin nhắn...
               </div>
             ) : messages.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center px-4 text-center text-ink-muted">
-                <MessageSquareText size={30} className="mb-2 text-primary/50" />
-                <p className="font-serif text-lg text-ink dark:text-gray-200">
+                <MessageSquareText size={30} className="mb-2 text-accent-text/50" />
+                <p className="text-lg text-ink">
                   Chưa có tin nhắn nào
                 </p>
                 <p className="mt-1 text-xs">
@@ -810,7 +810,7 @@ export default function NotesQuickChat() {
                     className={cn('flex flex-col', isMine ? 'items-end' : 'items-start')}
                   >
                     <div className="mb-1 flex items-center gap-1.5 px-1 text-[11px] text-ink-muted">
-                      <span className="font-medium text-ink-body dark:text-gray-300">
+                      <span className="font-medium text-ink-body">
                         {isMine ? 'Bạn' : msg.senderName}
                       </span>
                       <span>·</span>
@@ -821,8 +821,8 @@ export default function NotesQuickChat() {
                       className={cn(
                         'max-w-[90%] rounded-2xl border px-3 py-2 shadow-sm',
                         isMine
-                          ? 'border-primary/30 bg-primary/10 text-ink dark:bg-primary/20 dark:text-gray-100'
-                          : 'border-hairline bg-canvas-soft/80 text-ink dark:border-gray-800 dark:bg-dark/80 dark:text-gray-100',
+                          ? 'border-accent/30 bg-accent/10 text-ink'
+                          : 'border-line bg-rail text-ink',
                       )}
                     >
                       {msg.text && (
@@ -845,12 +845,12 @@ export default function NotesQuickChat() {
                       )}
 
                       {/* Action bar per message */}
-                      <div className="mt-1.5 flex flex-wrap items-center justify-end gap-1 border-t border-hairline/50 pt-1 dark:border-gray-700/60">
+                      <div className="mt-1.5 flex flex-wrap items-center justify-end gap-1 border-t border-line pt-1">
                         {msg.text && (
                           <button
                             type="button"
                             onClick={() => void handleCopyMessage(msg)}
-                            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-ink-muted transition hover:bg-canvas hover:text-primary dark:hover:bg-dark-elevated"
+                            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-ink-muted transition hover:bg-ground hover:text-accent-text"
                           >
                             {copiedMsgId === msg.id ? (
                               <>
@@ -870,7 +870,7 @@ export default function NotesQuickChat() {
                             type="button"
                             disabled={savingNoteMsgId === msg.id}
                             onClick={() => void handleSaveAsNote(msg)}
-                            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-primary transition hover:bg-primary/10 disabled:opacity-50"
+                            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-accent-text transition hover:bg-accent/10 disabled:opacity-50"
                           >
                             {savingNoteMsgId === msg.id ? (
                               <Loader2 size={11} className="animate-spin" />
@@ -890,16 +890,16 @@ export default function NotesQuickChat() {
           </div>
 
           {/* Composer & Staged Files */}
-          <div className="shrink-0 border-t border-hairline/80 bg-canvas-soft/60 p-2.5 dark:border-gray-800 dark:bg-dark/60">
+          <div className="shrink-0 border-t border-line bg-rail p-2.5">
             {uploadQueue.length > 0 && (
               <div className="mb-2 flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
                 {uploadQueue.map((item) => (
                   <div
                     key={item.id}
-                    className="flex min-w-[165px] flex-1 flex-col gap-1 rounded-xl border border-hairline bg-canvas p-1.5 dark:border-gray-700 dark:bg-dark-elevated"
+                    className="flex min-w-[165px] flex-1 flex-col gap-1 rounded-xl border border-line bg-ground p-1.5"
                   >
                     <div className="flex items-center justify-between gap-1.5">
-                      <span className="truncate text-[11px] font-medium text-ink dark:text-gray-100">
+                      <span className="truncate text-[11px] font-medium text-ink">
                         {item.file.name}
                       </span>
                       <button
@@ -909,14 +909,14 @@ export default function NotesQuickChat() {
                           setUploadQueue((prev) => prev.filter((q) => q.id !== item.id))
                         }
                         aria-label={`Bỏ ${item.file.name}`}
-                        className="rounded p-0.5 text-ink-muted hover:text-error disabled:opacity-40"
+                        className="rounded p-0.5 text-ink-muted hover:text-status-err disabled:opacity-40"
                       >
                         <X size={12} />
                       </button>
                     </div>
                     <div className="flex items-center justify-between text-[10px] text-ink-muted">
                       <span>{formatChatBytes(item.file.size)}</span>
-                      <span className="font-medium text-primary">
+                      <span className="font-medium text-accent-text">
                         {item.target === 'r2' ? 'Cloudflare R2' : 'Cloudflare D1'} ·{' '}
                         {item.status === 'uploading'
                           ? `${item.progress}%`
@@ -927,11 +927,11 @@ export default function NotesQuickChat() {
                               : 'Chờ gửi'}
                       </span>
                     </div>
-                    <div className="h-1 w-full overflow-hidden rounded-full bg-canvas-strong dark:bg-dark">
+                    <div className="h-1 w-full overflow-hidden rounded-full bg-active">
                       <div
                         className={cn(
                           'h-full transition-all duration-200',
-                          item.status === 'error' ? 'bg-error' : 'bg-primary',
+                          item.status === 'error' ? 'bg-status-err' : 'bg-accent',
                         )}
                         style={{
                           width: `${item.status === 'staged' ? 0 : item.progress}%`,
@@ -965,7 +965,7 @@ export default function NotesQuickChat() {
                     : 'Bạn chưa được Admin cấp quyền upload tài liệu.'
                 }
                 aria-label="Đính kèm file"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-hairline bg-canvas text-ink-body transition hover:border-primary/50 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:bg-dark dark:text-gray-300"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-line bg-ground text-ink-body transition hover:border-accent/50 hover:text-accent-text disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Paperclip size={16} />
               </button>
@@ -986,7 +986,7 @@ export default function NotesQuickChat() {
                     ? 'Nhắn nhanh, thả file hoặc Ctrl+V...'
                     : 'Chưa có phòng chat...'
                 }
-                className="max-h-24 min-h-[36px] flex-1 resize-none rounded-xl border border-hairline bg-canvas px-3 py-2 text-xs sm:text-sm text-ink outline-none transition focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                className="max-h-24 min-h-[36px] flex-1 resize-none rounded-xl border border-line bg-ground px-3 py-2 text-xs sm:text-sm text-ink outline-none transition focus:border-accent"
               />
 
               <button
@@ -998,7 +998,7 @@ export default function NotesQuickChat() {
                 }
                 onClick={() => void handleSend()}
                 aria-label="Gửi tin nhắn"
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-white shadow-sm transition hover:bg-primary-hover active:scale-95 disabled:opacity-50"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-white shadow-sm transition hover:bg-accent-hover active:scale-95 disabled:opacity-50"
               >
                 {sending ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}
               </button>

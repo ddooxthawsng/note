@@ -170,6 +170,11 @@ export function extractHtmlPreview(html: string, maxInputChars = 2500): string {
   return source
     .replace(/<[^>]*>/g, ' ')
     .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
     .replace(/\s+/g, ' ')
     .trim()
 }

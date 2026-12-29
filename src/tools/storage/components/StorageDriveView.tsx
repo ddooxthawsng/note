@@ -128,25 +128,25 @@ function getFileMimeIcon(file: StorageFile, size = 18) {
   const name = file.fileName.toLowerCase()
 
   if (mime.startsWith('image/') || /\.(png|jpe?g|gif|webp|avif|svg|bmp)$/.test(name)) {
-    return <FileImage size={size} className="text-accent-teal shrink-0" />
+    return <FileImage size={size} className="text-status-ok shrink-0" />
   }
   if (mime === 'application/pdf' || name.endsWith('.pdf')) {
-    return <FileText size={size} className="text-error shrink-0" />
+    return <FileText size={size} className="text-status-err shrink-0" />
   }
   if (mime.startsWith('video/') || /\.(mp4|webm|mkv|mov|avi)$/.test(name)) {
-    return <Film size={size} className="text-primary shrink-0" />
+    return <Film size={size} className="text-accent-text shrink-0" />
   }
   if (mime.startsWith('audio/') || /\.(mp3|wav|ogg|flac|m4a)$/.test(name)) {
-    return <Music size={size} className="text-accent-amber shrink-0" />
+    return <Music size={size} className="text-status-warn shrink-0" />
   }
   if (/\.(zip|rar|7z|tar|gz|bz2)$/.test(name) || mime.includes('zip') || mime.includes('archive')) {
-    return <FileArchive size={size} className="text-warning shrink-0" />
+    return <FileArchive size={size} className="text-status-warn shrink-0" />
   }
   if (
     mime.startsWith('text/') ||
     /\.(ts|tsx|js|jsx|json|md|py|rs|ps1|sh|css|html|yml|yaml|sql)$/.test(name)
   ) {
-    return <FileCode2 size={size} className="text-primary shrink-0" />
+    return <FileCode2 size={size} className="text-accent-text shrink-0" />
   }
   return <FileIcon size={size} className="text-ink-muted shrink-0" />
 }
@@ -806,10 +806,10 @@ export default function StorageDriveView({
     >
       {/* Full-View External Drop Overlay */}
       {draggingExternal && canUpload && activeView !== 'trash' && (
-        <div className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-primary/15 backdrop-blur-xs">
-          <div className="flex flex-col items-center gap-3 rounded-3xl border-2 border-dashed border-primary bg-canvas/95 px-10 py-8 text-center shadow-2xl dark:bg-dark-elevated/95">
-            <UploadCloud size={44} className="text-primary animate-bounce" />
-            <div className="text-lg font-semibold text-ink dark:text-gray-100">
+        <div className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-accent/15">
+          <div className="flex flex-col items-center gap-3 rounded-3xl border-2 border-dashed border-accent bg-ground px-10 py-8 text-center shadow-2xl">
+            <UploadCloud size={44} className="text-accent-text animate-bounce" />
+            <div className="text-lg font-semibold text-ink">
               Thả tệp vào đây để tải lên
             </div>
             <div className="text-xs text-ink-muted">
@@ -826,7 +826,7 @@ export default function StorageDriveView({
       )}
 
       {/* Top Drive Toolbar */}
-      <div className="flex flex-col gap-3 rounded-2xl border border-hairline bg-canvas-soft/85 p-3.5 shadow-sm dark:border-gray-800 dark:bg-dark-elevated/85">
+      <div className="flex flex-col gap-3 rounded-2xl border border-line bg-rail p-3.5 shadow-sm">
         <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
           {/* Breadcrumbs or Section Title */}
           <nav className="flex flex-wrap items-center gap-1 text-sm" aria-label="Breadcrumb">
@@ -836,9 +836,9 @@ export default function StorageDriveView({
                   type="button"
                   onClick={() => onSelectFolder(null)}
                   className={cn(
-                    'rounded-lg px-2 py-1 transition hover:bg-canvas-card dark:hover:bg-dark',
+                    'rounded-lg px-2 py-1 transition hover:bg-panel',
                     selectedFolderId === null
-                      ? 'font-semibold text-primary'
+                      ? 'font-semibold text-accent-text'
                       : 'text-ink-muted',
                   )}
                 >
@@ -853,8 +853,8 @@ export default function StorageDriveView({
                         type="button"
                         onClick={() => onSelectFolder(folder.id)}
                         className={cn(
-                          'rounded-lg px-2 py-1 transition hover:bg-canvas-card dark:hover:bg-dark',
-                          isLast ? 'font-semibold text-primary' : 'text-ink-muted',
+                          'rounded-lg px-2 py-1 transition hover:bg-panel',
+                          isLast ? 'font-semibold text-accent-text' : 'text-ink-muted',
                         )}
                       >
                         {folder.name}
@@ -864,7 +864,7 @@ export default function StorageDriveView({
                 })}
               </>
             ) : (
-              <div className="px-2 py-1 font-serif text-lg text-ink dark:text-gray-100">
+              <div className="px-2 py-1 text-lg text-ink">
                 {viewTitleMap[activeView]}
               </div>
             )}
@@ -882,14 +882,14 @@ export default function StorageDriveView({
                 value={searchQuery}
                 onChange={(e) => onSearchChange(e.target.value)}
                 placeholder="Tìm trong Drive..."
-                className="min-h-[40px] w-full rounded-xl border border-hairline bg-canvas pl-9 pr-8 text-sm text-ink outline-none transition focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                className="min-h-[40px] w-full rounded-xl border border-line bg-ground pl-9 pr-8 text-sm text-ink outline-none transition focus:border-accent"
               />
               {searchQuery && (
                 <button
                   type="button"
                   aria-label="Xóa tìm kiếm"
                   onClick={() => onSearchChange('')}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-ink-muted hover:text-ink dark:hover:text-gray-100"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-ink-muted hover:text-ink"
                 >
                   <X size={14} />
                 </button>
@@ -897,7 +897,7 @@ export default function StorageDriveView({
             </div>
 
             {/* Sort Selector */}
-            <div className="flex items-center gap-1 rounded-xl border border-hairline bg-canvas p-1 dark:border-gray-700 dark:bg-dark">
+            <div className="flex items-center gap-1 rounded-xl border border-line bg-ground p-1">
               <CustomSelect
                 ariaLabel="Sắp xếp theo"
                 size="sm"
@@ -914,14 +914,14 @@ export default function StorageDriveView({
                 type="button"
                 title={sortDir === 'asc' ? 'Tăng dần' : 'Giảm dần'}
                 onClick={toggleSortDir}
-                className="rounded-lg p-1.5 text-ink-muted transition hover:bg-canvas-card hover:text-ink dark:hover:bg-dark-elevated dark:hover:text-gray-100"
+                className="rounded-lg p-1.5 text-ink-muted transition hover:bg-panel hover:text-ink"
               >
                 {sortDir === 'asc' ? <ArrowUp size={14} /> : <ArrowDown size={14} />}
               </button>
             </div>
 
             {/* Grid / Compact / List Toggle */}
-            <div className="flex items-center rounded-xl border border-hairline bg-canvas p-1 dark:border-gray-700 dark:bg-dark">
+            <div className="flex items-center rounded-xl border border-line bg-ground p-1">
               <button
                 type="button"
                 title="Dạng lưới"
@@ -930,8 +930,8 @@ export default function StorageDriveView({
                 className={cn(
                   'rounded-lg p-1.5 transition',
                   viewLayout === 'grid'
-                    ? 'bg-primary/15 text-primary'
-                    : 'text-ink-muted hover:text-ink dark:hover:text-gray-100',
+                    ? 'bg-accent/15 text-accent-text'
+                    : 'text-ink-muted hover:text-ink',
                 )}
               >
                 <LayoutGrid size={15} />
@@ -944,8 +944,8 @@ export default function StorageDriveView({
                 className={cn(
                   'rounded-lg p-1.5 transition',
                   viewLayout === 'compact'
-                    ? 'bg-primary/15 text-primary'
-                    : 'text-ink-muted hover:text-ink dark:hover:text-gray-100',
+                    ? 'bg-accent/15 text-accent-text'
+                    : 'text-ink-muted hover:text-ink',
                 )}
               >
                 <Rows3 size={15} />
@@ -958,8 +958,8 @@ export default function StorageDriveView({
                 className={cn(
                   'rounded-lg p-1.5 transition',
                   viewLayout === 'list'
-                    ? 'bg-primary/15 text-primary'
-                    : 'text-ink-muted hover:text-ink dark:hover:text-gray-100',
+                    ? 'bg-accent/15 text-accent-text'
+                    : 'text-ink-muted hover:text-ink',
                 )}
               >
                 <ListIcon size={15} />
@@ -972,7 +972,7 @@ export default function StorageDriveView({
                 <button
                   type="button"
                   onClick={() => void onEmptyTrash()}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-error/40 bg-error/10 px-3.5 py-2 text-xs font-semibold text-error transition hover:bg-error/20"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-status-err/40 bg-status-err/10 px-3.5 py-2 text-xs font-semibold text-status-err transition hover:bg-status-err/20"
                 >
                   <Trash2 size={14} />
                   <span>Dọn sạch thùng rác</span>
@@ -992,9 +992,9 @@ export default function StorageDriveView({
                     })
                   }
                   title={canUpload ? 'Tạo thư mục mới' : 'Chưa cấp quyền Upload'}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-hairline bg-canvas px-3 py-2 text-xs font-medium text-ink-body transition hover:bg-canvas-card disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-line bg-ground px-3 py-2 text-xs font-medium text-ink-body transition hover:bg-panel disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  <FolderPlus size={14} className="text-accent-teal" />
+                  <FolderPlus size={14} className="text-status-ok" />
                   <span className="hidden sm:inline">Tạo thư mục</span>
                 </button>
 
@@ -1003,7 +1003,7 @@ export default function StorageDriveView({
                   disabled={!canUpload}
                   onClick={onTriggerUploadPicker}
                   title={canUpload ? 'Tải tệp lên' : 'Chưa cấp quyền Upload'}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <UploadCloud size={15} />
                   <span>Tải lên</span>
@@ -1015,7 +1015,7 @@ export default function StorageDriveView({
 
         {/* Read-only notice */}
         {!canUpload && (
-          <div className="flex items-center gap-2.5 rounded-xl border border-hairline bg-canvas-card/70 px-3.5 py-2 text-xs text-ink-body dark:border-gray-800 dark:bg-dark/70 dark:text-gray-300">
+          <div className="flex items-center gap-2.5 rounded-xl border border-line bg-panel px-3.5 py-2 text-xs text-ink-body">
             <Lock size={14} className="shrink-0 text-ink-muted" />
             <span>
               Tài khoản đang ở chế độ <strong>Chỉ xem &amp; tải</strong> (chưa được cấp quyền
@@ -1027,7 +1027,7 @@ export default function StorageDriveView({
 
       {/* Multi-file Upload Queue */}
       {uploadQueue.length > 0 && (
-        <div className="rounded-2xl border border-hairline bg-canvas-soft/85 p-3.5 dark:border-gray-800 dark:bg-dark-elevated/85">
+        <div className="rounded-2xl border border-line bg-rail p-3.5">
           <div className="mb-2 flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
               Tiến trình tải lên ({uploadQueue.length})
@@ -1035,7 +1035,7 @@ export default function StorageDriveView({
             <button
               type="button"
               onClick={onClearFinishedUploads}
-              className="text-xs text-ink-muted hover:text-ink dark:hover:text-gray-100"
+              className="text-xs text-ink-muted hover:text-ink"
             >
               Ẩn mục đã xong
             </button>
@@ -1044,10 +1044,10 @@ export default function StorageDriveView({
             {uploadQueue.map((item) => (
               <div
                 key={item.id}
-                className="rounded-xl border border-hairline/70 bg-canvas px-3 py-2 text-xs dark:border-gray-800 dark:bg-dark"
+                className="rounded-xl border border-line bg-ground px-3 py-2 text-xs"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="truncate font-medium text-ink dark:text-gray-100">
+                  <span className="truncate font-medium text-ink">
                     {item.fileName}
                   </span>
                   <span className="shrink-0 font-mono text-ink-muted">
@@ -1060,20 +1060,20 @@ export default function StorageDriveView({
                           : `${item.progress}%`}
                   </span>
                 </div>
-                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-canvas-strong dark:bg-dark-elevated">
+                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-active">
                   <div
                     className={cn(
                       'h-full rounded-full transition-all',
                       item.status === 'error'
-                        ? 'bg-error'
+                        ? 'bg-status-err'
                         : item.status === 'done'
-                          ? 'bg-success'
-                          : 'bg-primary',
+                          ? 'bg-status-ok'
+                          : 'bg-accent',
                     )}
                     style={{ width: `${item.status === 'error' ? 100 : item.progress}%` }}
                   />
                 </div>
-                {item.error && <div className="mt-1 text-[11px] text-error">{item.error}</div>}
+                {item.error && <div className="mt-1 text-[11px] text-status-err">{item.error}</div>}
               </div>
             ))}
           </div>
@@ -1082,12 +1082,12 @@ export default function StorageDriveView({
 
       {/* Floating Multi-select Batch Toolbar */}
       {totalSelectedCount > 0 && (
-        <div className="sticky top-2 z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/40 bg-canvas px-4 py-2.5 shadow-lg dark:bg-dark-elevated animate-slide-down">
-          <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-ink dark:text-gray-100">
+        <div className="sticky top-2 z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-accent/40 bg-ground px-4 py-2.5 shadow-lg animate-slide-down">
+          <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-ink">
             <button
               type="button"
               onClick={clearSelection}
-              className="rounded-lg p-1 text-ink-muted hover:bg-canvas-card dark:hover:bg-dark"
+              className="rounded-lg p-1 text-ink-muted hover:bg-panel"
               title="Bỏ chọn tất cả (Esc)"
             >
               <X size={16} />
@@ -1105,7 +1105,7 @@ export default function StorageDriveView({
               <button
                 type="button"
                 onClick={toggleSelectAll}
-                className="rounded-lg bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary hover:bg-primary/20"
+                className="rounded-lg bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent-text hover:bg-accent/20"
               >
                 Chọn tất cả ({orderedSelectKeys.length})
               </button>
@@ -1123,10 +1123,10 @@ export default function StorageDriveView({
                     type="button"
                     disabled={Boolean(zipProgress)}
                     onClick={() => handleBatchDownload()}
-                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-hairline bg-canvas-soft px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-canvas-card disabled:opacity-60 dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-line bg-rail px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-panel disabled:opacity-60"
                   >
                     {zipProgress ? (
-                      <Loader2 size={14} className="animate-spin text-primary" />
+                      <Loader2 size={14} className="animate-spin text-accent-text" />
                     ) : (
                       <Download size={14} />
                     )}
@@ -1153,7 +1153,7 @@ export default function StorageDriveView({
                               submitting: false,
                             })
                           }
-                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-hairline bg-canvas-soft px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-canvas-card dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-line bg-rail px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-panel"
                         >
                           <FolderInput size={14} />
                           <span>Di chuyển</span>
@@ -1164,9 +1164,9 @@ export default function StorageDriveView({
                             void onBatchAction(selectedFileIds, 'star')
                             clearSelection()
                           }}
-                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-hairline bg-canvas-soft px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-canvas-card dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-line bg-rail px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-panel"
                         >
-                          <Star size={14} className="text-warning" />
+                          <Star size={14} className="text-status-warn" />
                           <span>Gắn sao</span>
                         </button>
                       </>
@@ -1181,7 +1181,7 @@ export default function StorageDriveView({
                         }
                         clearSelection()
                       }}
-                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-error/30 bg-error/10 px-3 py-1.5 text-xs font-medium text-error hover:bg-error/20"
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-status-err/30 bg-status-err/10 px-3 py-1.5 text-xs font-medium text-status-err hover:bg-status-err/20"
                     >
                       <Trash2 size={14} />
                       <span>
@@ -1200,7 +1200,7 @@ export default function StorageDriveView({
                       void onBatchAction(selectedFileIds, 'restore')
                       clearSelection()
                     }}
-                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-accent-teal/40 bg-accent-teal/10 px-3 py-1.5 text-xs font-medium text-accent-teal hover:bg-accent-teal/20"
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-status-ok/40 bg-status-ok/10 px-3 py-1.5 text-xs font-medium text-status-ok hover:bg-status-ok/20"
                   >
                     <RotateCcw size={14} />
                     <span>Khôi phục</span>
@@ -1211,7 +1211,7 @@ export default function StorageDriveView({
                       void onBatchAction(selectedFileIds, 'delete')
                       clearSelection()
                     }}
-                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-error/40 bg-error/10 px-3 py-1.5 text-xs font-medium text-error hover:bg-error/20"
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-status-err/40 bg-status-err/10 px-3 py-1.5 text-xs font-medium text-status-err hover:bg-status-err/20"
                   >
                     <Trash2 size={14} />
                     <span>Xóa vĩnh viễn</span>
@@ -1244,10 +1244,10 @@ export default function StorageDriveView({
                   <button
                     type="button"
                     onClick={toggleSelectAll}
-                    className="inline-flex items-center gap-1.5 rounded-lg px-2 py-0.5 text-xs text-ink-muted hover:bg-canvas-card dark:hover:bg-dark"
+                    className="inline-flex items-center gap-1.5 rounded-lg px-2 py-0.5 text-xs text-ink-muted hover:bg-panel"
                   >
                     {allVisibleSelected ? (
-                      <CheckSquare size={13} className="text-primary" />
+                      <CheckSquare size={13} className="text-accent-text" />
                     ) : (
                       <Square size={13} />
                     )}
@@ -1282,14 +1282,14 @@ export default function StorageDriveView({
                         }
                       }}
                       className={cn(
-                        'group flex items-center justify-between gap-1.5 border bg-canvas-soft/85 shadow-xs transition hover:border-primary/40 hover:bg-canvas dark:bg-dark-elevated/85 dark:hover:bg-dark',
+                        'group flex items-center justify-between gap-1.5 border bg-rail shadow-xs transition hover:border-accent/40 hover:bg-ground',
                         viewLayout === 'compact'
                           ? 'rounded-xl px-2.5 py-2'
                           : 'rounded-2xl px-3 py-3',
                         isSelected
-                          ? 'border-primary bg-primary/5 ring-2 ring-primary/25 dark:bg-primary/10'
-                          : 'border-hairline dark:border-gray-800',
-                        isDropTarget && 'ring-2 ring-primary bg-primary/10',
+                          ? 'border-accent bg-accent/5 ring-2 ring-accent/25'
+                          : 'border-line',
+                        isDropTarget && 'ring-2 ring-accent bg-accent/10',
                       )}
                     >
                       <button
@@ -1300,14 +1300,14 @@ export default function StorageDriveView({
                           selectByKey(folderKey, e)
                         }}
                         className={cn(
-                          'shrink-0 rounded p-0.5 text-ink-muted transition hover:text-primary',
+                          'shrink-0 rounded p-0.5 text-ink-muted transition hover:text-accent-text',
                           isSelected || totalSelectedCount > 0
                             ? 'opacity-100'
                             : 'opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100',
                         )}
                       >
                         {isSelected ? (
-                          <CheckSquare size={14} className="text-primary" />
+                          <CheckSquare size={14} className="text-accent-text" />
                         ) : (
                           <Square size={14} />
                         )}
@@ -1328,11 +1328,11 @@ export default function StorageDriveView({
                       >
                         <Folder
                           size={viewLayout === 'compact' ? 15 : 18}
-                          className="shrink-0 text-primary"
+                          className="shrink-0 text-accent-text"
                         />
                         <span
                           className={cn(
-                            'truncate font-medium text-ink dark:text-gray-100',
+                            'truncate font-medium text-ink',
                             viewLayout === 'compact' ? 'text-xs' : 'text-sm',
                           )}
                         >
@@ -1349,7 +1349,7 @@ export default function StorageDriveView({
                               e.stopPropagation()
                               onDownloadFolderZip(folder)
                             }}
-                            className="rounded-lg p-1 text-ink-muted hover:bg-canvas-card hover:text-accent-teal disabled:opacity-40 dark:hover:bg-dark-soft"
+                            className="rounded-lg p-1 text-ink-muted hover:bg-panel hover:text-status-ok disabled:opacity-40"
                           >
                             <Download size={13} />
                           </button>
@@ -1367,7 +1367,7 @@ export default function StorageDriveView({
                                   submitting: false,
                                 })
                               }}
-                              className="rounded-lg p-1 text-ink-muted hover:bg-canvas-card hover:text-ink dark:hover:bg-dark-soft dark:hover:text-gray-100"
+                              className="rounded-lg p-1 text-ink-muted hover:bg-panel hover:text-ink"
                             >
                               <Edit3 size={13} />
                             </button>
@@ -1378,7 +1378,7 @@ export default function StorageDriveView({
                                 e.stopPropagation()
                                 void onDeleteFolder(folder)
                               }}
-                              className="rounded-lg p-1 text-ink-muted hover:bg-error/10 hover:text-error"
+                              className="rounded-lg p-1 text-ink-muted hover:bg-status-err/10 hover:text-status-err"
                             >
                               <Trash2 size={13} />
                             </button>
@@ -1393,16 +1393,16 @@ export default function StorageDriveView({
           )}
 
           {/* Files Section */}
-          <section className="rounded-2xl border border-hairline bg-canvas-soft/85 shadow-sm dark:border-gray-800 dark:bg-dark-elevated/85">
+          <section className="rounded-2xl border border-line bg-rail shadow-sm">
             {loading ? (
               <div className="flex items-center justify-center gap-2.5 py-16 text-sm text-ink-muted">
-                <Loader2 size={18} className="animate-spin text-primary" />
+                <Loader2 size={18} className="animate-spin text-accent-text" />
                 <span>Đang tải dữ liệu Drive...</span>
               </div>
             ) : visibleFiles.length === 0 ? (
               <div className="flex flex-col items-center justify-center gap-2.5 px-4 py-16 text-center">
                 <Cloud size={40} className="text-ink-muted/40" />
-                <div className="text-sm font-medium text-ink dark:text-gray-200">
+                <div className="text-sm font-medium text-ink">
                   {searchQuery
                     ? 'Không tìm thấy tệp nào khớp với từ khóa.'
                     : activeView === 'trash'
@@ -1415,7 +1415,7 @@ export default function StorageDriveView({
                   <button
                     type="button"
                     onClick={onTriggerUploadPicker}
-                    className="mt-1 inline-flex items-center gap-1.5 rounded-xl border border-hairline bg-canvas px-3.5 py-2 text-xs font-medium text-ink-body transition hover:border-primary/50 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                    className="mt-1 inline-flex items-center gap-1.5 rounded-xl border border-line bg-ground px-3.5 py-2 text-xs font-medium text-ink-body transition hover:border-accent/50 hover:text-accent-text"
                   >
                     <UploadCloud size={14} />
                     <span>Kéo thả tệp vào đây hoặc nhấn để tải lên</span>
@@ -1428,10 +1428,10 @@ export default function StorageDriveView({
                   <button
                     type="button"
                     onClick={toggleSelectAll}
-                    className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 hover:bg-canvas-card dark:hover:bg-dark"
+                    className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 hover:bg-panel"
                   >
                     {allVisibleSelected ? (
-                      <CheckSquare size={14} className="text-primary" />
+                      <CheckSquare size={14} className="text-accent-text" />
                     ) : (
                       <Square size={14} />
                     )}
@@ -1467,10 +1467,10 @@ export default function StorageDriveView({
                           }
                         }}
                         className={cn(
-                          'group relative flex flex-col overflow-visible rounded-2xl border bg-canvas p-3 transition dark:bg-dark',
+                          'group relative flex flex-col overflow-visible rounded-2xl border bg-ground p-3 transition',
                           isSelected
-                            ? 'border-primary bg-primary/5 ring-2 ring-primary/25 dark:bg-primary/10'
-                            : 'border-hairline hover:border-primary/40 dark:border-gray-800',
+                            ? 'border-accent bg-accent/5 ring-2 ring-accent/25'
+                            : 'border-line hover:border-accent/40',
                         )}
                       >
                         {/* Top Card Row: Checkbox + Star + Menu */}
@@ -1482,10 +1482,10 @@ export default function StorageDriveView({
                               e.stopPropagation()
                               selectByKey(fileKey, e)
                             }}
-                            className="rounded p-1 text-ink-muted hover:text-primary"
+                            className="rounded p-1 text-ink-muted hover:text-accent-text"
                           >
                             {isSelected ? (
-                              <CheckSquare size={16} className="text-primary" />
+                              <CheckSquare size={16} className="text-accent-text" />
                             ) : (
                               <Square size={16} />
                             )}
@@ -1503,7 +1503,7 @@ export default function StorageDriveView({
                             {file.uploadScope === 'sync' && file.machineName && (
                               <span
                                 title={`Đồng bộ từ máy: ${file.machineName}`}
-                                className="inline-flex max-w-[90px] truncate rounded-full bg-accent-teal/15 px-2 py-0.5 text-[10px] font-semibold text-accent-teal"
+                                className="inline-flex max-w-[90px] truncate rounded-full bg-status-ok/15 px-2 py-0.5 text-[10px] font-semibold text-status-ok"
                               >
                                 {file.machineName}
                               </span>
@@ -1511,7 +1511,7 @@ export default function StorageDriveView({
                             {squoosh && (
                               <span
                                 title={`Squoosh tiết kiệm ${formatStorageBytes(squoosh.savedBytes)}`}
-                                className="inline-flex items-center gap-0.5 rounded-full bg-success/15 px-2 py-0.5 text-[10px] font-semibold text-success"
+                                className="inline-flex items-center gap-0.5 rounded-full bg-status-ok/15 px-2 py-0.5 text-[10px] font-semibold text-status-ok"
                               >
                                 <Sparkles size={10} />-{squoosh.savedPercent}%
                               </span>
@@ -1525,8 +1525,8 @@ export default function StorageDriveView({
                                 className={cn(
                                   'rounded p-1 transition',
                                   file.isStarred
-                                    ? 'text-warning'
-                                    : 'text-ink-muted/60 hover:text-warning disabled:opacity-40',
+                                    ? 'text-status-warn'
+                                    : 'text-ink-muted/60 hover:text-status-warn disabled:opacity-40',
                                 )}
                               >
                                 <Star
@@ -1545,7 +1545,7 @@ export default function StorageDriveView({
                                     cur?.fileId === file.id ? null : { fileId: file.id, anchorEl },
                                   )
                                 }}
-                                className="rounded p-1 text-ink-muted hover:bg-canvas-card hover:text-ink dark:hover:bg-dark-elevated dark:hover:text-gray-100"
+                                className="rounded p-1 text-ink-muted hover:bg-panel hover:text-ink"
                               >
                                 <MoreVertical size={15} />
                               </button>
@@ -1601,7 +1601,7 @@ export default function StorageDriveView({
                             }
                             previewKind ? onPreviewFile(file) : setDetailsFile(file)
                           }}
-                          className="mb-2.5 flex h-28 w-full items-center justify-center overflow-hidden rounded-xl border border-hairline/70 bg-canvas-soft dark:border-gray-800 dark:bg-dark-elevated"
+                          className="mb-2.5 flex h-28 w-full items-center justify-center overflow-hidden rounded-xl border border-line bg-rail"
                         >
                           {showImageThumb ? (
                             <img
@@ -1633,7 +1633,7 @@ export default function StorageDriveView({
                             }
                             setDetailsFile(file)
                           }}
-                          className="truncate text-left text-sm font-medium text-ink transition hover:text-primary dark:text-gray-100"
+                          className="truncate text-left text-sm font-medium text-ink transition hover:text-accent-text"
                           title={file.fileName}
                         >
                           {file.fileName}
@@ -1649,14 +1649,14 @@ export default function StorageDriveView({
                         </div>
 
                         {/* Quick Hover Footer */}
-                        <div className="mt-2.5 flex items-center justify-between gap-1 border-t border-hairline/60 pt-2 dark:border-gray-800">
+                        <div className="mt-2.5 flex items-center justify-between gap-1 border-t border-line pt-2">
                           <div className="flex items-center gap-1">
                             {previewKind && (
                               <button
                                 type="button"
                                 title="Xem trước"
                                 onClick={() => onPreviewFile(file)}
-                                className="rounded-lg p-1.5 text-ink-muted hover:bg-canvas-card hover:text-primary dark:hover:bg-dark-elevated"
+                                className="rounded-lg p-1.5 text-ink-muted hover:bg-panel hover:text-accent-text"
                               >
                                 <Eye size={14} />
                               </button>
@@ -1666,7 +1666,7 @@ export default function StorageDriveView({
                               title="Tải xuống"
                               disabled={isDownloading}
                               onClick={() => onDownloadFile(file)}
-                              className="rounded-lg p-1.5 text-ink-muted hover:bg-canvas-card hover:text-accent-teal disabled:opacity-50 dark:hover:bg-dark-elevated"
+                              className="rounded-lg p-1.5 text-ink-muted hover:bg-panel hover:text-status-ok disabled:opacity-50"
                             >
                               {isDownloading ? (
                                 <Loader2 size={14} className="animate-spin" />
@@ -1679,7 +1679,7 @@ export default function StorageDriveView({
                             type="button"
                             title="Chi tiết tệp"
                             onClick={() => setDetailsFile(file)}
-                            className="rounded-lg p-1.5 text-ink-muted hover:bg-canvas-card hover:text-ink dark:hover:bg-dark-elevated dark:hover:text-gray-100"
+                            className="rounded-lg p-1.5 text-ink-muted hover:bg-panel hover:text-ink"
                           >
                             <Info size={14} />
                           </button>
@@ -1692,14 +1692,14 @@ export default function StorageDriveView({
             ) : viewLayout === 'compact' ? (
               /* Compact Dense Single-line File View */
               <div>
-                <div className="flex items-center justify-between border-b border-hairline bg-canvas/70 px-3 py-2 text-xs text-ink-muted dark:border-gray-800 dark:bg-dark/60">
+                <div className="flex items-center justify-between border-b border-line bg-ground px-3 py-2 text-xs text-ink-muted">
                   <button
                     type="button"
                     onClick={toggleSelectAll}
-                    className="inline-flex items-center gap-1.5 rounded-lg px-1.5 py-0.5 hover:bg-canvas-card dark:hover:bg-dark"
+                    className="inline-flex items-center gap-1.5 rounded-lg px-1.5 py-0.5 hover:bg-panel"
                   >
                     {allVisibleSelected ? (
-                      <CheckSquare size={14} className="text-primary" />
+                      <CheckSquare size={14} className="text-accent-text" />
                     ) : (
                       <Square size={14} />
                     )}
@@ -1712,7 +1712,7 @@ export default function StorageDriveView({
                   </span>
                 </div>
 
-                <div className="divide-y divide-hairline/60 dark:divide-gray-800/70">
+                <div className="divide-y divide-line ">
                   {visibleFiles.map((file) => {
                     const fileKey = `file:${file.id}`
                     const isSelected = selectedKeys.has(fileKey)
@@ -1733,8 +1733,8 @@ export default function StorageDriveView({
                           }
                         }}
                         className={cn(
-                          'group flex min-h-[36px] items-center gap-2 px-3 py-1.5 text-xs transition hover:bg-canvas/80 dark:hover:bg-dark/60',
-                          isSelected && 'bg-primary/10',
+                          'group flex min-h-[36px] items-center gap-2 px-3 py-1.5 text-xs transition hover:bg-ground',
+                          isSelected && 'bg-accent/10',
                         )}
                       >
                         <button
@@ -1744,10 +1744,10 @@ export default function StorageDriveView({
                             e.stopPropagation()
                             selectByKey(fileKey, e)
                           }}
-                          className="shrink-0 rounded p-0.5 text-ink-muted hover:text-primary"
+                          className="shrink-0 rounded p-0.5 text-ink-muted hover:text-accent-text"
                         >
                           {isSelected ? (
-                            <CheckSquare size={14} className="text-primary" />
+                            <CheckSquare size={14} className="text-accent-text" />
                           ) : (
                             <Square size={14} />
                           )}
@@ -1770,7 +1770,7 @@ export default function StorageDriveView({
                             }
                             previewKind ? onPreviewFile(file) : setDetailsFile(file)
                           }}
-                          className="min-w-0 flex-1 truncate text-left font-medium text-ink transition hover:text-primary dark:text-gray-100"
+                          className="min-w-0 flex-1 truncate text-left font-medium text-ink transition hover:text-accent-text"
                         >
                           {file.fileName}
                         </button>
@@ -1781,24 +1781,24 @@ export default function StorageDriveView({
                           </span>
                         )}
                         {file.uploadScope === 'sync' && file.machineName && (
-                          <span className="hidden max-w-[100px] shrink-0 truncate rounded-full bg-accent-teal/15 px-1.5 py-0.5 text-[10px] font-semibold text-accent-teal md:inline-flex">
+                          <span className="hidden max-w-[100px] shrink-0 truncate rounded-full bg-status-ok/15 px-1.5 py-0.5 text-[10px] font-semibold text-status-ok md:inline-flex">
                             {file.machineName}
                           </span>
                         )}
                         {squoosh && (
-                          <span className="hidden shrink-0 items-center rounded-full bg-success/15 px-1.5 py-0.5 text-[10px] font-semibold text-success sm:inline-flex">
+                          <span className="hidden shrink-0 items-center rounded-full bg-status-ok/15 px-1.5 py-0.5 text-[10px] font-semibold text-status-ok sm:inline-flex">
                             -{squoosh.savedPercent}%
                           </span>
                         )}
 
                         {folderName && activeView !== 'all' && (
-                          <span className="hidden max-w-[120px] shrink-0 items-center gap-1 truncate rounded bg-canvas-card px-1.5 py-0.5 text-[10px] text-ink-muted md:inline-flex dark:bg-dark">
+                          <span className="hidden max-w-[120px] shrink-0 items-center gap-1 truncate rounded bg-panel px-1.5 py-0.5 text-[10px] text-ink-muted md:inline-flex">
                             <Folder size={10} className="shrink-0" />
                             <span className="truncate">{folderName}</span>
                           </span>
                         )}
 
-                        <span className="w-16 shrink-0 text-right font-mono text-[11px] tabular-nums text-ink-body dark:text-gray-300">
+                        <span className="w-16 shrink-0 text-right font-mono text-[11px] tabular-nums text-ink-body">
                           {formatStorageBytes(file.sizeBytes)}
                         </span>
 
@@ -1816,8 +1816,8 @@ export default function StorageDriveView({
                               className={cn(
                                 'hidden rounded p-1 transition sm:inline-flex',
                                 file.isStarred
-                                  ? 'text-warning'
-                                  : 'text-ink-muted/70 hover:text-warning disabled:opacity-40',
+                                  ? 'text-status-warn'
+                                  : 'text-ink-muted/70 hover:text-status-warn disabled:opacity-40',
                               )}
                             >
                               <Star
@@ -1831,7 +1831,7 @@ export default function StorageDriveView({
                               type="button"
                               title="Xem trước"
                               onClick={() => onPreviewFile(file)}
-                              className="hidden rounded p-1 text-ink-muted hover:bg-canvas-card hover:text-primary sm:inline-flex dark:hover:bg-dark"
+                              className="hidden rounded p-1 text-ink-muted hover:bg-panel hover:text-accent-text sm:inline-flex"
                             >
                               <Eye size={13} />
                             </button>
@@ -1841,7 +1841,7 @@ export default function StorageDriveView({
                             title="Tải xuống"
                             disabled={isDownloading}
                             onClick={() => onDownloadFile(file)}
-                            className="hidden rounded p-1 text-ink-muted hover:bg-canvas-card hover:text-accent-teal disabled:opacity-50 sm:inline-flex dark:hover:bg-dark"
+                            className="hidden rounded p-1 text-ink-muted hover:bg-panel hover:text-status-ok disabled:opacity-50 sm:inline-flex"
                           >
                             {isDownloading ? (
                               <Loader2 size={13} className="animate-spin" />
@@ -1853,7 +1853,7 @@ export default function StorageDriveView({
                             type="button"
                             title="Chi tiết"
                             onClick={() => setDetailsFile(file)}
-                            className="hidden rounded p-1 text-ink-muted hover:bg-canvas-card hover:text-ink sm:inline-flex dark:hover:bg-dark dark:hover:text-gray-100"
+                            className="hidden rounded p-1 text-ink-muted hover:bg-panel hover:text-ink sm:inline-flex"
                           >
                             <Info size={13} />
                           </button>
@@ -1867,7 +1867,7 @@ export default function StorageDriveView({
                                   cur?.fileId === file.id ? null : { fileId: file.id, anchorEl },
                                 )
                               }}
-                              className="rounded p-1 text-ink-muted hover:bg-canvas-card hover:text-ink dark:hover:bg-dark dark:hover:text-gray-100"
+                              className="rounded p-1 text-ink-muted hover:bg-panel hover:text-ink"
                             >
                               <MoreVertical size={13} />
                             </button>
@@ -1916,16 +1916,16 @@ export default function StorageDriveView({
               <div className="overflow-x-auto">
                 <table className="w-full border-collapse text-left text-sm">
                   <thead>
-                    <tr className="border-b border-hairline bg-canvas/70 text-xs uppercase tracking-wider text-ink-muted dark:border-gray-800 dark:bg-dark/60">
+                    <tr className="border-b border-line bg-ground text-xs uppercase tracking-wider text-ink-muted">
                       <th className="w-10 px-3 py-3">
                         <button
                           type="button"
                           aria-label="Chọn tất cả"
                           onClick={toggleSelectAll}
-                          className="text-ink-muted hover:text-primary"
+                          className="text-ink-muted hover:text-accent-text"
                         >
                           {allVisibleSelected ? (
-                            <CheckSquare size={15} className="text-primary" />
+                            <CheckSquare size={15} className="text-accent-text" />
                           ) : (
                             <Square size={15} />
                           )}
@@ -1937,7 +1937,7 @@ export default function StorageDriveView({
                       <th className="px-3 py-3 text-right font-medium">Thao tác</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-hairline/70 dark:divide-gray-800/80">
+                  <tbody className="divide-y divide-line ">
                     {visibleFiles.map((file) => {
                       const fileKey = `file:${file.id}`
                       const isSelected = selectedKeys.has(fileKey)
@@ -1958,8 +1958,8 @@ export default function StorageDriveView({
                             }
                           }}
                           className={cn(
-                            'transition hover:bg-canvas/70 dark:hover:bg-dark/50',
-                            isSelected && 'bg-primary/10',
+                            'transition hover:bg-ground',
+                            isSelected && 'bg-accent/10',
                           )}
                         >
                           <td className="px-3 py-2.5">
@@ -1970,10 +1970,10 @@ export default function StorageDriveView({
                                 e.stopPropagation()
                                 selectByKey(fileKey, e)
                               }}
-                              className="text-ink-muted hover:text-primary"
+                              className="text-ink-muted hover:text-accent-text"
                             >
                               {isSelected ? (
-                                <CheckSquare size={15} className="text-primary" />
+                                <CheckSquare size={15} className="text-accent-text" />
                               ) : (
                                 <Square size={15} />
                               )}
@@ -1998,12 +1998,12 @@ export default function StorageDriveView({
                                       }
                                       previewKind ? onPreviewFile(file) : setDetailsFile(file)
                                     }}
-                                    className="truncate text-left font-medium text-ink transition hover:text-primary dark:text-gray-100"
+                                    className="truncate text-left font-medium text-ink transition hover:text-accent-text"
                                   >
                                     {file.fileName}
                                   </button>
                                   {squoosh && (
-                                    <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-success/15 px-1.5 py-0.5 text-[10px] font-semibold text-success">
+                                    <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-status-ok/15 px-1.5 py-0.5 text-[10px] font-semibold text-status-ok">
                                       -{squoosh.savedPercent}%
                                     </span>
                                   )}
@@ -2011,7 +2011,7 @@ export default function StorageDriveView({
                                 <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-ink-muted">
                                   <span>{file.mimeType || 'application/octet-stream'}</span>
                                   {folderName && activeView !== 'all' && (
-                                    <span className="inline-flex items-center gap-1 rounded bg-canvas-card px-1.5 py-0.5 dark:bg-dark">
+                                    <span className="inline-flex items-center gap-1 rounded bg-panel px-1.5 py-0.5">
                                       <Folder size={10} />
                                       {folderName}
                                     </span>
@@ -2020,7 +2020,7 @@ export default function StorageDriveView({
                               </div>
                             </div>
                           </td>
-                          <td className="whitespace-nowrap px-3 py-2.5 font-mono text-xs text-ink-body dark:text-gray-300">
+                          <td className="whitespace-nowrap px-3 py-2.5 font-mono text-xs text-ink-body">
                             {formatStorageBytes(file.sizeBytes)}
                           </td>
                           <td className="hidden whitespace-nowrap px-3 py-2.5 text-xs text-ink-muted sm:table-cell">
@@ -2037,8 +2037,8 @@ export default function StorageDriveView({
                                   className={cn(
                                     'hidden rounded-lg p-1.5 transition sm:inline-flex',
                                     file.isStarred
-                                      ? 'text-warning'
-                                      : 'text-ink-muted hover:text-warning disabled:opacity-40',
+                                      ? 'text-status-warn'
+                                      : 'text-ink-muted hover:text-status-warn disabled:opacity-40',
                                   )}
                                 >
                                   <Star
@@ -2052,7 +2052,7 @@ export default function StorageDriveView({
                                   type="button"
                                   title="Xem trước"
                                   onClick={() => onPreviewFile(file)}
-                                  className="hidden rounded-lg p-1.5 text-ink-muted hover:bg-canvas-card hover:text-primary sm:inline-flex dark:hover:bg-dark"
+                                  className="hidden rounded-lg p-1.5 text-ink-muted hover:bg-panel hover:text-accent-text sm:inline-flex"
                                 >
                                   <Eye size={15} />
                                 </button>
@@ -2062,7 +2062,7 @@ export default function StorageDriveView({
                                 title="Tải xuống"
                                 disabled={isDownloading}
                                 onClick={() => onDownloadFile(file)}
-                                className="hidden rounded-lg p-1.5 text-ink-muted hover:bg-canvas-card hover:text-accent-teal disabled:opacity-50 sm:inline-flex dark:hover:bg-dark"
+                                className="hidden rounded-lg p-1.5 text-ink-muted hover:bg-panel hover:text-status-ok disabled:opacity-50 sm:inline-flex"
                               >
                                 {isDownloading ? (
                                   <Loader2 size={15} className="animate-spin" />
@@ -2074,7 +2074,7 @@ export default function StorageDriveView({
                                 type="button"
                                 title="Chi tiết"
                                 onClick={() => setDetailsFile(file)}
-                                className="rounded-lg p-1.5 text-ink-muted hover:bg-canvas-card hover:text-ink dark:hover:bg-dark dark:hover:text-gray-100"
+                                className="rounded-lg p-1.5 text-ink-muted hover:bg-panel hover:text-ink"
                               >
                                 <Info size={15} />
                               </button>
@@ -2088,7 +2088,7 @@ export default function StorageDriveView({
                                       cur?.fileId === file.id ? null : { fileId: file.id, anchorEl },
                                     )
                                   }}
-                                  className="rounded-lg p-1.5 text-ink-muted hover:bg-canvas-card hover:text-ink dark:hover:bg-dark dark:hover:text-gray-100"
+                                  className="rounded-lg p-1.5 text-ink-muted hover:bg-panel hover:text-ink"
                                 >
                                   <MoreVertical size={15} />
                                 </button>
@@ -2188,7 +2188,7 @@ export default function StorageDriveView({
               width: marqueeRect.width,
               height: marqueeRect.height,
             }}
-            className="pointer-events-none fixed z-20 rounded-lg border-2 border-primary bg-primary/15 shadow-sm"
+            className="pointer-events-none fixed z-20 rounded-lg border-2 border-accent bg-accent/15 shadow-sm"
           />
         </Portal>
       )}

@@ -25,7 +25,7 @@ export const DialogOverlay = forwardRef<
   <RadixDialog.Overlay
     ref={ref}
     className={cn(
-      'fixed inset-0 bg-black/55 backdrop-blur-sm animate-fade-in',
+      'fixed inset-0 bg-black/45 backdrop-blur-[2px] animate-fade-in',
       zIndexClass,
       className,
     )}
@@ -79,7 +79,7 @@ export const DialogContent = forwardRef<
         ref={ref}
         aria-describedby={ariaDescribedBy}
         className={cn(
-          'fixed left-1/2 top-1/2 flex max-h-[90dvh] w-[calc(100%-1.5rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-hairline bg-canvas text-ink shadow-2xl outline-none animate-fade-in sm:w-[calc(100%-2.5rem)] dark:border-gray-800 dark:bg-dark-elevated dark:text-gray-100',
+          'fixed left-1/2 top-1/2 flex max-h-[90dvh] w-[calc(100%-1.5rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-line bg-panel text-ink shadow-overlay outline-none animate-fade-in sm:w-[calc(100%-2.5rem)]',
           zIndexClass,
           DIALOG_SIZE_CLASS[size],
           className,
@@ -90,9 +90,9 @@ export const DialogContent = forwardRef<
         {!hideCloseButton && (
           <RadixDialog.Close
             aria-label="Đóng"
-            className="absolute right-3 top-3 inline-flex h-9 w-9 items-center justify-center rounded-lg text-ink-muted transition hover:bg-canvas-card hover:text-ink dark:hover:bg-dark dark:hover:text-gray-100"
+            className="absolute right-3 top-3 inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-subtle hover:text-ink"
           >
-            <X size={17} />
+            <X size={16} />
           </RadixDialog.Close>
         )}
       </RadixDialog.Content>
@@ -105,7 +105,7 @@ export function DialogHeader({ className, ...props }: HTMLAttributes<HTMLDivElem
   return (
     <div
       className={cn(
-        'flex shrink-0 flex-col gap-1 border-b border-hairline px-5 py-3.5 dark:border-gray-800',
+        'flex shrink-0 flex-col gap-1 border-b border-line px-5 py-3.5',
         className,
       )}
       {...props}
@@ -119,7 +119,7 @@ export const DialogTitle = forwardRef<
 >(({ className, ...props }, ref) => (
   <RadixDialog.Title
     ref={ref}
-    className={cn('font-serif text-xl font-normal text-ink dark:text-gray-100', className)}
+    className={cn('text-base font-semibold tracking-tight text-ink', className)}
     {...props}
   />
 ))
@@ -141,7 +141,7 @@ export function DialogFooter({ className, ...props }: HTMLAttributes<HTMLDivElem
   return (
     <div
       className={cn(
-        'flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-hairline bg-canvas-soft/60 px-5 py-3 dark:border-gray-800 dark:bg-dark/40',
+        'flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line bg-rail px-5 py-3',
         className,
       )}
       {...props}

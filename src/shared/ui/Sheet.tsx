@@ -20,7 +20,7 @@ export const SheetOverlay = forwardRef<
   <RadixDialog.Overlay
     ref={ref}
     className={cn(
-      'fixed inset-0 bg-black/50 backdrop-blur-sm animate-fade-in',
+      'fixed inset-0 bg-black/45 backdrop-blur-[2px] animate-fade-in',
       zIndexClass,
       className,
     )}
@@ -42,10 +42,12 @@ export interface SheetContentProps
 }
 
 const SHEET_SIDE_CLASS: Record<SheetSide, string> = {
-  right: 'inset-y-0 right-0 h-[100dvh] w-full max-w-[440px] border-l pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]',
-  left: 'inset-y-0 left-0 h-[100dvh] w-72 max-w-[85vw] border-r pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]',
+  right:
+    'inset-y-0 right-0 h-[100dvh] w-full max-w-[440px] border-l pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] animate-sheet-right',
+  left:
+    'inset-y-0 left-0 h-[100dvh] w-72 max-w-[85vw] border-r pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] animate-sheet-left',
   bottom:
-    'inset-x-0 bottom-0 max-h-[85dvh] w-full rounded-t-2xl border-t pb-[env(safe-area-inset-bottom)]',
+    'inset-x-0 bottom-0 max-h-[85dvh] w-full rounded-t-xl border-t pb-[env(safe-area-inset-bottom)] animate-sheet-bottom',
 }
 
 export const SheetContent = forwardRef<
@@ -72,10 +74,10 @@ export const SheetContent = forwardRef<
         ref={ref}
         aria-describedby={ariaDescribedBy}
         className={cn(
-          'fixed flex flex-col overflow-hidden border-hairline bg-canvas text-ink shadow-2xl outline-none animate-fade-in dark:border-gray-800 dark:bg-dark-elevated dark:text-gray-100',
+          'fixed flex flex-col overflow-hidden border-line bg-panel text-ink shadow-overlay outline-none',
           zIndexClass,
           responsiveBottom
-            ? 'inset-x-0 bottom-0 max-h-[85dvh] w-full rounded-t-2xl border-t pb-[env(safe-area-inset-bottom)] sm:inset-x-auto sm:inset-y-0 sm:right-0 sm:h-[100dvh] sm:max-h-[100dvh] sm:w-[420px] sm:rounded-none sm:border-l sm:border-t-0 sm:pt-[env(safe-area-inset-top)] sm:pb-[env(safe-area-inset-bottom)]'
+            ? 'inset-x-0 bottom-0 max-h-[85dvh] w-full rounded-t-xl border-t pb-[env(safe-area-inset-bottom)] animate-sheet-bottom sm:inset-x-auto sm:inset-y-0 sm:right-0 sm:h-[100dvh] sm:max-h-[100dvh] sm:w-[420px] sm:rounded-none sm:border-l sm:border-t-0 sm:pt-[env(safe-area-inset-top)] sm:pb-[env(safe-area-inset-bottom)] sm:animate-sheet-right'
             : SHEET_SIDE_CLASS[side],
           className,
         )}
@@ -85,9 +87,9 @@ export const SheetContent = forwardRef<
         {!hideCloseButton && (
           <RadixDialog.Close
             aria-label="Đóng"
-            className="absolute right-3 top-[calc(0.75rem+env(safe-area-inset-top))] inline-flex h-9 w-9 items-center justify-center rounded-lg text-ink-muted transition hover:bg-canvas-card hover:text-ink dark:hover:bg-dark dark:hover:text-gray-100"
+            className="absolute right-3 top-[calc(0.75rem+env(safe-area-inset-top))] inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-subtle hover:text-ink"
           >
-            <X size={17} />
+            <X size={16} />
           </RadixDialog.Close>
         )}
       </RadixDialog.Content>
@@ -100,7 +102,7 @@ export function SheetHeader({ className, ...props }: HTMLAttributes<HTMLDivEleme
   return (
     <div
       className={cn(
-        'flex shrink-0 items-center justify-between gap-2 border-b border-hairline px-4 py-3 dark:border-gray-800',
+        'flex shrink-0 items-center justify-between gap-2 border-b border-line px-4 py-3',
         className,
       )}
       {...props}
@@ -114,7 +116,7 @@ export const SheetTitle = forwardRef<
 >(({ className, ...props }, ref) => (
   <RadixDialog.Title
     ref={ref}
-    className={cn('text-sm font-semibold text-ink dark:text-gray-100', className)}
+    className={cn('text-sm font-semibold tracking-tight text-ink', className)}
     {...props}
   />
 ))
@@ -136,7 +138,7 @@ export function SheetFooter({ className, ...props }: HTMLAttributes<HTMLDivEleme
   return (
     <div
       className={cn(
-        'flex shrink-0 items-center justify-end gap-2 border-t border-hairline bg-canvas-soft/60 px-4 py-3 dark:border-gray-800 dark:bg-dark/40',
+        'flex shrink-0 items-center justify-end gap-2 border-t border-line bg-rail px-4 py-3',
         className,
       )}
       {...props}

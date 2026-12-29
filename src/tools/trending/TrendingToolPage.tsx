@@ -183,25 +183,6 @@ function buildRepoNoteHtml(repo: TrendingRepo, since: TrendingSince): string {
     .join('')
 }
 
-function handleCardMouseMove(e: MouseEvent<HTMLElement>) {
-  const card = e.currentTarget
-  const rect = card.getBoundingClientRect()
-  const x = e.clientX - rect.left
-  const y = e.clientY - rect.top
-  const px = x / Math.max(1, rect.width) - 0.5
-  const py = y / Math.max(1, rect.height) - 0.5
-  card.style.setProperty('--mx', `${x.toFixed(1)}px`)
-  card.style.setProperty('--my', `${y.toFixed(1)}px`)
-  card.style.setProperty('--rx', `${(-py * 3.5).toFixed(2)}deg`)
-  card.style.setProperty('--ry', `${(px * 4.5).toFixed(2)}deg`)
-}
-
-function handleCardMouseLeave(e: MouseEvent<HTMLElement>) {
-  const card = e.currentTarget
-  card.style.setProperty('--rx', '0deg')
-  card.style.setProperty('--ry', '0deg')
-}
-
 export default function TrendingToolPage() {
   const { user } = useAuth()
   const navigate = useNavigate()
@@ -673,7 +654,7 @@ export default function TrendingToolPage() {
                 toast.dismiss(t.id)
                 navigate('/tools/skills')
               }}
-              className="shrink-0 rounded-lg bg-primary px-2.5 py-1 text-xs font-medium text-white transition hover:bg-primary-hover"
+              className="shrink-0 rounded-lg bg-accent px-2.5 py-1 text-xs font-medium text-white transition hover:bg-accent-hover"
             >
               Mở Skills
             </button>
@@ -732,7 +713,7 @@ export default function TrendingToolPage() {
                 toast.dismiss(t.id)
                 handleOpenSavedNote(noteId)
               }}
-              className="shrink-0 rounded-lg bg-primary px-2.5 py-1 text-xs font-medium text-white transition hover:bg-primary-hover"
+              className="shrink-0 rounded-lg bg-accent px-2.5 py-1 text-xs font-medium text-white transition hover:bg-accent-hover"
             >
               Mở Note
             </button>
@@ -804,12 +785,12 @@ export default function TrendingToolPage() {
     <div className="w-full flex-1 overflow-y-auto px-3 py-4 sm:px-6 sm:py-6 animate-fade-in-up">
       <div className="flex w-full flex-col gap-5">
         {/* Header — compact single row with single solid primary CTA */}
-        <section className="glass-card-pro rounded-2xl border border-hairline/80 bg-canvas-card/85 px-4 py-3 backdrop-blur-xl shadow-sm dark:border-gray-800/80 dark:bg-dark-elevated/85">
+        <section className="rounded-xl border border-line bg-panel px-4 py-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 flex-wrap items-center gap-2.5">
               <div className="flex items-center gap-2">
-                <Flame size={17} className="shrink-0 text-primary" />
-                <h1 className="font-serif text-lg sm:text-xl font-normal tracking-tight text-ink dark:text-gray-100">
+                <Flame size={17} className="shrink-0 text-accent-text" />
+                <h1 className="font-display text-xl font-medium tracking-normal text-ink sm:text-2xl">
                   GitHub Trending
                 </h1>
                 <Tooltip>
@@ -817,7 +798,7 @@ export default function TrendingToolPage() {
                     <button
                       type="button"
                       aria-label="Thông tin GitHub Trending"
-                      className="rounded-md p-1 text-ink-muted transition hover:bg-canvas hover:text-ink dark:hover:bg-dark"
+                      className="rounded-md p-1 text-ink-muted transition hover:bg-ground hover:text-ink"
                     >
                       <Info size={14} />
                     </button>
@@ -828,7 +809,7 @@ export default function TrendingToolPage() {
                 </Tooltip>
               </div>
               {data && (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-canvas/80 px-2.5 py-0.5 text-[11px] font-medium text-ink-muted dark:border-gray-700 dark:bg-dark/60 dark:text-gray-300">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-ground px-2.5 py-0.5 text-[11px] font-medium text-ink-muted">
                   <span
                     className={cn(
                       'h-1.5 w-1.5 rounded-full',
@@ -853,14 +834,14 @@ export default function TrendingToolPage() {
                   className={cn(
                     'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition',
                     onlyBookmarked
-                      ? 'border-ink/25 bg-canvas-strong text-ink dark:border-gray-500 dark:bg-dark-soft dark:text-gray-100'
-                      : 'border-hairline bg-canvas/80 text-ink-muted hover:text-ink dark:border-gray-700 dark:bg-dark/60 dark:text-gray-300',
+                      ? 'border-ink/25 bg-active text-ink dark:border-gray-500'
+                      : 'border-line bg-ground text-ink-muted hover:text-ink',
                   )}
                 >
                   <span
                     className={cn(
                       'h-1.5 w-1.5 rounded-full',
-                      onlyBookmarked ? 'bg-primary' : 'bg-amber-500',
+                      onlyBookmarked ? 'bg-accent' : 'bg-amber-500',
                     )}
                   />
                   <span>Bookmark ({bookmarkedRepos.size})</span>
@@ -878,7 +859,7 @@ export default function TrendingToolPage() {
                     </Button>
                   </PopoverTrigger>
                   <PopoverContent align="end" className="w-80 space-y-3">
-                    <div className="text-xs font-semibold text-ink dark:text-gray-100">
+                    <div className="text-xs font-semibold text-ink">
                       Admin Ghim Repository
                     </div>
                     <form
@@ -890,14 +871,14 @@ export default function TrendingToolPage() {
                         value={pinInput}
                         onChange={(e) => setPinInput(e.target.value)}
                         placeholder="owner/repo (vd: vercel/next.js)"
-                        className="w-full rounded-lg border border-hairline bg-canvas/90 px-2.5 py-1.5 text-xs text-ink placeholder:text-ink-muted-soft focus:border-primary focus:outline-none dark:border-gray-700 dark:bg-dark/80 dark:text-gray-100"
+                        className="w-full rounded-lg border border-line bg-ground px-2.5 py-1.5 text-xs text-ink placeholder:text-ink-muted-soft focus:border-accent focus:outline-none"
                       />
                       <input
                         type="text"
                         value={pinNoteInput}
                         onChange={(e) => setPinNoteInput(e.target.value)}
                         placeholder="Ghi chú ghim (tùy chọn)"
-                        className="w-full rounded-lg border border-hairline bg-canvas/90 px-2.5 py-1.5 text-xs text-ink placeholder:text-ink-muted-soft focus:border-primary focus:outline-none dark:border-gray-700 dark:bg-dark/80 dark:text-gray-100"
+                        className="w-full rounded-lg border border-line bg-ground px-2.5 py-1.5 text-xs text-ink placeholder:text-ink-muted-soft focus:border-accent focus:outline-none"
                       />
                       <Button
                         type="submit"
@@ -915,22 +896,22 @@ export default function TrendingToolPage() {
                       </Button>
                     </form>
                     {customPinnedRepos.length > 0 && (
-                      <div className="space-y-1.5 border-t border-hairline/70 pt-2 dark:border-gray-800">
+                      <div className="space-y-1.5 border-t border-line pt-2">
                         <div className="text-[11px] font-medium text-ink-muted">Đang ghim:</div>
                         <div className="flex flex-wrap gap-1.5">
                           {customPinnedRepos.map((repo) => (
                             <span
                               key={repo.fullName}
-                              className="inline-flex items-center gap-1 rounded-full border border-hairline bg-canvas px-2 py-0.5 text-[11px] text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                              className="inline-flex items-center gap-1 rounded-full border border-line bg-ground px-2 py-0.5 text-[11px] text-ink"
                             >
-                              <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+                              <span className="h-1.5 w-1.5 rounded-full bg-accent" />
                               <span className="truncate max-w-[160px]">{repo.fullName}</span>
                               <button
                                 type="button"
                                 disabled={togglingPinRepos.has(repo.fullName)}
                                 onClick={() => void handleTogglePinRepo(repo)}
                                 aria-label={`Bỏ ghim ${repo.fullName}`}
-                                className="rounded-full p-0.5 text-ink-muted hover:text-error disabled:opacity-50"
+                                className="rounded-full p-0.5 text-ink-muted hover:text-status-err disabled:opacity-50"
                               >
                                 <X size={11} />
                               </button>
@@ -957,7 +938,7 @@ export default function TrendingToolPage() {
         </section>
 
         {/* Compact 1-Row Filter Bar */}
-        <section className="glass-card-pro rounded-2xl border border-hairline/80 bg-canvas-card/80 px-3 py-2.5 backdrop-blur-xl shadow-sm dark:border-gray-800/80 dark:bg-dark-elevated/80">
+        <section className="rounded-xl border border-line bg-panel px-3 py-2.5">
           <div className="flex flex-wrap items-center gap-2 lg:flex-nowrap">
             <form onSubmit={handleSearchSubmit} className="relative min-w-[200px] flex-1">
               <Search
@@ -969,7 +950,7 @@ export default function TrendingToolPage() {
                 value={keyword}
                 onChange={(e) => setKeyword(e.target.value)}
                 placeholder="Lọc nhanh hoặc Enter để tìm trên GitHub..."
-                className="h-9 w-full rounded-xl border border-hairline bg-canvas/90 pl-8 pr-16 text-xs sm:text-sm text-ink placeholder:text-ink-muted-soft focus:border-primary focus:outline-none dark:border-gray-700 dark:bg-dark/80 dark:text-gray-100"
+                className="h-9 w-full rounded-xl border border-line bg-ground pl-8 pr-16 text-xs sm:text-sm text-ink placeholder:text-ink-muted-soft focus:border-accent focus:outline-none"
               />
               <div className="absolute right-1.5 top-1/2 flex -translate-y-1/2 items-center gap-0.5">
                 {(keyword || serverQuery) && (
@@ -980,7 +961,7 @@ export default function TrendingToolPage() {
                       setServerQuery('')
                     }}
                     aria-label="Xóa từ khóa"
-                    className="rounded-md p-1 text-ink-muted hover:text-ink dark:hover:text-gray-200"
+                    className="rounded-md p-1 text-ink-muted hover:text-ink"
                   >
                     <X size={13} />
                   </button>
@@ -989,7 +970,7 @@ export default function TrendingToolPage() {
                   type="submit"
                   aria-label="Tìm trực tiếp trên GitHub"
                   title="Tìm trực tiếp trên GitHub API"
-                  className="rounded-md p-1 text-ink-muted transition hover:bg-canvas-strong hover:text-primary dark:hover:bg-dark-soft"
+                  className="rounded-md p-1 text-ink-muted transition hover:bg-active hover:text-accent-text"
                 >
                   <Search size={13} />
                 </button>
@@ -1032,8 +1013,8 @@ export default function TrendingToolPage() {
                   <SlidersHorizontal size={14} />
                   <span>Bộ lọc</span>
                   {activeSecondaryFilterCount > 0 && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-canvas-strong px-1.5 py-0.5 font-mono text-[10px] text-ink dark:bg-dark-soft dark:text-gray-100">
-                      <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+                    <span className="inline-flex items-center gap-1 rounded-full bg-active px-1.5 py-0.5 font-mono text-[10px] text-ink">
+                      <span className="h-1.5 w-1.5 rounded-full bg-accent" />
                       {activeSecondaryFilterCount}
                     </span>
                   )}
@@ -1042,14 +1023,14 @@ export default function TrendingToolPage() {
               </PopoverTrigger>
               <PopoverContent align="end" className="w-[320px] space-y-3.5 sm:w-[360px]">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-ink dark:text-gray-100">
+                  <span className="text-xs font-semibold text-ink">
                     Bộ lọc nâng cao
                   </span>
                   {hasCustomFilters && (
                     <button
                       type="button"
                       onClick={handleResetFilters}
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-muted hover:text-primary"
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-muted hover:text-accent-text"
                     >
                       <RotateCcw size={11} />
                       <span>Đặt lại</span>
@@ -1060,7 +1041,7 @@ export default function TrendingToolPage() {
                 {since !== 'all' && (
                   <div className="space-y-1.5">
                     <label className="text-[11px] font-medium text-ink-muted">Chế độ khám phá</label>
-                    <div className="grid grid-cols-2 gap-1 rounded-lg border border-hairline bg-canvas/80 p-0.5 dark:border-gray-700 dark:bg-dark">
+                    <div className="grid grid-cols-2 gap-1 rounded-lg border border-line bg-ground p-0.5">
                       {TRENDING_MODE_OPTIONS.map((opt) => {
                         const active = mode === opt.value
                         return (
@@ -1075,11 +1056,11 @@ export default function TrendingToolPage() {
                             className={cn(
                               'inline-flex items-center justify-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium transition',
                               active
-                                ? 'bg-canvas-strong text-ink dark:bg-dark-soft dark:text-gray-100'
-                                : 'text-ink-muted hover:text-ink dark:text-gray-400',
+                                ? 'bg-active text-ink'
+                                : 'text-ink-muted hover:text-ink',
                             )}
                           >
-                            {active && <span className="h-1.5 w-1.5 rounded-full bg-primary" />}
+                            {active && <span className="h-1.5 w-1.5 rounded-full bg-accent" />}
                             <span>{opt.label}</span>
                           </button>
                         )
@@ -1155,11 +1136,11 @@ export default function TrendingToolPage() {
                           className={cn(
                             'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition',
                             active
-                              ? 'border-ink/25 bg-canvas-strong text-ink dark:border-gray-500 dark:bg-dark-soft dark:text-gray-100'
-                              : 'border-hairline/80 bg-canvas/70 text-ink-muted hover:text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-300',
+                              ? 'border-ink/25 bg-active text-ink dark:border-gray-500'
+                              : 'border-line bg-ground text-ink-muted hover:text-ink',
                           )}
                         >
-                          {active && <span className="h-1.5 w-1.5 rounded-full bg-primary" />}
+                          {active && <span className="h-1.5 w-1.5 rounded-full bg-accent" />}
                           <span>{tp.label}</span>
                         </button>
                       )
@@ -1168,9 +1149,9 @@ export default function TrendingToolPage() {
                       <button
                         type="button"
                         onClick={() => setTopic('')}
-                        className="inline-flex items-center gap-1 rounded-full border border-ink/25 bg-canvas-strong px-2 py-0.5 text-[11px] font-medium text-ink dark:border-gray-500 dark:bg-dark-soft dark:text-gray-100"
+                        className="inline-flex items-center gap-1 rounded-full border border-ink/25 bg-active px-2 py-0.5 text-[11px] font-medium text-ink dark:border-gray-500"
                       >
-                        <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+                        <span className="h-1.5 w-1.5 rounded-full bg-accent" />
                         <span>#{topic}</span>
                         <X size={10} />
                       </button>
@@ -1178,8 +1159,8 @@ export default function TrendingToolPage() {
                   </div>
                 </div>
 
-                <div className="space-y-2 border-t border-hairline/70 pt-2.5 dark:border-gray-800">
-                  <label className="flex items-center justify-between gap-2 text-xs text-ink-body dark:text-gray-200">
+                <div className="space-y-2 border-t border-line pt-2.5">
+                  <label className="flex items-center justify-between gap-2 text-xs text-ink-body">
                     <span>Ẩn repo đã có trong Skills</span>
                     <Switch
                       checked={hideInSkills}
@@ -1189,7 +1170,7 @@ export default function TrendingToolPage() {
                       }}
                     />
                   </label>
-                  <label className="flex items-center justify-between gap-2 text-xs text-ink-body dark:text-gray-200">
+                  <label className="flex items-center justify-between gap-2 text-xs text-ink-body">
                     <span>Chỉ repo có License rõ ràng</span>
                     <Switch
                       checked={onlyWithLicense}
@@ -1199,7 +1180,7 @@ export default function TrendingToolPage() {
                       }}
                     />
                   </label>
-                  <label className="flex items-center justify-between gap-2 text-xs text-ink-body dark:text-gray-200">
+                  <label className="flex items-center justify-between gap-2 text-xs text-ink-body">
                     <span>Chỉ xem Bookmark ({bookmarkedRepos.size})</span>
                     <Switch
                       checked={onlyBookmarked}
@@ -1247,7 +1228,7 @@ export default function TrendingToolPage() {
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
                       onSelect={() => void handleClearAllBookmarks()}
-                      className="text-error data-[highlighted]:bg-error/10 data-[highlighted]:text-error"
+                      className="text-status-err data-[highlighted]:bg-status-err/10 data-[highlighted]:text-status-err"
                     >
                       <Trash2 size={14} />
                       <span>Xoá tất cả Bookmark ({bookmarkedRepos.size})</span>
@@ -1261,14 +1242,14 @@ export default function TrendingToolPage() {
 
         {/* Warning or Error Banner */}
         {data?.warning && (
-          <div className="flex items-start gap-3 rounded-2xl border border-warning/35 bg-warning/10 px-4 py-3 text-sm text-ink dark:text-amber-200">
-            <AlertTriangle size={18} className="mt-0.5 shrink-0 text-warning" />
+          <div className="flex items-start gap-3 rounded-2xl border border-status-warn/35 bg-status-warn/10 px-4 py-3 text-sm text-ink dark:text-amber-200">
+            <AlertTriangle size={18} className="mt-0.5 shrink-0 text-status-warn" />
             <div className="flex-1">{data.warning}</div>
           </div>
         )}
 
         {error && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-error/35 bg-error/10 px-4 py-3 text-sm text-error">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-status-err/35 bg-status-err/10 px-4 py-3 text-sm text-status-err">
             <div className="flex items-center gap-2.5">
               <AlertTriangle size={18} className="shrink-0" />
               <span>{error}</span>
@@ -1276,7 +1257,7 @@ export default function TrendingToolPage() {
             <button
               type="button"
               onClick={() => void loadTrendingPage({ page: 1, forceRefresh: true })}
-              className="rounded-lg border border-error/40 bg-canvas/80 px-3 py-1.5 text-xs font-medium text-error transition hover:bg-error/15 dark:bg-dark/60"
+              className="rounded-lg border border-status-err/40 bg-ground px-3 py-1.5 text-xs font-medium text-status-err transition hover:bg-status-err/15"
             >
               Thử lại
             </button>
@@ -1285,31 +1266,29 @@ export default function TrendingToolPage() {
 
         {/* #1 Pinned Spotlight Card */}
         <section
-          onMouseMove={handleCardMouseMove}
-          onMouseLeave={handleCardMouseLeave}
           onContextMenu={(e) => openRepoContextMenu(e, spotlightRepo)}
           title="Chuột phải để mở thao tác nhanh"
-          className="glass-card-pro animate-stagger-1 cursor-context-menu rounded-2xl border border-primary/30 bg-canvas-card/90 p-5 backdrop-blur-xl shadow-sm dark:border-primary/25 dark:bg-dark-elevated/95 sm:p-6"
+          className="cursor-context-menu rounded-xl border border-accent/30 bg-panel p-5 sm:p-6"
         >
           <div className="relative z-10 flex flex-col gap-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-canvas/90 px-2.5 py-0.5 text-xs font-medium text-ink dark:border-gray-700 dark:bg-dark/70 dark:text-gray-100">
-                  <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-ground px-2.5 py-0.5 text-xs font-medium text-ink">
+                  <span className="h-1.5 w-1.5 rounded-full bg-accent" />
                   Pinned #1
                 </span>
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-canvas/85 px-2.5 py-0.5 text-xs font-medium text-ink-muted dark:border-gray-700 dark:bg-dark/70 dark:text-gray-300">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-ground px-2.5 py-0.5 text-xs font-medium text-ink-muted">
                   <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
                   Spotlight
                 </span>
                 {bookmarkedRepos.has(spotlightRepo.fullName.toLowerCase()) && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-hairline bg-canvas/85 px-2 py-0.5 text-[11px] font-medium text-ink-muted dark:border-gray-700 dark:bg-dark/70 dark:text-gray-300">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-line bg-ground px-2 py-0.5 text-[11px] font-medium text-ink-muted">
                     <Bookmark size={11} className="fill-amber-500 text-amber-500" />
                     Đã lưu
                   </span>
                 )}
                 {spotlightRepo.language && (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-canvas/85 px-2.5 py-1 text-xs font-medium text-ink dark:border-gray-700 dark:bg-dark/70 dark:text-gray-200">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-ground px-2.5 py-1 text-xs font-medium text-ink">
                     <span
                       className="h-2.5 w-2.5 rounded-full"
                       style={{ backgroundColor: getLanguageColor(spotlightRepo.language) }}
@@ -1322,18 +1301,18 @@ export default function TrendingToolPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <span
                   title={`${spotlightRepo.stargazersCount.toLocaleString('en-US')} stars`}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-hairline/80 bg-canvas/85 px-3 py-1.5 text-xs font-semibold text-ink dark:border-gray-700 dark:bg-dark/70 dark:text-gray-100"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-ground px-3 py-1.5 text-xs font-semibold text-ink"
                 >
-                  <Star size={14} className="fill-accent-amber text-accent-amber" />
+                  <Star size={14} className="fill-status-warn text-status-warn" />
                   {spotlightRepo.stargazersCount > 0
                     ? formatCompactCount(spotlightRepo.stargazersCount)
                     : '—'}
                 </span>
                 <span
                   title={`${spotlightRepo.forksCount.toLocaleString('en-US')} forks`}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-hairline/80 bg-canvas/85 px-3 py-1.5 text-xs font-semibold text-ink dark:border-gray-700 dark:bg-dark/70 dark:text-gray-100"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-ground px-3 py-1.5 text-xs font-semibold text-ink"
                 >
-                  <GitFork size={14} className="text-accent-teal" />
+                  <GitFork size={14} className="text-status-ok" />
                   {spotlightRepo.forksCount > 0
                     ? formatCompactCount(spotlightRepo.forksCount)
                     : '—'}
@@ -1343,20 +1322,20 @@ export default function TrendingToolPage() {
 
             <div className="space-y-2">
               <div className="flex items-center gap-2">
-                <Sparkles size={18} className="shrink-0 text-primary" />
+                <Sparkles size={18} className="shrink-0 text-accent-text" />
                 <h2 className="font-mono text-xl font-semibold tracking-tight text-ink dark:text-gray-50 sm:text-2xl">
                   {spotlightRepo.fullName}
                 </h2>
               </div>
 
               {spotlightRepo.pinNote && (
-                <p className="inline-flex items-center gap-1.5 rounded-lg border border-primary/25 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
+                <p className="inline-flex items-center gap-1.5 rounded-lg border border-accent/25 bg-accent/10 px-2.5 py-1 text-xs font-medium text-accent-text">
                   <Pin size={12} />
                   {spotlightRepo.pinNote}
                 </p>
               )}
 
-              <p className="max-w-3xl text-sm leading-relaxed text-ink-body dark:text-gray-300 sm:text-base">
+              <p className="max-w-3xl text-sm leading-relaxed text-ink-body sm:text-base">
                 {spotlightRepo.description}
               </p>
 
@@ -1370,11 +1349,11 @@ export default function TrendingToolPage() {
                       className={cn(
                         'inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition',
                         topic === t
-                          ? 'border-ink/25 bg-canvas-strong text-ink dark:border-gray-500 dark:bg-dark-soft dark:text-gray-100'
-                          : 'border-hairline/80 bg-canvas/80 text-ink-muted hover:border-ink/25 hover:text-ink dark:border-gray-700 dark:bg-dark/60 dark:text-gray-300',
+                          ? 'border-ink/25 bg-active text-ink dark:border-gray-500'
+                          : 'border-line bg-ground text-ink-muted hover:border-ink/25 hover:text-ink',
                       )}
                     >
-                      {topic === t && <span className="h-1.5 w-1.5 rounded-full bg-primary" />}
+                      {topic === t && <span className="h-1.5 w-1.5 rounded-full bg-accent" />}
                       <span>#{t}</span>
                     </button>
                   ))}
@@ -1387,7 +1366,7 @@ export default function TrendingToolPage() {
                 href={spotlightRepo.htmlUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-hairline bg-canvas-strong px-3.5 py-1.5 text-xs sm:text-sm font-medium text-ink transition hover:border-primary/40 hover:text-primary dark:border-gray-600 dark:bg-dark-soft dark:text-gray-100"
+                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-line bg-active px-3.5 py-1.5 text-xs sm:text-sm font-medium text-ink transition hover:border-accent/40 hover:text-accent-text dark:border-gray-600"
               >
                 <ExternalLink size={14} />
                 <span>Mở GitHub</span>
@@ -1396,10 +1375,10 @@ export default function TrendingToolPage() {
               <button
                 type="button"
                 onClick={() => void handleCopyUrl(spotlightRepo)}
-                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-hairline bg-canvas/90 px-3 py-1.5 text-xs sm:text-sm font-medium text-ink-body transition hover:bg-canvas-strong dark:border-gray-700 dark:bg-dark/80 dark:text-gray-200 dark:hover:bg-dark-soft"
+                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-line bg-ground px-3 py-1.5 text-xs sm:text-sm font-medium text-ink-body transition hover:bg-active"
               >
                 {copiedRepo === spotlightRepo.fullName ? (
-                  <Check size={14} className="text-success" />
+                  <Check size={14} className="text-status-ok" />
                 ) : (
                   <Copy size={14} />
                 )}
@@ -1409,7 +1388,7 @@ export default function TrendingToolPage() {
               <button
                 type="button"
                 onClick={() => handleToggleBookmark(spotlightRepo)}
-                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-hairline bg-canvas/90 px-3 py-1.5 text-xs sm:text-sm font-medium text-ink-body transition hover:border-primary/40 dark:border-gray-700 dark:bg-dark/80 dark:text-gray-200"
+                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-line bg-ground px-3 py-1.5 text-xs sm:text-sm font-medium text-ink-body transition hover:border-accent/40"
               >
                 <Bookmark
                   size={14}
@@ -1430,12 +1409,12 @@ export default function TrendingToolPage() {
                 type="button"
                 disabled={savingNoteRepos.has(spotlightRepo.fullName)}
                 onClick={() => void handleSaveToNote(spotlightRepo)}
-                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-hairline bg-canvas/90 px-3 py-1.5 text-xs sm:text-sm font-medium text-ink-body transition hover:border-primary/40 disabled:opacity-60 dark:border-gray-700 dark:bg-dark/80 dark:text-gray-200"
+                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-line bg-ground px-3 py-1.5 text-xs sm:text-sm font-medium text-ink-body transition hover:border-accent/40 disabled:opacity-60"
               >
                 {savingNoteRepos.has(spotlightRepo.fullName) ? (
                   <Loader2 size={14} className="animate-spin" />
                 ) : savedNoteIds[spotlightRepo.fullName] ? (
-                  <BookmarkCheck size={14} className="text-success" />
+                  <BookmarkCheck size={14} className="text-status-ok" />
                 ) : (
                   <BookmarkPlus size={14} className="text-ink-muted" />
                 )}
@@ -1448,12 +1427,12 @@ export default function TrendingToolPage() {
                 type="button"
                 disabled={addingSkillRepos.has(spotlightRepo.fullName)}
                 onClick={() => void handleAddRepoToSkills(spotlightRepo)}
-                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-hairline bg-canvas/90 px-3 py-1.5 text-xs sm:text-sm font-medium text-ink-body transition hover:border-primary/40 disabled:opacity-60 dark:border-gray-700 dark:bg-dark/80 dark:text-gray-200"
+                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-line bg-ground px-3 py-1.5 text-xs sm:text-sm font-medium text-ink-body transition hover:border-accent/40 disabled:opacity-60"
               >
                 {addingSkillRepos.has(spotlightRepo.fullName) ? (
                   <Loader2 size={14} className="animate-spin" />
                 ) : existingSkillRepoUrls.has(normalizeRepoUrl(spotlightRepo.htmlUrl)) ? (
-                  <Check size={14} className="text-success" />
+                  <Check size={14} className="text-status-ok" />
                 ) : (
                   <Sparkles size={14} className="text-ink-muted" />
                 )}
@@ -1473,27 +1452,27 @@ export default function TrendingToolPage() {
             {Array.from({ length: 9 }).map((_, idx) => (
               <div
                 key={idx}
-                className="h-56 animate-pulse rounded-2xl border border-hairline/70 bg-canvas-card/60 p-5 dark:border-gray-800 dark:bg-dark-elevated/60"
+                className="h-56 animate-pulse rounded-2xl border border-line bg-panel p-5"
               >
                 <div className="flex justify-between">
-                  <div className="h-5 w-20 rounded-full bg-canvas-strong dark:bg-dark-soft" />
-                  <div className="h-5 w-24 rounded-full bg-canvas-strong dark:bg-dark-soft" />
+                  <div className="h-5 w-20 rounded-full bg-active" />
+                  <div className="h-5 w-24 rounded-full bg-active" />
                 </div>
-                <div className="mt-4 h-6 w-3/4 rounded-lg bg-canvas-strong dark:bg-dark-soft" />
-                <div className="mt-3 h-4 w-full rounded bg-canvas-strong dark:bg-dark-soft" />
-                <div className="mt-2 h-4 w-5/6 rounded bg-canvas-strong dark:bg-dark-soft" />
+                <div className="mt-4 h-6 w-3/4 rounded-lg bg-active" />
+                <div className="mt-3 h-4 w-full rounded bg-active" />
+                <div className="mt-2 h-4 w-5/6 rounded bg-active" />
                 <div className="mt-6 flex gap-2">
-                  <div className="h-9 w-28 rounded-xl bg-canvas-strong dark:bg-dark-soft" />
-                  <div className="h-9 w-28 rounded-xl bg-canvas-strong dark:bg-dark-soft" />
+                  <div className="h-9 w-28 rounded-xl bg-active" />
+                  <div className="h-9 w-28 rounded-xl bg-active" />
                 </div>
               </div>
             ))}
           </div>
         ) : filteredGridRepos.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-hairline bg-canvas-card/50 px-6 py-12 text-center dark:border-gray-800 dark:bg-dark-elevated/50">
+          <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-line bg-panel px-6 py-12 text-center">
             <Search size={28} className="text-ink-muted" />
             <div className="space-y-1">
-              <p className="text-base font-medium text-ink dark:text-gray-100">
+              <p className="text-base font-medium text-ink">
                 {keyword
                   ? `Không tìm thấy repository phù hợp với "${keyword}" trong trang hiện tại`
                   : 'Chưa có repository phù hợp trong bộ lọc hiện tại.'}
@@ -1518,7 +1497,7 @@ export default function TrendingToolPage() {
                 <button
                   type="button"
                   onClick={handleResetFilters}
-                  className="rounded-xl border border-hairline bg-canvas px-4 py-2 text-xs font-medium text-ink transition hover:bg-canvas-strong dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                  className="rounded-xl border border-line bg-ground px-4 py-2 text-xs font-medium text-ink transition hover:bg-active"
                 >
                   Đặt lại toàn bộ lọc
                 </button>
@@ -1528,44 +1507,40 @@ export default function TrendingToolPage() {
         ) : (
           <>
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {filteredGridRepos.map((repo, idx) => {
+              {filteredGridRepos.map((repo) => {
                 const isSavingNote = savingNoteRepos.has(repo.fullName)
                 const savedNoteId = savedNoteIds[repo.fullName]
                 const isAddingSkill = addingSkillRepos.has(repo.fullName)
                 const isInSkills = existingSkillRepoUrls.has(normalizeRepoUrl(repo.htmlUrl))
                 const isTogglingPin = togglingPinRepos.has(repo.fullName)
                 const isBookmarked = bookmarkedRepos.has(repo.fullName.toLowerCase())
-                const staggerClass = `animate-stagger-${(idx % 5) + 1}`
                 const pushedLabel = formatShortDate(repo.pushedAt || repo.updatedAt)
 
                 return (
                   <article
                     key={repo.fullName}
-                    onMouseMove={handleCardMouseMove}
-                    onMouseLeave={handleCardMouseLeave}
                     onContextMenu={(e) => openRepoContextMenu(e, repo)}
                     title="Chuột phải để mở thao tác nhanh"
                     className={cn(
-                      'glass-card-pro flex cursor-context-menu flex-col justify-between rounded-2xl border border-hairline/80 bg-canvas-card/80 p-5 backdrop-blur-xl hover:border-primary/40 hover:shadow-lg dark:border-gray-800/80 dark:bg-dark-elevated/80',
-                      repo.pinned && 'border-primary/35 dark:border-primary/30',
-                      staggerClass,
+                      'flex cursor-context-menu flex-col justify-between rounded-xl border border-line bg-panel p-5 transition-colors hover:border-accent/40',
+                      repo.pinned && 'border-accent/35',
                     )}
                   >
                     <div className="relative z-10 flex flex-col gap-3">
                       {/* Card top badges & metrics */}
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="inline-flex items-center rounded-full border border-hairline bg-canvas/90 px-2.5 py-0.5 font-mono text-xs font-semibold text-ink dark:border-gray-700 dark:bg-dark/70 dark:text-gray-100">
+                          <span className="inline-flex items-center rounded-full border border-line bg-ground px-2.5 py-0.5 font-mono text-xs font-semibold text-ink">
                             #{repo.rank}
                           </span>
                           {repo.pinned && (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-hairline bg-canvas/85 px-2 py-0.5 text-[11px] font-medium text-ink dark:border-gray-700 dark:bg-dark/70 dark:text-gray-200">
-                              <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+                            <span className="inline-flex items-center gap-1 rounded-full border border-line bg-ground px-2 py-0.5 text-[11px] font-medium text-ink">
+                              <span className="h-1.5 w-1.5 rounded-full bg-accent" />
                               Đã ghim
                             </span>
                           )}
                           {isBookmarked && (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-hairline bg-canvas/85 px-2 py-0.5 text-[10px] font-medium text-ink-muted dark:border-gray-700 dark:bg-dark/70">
+                            <span className="inline-flex items-center gap-1 rounded-full border border-line bg-ground px-2 py-0.5 text-[10px] font-medium text-ink-muted">
                               <Bookmark size={10} className="fill-amber-500 text-amber-500" />
                               Lưu
                             </span>
@@ -1579,7 +1554,7 @@ export default function TrendingToolPage() {
                                 useUserPrefsStore.getState().patchPrefs('trending', { language: next })
                               }}
                               title={`Lọc theo ngôn ngữ ${repo.language}`}
-                              className="inline-flex items-center gap-1.5 rounded-full border border-hairline/80 bg-canvas/75 px-2.5 py-0.5 text-[11px] font-medium text-ink-body transition hover:border-primary/40 dark:border-gray-700 dark:bg-dark/60 dark:text-gray-300"
+                              className="inline-flex items-center gap-1.5 rounded-full border border-line bg-ground px-2.5 py-0.5 text-[11px] font-medium text-ink-body transition hover:border-accent/40"
                             >
                               <span
                                 className="h-2 w-2 rounded-full"
@@ -1591,7 +1566,7 @@ export default function TrendingToolPage() {
                           {repo.license && (
                             <span
                               title={`License: ${repo.license}`}
-                              className="inline-flex items-center gap-1 rounded-full border border-hairline/70 bg-canvas/70 px-2 py-0.5 font-mono text-[10px] text-ink-muted dark:border-gray-700 dark:bg-dark/60"
+                              className="inline-flex items-center gap-1 rounded-full border border-line bg-ground px-2 py-0.5 font-mono text-[10px] text-ink-muted"
                             >
                               <Scale size={9} />
                               {repo.license}
@@ -1602,16 +1577,16 @@ export default function TrendingToolPage() {
                         <div className="flex items-center gap-2 text-xs font-medium text-ink-muted shrink-0">
                           <span
                             title={`${repo.stargazersCount.toLocaleString('en-US')} stars`}
-                            className="inline-flex items-center gap-1 text-ink dark:text-gray-200"
+                            className="inline-flex items-center gap-1 text-ink"
                           >
-                            <Star size={13} className="fill-accent-amber text-accent-amber" />
+                            <Star size={13} className="fill-status-warn text-status-warn" />
                             {formatCompactCount(repo.stargazersCount)}
                           </span>
                           <span
                             title={`${repo.forksCount.toLocaleString('en-US')} forks`}
                             className="inline-flex items-center gap-1"
                           >
-                            <GitFork size={13} className="text-accent-teal" />
+                            <GitFork size={13} className="text-status-ok" />
                             {formatCompactCount(repo.forksCount)}
                           </span>
                         </div>
@@ -1624,7 +1599,7 @@ export default function TrendingToolPage() {
                             href={repo.htmlUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="block truncate font-mono text-base font-semibold leading-snug text-ink transition hover:text-primary dark:text-gray-100 dark:hover:text-primary"
+                            className="block truncate font-mono text-base font-semibold leading-snug text-ink transition hover:text-accent-text"
                           >
                             <span className="text-ink-muted font-normal">{repo.owner}/</span>
                             <span>{repo.name}</span>
@@ -1637,10 +1612,10 @@ export default function TrendingToolPage() {
                         </div>
 
                         {repo.pinNote && (
-                          <p className="text-xs font-medium text-primary">{repo.pinNote}</p>
+                          <p className="text-xs font-medium text-accent-text">{repo.pinNote}</p>
                         )}
 
-                        <p className="line-clamp-3 text-sm leading-relaxed text-ink-muted dark:text-gray-400">
+                        <p className="line-clamp-3 text-sm leading-relaxed text-ink-muted">
                           {repo.description || 'Chưa có mô tả từ repository.'}
                         </p>
                       </div>
@@ -1657,12 +1632,12 @@ export default function TrendingToolPage() {
                               className={cn(
                                 'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] transition',
                                 topic === t
-                                  ? 'border-ink/25 bg-canvas-strong font-medium text-ink dark:border-gray-500 dark:bg-dark-soft dark:text-gray-100'
-                                  : 'border-hairline/70 bg-canvas/70 text-ink-muted hover:border-ink/25 hover:text-ink dark:border-gray-700 dark:bg-dark/60 dark:text-gray-300',
+                                  ? 'border-ink/25 bg-active font-medium text-ink dark:border-gray-500'
+                                  : 'border-line bg-ground text-ink-muted hover:border-ink/25 hover:text-ink',
                               )}
                             >
                               {topic === t && (
-                                <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+                                <span className="h-1.5 w-1.5 rounded-full bg-accent" />
                               )}
                               <span>#{t}</span>
                             </button>
@@ -1677,17 +1652,17 @@ export default function TrendingToolPage() {
                     </div>
 
                     {/* Card actions */}
-                    <div className="relative z-10 mt-4 flex flex-wrap items-center gap-1.5 border-t border-hairline/60 pt-3 dark:border-gray-800">
+                    <div className="relative z-10 mt-4 flex flex-wrap items-center gap-1.5 border-t border-line pt-3">
                       <button
                         type="button"
                         disabled={isSavingNote}
                         onClick={() => void handleSaveToNote(repo)}
-                        className="inline-flex min-h-[34px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-hairline bg-canvas/85 px-2.5 py-1.5 text-xs font-medium text-ink-body transition hover:border-primary/40 hover:text-ink disabled:opacity-60 dark:border-gray-700 dark:bg-dark/70 dark:text-gray-200"
+                        className="inline-flex min-h-[34px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-line bg-ground px-2.5 py-1.5 text-xs font-medium text-ink-body transition hover:border-accent/40 hover:text-ink disabled:opacity-60"
                       >
                         {isSavingNote ? (
                           <Loader2 size={13} className="animate-spin" />
                         ) : savedNoteId ? (
-                          <BookmarkCheck size={13} className="text-success" />
+                          <BookmarkCheck size={13} className="text-status-ok" />
                         ) : (
                           <BookmarkPlus size={13} className="text-ink-muted" />
                         )}
@@ -1698,12 +1673,12 @@ export default function TrendingToolPage() {
                         type="button"
                         disabled={isAddingSkill}
                         onClick={() => void handleAddRepoToSkills(repo)}
-                        className="inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-xl border border-hairline bg-canvas/85 px-2.5 py-1.5 text-xs font-medium text-ink-body transition hover:border-primary/40 hover:text-ink disabled:opacity-60 dark:border-gray-700 dark:bg-dark/70 dark:text-gray-200"
+                        className="inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-xl border border-line bg-ground px-2.5 py-1.5 text-xs font-medium text-ink-body transition hover:border-accent/40 hover:text-ink disabled:opacity-60"
                       >
                         {isAddingSkill ? (
                           <Loader2 size={13} className="animate-spin" />
                         ) : isInSkills ? (
-                          <Check size={13} className="text-success" />
+                          <Check size={13} className="text-status-ok" />
                         ) : (
                           <Sparkles size={13} className="text-ink-muted" />
                         )}
@@ -1716,7 +1691,7 @@ export default function TrendingToolPage() {
                         rel="noopener noreferrer"
                         title="Mở trên GitHub"
                         aria-label={`Mở ${repo.fullName} trên GitHub`}
-                        className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-xl border border-hairline bg-canvas/85 text-ink-body transition hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark/70 dark:text-gray-200"
+                        className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-xl border border-line bg-ground text-ink-body transition hover:border-accent/40 hover:text-accent-text"
                       >
                         <ExternalLink size={13} />
                       </a>
@@ -1728,12 +1703,12 @@ export default function TrendingToolPage() {
                           onClick={() => void handleTogglePinRepo(repo)}
                           title={repo.pinned ? 'Bỏ ghim' : 'Ghim lên đầu'}
                           aria-label={repo.pinned ? 'Bỏ ghim' : 'Ghim lên đầu'}
-                          className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-xl border border-hairline bg-canvas/85 text-ink-muted transition hover:border-primary/40 hover:text-primary disabled:opacity-60 dark:border-gray-700 dark:bg-dark/70 dark:text-gray-300"
+                          className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-xl border border-line bg-ground text-ink-muted transition hover:border-accent/40 hover:text-accent-text disabled:opacity-60"
                         >
                           {isTogglingPin ? (
                             <Loader2 size={13} className="animate-spin" />
                           ) : repo.pinned ? (
-                            <PinOff size={13} className="text-primary" />
+                            <PinOff size={13} className="text-accent-text" />
                           ) : (
                             <Pin size={13} />
                           )}
@@ -1746,7 +1721,7 @@ export default function TrendingToolPage() {
             </div>
 
             {/* Load More Top Repos Footer */}
-            <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-hairline/70 bg-canvas-card/60 p-4 text-center dark:border-gray-800 dark:bg-dark-elevated/60">
+            <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-line bg-panel p-4 text-center">
               <p className="text-xs text-ink-muted">
                 Đang hiển thị <strong>{filteredGridRepos.length + 1}</strong> repo
                 {data && data.totalCount > data.items.length
@@ -1798,8 +1773,8 @@ export default function TrendingToolPage() {
           const savedNoteId = savedNoteIds[targetRepo.fullName]
           return (
             <div className="flex flex-col gap-0.5">
-              <div className="border-b border-hairline/70 px-2.5 py-1.5 dark:border-gray-800">
-                <div className="truncate font-mono text-xs font-semibold text-ink dark:text-gray-100">
+              <div className="border-b border-line px-2.5 py-1.5">
+                <div className="truncate font-mono text-xs font-semibold text-ink">
                   {targetRepo.fullName}
                 </div>
                 <div className="text-[10px] text-ink-muted">
@@ -1816,7 +1791,7 @@ export default function TrendingToolPage() {
                     toast.error('URL repository không hợp lệ.')
                   }
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-ink-body transition hover:bg-panel hover:text-ink"
               >
                 <ExternalLink size={13} className="text-ink-muted" />
                 <span>Mở trên GitHub</span>
@@ -1827,7 +1802,7 @@ export default function TrendingToolPage() {
                   setRepoCtxMenu(null)
                   void handleCopyUrl(targetRepo)
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-ink-body transition hover:bg-panel hover:text-ink"
               >
                 <Copy size={13} className="text-ink-muted" />
                 <span>Copy URL</span>
@@ -1838,7 +1813,7 @@ export default function TrendingToolPage() {
                   setRepoCtxMenu(null)
                   void handleCopyGitClone(targetRepo)
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-ink-body transition hover:bg-panel hover:text-ink"
               >
                 <Terminal size={13} className="text-ink-muted" />
                 <span>Copy git clone</span>
@@ -1849,7 +1824,7 @@ export default function TrendingToolPage() {
                   setRepoCtxMenu(null)
                   handleToggleBookmark(targetRepo)
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-ink-body transition hover:bg-panel hover:text-ink"
               >
                 <Bookmark
                   size={13}
@@ -1857,17 +1832,17 @@ export default function TrendingToolPage() {
                 />
                 <span>{isBookmarked ? 'Bỏ lưu Bookmark' : 'Lưu Bookmark'}</span>
               </button>
-              <div className="my-1 h-px bg-hairline/80 dark:bg-gray-800/80" />
+              <div className="my-1 h-px bg-line dark:bg-gray-800/80" />
               <button
                 type="button"
                 onClick={() => {
                   setRepoCtxMenu(null)
                   void handleSaveToNote(targetRepo)
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-ink-body transition hover:bg-panel hover:text-ink"
               >
                 {savedNoteId ? (
-                  <BookmarkCheck size={13} className="text-success" />
+                  <BookmarkCheck size={13} className="text-status-ok" />
                 ) : (
                   <BookmarkPlus size={13} className="text-ink-muted" />
                 )}
@@ -1879,9 +1854,9 @@ export default function TrendingToolPage() {
                   setRepoCtxMenu(null)
                   void handleAddRepoToSkills(targetRepo)
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-ink-body transition hover:bg-panel hover:text-ink"
               >
-                <Sparkles size={13} className={isInSkills ? 'text-success' : 'text-ink-muted'} />
+                <Sparkles size={13} className={isInSkills ? 'text-status-ok' : 'text-ink-muted'} />
                 <span>{isInSkills ? 'Mở Skills Vault' : 'Thêm vào Skills'}</span>
               </button>
               {isAdmin && !isSpotlight && (
@@ -1891,7 +1866,7 @@ export default function TrendingToolPage() {
                     setRepoCtxMenu(null)
                     void handleTogglePinRepo(targetRepo)
                   }}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-ink-body transition hover:bg-panel hover:text-ink"
                 >
                   {targetRepo.pinned ? (
                     <PinOff size={13} className="text-ink-muted" />

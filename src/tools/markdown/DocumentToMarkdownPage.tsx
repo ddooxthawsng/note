@@ -61,7 +61,7 @@ function renderSimpleMarkdownPreview(md: string): string {
       closeList()
       if (!inCode) {
         inCode = true
-        html.push('<pre class="rounded-xl bg-dark/90 p-3 text-xs text-gray-100 overflow-x-auto my-2"><code>')
+        html.push('<pre class="rounded-xl bg-ground/90 p-3 text-xs text-gray-100 overflow-x-auto my-2"><code>')
       } else {
         inCode = false
         html.push('</code></pre>')
@@ -105,7 +105,7 @@ function renderSimpleMarkdownPreview(md: string): string {
     closeList()
     if (trimmed.startsWith('> ')) {
       html.push(
-        `<blockquote class="border-l-2 border-primary/60 pl-3 italic text-ink-muted my-2">${formatInlineMd(trimmed.slice(2))}</blockquote>`,
+        `<blockquote class="border-l-2 border-accent/60 pl-3 italic text-ink-muted my-2">${formatInlineMd(trimmed.slice(2))}</blockquote>`,
       )
       continue
     }
@@ -119,9 +119,9 @@ function renderSimpleMarkdownPreview(md: string): string {
 
 function formatInlineMd(raw: string): string {
   return escapeHtml(raw)
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer" class="text-primary underline">$1</a>')
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer" class="text-accent-text underline">$1</a>')
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/`([^`]+)`/g, '<code class="rounded bg-canvas-soft px-1 py-0.5 text-xs dark:bg-dark">$1</code>')
+    .replace(/`([^`]+)`/g, '<code class="rounded bg-rail px-1 py-0.5 text-xs">$1</code>')
 }
 
 export default function DocumentToMarkdownPage() {
@@ -233,10 +233,10 @@ export default function DocumentToMarkdownPage() {
     <div className="w-full flex-1 overflow-y-auto px-4 py-5 sm:px-6 animate-fade-in-up">
       <div className="flex w-full flex-col gap-5">
         {/* Header */}
-        <div className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-hairline bg-canvas-card p-5 shadow-sm dark:border-gray-800 dark:bg-dark-elevated">
+        <div className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-line bg-panel p-5 shadow-sm">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 text-[11px] font-semibold text-primary">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-accent/30 bg-accent/10 px-2.5 py-0.5 text-[11px] font-semibold text-accent-text">
                 <FileCode2 size={12} />
                 Cloudflare Free Tier
               </span>
@@ -244,7 +244,7 @@ export default function DocumentToMarkdownPage() {
                 Cloudflare Workers AI toMarkdown + Rust WASM Local
               </span>
             </div>
-            <h1 className="mt-2 font-serif text-2xl sm:text-3xl font-normal text-ink dark:text-gray-100">
+            <h1 className="mt-2 font-display text-2xl sm:text-3xl font-medium tracking-normal text-ink">
               Document to Markdown
             </h1>
             <p className="mt-1 text-sm text-ink-muted">
@@ -256,7 +256,7 @@ export default function DocumentToMarkdownPage() {
               type="button"
               onClick={handleReset}
               disabled={isConverting || queue.length === 0}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-hairline bg-canvas px-3 py-2 text-xs font-medium text-ink-body transition hover:bg-canvas-soft disabled:opacity-40 dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-ground px-3 py-2 text-xs font-medium text-ink-body transition hover:bg-rail disabled:opacity-40"
             >
               <RotateCcw size={14} />
               Convert Another File
@@ -290,14 +290,14 @@ export default function DocumentToMarkdownPage() {
               className={cn(
                 'flex flex-col items-center justify-center rounded-2xl border-2 border-dashed p-6 text-center transition',
                 isDragging
-                  ? 'border-primary bg-primary/10'
-                  : 'border-hairline bg-canvas-card hover:border-primary/50 dark:border-gray-700 dark:bg-dark-elevated',
+                  ? 'border-accent bg-accent/10'
+                  : 'border-line bg-panel hover:border-accent/50',
               )}
             >
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/15 text-primary">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-accent/15 text-accent-text">
                 <UploadCloud size={24} />
               </div>
-              <p className="mt-3 text-sm font-medium text-ink dark:text-gray-100">
+              <p className="mt-3 text-sm font-medium text-ink">
                 Kéo thả nhiều tài liệu vào đây
               </p>
               <p className="mt-1 text-xs text-ink-muted">
@@ -318,7 +318,7 @@ export default function DocumentToMarkdownPage() {
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-hairline bg-canvas px-4 py-2 text-xs font-medium text-ink transition hover:border-primary hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-ground px-4 py-2 text-xs font-medium text-ink transition hover:border-accent hover:text-accent-text"
                 >
                   <Plus size={14} />
                   Chọn file từ máy tính
@@ -327,7 +327,7 @@ export default function DocumentToMarkdownPage() {
                   type="button"
                   onClick={() => void handleConvertAll()}
                   disabled={isConverting || waitingCount === 0}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-white transition hover:bg-primary-hover disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white transition hover:bg-accent-hover disabled:opacity-50"
                 >
                   {isConverting ? <Loader2 size={14} className="animate-spin" /> : <FileCode2 size={14} />}
                   Convert to Markdown {waitingCount > 0 ? `(${waitingCount})` : ''}
@@ -336,9 +336,9 @@ export default function DocumentToMarkdownPage() {
             </div>
 
             {/* File Queue */}
-            <div className="rounded-2xl border border-hairline bg-canvas-card p-4 dark:border-gray-800 dark:bg-dark-elevated">
+            <div className="rounded-2xl border border-line bg-panel p-4">
               <div className="mb-3 flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-ink dark:text-gray-100">
+                <h2 className="text-sm font-semibold text-ink">
                   Danh sách tệp ({queue.length})
                 </h2>
                 <span className="text-xs text-ink-muted">
@@ -361,25 +361,25 @@ export default function DocumentToMarkdownPage() {
                         className={cn(
                           'cursor-pointer rounded-xl border p-3 transition',
                           isSelected
-                            ? 'border-primary bg-primary/5 dark:bg-primary/10'
-                            : 'border-hairline bg-canvas hover:border-primary/40 dark:border-gray-800 dark:bg-dark',
+                            ? 'border-accent bg-accent/5'
+                            : 'border-line bg-ground hover:border-accent/40',
                         )}
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2">
-                              <FileText size={14} className="shrink-0 text-primary" />
-                              <span className="truncate text-xs font-semibold text-ink dark:text-gray-100">
+                              <FileText size={14} className="shrink-0 text-accent-text" />
+                              <span className="truncate text-xs font-semibold text-ink">
                                 {item.file.name}
                               </span>
                             </div>
                             <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-ink-muted">
                               <span>{formatStorageBytes(item.file.size)}</span>
-                              <span className="uppercase rounded bg-canvas-soft px-1.5 py-0.5 dark:bg-dark-elevated">
+                              <span className="uppercase rounded bg-rail px-1.5 py-0.5">
                                 .{item.format}
                               </span>
                               {item.result && (
-                                <span className="rounded bg-primary/10 px-1.5 py-0.5 font-medium text-primary">
+                                <span className="rounded bg-accent/10 px-1.5 py-0.5 font-medium text-accent-text">
                                   {item.result.engineLabel}
                                 </span>
                               )}
@@ -395,7 +395,7 @@ export default function DocumentToMarkdownPage() {
                                 e.stopPropagation()
                                 setQueue((prev) => prev.filter((q) => q.id !== item.id))
                               }}
-                              className="rounded p-1 text-ink-muted hover:bg-canvas-soft hover:text-error dark:hover:bg-dark-elevated"
+                              className="rounded p-1 text-ink-muted hover:bg-rail hover:text-status-err"
                             >
                               <Trash2 size={13} />
                             </button>
@@ -403,11 +403,11 @@ export default function DocumentToMarkdownPage() {
                         </div>
 
                         {(item.status === 'processing' || item.status === 'completed') && (
-                          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-canvas-soft dark:bg-dark-elevated">
+                          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-rail">
                             <div
                               className={cn(
                                 'h-full transition-all duration-300',
-                                item.status === 'completed' ? 'bg-emerald-500' : 'bg-primary',
+                                item.status === 'completed' ? 'bg-emerald-500' : 'bg-accent',
                               )}
                               style={{ width: `${item.progress}%` }}
                             />
@@ -415,7 +415,7 @@ export default function DocumentToMarkdownPage() {
                         )}
 
                         {item.error && (
-                          <p className="mt-1.5 text-[11px] text-error">{item.error}</p>
+                          <p className="mt-1.5 text-[11px] text-status-err">{item.error}</p>
                         )}
                       </div>
                     )
@@ -426,10 +426,10 @@ export default function DocumentToMarkdownPage() {
           </div>
 
           {/* Right: Markdown Preview */}
-          <div className="flex flex-col rounded-2xl border border-hairline bg-canvas-card p-4 dark:border-gray-800 dark:bg-dark-elevated lg:col-span-7 min-h-[520px]">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-3 dark:border-gray-800">
+          <div className="flex flex-col rounded-2xl border border-line bg-panel p-4 lg:col-span-7 min-h-[520px]">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
               <div className="flex items-center gap-2 min-w-0">
-                <h2 className="truncate text-sm font-semibold text-ink dark:text-gray-100">
+                <h2 className="truncate text-sm font-semibold text-ink">
                   {selectedItem ? `Xem trước: ${selectedItem.file.name}` : 'Xem trước Markdown'}
                 </h2>
                 {selectedItem?.result && (
@@ -440,13 +440,13 @@ export default function DocumentToMarkdownPage() {
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
-                <div className="inline-flex rounded-lg border border-hairline bg-canvas p-0.5 text-xs dark:border-gray-700 dark:bg-dark">
+                <div className="inline-flex rounded-lg border border-line bg-ground p-0.5 text-xs">
                   <button
                     type="button"
                     onClick={() => setPreviewMode('rendered')}
                     className={cn(
                       'rounded-md px-2.5 py-1 font-medium transition',
-                      previewMode === 'rendered' ? 'bg-primary text-white' : 'text-ink-muted',
+                      previewMode === 'rendered' ? 'bg-accent text-white' : 'text-ink-muted',
                     )}
                   >
                     Preview
@@ -456,7 +456,7 @@ export default function DocumentToMarkdownPage() {
                     onClick={() => setPreviewMode('raw')}
                     className={cn(
                       'rounded-md px-2.5 py-1 font-medium transition',
-                      previewMode === 'raw' ? 'bg-primary text-white' : 'text-ink-muted',
+                      previewMode === 'raw' ? 'bg-accent text-white' : 'text-ink-muted',
                     )}
                   >
                     Raw .md
@@ -468,7 +468,7 @@ export default function DocumentToMarkdownPage() {
                     <button
                       type="button"
                       onClick={() => void handleCopyMarkdown(selectedItem)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 text-xs font-medium text-ink transition hover:border-primary/50 dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-ground px-2.5 py-1.5 text-xs font-medium text-ink transition hover:border-accent/50"
                     >
                       {copiedId === selectedItem.id ? <Check size={13} className="text-emerald-500" /> : <Copy size={13} />}
                       Copy Markdown
@@ -476,7 +476,7 @@ export default function DocumentToMarkdownPage() {
                     <button
                       type="button"
                       onClick={() => handleDownloadMarkdown(selectedItem)}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-2.5 py-1.5 text-xs font-medium text-white transition hover:bg-primary-hover"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-2.5 py-1.5 text-xs font-medium text-white transition hover:bg-accent-hover"
                     >
                       <Download size={13} />
                       Download .md
@@ -494,7 +494,7 @@ export default function DocumentToMarkdownPage() {
               </div>
             )}
 
-            <div className="flex-1 overflow-y-auto rounded-xl border border-hairline bg-canvas p-4 text-sm text-ink dark:border-gray-800 dark:bg-dark dark:text-gray-100">
+            <div className="flex-1 overflow-y-auto rounded-xl border border-line bg-ground p-4 text-sm text-ink">
               {!selectedItem ? (
                 <div className="flex h-full min-h-[380px] items-center justify-center text-xs text-ink-muted">
                   Chọn hoặc chuyển đổi một tài liệu để xem trước nội dung Markdown tại đây.
@@ -505,11 +505,11 @@ export default function DocumentToMarkdownPage() {
                 </div>
               ) : selectedItem.status === 'processing' ? (
                 <div className="flex h-full min-h-[380px] flex-col items-center justify-center gap-2 text-xs text-ink-muted">
-                  <Loader2 size={24} className="animate-spin text-primary" />
+                  <Loader2 size={24} className="animate-spin text-accent-text" />
                   <span>Đang chuyển đổi tài liệu ({selectedItem.progress}%)...</span>
                 </div>
               ) : selectedItem.status === 'failed' ? (
-                <div className="flex h-full min-h-[380px] flex-col items-center justify-center gap-2 text-xs text-error">
+                <div className="flex h-full min-h-[380px] flex-col items-center justify-center gap-2 text-xs text-status-err">
                   <AlertCircle size={24} />
                   <span>{selectedItem.error || 'Không thể chuyển đổi tệp này.'}</span>
                 </div>
@@ -537,14 +537,14 @@ function StatusBadge({ status }: { status: QueueStatus }) {
   switch (status) {
     case 'waiting':
       return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-canvas-soft px-2 py-0.5 text-[11px] font-medium text-ink-muted dark:bg-dark-elevated">
+        <span className="inline-flex items-center gap-1 rounded-full bg-rail px-2 py-0.5 text-[11px] font-medium text-ink-muted">
           <Clock size={11} />
           Waiting
         </span>
       )
     case 'processing':
       return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-primary">
+        <span className="inline-flex items-center gap-1 rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-medium text-accent-text">
           <Loader2 size={11} className="animate-spin" />
           Processing
         </span>
@@ -558,7 +558,7 @@ function StatusBadge({ status }: { status: QueueStatus }) {
       )
     case 'failed':
       return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-error/15 px-2 py-0.5 text-[11px] font-medium text-error">
+        <span className="inline-flex items-center gap-1 rounded-full bg-status-err/15 px-2 py-0.5 text-[11px] font-medium text-status-err">
           <AlertCircle size={11} />
           Failed
         </span>

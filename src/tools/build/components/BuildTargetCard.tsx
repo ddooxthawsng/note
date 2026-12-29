@@ -73,7 +73,7 @@ interface BuildTargetCardProps {
 }
 
 const MENU_ITEM_CLS =
-  'flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink disabled:pointer-events-none disabled:opacity-45 dark:text-gray-200 dark:hover:bg-dark dark:hover:text-white'
+  'flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-ink-body transition hover:bg-panel hover:text-ink disabled:pointer-events-none disabled:opacity-45 dark:hover:text-white'
 
 function BuildTargetCardInner({
   schema,
@@ -204,13 +204,13 @@ function BuildTargetCardInner({
       <article
         onContextMenu={handleContextMenu}
         className={cn(
-          'flex flex-col rounded-xl border border-hairline/80 bg-canvas-card/85 shadow-sm backdrop-blur-xl transition hover:border-primary/40 dark:border-gray-800/80 dark:bg-dark-elevated/85',
+          'flex min-w-0 flex-col overflow-hidden rounded-xl border border-line bg-panel transition-colors hover:border-line-strong',
           density === 'compact' ? 'gap-1.5 p-2.5' : 'gap-2 p-3',
         )}
       >
         {/* Live concurrent builders banner */}
         {liveBuilders && liveBuilders.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-sky-500/30 bg-canvas px-2 py-1 text-[10px] font-medium text-ink-body dark:bg-dark dark:text-gray-200">
+          <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-sky-500/30 bg-ground px-2 py-1 text-[10px] font-medium text-ink-body">
             <Loader2 size={10} className="shrink-0 animate-spin text-sky-500" />
             {liveBuilders.map((b, i) => (
               <span key={`${b.envId}-${i}`}>
@@ -226,7 +226,7 @@ function BuildTargetCardInner({
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-1.5">
               <span
-                className="inline-flex shrink-0 items-center gap-1 rounded border border-hairline bg-canvas px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-ink-body dark:border-gray-700 dark:bg-dark dark:text-gray-300"
+                className="inline-flex shrink-0 items-center gap-1 rounded border border-line bg-ground px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-ink-body"
                 title={tabLabel ? `Tab: ${tabLabel} (${CONFIG_TYPE_META[configType].label})` : CONFIG_TYPE_META[configType].label}
               >
                 <span
@@ -251,30 +251,30 @@ function BuildTargetCardInner({
                 />
                 {configType === 'docker-build' ? project.kind.toUpperCase() : CONFIG_TYPE_META[configType].shortLabel}
               </span>
-              <h2 className="truncate font-sans text-sm font-semibold text-ink dark:text-gray-100">
+              <h2 className="truncate font-sans text-sm font-semibold text-ink">
                 {project.name}
               </h2>
               {project.group && (
-                <span className="shrink-0 rounded-full border border-hairline/70 bg-canvas px-1.5 py-0.5 text-[10px] font-medium text-ink-muted dark:border-gray-700 dark:bg-dark">
+                <span className="shrink-0 rounded-full border border-line bg-ground px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
                   {project.group}
                 </span>
               )}
               {hasMultiTagCombo && (
                 <span
-                  className="hidden shrink-0 rounded-full border border-hairline/70 bg-canvas px-1.5 py-0.5 text-[9px] font-medium text-ink-muted xl:inline-flex dark:border-gray-700 dark:bg-dark"
+                  className="hidden shrink-0 whitespace-nowrap rounded-full border border-line bg-ground px-1.5 py-0.5 text-[9px] font-medium text-ink-muted 2xl:inline-flex"
                   title="Combo build chạy lệnh gộp / multi-tag"
                 >
                   Multi-tag
                 </span>
               )}
               {isRunning && (
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-500/35 bg-canvas px-1.5 py-0.5 text-[9px] font-semibold text-ink dark:bg-dark dark:text-gray-100">
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-500/35 bg-ground px-1.5 py-0.5 text-[9px] font-semibold text-ink">
                   <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
                   Đang chạy
                 </span>
               )}
               {!isRunning && isQueued && (
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-sky-500/35 bg-canvas px-1.5 py-0.5 text-[9px] font-semibold text-ink dark:bg-dark dark:text-gray-100">
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-sky-500/35 bg-ground px-1.5 py-0.5 text-[9px] font-semibold text-ink">
                   <span className="h-1.5 w-1.5 rounded-full bg-sky-500" />
                   Chờ hàng đợi
                 </span>
@@ -312,12 +312,12 @@ function BuildTargetCardInner({
                   if (e.key === 'Escape') setEditingPath(false)
                 }}
                 placeholder={project.relativePath || 'Đường dẫn thư mục chạy'}
-                className="min-w-0 flex-1 rounded-md border border-primary/50 bg-canvas px-2 py-0.5 font-mono text-[11px] text-ink outline-none dark:bg-dark dark:text-gray-100"
+                className="min-w-0 flex-1 rounded-md border border-accent/50 bg-ground px-2 py-0.5 font-mono text-[11px] text-ink outline-none"
               />
               <button
                 type="button"
                 onClick={handleCommitPath}
-                className="rounded-md bg-primary px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-primary-hover"
+                className="rounded-md bg-accent px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-accent-hover"
               >
                 Lưu
               </button>
@@ -345,14 +345,14 @@ function BuildTargetCardInner({
               return (
                 <div
                   key={pe.envId}
-                  className="flex items-center justify-between gap-1.5 rounded-lg border border-hairline bg-canvas px-2 py-1 dark:border-gray-700/80 dark:bg-dark"
+                  className="flex min-w-0 items-center justify-between gap-1.5 overflow-hidden rounded-lg border border-line bg-ground px-2 py-1"
                 >
-                  <div className="flex min-w-0 items-center gap-1.5">
+                  <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
                     <span className="inline-flex shrink-0 items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-ink-muted">
                       <span className={cn('h-1.5 w-1.5 rounded-full', dotClass)} />
                       {envMeta?.label || pe.envId}
                     </span>
-                    <div className="flex min-w-0 items-center gap-1 font-mono text-[11px]">
+                    <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden font-mono text-[11px] tabular-nums">
                       <span className="truncate text-ink-muted">
                         {info.prefix}
                         {info.currentValue}
@@ -360,7 +360,7 @@ function BuildTargetCardInner({
                       {info.isNumeric && info.buildValue !== info.currentValue && (
                         <>
                           <span className="text-ink-muted">→</span>
-                          <span className="shrink-0 font-bold text-ink dark:text-gray-100">
+                          <span className="shrink-0 font-bold text-ink">
                             {info.prefix}
                             {info.buildValue}
                           </span>
@@ -368,7 +368,7 @@ function BuildTargetCardInner({
                       )}
                       {drift && (
                         <span
-                          className="inline-flex shrink-0 items-center gap-1 rounded border border-hairline/70 bg-canvas-soft px-1 py-0.5 text-[9px] font-medium text-ink-body dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-300"
+                          className="inline-flex shrink-0 items-center gap-1 rounded border border-line bg-rail px-1 py-0.5 text-[9px] font-medium text-ink-body"
                           title={
                             drift.status === 'match'
                               ? `K8s khớp: ${drift.k8sImage || drift.k8sTag || ''}`
@@ -420,7 +420,7 @@ function BuildTargetCardInner({
                           const next = incrementNumericString(info.buildValue, -1)
                           if (next !== null) onChangeVarOverride(info.key, next)
                         }}
-                        className="inline-flex h-5 w-5 items-center justify-center rounded border border-hairline bg-canvas-soft text-ink-muted hover:text-ink dark:border-gray-700 dark:bg-dark-elevated dark:hover:text-gray-100"
+                        className="inline-flex h-5 w-5 items-center justify-center rounded border border-line bg-rail text-ink-muted hover:text-ink"
                         title="Giảm tag build"
                       >
                         <Minus size={10} />
@@ -431,7 +431,7 @@ function BuildTargetCardInner({
                           const next = incrementNumericString(info.buildValue, 1)
                           if (next !== null) onChangeVarOverride(info.key, next)
                         }}
-                        className="inline-flex h-5 w-5 items-center justify-center rounded border border-hairline bg-canvas-soft text-ink-muted hover:text-ink dark:border-gray-700 dark:bg-dark-elevated dark:hover:text-gray-100"
+                        className="inline-flex h-5 w-5 items-center justify-center rounded border border-line bg-rail text-ink-muted hover:text-ink"
                         title="Tăng tag build"
                       >
                         <Plus size={10} />
@@ -450,7 +450,7 @@ function BuildTargetCardInner({
             type="button"
             disabled={primaryDisabled}
             onClick={handleRunPrimary}
-            className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-[32px]"
+            className="inline-flex min-h-[36px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-[32px]"
           >
             <Play size={12} />
             <span className="truncate">{primaryLabel}</span>
@@ -461,7 +461,7 @@ function BuildTargetCardInner({
             onClick={handleOpenMoreMenu}
             aria-label={`Tác vụ cho ${project.name}`}
             title="Thêm tác vụ (chuột phải trên card để mở nhanh)"
-            className="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink-muted transition hover:border-primary/40 hover:text-ink sm:h-8 sm:w-8 dark:border-gray-700 dark:bg-dark dark:hover:text-gray-100"
+            className="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-ground text-ink-muted transition hover:border-accent/40 hover:text-ink sm:h-8 sm:w-8"
           >
             <MoreHorizontal size={15} />
             {hasK8sAttention && (
@@ -488,7 +488,7 @@ function BuildTargetCardInner({
                     disabled={!agentConnected || isRunning || isQueued}
                     onClick={() => onRunEnv(project, pe.envId)}
                     title={configType === 'script-runner' ? `Chạy ${envLabel}` : `Build ${envLabel}`}
-                    className="inline-flex min-w-[68px] flex-1 items-center justify-center gap-1 rounded-lg border border-hairline bg-canvas px-2 py-1 text-[11px] font-medium text-ink-body transition hover:border-primary/50 hover:text-ink disabled:cursor-not-allowed disabled:opacity-45 dark:border-gray-700 dark:bg-dark dark:text-gray-200 dark:hover:text-gray-100"
+                    className="inline-flex min-w-[68px] flex-1 items-center justify-center gap-1 rounded-lg border border-line bg-ground px-2 py-1 text-[11px] font-medium text-ink-body transition hover:border-accent/50 hover:text-ink disabled:cursor-not-allowed disabled:opacity-45"
                   >
                     <span
                       className={cn(
@@ -508,7 +508,7 @@ function BuildTargetCardInner({
                 disabled={!agentConnected || isRunning || isQueued}
                 onClick={() => onRunCombo(project, combo)}
                 title={combo.label}
-                className="inline-flex min-w-[68px] flex-1 items-center justify-center gap-1 rounded-lg border border-hairline bg-canvas px-2 py-1 text-[11px] font-medium text-ink-body transition hover:border-primary/50 hover:text-ink disabled:cursor-not-allowed disabled:opacity-45 dark:border-gray-700 dark:bg-dark dark:text-gray-200 dark:hover:text-gray-100"
+                className="inline-flex min-w-[68px] flex-1 items-center justify-center gap-1 rounded-lg border border-line bg-ground px-2 py-1 text-[11px] font-medium text-ink-body transition hover:border-accent/50 hover:text-ink disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <Play size={10} className="shrink-0 text-ink-muted" />
                 <span className="truncate">{combo.label}</span>
@@ -519,7 +519,7 @@ function BuildTargetCardInner({
 
         {/* Expandable Command Preview (toggled from menu) */}
         {expanded && (
-          <div className="space-y-2 rounded-xl border border-hairline bg-canvas p-2.5 text-[11px] dark:border-gray-800 dark:bg-dark">
+          <div className="space-y-2 rounded-xl border border-line bg-ground p-2.5 text-[11px]">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
                 Xem trước lệnh
@@ -527,16 +527,16 @@ function BuildTargetCardInner({
               <button
                 type="button"
                 onClick={() => setExpanded(false)}
-                className="inline-flex items-center gap-0.5 text-[10px] font-medium text-ink-muted hover:text-ink dark:hover:text-gray-100"
+                className="inline-flex items-center gap-0.5 text-[10px] font-medium text-ink-muted hover:text-ink"
               >
                 <ChevronUp size={12} />
                 <span>Ẩn lệnh</span>
               </button>
             </div>
             {resolvedCwd && (
-              <div className="flex items-center gap-1.5 rounded-lg bg-canvas-soft/80 px-2 py-1 font-mono text-[10px] text-ink-muted dark:bg-dark-elevated">
-                <span className="font-bold uppercase text-primary">cwd:</span>
-                <span className="truncate text-ink dark:text-gray-200" title={resolvedCwd}>
+              <div className="flex items-center gap-1.5 rounded-lg bg-rail px-2 py-1 font-mono text-[10px] text-ink-muted">
+                <span className="font-bold uppercase text-accent-text">cwd:</span>
+                <span className="truncate text-ink" title={resolvedCwd}>
                   {resolvedCwd}
                 </span>
               </div>
@@ -550,7 +550,7 @@ function BuildTargetCardInner({
                   <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-ink-muted">
                     {envMeta?.label || pe.envId}
                   </p>
-                  <pre className="overflow-x-auto rounded bg-canvas-soft p-2 font-mono text-[11px] text-ink-body dark:bg-dark-elevated dark:text-gray-300">
+                  <pre className="overflow-x-auto rounded bg-rail p-2 font-mono text-[11px] text-ink-body">
                     {steps.map((s) => s.command).join('\n')}
                   </pre>
                 </div>
@@ -564,7 +564,7 @@ function BuildTargetCardInner({
                   <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-ink-muted">
                     {combo.label}
                   </p>
-                  <pre className="overflow-x-auto rounded bg-canvas-soft p-2 font-mono text-[11px] text-ink-body dark:bg-dark-elevated dark:text-gray-300">
+                  <pre className="overflow-x-auto rounded bg-rail p-2 font-mono text-[11px] text-ink-body">
                     {steps.map((s) => s.command).join('\n')}
                   </pre>
                 </div>
@@ -596,7 +596,7 @@ function BuildTargetCardInner({
             }}
             className={MENU_ITEM_CLS}
           >
-            <Play size={13} className="shrink-0 text-primary" />
+            <Play size={13} className="shrink-0 text-accent-text" />
             <span className="truncate font-semibold">Build ngay ({primaryLabel})</span>
           </button>
 
@@ -653,7 +653,7 @@ function BuildTargetCardInner({
           {/* K8s Deploy / Revert / Pod Logs */}
           {(deployableDrifts.length > 0 || revertableEnvs.length > 0 || loggableDrifts.length > 0) && (
             <>
-              <div className="my-1 h-px bg-hairline/70 dark:bg-gray-800" />
+              <div className="my-1 h-px bg-line dark:bg-gray-800" />
               {deployableDrifts.map((drift) => {
                 const key = `${drift.projectId}::${drift.envId}::${drift.varKey}`
                 const busy = Boolean(deployingK8sKeys?.has(key))
@@ -713,7 +713,7 @@ function BuildTargetCardInner({
           )}
 
           {/* Command Preview & Copy */}
-          <div className="my-1 h-px bg-hairline/70 dark:bg-gray-800" />
+          <div className="my-1 h-px bg-line dark:bg-gray-800" />
           <button
             type="button"
             onClick={() => {
@@ -766,7 +766,7 @@ function BuildTargetCardInner({
           })}
 
           {/* Path & Service Config Actions */}
-          <div className="my-1 h-px bg-hairline/70 dark:bg-gray-800" />
+          <div className="my-1 h-px bg-line dark:bg-gray-800" />
           {copyPathValue && (
             <button
               type="button"
@@ -807,14 +807,14 @@ function BuildTargetCardInner({
           )}
           {onDeleteProject && (
             <>
-              <div className="my-1 h-px bg-hairline/70 dark:bg-gray-800" />
+              <div className="my-1 h-px bg-line dark:bg-gray-800" />
               <button
                 type="button"
                 onClick={() => {
                   setCtxMenu(null)
                   onDeleteProject(project)
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-error transition hover:bg-error/10"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-status-err transition hover:bg-status-err/10"
               >
                 <Trash2 size={13} className="shrink-0" />
                 <span>Xoá service</span>

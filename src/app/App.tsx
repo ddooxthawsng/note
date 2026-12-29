@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect } from 'react'
 import { Routes, Route, Navigate, Link, useParams } from 'react-router-dom'
-import { ArrowLeft, Loader2, ShieldAlert } from 'lucide-react'
+import { ArrowLeft, ShieldAlert } from 'lucide-react'
 import { useAuthInit, useAuth } from '@/shared/hooks/useAuth'
 import { useNetworkStore } from '@/shared/store/networkStore'
 import {
@@ -9,7 +9,8 @@ import {
   type FeaturePermissionKey,
 } from '@/shared/utils/permissions'
 import ProtectedRoute from '@/shared/components/ProtectedRoute'
-import { GlobalDialogHost, TooltipProvider } from '@/shared/ui'
+import { GlobalDialogHost, Skeleton, TooltipProvider } from '@/shared/ui'
+import { MotionProvider } from '@/shared/motion'
 import AppLayout from '@/app/layout/AppLayout'
 import ToolsDashboardPage from '@/app/pages/ToolsDashboardPage'
 import LoginPage from '@/features/auth/pages/LoginPage'
@@ -39,9 +40,17 @@ const LogAnalyzerPage = lazy(() => import('@/tools/logs/LogAnalyzerPage'))
 
 function RouteFallback() {
   return (
-    <div className="flex flex-1 items-center justify-center p-8 text-sm text-ink-muted">
-      <Loader2 size={20} className="mr-2 animate-spin text-primary" />
-      <span>Đang tải...</span>
+    <div className="flex flex-1 flex-col gap-4 p-4 sm:p-6">
+      <div className="flex items-center justify-between gap-4">
+        <Skeleton className="h-7 w-48" />
+        <Skeleton className="h-8 w-24" />
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <Skeleton className="h-24 rounded-xl" />
+        <Skeleton className="h-24 rounded-xl" />
+        <Skeleton className="h-24 rounded-xl" />
+      </div>
+      <Skeleton className="h-48 rounded-xl" />
     </div>
   )
 }
@@ -92,17 +101,17 @@ function FeatureGuard({
     )
     return (
       <div className="flex flex-1 items-center justify-center p-6">
-        <div className="w-full max-w-md rounded-2xl border border-hairline bg-canvas-card p-6 text-center shadow-sm dark:border-gray-800 dark:bg-dark-elevated">
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400">
-            <ShieldAlert size={24} />
+        <div className="w-full max-w-md rounded-xl border border-line bg-panel p-6 text-center">
+          <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-lg bg-status-warn-soft text-status-warn">
+            <ShieldAlert size={22} />
           </div>
-          <h2 className="font-serif text-xl font-medium text-ink dark:text-gray-100">
+          <h2 className="text-base font-semibold text-ink">
             Bạn chưa được Admin cấp quyền sử dụng chức năng này
           </h2>
           <p className="mt-2 text-sm text-ink-muted">{description}</p>
           <Link
             to="/"
-            className="mt-5 inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-medium text-white transition hover:bg-primary-hover"
+            className="mt-5 inline-flex h-9 items-center justify-center gap-2 rounded-md bg-accent px-4 text-sm font-medium text-accent-ink transition-colors hover:bg-accent-hover"
           >
             <ArrowLeft size={16} />
             Quay lại Dashboard
@@ -125,8 +134,9 @@ export default function App() {
   useEffect(() => useNetworkStore.getState().init(), [])
 
   return (
-    <TooltipProvider delayDuration={300}>
-      <Suspense fallback={<RouteFallback />}>
+    <MotionProvider>
+      <TooltipProvider delayDuration={300}>
+        <Suspense fallback={<RouteFallback />}>
         <Routes>
         <Route path="/login" element={<PublicOnly><LoginPage /></PublicOnly>} />
         <Route path="/signup" element={<PublicOnly><SignupPage /></PublicOnly>} />
@@ -251,8 +261,9 @@ export default function App() {
 
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
-    </Suspense>
-    <GlobalDialogHost />
-    </TooltipProvider>
+      </Suspense>
+      <GlobalDialogHost />
+      </TooltipProvider>
+    </MotionProvider>
   )
 }

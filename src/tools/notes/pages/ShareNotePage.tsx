@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { ApiError, apiRequest } from '@/shared/lib/apiClient'
 import type { Note } from '@/tools/notes/types/note'
-import { NotebookPen, Loader2, FileWarning } from 'lucide-react'
+import { Loader2, FileWarning } from 'lucide-react'
 import toast from 'react-hot-toast'
+import { FaroMark } from '@/shared/components/FaroLogo'
 import { cn } from '@/shared/utils/cn'
 import { sanitizeRichHtml } from '@/shared/utils/sanitizeHtml'
 
@@ -96,30 +97,30 @@ export default function ShareNotePage() {
 
   if (loading) {
     return (
-      <div className="flex min-h-[100dvh] items-center justify-center bg-canvas dark:bg-dark">
-        <Loader2 className="animate-spin text-primary" size={36} />
+      <div className="flex min-h-[100dvh] items-center justify-center bg-ground">
+        <Loader2 className="animate-spin text-accent-text" size={36} />
       </div>
     )
   }
 
   if (error || !note) {
     return (
-      <div className="flex min-h-[100dvh] flex-col items-center justify-center bg-canvas p-6 text-center dark:bg-dark">
-        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-error/10 text-error">
+      <div className="flex min-h-[100dvh] flex-col items-center justify-center bg-ground p-6 text-center">
+        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-status-err/10 text-status-err">
           <FileWarning size={24} />
         </div>
-        <h2 className="mb-2 font-serif text-2xl font-normal text-ink dark:text-gray-100">Quick View Unavailable</h2>
+        <h2 className="mb-2 text-2xl font-normal text-ink">Quick View Unavailable</h2>
         <p className="max-w-md text-sm text-ink-muted">{error || 'This link may have expired or public access was revoked.'}</p>
       </div>
     )
   }
 
   return (
-    <div className="min-h-[100dvh] flex flex-col bg-canvas dark:bg-dark">
-      <header className="flex h-14 items-center justify-between border-b border-hairline/80 bg-canvas/90 px-4 pt-[env(safe-area-inset-top)] backdrop-blur sm:px-6 dark:border-gray-850 dark:bg-dark/95">
-        <div className="flex items-center gap-2 font-serif text-lg font-normal text-ink dark:text-gray-100">
-          <NotebookPen size={18} className="text-primary" />
-          <span className="font-serif font-medium tracking-tight">Tool Share</span>
+    <div className="min-h-[100dvh] flex flex-col bg-ground">
+      <header className="flex h-14 items-center justify-between border-b border-line bg-ground px-4 pt-[env(safe-area-inset-top)] sm:px-6">
+        <div className="flex items-center gap-2 text-lg font-normal text-ink">
+          <FaroMark size={20} />
+          <span className="font-display font-semibold tracking-[0.06em]">FARO Share</span>
         </div>
         <div className="text-xs font-semibold text-ink-muted">Public Quick View</div>
       </header>
@@ -127,17 +128,17 @@ export default function ShareNotePage() {
       <main className="flex-1 flex justify-center overflow-y-auto p-3 sm:p-6 md:p-12 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
         <div
           className={cn(
-            'w-full max-w-3xl rounded-2xl border p-4 sm:p-8 md:p-10 shadow-lg select-text',
+            'w-full max-w-[72ch] rounded-xl border p-5 sm:p-8 md:p-10 select-text',
             note.color
               ? cardColors[note.color]
-              : 'border-hairline bg-canvas-card dark:border-gray-800 dark:bg-dark-elevated text-ink-body dark:text-gray-300',
+              : 'border-line bg-panel text-ink-body',
           )}
         >
-          <h1 className="mb-3 font-serif text-3xl md:text-4xl font-normal text-ink dark:text-gray-100 tracking-tight leading-tight">
+          <h1 className="mb-3 text-3xl md:text-4xl font-normal text-ink tracking-tight leading-tight">
             {note.title || 'Untitled Note'}
           </h1>
 
-          <div className="mb-6 flex flex-wrap items-center gap-3 border-b border-hairline/40 pb-4 text-xs text-ink-muted font-medium dark:border-gray-850">
+          <div className="mb-6 flex flex-wrap items-center gap-3 border-b border-line pb-4 text-xs text-ink-muted font-medium">
             <span>
               {note.updatedAt
                 ? `Updated ${new Date(note.updatedAt).toLocaleDateString(undefined, {
@@ -154,7 +155,7 @@ export default function ShareNotePage() {
                 <span>•</span>
                 <div className="flex flex-wrap gap-1">
                   {note.tags.map((t) => (
-                    <span key={t} className="rounded-full bg-canvas/50 px-2 py-0.5 text-[10px] font-semibold dark:bg-dark/40">
+                    <span key={t} className="rounded-full bg-ground px-2 py-0.5 text-[10px] font-semibold">
                       #{t}
                     </span>
                   ))}
@@ -174,8 +175,8 @@ export default function ShareNotePage() {
         </div>
       </main>
 
-      <footer className="py-4 text-center text-xs text-ink-muted border-t border-hairline/40 dark:border-gray-850 bg-canvas dark:bg-dark">
-        Powered by Tool &copy; {new Date().getFullYear()}
+      <footer className="py-4 text-center text-xs text-ink-muted border-t border-line bg-ground">
+        Powered by FARO &copy; {new Date().getFullYear()}
       </footer>
     </div>
   )

@@ -415,7 +415,7 @@ export default function K8sPodPickerBar({
     : []
 
   return (
-    <div className="flex flex-col gap-1.5 rounded-xl border border-hairline/80 bg-canvas-card/85 px-2.5 py-2 shadow-sm dark:border-gray-800/80 dark:bg-dark-elevated/85">
+    <div className="flex flex-col gap-1.5 rounded-xl border border-line bg-panel px-2.5 py-2 shadow-sm">
       {/* Line 1: Pod selector + Container + Health summary + Log options + Split Live Tail CTA */}
       <div className="flex flex-wrap items-center gap-1.5">
         <div className="flex min-w-[210px] flex-1 items-center gap-1 sm:max-w-[380px]">
@@ -450,8 +450,8 @@ export default function K8sPodPickerBar({
                     active
                       ? 'text-white/80 hover:bg-white/20 hover:text-white'
                       : isPinned
-                        ? 'text-primary hover:bg-primary/15'
-                        : 'text-ink-muted hover:bg-canvas hover:text-primary dark:hover:bg-dark-elevated',
+                        ? 'text-accent-text hover:bg-accent/15'
+                        : 'text-ink-muted hover:bg-ground hover:text-accent-text',
                   )}
                 >
                   {isPinned ? <PinOff size={12} /> : <Pin size={12} />}
@@ -473,8 +473,8 @@ export default function K8sPodPickerBar({
               className={cn(
                 'inline-flex h-[30px] shrink-0 items-center gap-1 rounded-lg border px-1.5 text-[10.5px] font-medium transition',
                 showOnlyPinnedPods
-                  ? 'border-primary/40 bg-primary/10 text-primary'
-                  : 'border-hairline bg-canvas text-ink-muted hover:text-ink dark:border-gray-700 dark:bg-dark',
+                  ? 'border-accent/40 bg-accent/10 text-accent-text'
+                  : 'border-line bg-ground text-ink-muted hover:text-ink',
               )}
             >
               <Pin size={11} />
@@ -511,7 +511,7 @@ export default function K8sPodPickerBar({
                 ]
                   .filter(Boolean)
                   .join(' · ')}
-                className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-canvas px-2 py-1 font-medium text-ink-body dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                className="inline-flex items-center gap-1.5 rounded-full border border-line bg-ground px-2 py-1 font-medium text-ink-body"
               >
                 <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', podStatusDotClass([activePod]))} />
                 <span>{activePod.statusReason}</span>
@@ -529,7 +529,7 @@ export default function K8sPodPickerBar({
               </span>
 
               {containerList.length === 1 && selectedContainer && (
-                <span className="hidden rounded-md border border-hairline bg-canvas px-1.5 py-0.5 font-mono text-[10px] text-ink-body sm:inline dark:border-gray-700 dark:bg-dark dark:text-gray-300">
+                <span className="hidden rounded-md border border-line bg-ground px-1.5 py-0.5 font-mono text-[10px] text-ink-body sm:inline">
                   {selectedContainer}
                 </span>
               )}
@@ -549,7 +549,7 @@ export default function K8sPodPickerBar({
             <button
               type="button"
               onClick={onConnectLocalAgent}
-              className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-canvas px-2.5 py-1 text-[11px] font-medium text-ink-body transition hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+              className="inline-flex items-center gap-1.5 rounded-full border border-line bg-ground px-2.5 py-1 text-[11px] font-medium text-ink-body transition hover:border-accent/40 hover:text-ink"
             >
               <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
               <WifiOff size={11} className="text-amber-500" />
@@ -574,7 +574,7 @@ export default function K8sPodPickerBar({
               <button
                 type="button"
                 title="Tuỳ chọn tải log"
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-canvas px-2.5 text-xs font-medium text-ink-body transition hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-ground px-2.5 text-xs font-medium text-ink-body transition hover:border-accent/40 hover:text-ink"
               >
                 <SlidersHorizontal size={12} className="text-ink-muted" />
                 <span className="font-mono text-[11px]">{logOptionsSummary}</span>
@@ -594,7 +594,7 @@ export default function K8sPodPickerBar({
                 </div>
 
                 <div className="flex flex-col gap-1">
-                  <span className="text-[11px] font-medium text-ink-body dark:text-gray-200">
+                  <span className="text-[11px] font-medium text-ink-body">
                     Số dòng
                   </span>
                   <CustomSelect
@@ -613,7 +613,7 @@ export default function K8sPodPickerBar({
                 </div>
 
                 <div className="flex flex-col gap-1">
-                  <span className="text-[11px] font-medium text-ink-body dark:text-gray-200">
+                  <span className="text-[11px] font-medium text-ink-body">
                     Từ
                   </span>
                   <CustomSelect
@@ -631,9 +631,9 @@ export default function K8sPodPickerBar({
                   />
                 </div>
 
-                <div className="flex items-center justify-between gap-2 border-t border-hairline/70 pt-2 dark:border-gray-800">
+                <div className="flex items-center justify-between gap-2 border-t border-line pt-2">
                   <div>
-                    <div className="font-medium text-ink dark:text-gray-100">Trước crash</div>
+                    <div className="font-medium text-ink">Trước crash</div>
                     <div className="font-mono text-[10px] text-ink-muted">--previous</div>
                   </div>
                   <Switch
@@ -663,7 +663,7 @@ export default function K8sPodPickerBar({
                 type="button"
                 onClick={onStartTail}
                 disabled={!activePod || transportMode === 'none'}
-                className="inline-flex items-center gap-1.5 bg-primary px-3 text-xs font-semibold text-white transition hover:bg-primary-hover disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 bg-accent px-3 text-xs font-semibold text-white transition hover:bg-accent-hover disabled:opacity-50"
               >
                 <Play size={11} />
                 Live Tail
@@ -681,7 +681,7 @@ export default function K8sPodPickerBar({
                     'inline-flex w-7 items-center justify-center border-l border-white/25 text-white transition disabled:opacity-50',
                     streaming
                       ? 'bg-red-600 hover:bg-red-700'
-                      : 'bg-primary hover:bg-primary-hover',
+                      : 'bg-accent hover:bg-accent-hover',
                   )}
                 >
                   <ChevronDown size={13} />
@@ -711,9 +711,9 @@ export default function K8sPodPickerBar({
       </div>
 
       {/* Line 2: Unified Pinned Pods Strip + Recent Popover + Pin Manager Popover */}
-      <div className="flex items-center gap-1.5 border-t border-hairline/50 pt-1.5 dark:border-gray-800/70">
+      <div className="flex items-center gap-1.5 border-t border-line pt-1.5">
         <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-          <Pin size={11} className="text-primary" />
+          <Pin size={11} className="text-accent-text" />
           <span className="font-mono text-[10px]">
             {pods.length > 0
               ? `${pinnedChipItems.matchedCount}/${pinnedWorkloads.length}`
@@ -752,10 +752,10 @@ export default function K8sPodPickerBar({
                   className={cn(
                     'group inline-flex shrink-0 items-center gap-1 rounded-full border pl-2 pr-1 py-0.5 text-[11px] transition',
                     isActive
-                      ? 'border-primary/50 bg-primary/10 font-semibold text-primary'
+                      ? 'border-accent/50 bg-accent/10 font-semibold text-accent-text'
                       : hasMatches
-                        ? 'border-hairline bg-canvas text-ink-body hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200'
-                        : 'border-dashed border-hairline/70 bg-canvas/40 text-ink-muted opacity-55 dark:border-gray-700/70 dark:bg-dark/40',
+                        ? 'border-line bg-ground text-ink-body hover:border-accent/40 hover:text-ink'
+                        : 'border-dashed border-line bg-ground text-ink-muted opacity-55',
                   )}
                 >
                   <button
@@ -772,7 +772,7 @@ export default function K8sPodPickerBar({
                     <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', podStatusDotClass(matches))} />
                     <span className="font-mono font-medium">{pinKey}</span>
                     {matches.length > 1 && (
-                      <span className="rounded bg-canvas-strong px-1 font-mono text-[9.5px] leading-4 text-ink-muted dark:bg-dark-elevated">
+                      <span className="rounded bg-active px-1 font-mono text-[9.5px] leading-4 text-ink-muted">
                         ×{matches.length}
                       </span>
                     )}
@@ -801,7 +801,7 @@ export default function K8sPodPickerBar({
             <PopoverTrigger asChild>
               <button
                 type="button"
-                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-hairline bg-canvas px-2 py-0.5 text-[10.5px] font-medium text-ink-body transition hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-line bg-ground px-2 py-0.5 text-[10.5px] font-medium text-ink-body transition hover:border-accent/40 hover:text-ink"
               >
                 <Clock size={11} className="text-ink-muted" />
                 <span>Gần đây</span>
@@ -847,8 +847,8 @@ export default function K8sPodPickerBar({
                         className={cn(
                           'flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs transition',
                           isActive
-                            ? 'bg-primary/10 text-primary'
-                            : 'hover:bg-canvas-card dark:hover:bg-dark',
+                            ? 'bg-accent/10 text-accent-text'
+                            : 'hover:bg-panel',
                         )}
                       >
                         <button
@@ -860,10 +860,10 @@ export default function K8sPodPickerBar({
                           className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
                         >
                           <div className="flex items-center gap-1.5">
-                            <span className="rounded border border-hairline bg-canvas px-1 py-0 font-mono text-[9.5px] font-semibold uppercase text-ink-body dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-200">
+                            <span className="rounded border border-line bg-ground px-1 py-0 font-mono text-[9.5px] font-semibold uppercase text-ink-body">
                               {t.envId}
                             </span>
-                            <span className="truncate font-mono text-[11px] font-medium text-ink dark:text-gray-100">
+                            <span className="truncate font-mono text-[11px] font-medium text-ink">
                               {shortLabel}
                             </span>
                           </div>
@@ -896,7 +896,7 @@ export default function K8sPodPickerBar({
             <PopoverTrigger asChild>
               <button
                 type="button"
-                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-hairline bg-canvas px-2 py-0.5 text-[10.5px] font-semibold text-ink-body transition hover:border-primary/50 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-line bg-ground px-2 py-0.5 text-[10.5px] font-semibold text-ink-body transition hover:border-accent/50 hover:text-accent-text"
               >
                 <Plus size={11} />
                 <span>{pinnedWorkloads.length > 0 ? 'Quản lý' : 'Ghim'}</span>
@@ -905,13 +905,13 @@ export default function K8sPodPickerBar({
             <PopoverContent align="end" sideOffset={6} className="w-80 p-3 shadow-2xl">
               <div className="flex flex-col gap-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-ink dark:text-gray-100">
+                  <span className="text-xs font-semibold text-ink">
                     Quản lý Pod ghim ({pinnedWorkloads.length})
                   </span>
                   <button
                     type="button"
                     onClick={onResetPinnedWorkloads}
-                    className="inline-flex items-center gap-1 rounded-md border border-hairline bg-canvas px-2 py-0.5 text-[10.5px] font-medium text-ink-muted transition hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark"
+                    className="inline-flex items-center gap-1 rounded-md border border-line bg-ground px-2 py-0.5 text-[10.5px] font-medium text-ink-muted transition hover:border-accent/40 hover:text-accent-text"
                   >
                     <RotateCcw size={10} />
                     Mặc định ({DEFAULT_PINNED_POD_WORKLOADS.length})
@@ -933,19 +933,19 @@ export default function K8sPodPickerBar({
                     value={pinManualInput}
                     onChange={(e) => setPinManualInput(e.target.value)}
                     placeholder="Tên workload (vd: qldmtc-fe)..."
-                    className="min-w-0 flex-1 rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                    className="min-w-0 flex-1 rounded-lg border border-line bg-ground px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-accent"
                   />
                   <button
                     type="submit"
                     disabled={!pinManualInput.trim()}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-primary/40 bg-primary/10 px-2.5 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary/20 disabled:opacity-50"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-accent/40 bg-accent/10 px-2.5 py-1.5 text-xs font-semibold text-accent-text transition hover:bg-accent/20 disabled:opacity-50"
                   >
                     <Pin size={11} /> Ghim
                   </button>
                 </form>
 
-                <div className="flex items-center justify-between gap-2 rounded-lg border border-hairline/70 bg-canvas/70 px-2.5 py-1.5 dark:border-gray-800 dark:bg-dark/60">
-                  <span className="text-[11px] font-medium text-ink-body dark:text-gray-200">
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-line bg-ground px-2.5 py-1.5">
+                  <span className="text-[11px] font-medium text-ink-body">
                     Chỉ hiện pod đã ghim
                   </span>
                   <Switch
@@ -963,7 +963,7 @@ export default function K8sPodPickerBar({
                       value={pinSearchQuery}
                       onChange={(e) => setPinSearchQuery(e.target.value)}
                       placeholder="Lọc workload trong namespace..."
-                      className="w-full rounded-lg border border-hairline/80 bg-canvas py-1 pl-7 pr-6 text-xs text-ink outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                      className="w-full rounded-lg border border-line bg-ground py-1 pl-7 pr-6 text-xs text-ink outline-none focus:border-accent"
                     />
                     {pinSearchQuery && (
                       <button
@@ -982,11 +982,11 @@ export default function K8sPodPickerBar({
                   {filteredWorkloads.map(({ key, pods: wlPods, isPinned }) => (
                     <div
                       key={key}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-hairline/50 bg-canvas/60 px-2 py-1 text-xs dark:border-gray-800 dark:bg-dark/50"
+                      className="flex items-center justify-between gap-2 rounded-lg border border-line bg-ground px-2 py-1 text-xs"
                     >
                       <div className="flex min-w-0 items-center gap-1.5">
                         <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', podStatusDotClass(wlPods))} />
-                        <span className="truncate font-mono text-[11px] font-medium text-ink dark:text-gray-200">
+                        <span className="truncate font-mono text-[11px] font-medium text-ink">
                           {key}
                         </span>
                         {wlPods.length > 1 && (
@@ -1001,8 +1001,8 @@ export default function K8sPodPickerBar({
                         className={cn(
                           'inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold transition',
                           isPinned
-                            ? 'border-primary/40 bg-primary/15 text-primary hover:border-red-500/40 hover:bg-red-500/15 hover:text-red-500'
-                            : 'border-hairline bg-canvas text-ink-muted hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark-elevated',
+                            ? 'border-accent/40 bg-accent/15 text-accent-text hover:border-red-500/40 hover:bg-red-500/15 hover:text-red-500'
+                            : 'border-line bg-ground text-ink-muted hover:border-accent/40 hover:text-accent-text',
                         )}
                       >
                         {isPinned ? <PinOff size={10} /> : <Pin size={10} />}
@@ -1019,7 +1019,7 @@ export default function K8sPodPickerBar({
                       {missingPinnedKeys.map((key) => (
                         <div
                           key={`missing:${key}`}
-                          className="flex items-center justify-between gap-2 rounded-lg border border-dashed border-hairline/60 bg-canvas/30 px-2 py-1 text-xs opacity-75 dark:border-gray-800 dark:bg-dark/30"
+                          className="flex items-center justify-between gap-2 rounded-lg border border-dashed border-line bg-ground px-2 py-1 text-xs opacity-75"
                         >
                           <div className="flex min-w-0 items-center gap-1.5">
                             <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-gray-400/60" />
@@ -1030,7 +1030,7 @@ export default function K8sPodPickerBar({
                           <button
                             type="button"
                             onClick={() => onTogglePinWorkload(key)}
-                            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-hairline bg-canvas px-1.5 py-0.5 text-[10px] font-medium text-ink-muted transition hover:border-red-500/40 hover:text-red-500 dark:border-gray-700 dark:bg-dark-elevated"
+                            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-line bg-ground px-1.5 py-0.5 text-[10px] font-medium text-ink-muted transition hover:border-red-500/40 hover:text-red-500"
                           >
                             <X size={10} /> Bỏ
                           </button>
@@ -1088,9 +1088,9 @@ export default function K8sPodPickerBar({
                     onStartTail()
                   }
                 }}
-                className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left font-medium text-ink transition hover:bg-canvas-card disabled:opacity-45 dark:text-gray-100 dark:hover:bg-dark"
+                className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left font-medium text-ink transition hover:bg-panel disabled:opacity-45"
               >
-                <Play size={13} className="text-primary" />
+                <Play size={13} className="text-accent-text" />
                 Live Tail ngay
               </button>
               <button
@@ -1105,7 +1105,7 @@ export default function K8sPodPickerBar({
                     onFetchSnapshot()
                   }
                 }}
-                className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-ink-body transition hover:bg-canvas-card hover:text-ink disabled:opacity-45 dark:text-gray-200 dark:hover:bg-dark"
+                className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-ink-body transition hover:bg-panel hover:text-ink disabled:opacity-45"
               >
                 <Download size={13} className="text-ink-muted" />
                 Snapshot
@@ -1122,12 +1122,12 @@ export default function K8sPodPickerBar({
                     onLoadEvents()
                   }
                 }}
-                className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-ink-body transition hover:bg-canvas-card hover:text-ink disabled:opacity-45 dark:text-gray-200 dark:hover:bg-dark"
+                className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-ink-body transition hover:bg-panel hover:text-ink disabled:opacity-45"
               >
                 <Activity size={13} className="text-ink-muted" />
                 Xem K8s Events
               </button>
-              <div className="my-1 border-t border-hairline/70 dark:border-gray-800" />
+              <div className="my-1 border-t border-line" />
               <button
                 type="button"
                 onClick={() => {

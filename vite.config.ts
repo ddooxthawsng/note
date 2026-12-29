@@ -44,8 +44,8 @@ function offlinePrecachePlugin(): Plugin {
       const files = collectFiles(outDir).sort()
       const allAssets = Array.from(new Set(['/', ...files.map((f) => `/${f}`)]))
       const shellAssets = allAssets.filter((url) => {
-        if (url === '/' || url === '/index.html' || url === '/tool.svg' || url === '/manifest.webmanifest') return true
-        if (/^\/assets\/(index|react-vendor|radix-vendor|icons-vendor)-[^/]+\.(js|css)$/.test(url)) return true
+        if (url === '/' || url === '/index.html' || url === '/faro.svg' || url === '/tool.svg' || url === '/manifest.webmanifest') return true
+        if (/^\/assets\/(index|react-vendor|radix-vendor|icons-vendor|motion-vendor)-[^/]+\.(js|css)$/.test(url)) return true
         return false
       })
       const version = crypto.createHash('sha256').update(shellAssets.join('\n')).digest('hex').slice(0, 10)
@@ -85,7 +85,7 @@ export default defineConfig({
           'radix-vendor': ['radix-ui', 'class-variance-authority'],
           'icons-vendor': ['lucide-react'],
           tiptap: ['@tiptap/react', '@tiptap/starter-kit', '@tiptap/extension-placeholder'],
-          three: ['three'],
+          'motion-vendor': ['motion'],
         },
       },
     },

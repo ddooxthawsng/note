@@ -79,7 +79,7 @@ export default function DriveModals({
               onSubmitCreateFolder()
             }}
           >
-            <DialogTitle className="font-serif text-xl text-ink dark:text-gray-100">
+            <DialogTitle className="text-xl text-ink">
               Tạo thư mục mới
             </DialogTitle>
             <DialogDescription className="mt-1 text-xs text-ink-muted">
@@ -93,7 +93,7 @@ export default function DriveModals({
                 onChangeCreateFolder({ ...createFolderModal, name: e.target.value })
               }
               placeholder="Ví dụ: Tài liệu 2026"
-              className="mt-4 min-h-[44px] w-full rounded-xl border border-hairline bg-canvas-soft px-3.5 py-2 text-sm text-ink outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+              className="mt-4 min-h-[44px] w-full rounded-xl border border-line bg-rail px-3.5 py-2 text-sm text-ink outline-none focus:border-accent"
             />
             <div className="mt-4 flex justify-end gap-2">
               <button
@@ -102,14 +102,14 @@ export default function DriveModals({
                 onClick={() =>
                   onChangeCreateFolder({ open: false, parentId: null, name: '', submitting: false })
                 }
-                className="min-h-[40px] rounded-xl border border-hairline px-4 py-2 text-sm font-medium text-ink-body hover:bg-canvas-card dark:border-gray-700 dark:text-gray-300"
+                className="min-h-[40px] rounded-xl border border-line px-4 py-2 text-sm font-medium text-ink-body hover:bg-panel"
               >
                 Hủy
               </button>
               <button
                 type="submit"
                 disabled={!createFolderModal.name.trim() || createFolderModal.submitting}
-                className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary-hover disabled:opacity-50"
+                className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
               >
                 {createFolderModal.submitting && <Loader2 size={14} className="animate-spin" />}
                 <span>Tạo thư mục</span>
@@ -134,7 +134,7 @@ export default function DriveModals({
               onSubmitRenameFolder()
             }}
           >
-            <DialogTitle className="font-serif text-xl text-ink dark:text-gray-100">
+            <DialogTitle className="text-xl text-ink">
               Đổi tên thư mục
             </DialogTitle>
             <input
@@ -144,7 +144,7 @@ export default function DriveModals({
               onChange={(e) =>
                 onChangeRenameFolder({ ...renameFolderModal, name: e.target.value })
               }
-              className="mt-4 min-h-[44px] w-full rounded-xl border border-hairline bg-canvas-soft px-3.5 py-2 text-sm text-ink outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+              className="mt-4 min-h-[44px] w-full rounded-xl border border-line bg-rail px-3.5 py-2 text-sm text-ink outline-none focus:border-accent"
             />
             <div className="mt-4 flex justify-end gap-2">
               <button
@@ -153,14 +153,14 @@ export default function DriveModals({
                 onClick={() =>
                   onChangeRenameFolder({ folder: null, name: '', submitting: false })
                 }
-                className="min-h-[40px] rounded-xl border border-hairline px-4 py-2 text-sm font-medium text-ink-body hover:bg-canvas-card dark:border-gray-700 dark:text-gray-300"
+                className="min-h-[40px] rounded-xl border border-line px-4 py-2 text-sm font-medium text-ink-body hover:bg-panel"
               >
                 Hủy
               </button>
               <button
                 type="submit"
                 disabled={!renameFolderModal.name.trim() || renameFolderModal.submitting}
-                className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary-hover disabled:opacity-50"
+                className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
               >
                 {renameFolderModal.submitting && <Loader2 size={14} className="animate-spin" />}
                 <span>Lưu tên mới</span>
@@ -185,7 +185,7 @@ export default function DriveModals({
               onSubmitRenameFile()
             }}
           >
-            <DialogTitle className="font-serif text-xl text-ink dark:text-gray-100">
+            <DialogTitle className="text-xl text-ink">
               Đổi tên tệp
             </DialogTitle>
             <input
@@ -195,7 +195,7 @@ export default function DriveModals({
               onChange={(e) =>
                 onChangeRenameFile({ ...renameFileModal, name: e.target.value })
               }
-              className="mt-4 min-h-[44px] w-full rounded-xl border border-hairline bg-canvas-soft px-3.5 py-2 text-sm text-ink outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+              className="mt-4 min-h-[44px] w-full rounded-xl border border-line bg-rail px-3.5 py-2 text-sm text-ink outline-none focus:border-accent"
             />
             <div className="mt-4 flex justify-end gap-2">
               <button
@@ -204,14 +204,14 @@ export default function DriveModals({
                 onClick={() =>
                   onChangeRenameFile({ file: null, name: '', submitting: false })
                 }
-                className="min-h-[40px] rounded-xl border border-hairline px-4 py-2 text-sm font-medium text-ink-body hover:bg-canvas-card dark:border-gray-700 dark:text-gray-300"
+                className="min-h-[40px] rounded-xl border border-line px-4 py-2 text-sm font-medium text-ink-body hover:bg-panel"
               >
                 Hủy
               </button>
               <button
                 type="submit"
                 disabled={!renameFileModal.name.trim() || renameFileModal.submitting}
-                className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary-hover disabled:opacity-50"
+                className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
               >
                 {renameFileModal.submitting && <Loader2 size={14} className="animate-spin" />}
                 <span>Lưu</span>
@@ -231,7 +231,7 @@ export default function DriveModals({
       >
         <DialogContent size="md" hideCloseButton className="p-5">
           <div className="flex items-center justify-between gap-2">
-            <DialogTitle className="font-serif text-xl text-ink dark:text-gray-100">
+            <DialogTitle className="text-xl text-ink">
               Di chuyển tệp
             </DialogTitle>
             <button
@@ -241,7 +241,7 @@ export default function DriveModals({
               onClick={() =>
                 onChangeMoveModal({ ids: [], title: '', targetFolderId: null, submitting: false })
               }
-              className="rounded-lg p-1.5 text-ink-muted hover:bg-canvas-card dark:hover:bg-dark"
+              className="rounded-lg p-1.5 text-ink-muted hover:bg-panel"
             >
               <X size={18} />
             </button>
@@ -250,15 +250,15 @@ export default function DriveModals({
             {moveModal.title}
           </DialogDescription>
 
-          <div className="mt-4 max-h-64 space-y-1 overflow-y-auto rounded-xl border border-hairline bg-canvas-soft p-2 dark:border-gray-800 dark:bg-dark">
+          <div className="mt-4 max-h-64 space-y-1 overflow-y-auto rounded-xl border border-line bg-rail p-2">
             <button
               type="button"
               onClick={() => onChangeMoveModal({ ...moveModal, targetFolderId: null })}
               className={cn(
                 'flex min-h-[40px] w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition',
                 moveModal.targetFolderId === null
-                  ? 'bg-primary/15 font-semibold text-primary'
-                  : 'text-ink-body hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark-elevated',
+                  ? 'bg-accent/15 font-semibold text-accent-text'
+                  : 'text-ink-body hover:bg-panel',
               )}
             >
               <FolderOpen size={15} />
@@ -273,8 +273,8 @@ export default function DriveModals({
                 className={cn(
                   'flex min-h-[40px] w-full items-center gap-2 rounded-lg py-2 pr-3 text-left text-sm transition',
                   moveModal.targetFolderId === folder.id
-                    ? 'bg-primary/15 font-semibold text-primary'
-                    : 'text-ink-body hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark-elevated',
+                    ? 'bg-accent/15 font-semibold text-accent-text'
+                    : 'text-ink-body hover:bg-panel',
                 )}
                 style={{ paddingLeft: `${Math.min(depth, 5) * 14 + 12}px` }}
               >
@@ -291,7 +291,7 @@ export default function DriveModals({
               onClick={() =>
                 onChangeMoveModal({ ids: [], title: '', targetFolderId: null, submitting: false })
               }
-              className="min-h-[40px] rounded-xl border border-hairline px-4 py-2 text-sm font-medium text-ink-body hover:bg-canvas-card dark:border-gray-700 dark:text-gray-300 dark:hover:bg-dark"
+              className="min-h-[40px] rounded-xl border border-line px-4 py-2 text-sm font-medium text-ink-body hover:bg-panel"
             >
               Hủy
             </button>
@@ -299,7 +299,7 @@ export default function DriveModals({
               type="button"
               disabled={moveModal.submitting}
               onClick={onSubmitMoveFiles}
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary-hover disabled:opacity-50"
+              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
             >
               {moveModal.submitting && <Loader2 size={14} className="animate-spin" />}
               <span>Di chuyển</span>

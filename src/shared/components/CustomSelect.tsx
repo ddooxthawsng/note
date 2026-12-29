@@ -194,9 +194,9 @@ export default function CustomSelect({
           aria-label={ariaLabel}
           title={title ?? selected?.description ?? selected?.label}
           className={cn(
-            'inline-flex items-center justify-between gap-2 rounded-xl border border-hairline bg-canvas/90 text-left font-medium text-ink transition hover:border-primary/60 focus:border-primary focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-800 dark:bg-dark/90 dark:text-gray-200',
-            size === 'sm' ? 'px-2.5 py-1.5 text-xs' : 'px-3 py-2 text-sm',
-            open && !disabled && 'border-primary ring-2 ring-primary/15',
+            'inline-flex items-center justify-between gap-2 rounded-md border border-line bg-panel text-left font-medium text-ink transition-colors duration-150 hover:border-line-strong focus:border-accent focus:outline-none disabled:cursor-not-allowed disabled:opacity-60',
+            size === 'sm' ? 'px-2.5 py-1.5 text-xs' : 'px-3 py-2 text-[13px]',
+            open && !disabled && 'border-accent ring-2 ring-accent/20',
             className,
           )}
         >
@@ -205,7 +205,7 @@ export default function CustomSelect({
             size={size === 'sm' ? 13 : 15}
             className={cn(
               'shrink-0 text-ink-muted transition-transform',
-              open && 'rotate-180 text-primary',
+              open && 'rotate-180 text-accent-text',
             )}
           />
         </button>
@@ -230,12 +230,12 @@ export default function CustomSelect({
               : undefined,
         }}
         className={cn(
-          'flex max-h-[360px] flex-col overflow-hidden p-0 shadow-2xl',
+          'flex max-h-[360px] flex-col overflow-hidden p-0 shadow-popover',
           menuClassName,
         )}
       >
         {searchable && (
-          <div className="shrink-0 border-b border-hairline/70 bg-canvas/90 p-1.5 dark:border-gray-800 dark:bg-dark-elevated/90">
+          <div className="shrink-0 border-b border-line bg-rail p-1.5">
             <div className="relative flex items-center">
               <Search size={13} className="pointer-events-none absolute left-2.5 text-ink-muted" />
               <input
@@ -247,7 +247,7 @@ export default function CustomSelect({
                   setHighlightedIndex(-1)
                 }}
                 placeholder={searchPlaceholder}
-                className="w-full rounded-lg border border-hairline/80 bg-canvas py-1.5 pl-7 pr-16 text-xs text-ink outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                className="w-full rounded-md border border-line bg-panel py-1.5 pl-7 pr-16 text-xs text-ink outline-none focus:border-accent"
               />
               <div className="absolute right-2 flex items-center gap-1">
                 {query && (
@@ -258,12 +258,12 @@ export default function CustomSelect({
                       searchInputRef.current?.focus()
                     }}
                     aria-label="Xóa từ khóa tìm kiếm"
-                    className="rounded p-0.5 text-ink-muted hover:bg-canvas-card hover:text-ink dark:hover:bg-dark-soft"
+                    className="rounded p-0.5 text-ink-muted hover:bg-subtle hover:text-ink"
                   >
                     <X size={12} />
                   </button>
                 )}
-                <span className="font-mono text-[10px] text-ink-muted">
+                <span className="font-mono text-[10px] tabular-nums text-ink-muted">
                   {filteredOptions.length}/{options.length}
                 </span>
               </div>
@@ -272,15 +272,15 @@ export default function CustomSelect({
         )}
 
         {hasQuickFilters && quickFilters && (
-          <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-hairline/60 bg-canvas/70 px-1.5 py-1.5 dark:border-gray-800 dark:bg-dark-elevated/70">
+          <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-line bg-rail px-1.5 py-1.5">
             <button
               type="button"
               onClick={() => setActiveQuickFilter('all')}
               className={cn(
-                'shrink-0 rounded-full border px-2 py-0.5 text-[10.5px] font-medium transition',
+                'shrink-0 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors',
                 activeQuickFilter === 'all'
-                  ? 'border-primary bg-primary text-white'
-                  : 'border-hairline bg-canvas text-ink-muted hover:text-ink dark:border-gray-700 dark:bg-dark',
+                  ? 'border-accent/30 bg-accent-soft text-accent-text'
+                  : 'border-line bg-panel text-ink-muted hover:text-ink',
               )}
             >
               Tất cả ({options.length})
@@ -293,10 +293,10 @@ export default function CustomSelect({
                   type="button"
                   onClick={() => setActiveQuickFilter(f.id)}
                   className={cn(
-                    'shrink-0 rounded-full border px-2 py-0.5 text-[10.5px] font-medium transition',
+                    'shrink-0 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors',
                     isActive
-                      ? 'border-primary bg-primary text-white'
-                      : 'border-amber-500/35 bg-amber-500/10 text-amber-700 hover:bg-amber-500/20 dark:text-amber-300',
+                      ? 'border-accent/30 bg-accent-soft text-accent-text'
+                      : 'border-status-warn/30 bg-status-warn-soft text-status-warn hover:opacity-90',
                   )}
                 >
                   {f.label}
@@ -319,10 +319,10 @@ export default function CustomSelect({
               const showGroupHeader = Boolean(opt.group && opt.group !== prevGroup)
               const actionNode = renderOptionAction ? renderOptionAction(opt, active) : null
               const rowStateClass = active
-                ? 'bg-primary text-white'
+                ? 'bg-accent-soft text-accent-text'
                 : highlighted
-                  ? 'bg-canvas-card text-ink dark:bg-dark dark:text-gray-100'
-                  : 'text-ink-body hover:bg-canvas-card hover:text-ink dark:text-gray-300 dark:hover:bg-dark'
+                  ? 'bg-subtle text-ink'
+                  : 'text-ink-body hover:bg-subtle hover:text-ink'
 
               const optionContent = isRich ? (
                 <div className="min-w-0 flex-1">
@@ -331,11 +331,10 @@ export default function CustomSelect({
                     {opt.badge && (
                       <span
                         className={cn(
-                          'shrink-0 rounded-full border px-1.5 py-0 text-[9.5px] font-semibold leading-4',
+                          'shrink-0 rounded-md border px-1.5 py-0 text-[10px] font-medium leading-4',
                           active
-                            ? 'border-white/40 bg-white/20 text-white'
-                            : opt.badgeClassName ||
-                              'border-hairline bg-canvas text-ink-muted dark:border-gray-700 dark:bg-dark-soft',
+                            ? 'border-accent/30 bg-panel text-accent-text'
+                            : opt.badgeClassName || 'border-line bg-subtle text-ink-muted',
                         )}
                       >
                         {opt.badge}
@@ -345,13 +344,13 @@ export default function CustomSelect({
                   {(opt.description || opt.meta) && (
                     <div
                       className={cn(
-                        'mt-0.5 flex items-center justify-between gap-2 text-[10.5px] font-normal',
-                        active ? 'text-white/85' : 'text-ink-muted',
+                        'mt-0.5 flex items-center justify-between gap-2 text-[11px] font-normal',
+                        active ? 'text-accent-text/80' : 'text-ink-muted',
                       )}
                     >
                       <span className="truncate">{opt.description}</span>
                       {opt.meta && (
-                        <span className="shrink-0 font-mono text-[10px]">{opt.meta}</span>
+                        <span className="shrink-0 font-mono text-[10px] tabular-nums">{opt.meta}</span>
                       )}
                     </div>
                   )}
@@ -363,7 +362,7 @@ export default function CustomSelect({
               return (
                 <div key={opt.value}>
                   {showGroupHeader && (
-                    <div className="px-2.5 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                    <div className="px-2.5 pb-1 pt-2 text-[11px] font-semibold text-ink-muted">
                       {opt.group}
                     </div>
                   )}

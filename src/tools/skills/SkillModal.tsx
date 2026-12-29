@@ -133,10 +133,10 @@ export default function SkillModal({ open, editingSkill, onClose, onSave }: Skil
       }}
     >
       <DialogContent size="2xl" hideCloseButton className="max-h-[90vh]">
-        <div className="flex items-center justify-between border-b border-hairline px-5 py-3.5 dark:border-gray-800">
+        <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
           <div className="flex items-center gap-2">
-            <Sparkles size={18} className="text-primary" />
-            <DialogTitle className="font-serif text-xl font-normal text-ink dark:text-gray-100">
+            <Sparkles size={18} className="text-accent-text" />
+            <DialogTitle className="text-xl font-normal text-ink">
               {editingSkill ? 'Sửa Custom Skill' : 'Thêm / Kéo GitHub Skill'}
             </DialogTitle>
           </div>
@@ -144,7 +144,7 @@ export default function SkillModal({ open, editingSkill, onClose, onSave }: Skil
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="rounded-lg p-1.5 text-ink-muted transition hover:bg-canvas-card hover:text-ink dark:hover:bg-dark"
+            className="rounded-lg p-1.5 text-ink-muted transition hover:bg-panel hover:text-ink"
           >
             <X size={18} />
           </button>
@@ -161,13 +161,13 @@ export default function SkillModal({ open, editingSkill, onClose, onSave }: Skil
                 value={repoUrl}
                 onChange={(e) => setRepoUrl(e.target.value)}
                 placeholder="https://github.com/obra/superpowers/... (hoặc để trống)"
-                className="flex-1 rounded-xl border border-hairline bg-canvas-card/50 px-3 py-2 text-sm text-ink outline-none transition focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                className="flex-1 rounded-xl border border-line bg-panel px-3 py-2 text-sm text-ink outline-none transition focus:border-accent"
               />
               <button
                 type="button"
                 disabled={fetching}
                 onClick={() => void handleFetchGithub()}
-                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-primary/40 bg-primary/10 px-3.5 py-2 text-sm font-medium text-primary transition hover:bg-primary/20 disabled:opacity-50"
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-accent/40 bg-accent/10 px-3.5 py-2 text-sm font-medium text-accent-text transition hover:bg-accent/20 disabled:opacity-50"
               >
                 {fetching ? <Loader2 size={15} className="animate-spin" /> : <DownloadCloud size={15} />}
                 <span>Kéo từ GitHub</span>
@@ -186,7 +186,7 @@ export default function SkillModal({ open, editingSkill, onClose, onSave }: Skil
                 onChange={(e) => setSlug(e.target.value)}
                 placeholder="brainstorming"
                 required
-                className="w-full rounded-xl border border-hairline bg-canvas-card/50 px-3 py-2 font-mono text-sm text-ink outline-none transition focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                className="w-full rounded-xl border border-line bg-panel px-3 py-2 font-mono text-sm text-ink outline-none transition focus:border-accent"
               />
             </div>
 
@@ -200,7 +200,7 @@ export default function SkillModal({ open, editingSkill, onClose, onSave }: Skil
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Brainstorming"
                 required
-                className="w-full rounded-xl border border-hairline bg-canvas-card/50 px-3 py-2 text-sm text-ink outline-none transition focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                className="w-full rounded-xl border border-line bg-panel px-3 py-2 text-sm text-ink outline-none transition focus:border-accent"
               />
             </div>
           </div>
@@ -228,7 +228,7 @@ export default function SkillModal({ open, editingSkill, onClose, onSave }: Skil
                 value={tagsText}
                 onChange={(e) => setTagsText(e.target.value)}
                 placeholder="workflow, planning, tdd"
-                className="w-full rounded-xl border border-hairline bg-canvas-card/50 px-3 py-2 text-sm text-ink outline-none transition focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                className="w-full rounded-xl border border-line bg-panel px-3 py-2 text-sm text-ink outline-none transition focus:border-accent"
               />
             </div>
           </div>
@@ -243,7 +243,7 @@ export default function SkillModal({ open, editingSkill, onClose, onSave }: Skil
                 value={stack}
                 onChange={(e) => setStack(e.target.value)}
                 placeholder="angular, react, typescript, java, oracle, architecture, security..."
-                className="w-full rounded-xl border border-hairline bg-canvas-card/50 px-3 py-2 font-mono text-xs text-ink outline-none transition focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                className="w-full rounded-xl border border-line bg-panel px-3 py-2 font-mono text-xs text-ink outline-none transition focus:border-accent"
               />
             </div>
 
@@ -256,7 +256,7 @@ export default function SkillModal({ open, editingSkill, onClose, onSave }: Skil
                 value={conflictsText}
                 onChange={(e) => setConflictsText(e.target.value)}
                 placeholder="vd: requesting-code-review, ecc-api-design"
-                className="w-full rounded-xl border border-hairline bg-canvas-card/50 px-3 py-2 font-mono text-xs text-ink outline-none transition focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                className="w-full rounded-xl border border-line bg-panel px-3 py-2 font-mono text-xs text-ink outline-none transition focus:border-accent"
               />
             </div>
           </div>
@@ -270,7 +270,7 @@ export default function SkillModal({ open, editingSkill, onClose, onSave }: Skil
               value={skillMdUrl}
               onChange={(e) => setSkillMdUrl(e.target.value)}
               placeholder="https://raw.githubusercontent.com/obra/superpowers/main/skills/brainstorming/SKILL.md"
-              className="w-full rounded-xl border border-hairline bg-canvas-card/50 px-3 py-2 font-mono text-xs text-ink outline-none transition focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+              className="w-full rounded-xl border border-line bg-panel px-3 py-2 font-mono text-xs text-ink outline-none transition focus:border-accent"
             />
           </div>
 
@@ -283,7 +283,7 @@ export default function SkillModal({ open, editingSkill, onClose, onSave }: Skil
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="VD: Khi refactor hoặc fix bug phức tạp: đối chiếu root cause trước khi sửa..."
-              className="w-full rounded-xl border border-hairline bg-canvas-card/50 px-3 py-2 text-sm text-ink outline-none transition focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+              className="w-full rounded-xl border border-line bg-panel px-3 py-2 text-sm text-ink outline-none transition focus:border-accent"
             />
           </div>
 
@@ -296,22 +296,22 @@ export default function SkillModal({ open, editingSkill, onClose, onSave }: Skil
               value={cachedSkillMd}
               onChange={(e) => setCachedSkillMd(e.target.value)}
               placeholder="Dán hoặc kéo nội dung SKILL.md Markdown..."
-              className="w-full rounded-xl border border-hairline bg-canvas-card/50 p-3 font-mono text-xs text-ink outline-none transition focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+              className="w-full rounded-xl border border-line bg-panel p-3 font-mono text-xs text-ink outline-none transition focus:border-accent"
             />
           </div>
 
-          <div className="flex items-center justify-end gap-2 border-t border-hairline pt-4 dark:border-gray-800">
+          <div className="flex items-center justify-end gap-2 border-t border-line pt-4">
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl border border-hairline px-4 py-2 text-sm font-medium text-ink-body transition hover:bg-canvas-card dark:border-gray-700 dark:text-gray-300 dark:hover:bg-dark"
+              className="rounded-xl border border-line px-4 py-2 text-sm font-medium text-ink-body transition hover:bg-panel"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-primary-hover disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-accent-hover disabled:opacity-50"
             >
               {saving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
               <span>Save Skill</span>

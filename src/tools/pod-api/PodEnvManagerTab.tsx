@@ -508,9 +508,9 @@ function PodEnvManagerTabInner({
   }
 
   const renderInlineEditor = (item: CloudSharedEnvItem) => (
-    <div className="space-y-2 rounded-lg border border-primary/50 bg-primary/5 p-2.5">
+    <div className="space-y-2 rounded-lg border border-accent/50 bg-accent/5 p-2.5">
       <div className="flex flex-wrap items-center gap-2">
-        <code className="font-mono text-xs font-bold text-primary">{`{{${item.envKey}}}`}</code>
+        <code className="font-mono text-xs font-bold text-accent-text">{`{{${item.envKey}}}`}</code>
         <div className="ml-auto flex items-center gap-1.5 text-[11px] text-ink-muted">
           <Switch
             id={`edit-sec-${item.envKey}`}
@@ -534,7 +534,7 @@ function PodEnvManagerTabInner({
         placeholder={
           item.isSecret ? 'Nhập giá trị Secret mới (để trống nếu không đổi)...' : 'Nhập giá trị URL / key'
         }
-        className="w-full rounded-lg border border-hairline bg-canvas-card px-2.5 py-1.5 font-mono text-xs outline-none focus:border-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+        className="w-full rounded-lg border border-line bg-panel px-2.5 py-1.5 font-mono text-xs outline-none focus:border-accent"
       />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <input
@@ -542,13 +542,13 @@ function PodEnvManagerTabInner({
           value={editDesc}
           onChange={(e) => setEditDesc(e.target.value)}
           placeholder="Mô tả ngắn (tuỳ chọn)"
-          className="min-w-[180px] flex-1 rounded-lg border border-hairline bg-canvas-card px-2.5 py-1 text-[11px] outline-none focus:border-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+          className="min-w-[180px] flex-1 rounded-lg border border-line bg-panel px-2.5 py-1 text-[11px] outline-none focus:border-accent"
         />
         <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => setEditingKey(null)}
-            className="inline-flex h-7 items-center rounded-lg border border-hairline bg-canvas-card px-2.5 text-[11px] font-semibold text-ink-muted hover:text-ink dark:border-gray-700 dark:bg-dark-elevated"
+            className="inline-flex h-7 items-center rounded-lg border border-line bg-panel px-2.5 text-[11px] font-semibold text-ink-muted hover:text-ink"
           >
             Huỷ
           </button>
@@ -556,7 +556,7 @@ function PodEnvManagerTabInner({
             type="button"
             disabled={savingKey === item.envKey}
             onClick={() => void handleSaveInlineEdit(item.envKey)}
-            className="inline-flex h-7 items-center gap-1 rounded-lg bg-primary px-3 text-[11px] font-semibold text-white hover:bg-primary-hover disabled:opacity-50"
+            className="inline-flex h-7 items-center gap-1 rounded-lg bg-accent px-3 text-[11px] font-semibold text-white hover:bg-accent-hover disabled:opacity-50"
           >
             {savingKey === item.envKey ? (
               <Loader2 size={11} className="animate-spin" />
@@ -576,10 +576,10 @@ function PodEnvManagerTabInner({
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2 lg:h-full lg:overflow-hidden">
       {/* Compact Calm Top Bar: Segmented View (SIT | UAT | Cá nhân) + Compare toggle + K8s / Ingress strip + overflow menu */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-hairline/80 bg-canvas-card/90 px-3 py-2 shadow-sm dark:border-gray-800 dark:bg-dark-elevated/90">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-panel px-3 py-2 shadow-sm">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           {/* Calm neutral segmented control matching PodApiToolPage */}
-          <div className="inline-flex h-8 items-center rounded-lg border border-hairline bg-canvas p-0.5 text-[11.5px] font-semibold dark:border-gray-700/80 dark:bg-dark">
+          <div className="inline-flex h-8 items-center rounded-lg border border-line bg-ground p-0.5 text-[11.5px] font-semibold">
             {(
               [
                 { id: 'sit', label: 'SIT', dot: 'bg-emerald-500', count: sitVarsCount },
@@ -594,8 +594,8 @@ function PodEnvManagerTabInner({
                 className={cn(
                   'inline-flex h-full items-center gap-1.5 rounded-md px-2.5 transition',
                   viewMode === opt.id
-                    ? 'bg-canvas-card text-ink shadow-sm ring-1 ring-hairline/80 dark:bg-dark-elevated dark:text-gray-100 dark:ring-gray-700'
-                    : 'text-ink-muted hover:text-ink dark:hover:text-gray-200',
+                    ? 'bg-panel text-ink shadow-sm ring-1 ring-line dark:ring-gray-700'
+                    : 'text-ink-muted hover:text-ink',
                 )}
               >
                 <span className={cn('h-1.5 w-1.5 rounded-full', opt.dot)} />
@@ -611,8 +611,8 @@ function PodEnvManagerTabInner({
             className={cn(
               'inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold transition',
               viewMode === 'compare'
-                ? 'border-primary/50 bg-primary/10 text-primary'
-                : 'border-hairline bg-canvas text-ink-muted hover:border-hairline hover:text-ink dark:border-gray-700/80 dark:bg-dark dark:hover:text-gray-200',
+                ? 'border-accent/50 bg-accent/10 text-accent-text'
+                : 'border-line bg-ground text-ink-muted hover:border-line hover:text-ink',
             )}
             title="So sánh song song SIT ↔ UAT"
           >
@@ -635,7 +635,7 @@ function PodEnvManagerTabInner({
                     className={cn(
                       'inline-flex h-7 items-center gap-1.5 rounded-lg border px-2 text-[11px] font-medium transition',
                       currentK8s.ready
-                        ? 'border-hairline bg-canvas text-ink-body hover:border-primary/40 dark:border-gray-700/80 dark:bg-dark dark:text-gray-200'
+                        ? 'border-line bg-ground text-ink-body hover:border-accent/40'
                         : 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200',
                     )}
                     title="Xem / đổi cấu hình cụm K8s"
@@ -690,7 +690,7 @@ function PodEnvManagerTabInner({
                   <p className="text-[11px] text-ink-muted">
                     {currentK8s.ready ? (
                       <>
-                        Namespace: <code className="font-mono text-ink dark:text-gray-200">{currentK8s.namespace}</code>
+                        Namespace: <code className="font-mono text-ink">{currentK8s.namespace}</code>
                         {activeTemplateTitle ? ` · ${activeTemplateTitle}` : ''}
                       </>
                     ) : (
@@ -703,7 +703,7 @@ function PodEnvManagerTabInner({
                       setK8sPopoverOpen(false)
                       onOpenK8sSetup()
                     }}
-                    className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-hairline bg-canvas text-xs font-semibold text-ink hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                    className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-line bg-ground text-xs font-semibold text-ink hover:border-accent/40 hover:text-accent-text"
                   >
                     <Settings2 size={12} />
                     <span>Thiết lập K8s (Build Tool) →</span>
@@ -715,7 +715,7 @@ function PodEnvManagerTabInner({
                 <button
                   type="button"
                   onClick={() => void handleCopy(currentIngress.envValue, 'ingress', 'URL Ingress')}
-                  className="hidden h-7 max-w-[240px] items-center gap-1 rounded-lg border border-hairline bg-canvas px-2 font-mono text-[10.5px] text-ink-muted transition hover:border-primary/40 hover:text-ink xl:inline-flex dark:border-gray-700/80 dark:bg-dark dark:text-gray-300"
+                  className="hidden h-7 max-w-[240px] items-center gap-1 rounded-lg border border-line bg-ground px-2 font-mono text-[10.5px] text-ink-muted transition hover:border-accent/40 hover:text-ink xl:inline-flex"
                   title={`Click để copy Ingress: ${currentIngress.envValue}`}
                 >
                   <span className="truncate">
@@ -735,7 +735,7 @@ function PodEnvManagerTabInner({
         <div className="flex shrink-0 items-center gap-1.5">
           {(viewMode === 'sit' || viewMode === 'uat') &&
             (activeEnv === viewMode ? (
-              <span className="hidden items-center gap-1 rounded-full border border-hairline bg-canvas px-2 py-0.5 text-[10.5px] font-medium text-ink-muted sm:inline-flex dark:border-gray-700 dark:bg-dark">
+              <span className="hidden items-center gap-1 rounded-full border border-line bg-ground px-2 py-0.5 text-[10.5px] font-medium text-ink-muted sm:inline-flex">
                 <span
                   className={cn(
                     'h-1.5 w-1.5 rounded-full',
@@ -751,7 +751,7 @@ function PodEnvManagerTabInner({
                   onSelectActiveEnv(viewMode)
                   toast.success(`Đã chuyển toàn bộ Pod API sang môi trường ${viewMode.toUpperCase()}!`)
                 }}
-                className="inline-flex h-8 items-center gap-1 rounded-lg border border-hairline bg-canvas px-2.5 text-[11px] font-semibold text-ink-body transition hover:border-primary/40 hover:text-primary dark:border-gray-700/80 dark:bg-dark dark:text-gray-200"
+                className="inline-flex h-8 items-center gap-1 rounded-lg border border-line bg-ground px-2.5 text-[11px] font-semibold text-ink-body transition hover:border-accent/40 hover:text-accent-text"
               >
                 Kích hoạt {viewMode.toUpperCase()}
               </button>
@@ -767,7 +767,7 @@ function PodEnvManagerTabInner({
                 else if (viewMode === 'uat') setCreateTarget('uat')
                 else setCreateTarget('both')
               }}
-              className="inline-flex h-8 items-center gap-1 rounded-lg bg-primary px-3 text-[11.5px] font-semibold text-white shadow-sm transition hover:bg-primary-hover"
+              className="inline-flex h-8 items-center gap-1 rounded-lg bg-accent px-3 text-[11.5px] font-semibold text-white shadow-sm transition hover:bg-accent-hover"
             >
               <Plus size={13} /> Thêm biến
             </button>
@@ -778,7 +778,7 @@ function PodEnvManagerTabInner({
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink-muted transition hover:border-primary/40 hover:text-ink dark:border-gray-700/80 dark:bg-dark dark:hover:text-gray-100"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-ground text-ink-muted transition hover:border-accent/40 hover:text-ink"
                 title="Tiện ích biến Env"
                 aria-label="Tiện ích biến Env"
               >
@@ -848,10 +848,10 @@ function PodEnvManagerTabInner({
 
       {/* Main Content Area */}
       {viewMode === 'personal' ? (
-        <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden rounded-2xl border border-hairline/80 bg-canvas-card/90 p-3 shadow-sm dark:border-gray-800 dark:bg-dark-elevated/90">
+        <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden rounded-2xl border border-line bg-panel p-3 shadow-sm">
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-semibold text-ink dark:text-gray-100">
+              <h3 className="text-sm font-semibold text-ink">
                 Biến cá nhân (Lưu cục bộ trên trình duyệt)
               </h3>
               <p className="text-[11px] text-ink-muted">
@@ -868,7 +868,7 @@ function PodEnvManagerTabInner({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Tìm biến cá nhân..."
-                className="h-8 w-full rounded-lg border border-hairline bg-canvas pl-8 pr-7 text-xs outline-none focus:border-primary dark:border-gray-700/80 dark:bg-dark dark:text-gray-100"
+                className="h-8 w-full rounded-lg border border-line bg-ground pl-8 pr-7 text-xs outline-none focus:border-accent"
               />
               {search && (
                 <button
@@ -883,13 +883,13 @@ function PodEnvManagerTabInner({
             </div>
           </div>
 
-          <div className="grid shrink-0 grid-cols-1 gap-2 rounded-xl border border-hairline/80 bg-canvas/70 p-2.5 sm:grid-cols-12 dark:border-gray-800 dark:bg-dark/60">
+          <div className="grid shrink-0 grid-cols-1 gap-2 rounded-xl border border-line bg-ground p-2.5 sm:grid-cols-12">
             <input
               type="text"
               value={personalKeyDraft}
               onChange={(e) => setPersonalKeyDraft(e.target.value.toUpperCase())}
               placeholder="TEN_BIEN (VD: PROJECT_ID)"
-              className="min-h-[34px] rounded-lg border border-hairline bg-canvas-card px-2.5 py-1 font-mono text-xs outline-none focus:border-primary sm:col-span-4 dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+              className="min-h-[34px] rounded-lg border border-line bg-panel px-2.5 py-1 font-mono text-xs outline-none focus:border-accent sm:col-span-4"
             />
             <input
               type="text"
@@ -899,12 +899,12 @@ function PodEnvManagerTabInner({
                 if (e.key === 'Enter') handleAddPersonalVar()
               }}
               placeholder="Giá trị biến..."
-              className="min-h-[34px] rounded-lg border border-hairline bg-canvas-card px-2.5 py-1 font-mono text-xs outline-none focus:border-primary sm:col-span-6 dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+              className="min-h-[34px] rounded-lg border border-line bg-panel px-2.5 py-1 font-mono text-xs outline-none focus:border-accent sm:col-span-6"
             />
             <button
               type="button"
               onClick={handleAddPersonalVar}
-              className="inline-flex min-h-[34px] items-center justify-center gap-1 rounded-lg bg-primary px-3 text-xs font-semibold text-white hover:bg-primary-hover sm:col-span-2"
+              className="inline-flex min-h-[34px] items-center justify-center gap-1 rounded-lg bg-accent px-3 text-xs font-semibold text-white hover:bg-accent-hover sm:col-span-2"
             >
               <Plus size={13} /> Lưu biến
             </button>
@@ -912,7 +912,7 @@ function PodEnvManagerTabInner({
 
           <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-0.5">
             {visiblePersonalEntries.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-hairline p-8 text-center text-xs text-ink-muted dark:border-gray-700">
+              <div className="rounded-xl border border-dashed border-line p-8 text-center text-xs text-ink-muted">
                 Chưa có biến cá nhân nào. Thêm nhanh ở ô phía trên để chèn bằng{' '}
                 <code className="font-mono">{'{{TEN_BIEN}}'}</code>.
               </div>
@@ -931,11 +931,11 @@ function PodEnvManagerTabInner({
                       align: 'start',
                     })
                   }}
-                  className="group/row flex flex-wrap items-center justify-between gap-2 rounded-xl border border-hairline/80 bg-canvas p-2.5 text-xs transition hover:border-primary/40 dark:border-gray-800 dark:bg-dark"
+                  className="group/row flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-ground p-2.5 text-xs transition hover:border-accent/40"
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
-                      <span className="font-mono font-semibold text-ink dark:text-gray-100">
+                      <span className="font-mono font-semibold text-ink">
                         {`{{${k}}}`}
                       </span>
                     </div>
@@ -954,7 +954,7 @@ function PodEnvManagerTabInner({
                             }
                             if (e.key === 'Escape') setEditingPersonalKey(null)
                           }}
-                          className="min-w-0 flex-1 rounded-lg border border-primary bg-canvas-card px-2 py-1 font-mono text-xs outline-none dark:bg-dark-elevated dark:text-gray-100"
+                          className="min-w-0 flex-1 rounded-lg border border-accent bg-panel px-2 py-1 font-mono text-xs outline-none"
                         />
                         <button
                           type="button"
@@ -963,20 +963,20 @@ function PodEnvManagerTabInner({
                             setEditingPersonalKey(null)
                             toast.success(`Đã cập nhật {{${k}}}`)
                           }}
-                          className="rounded-lg bg-primary px-2.5 py-1 text-[11px] font-semibold text-white"
+                          className="rounded-lg bg-accent px-2.5 py-1 text-[11px] font-semibold text-white"
                         >
                           Lưu
                         </button>
                         <button
                           type="button"
                           onClick={() => setEditingPersonalKey(null)}
-                          className="rounded-lg border border-hairline px-2 py-1 text-[11px] text-ink-muted dark:border-gray-700"
+                          className="rounded-lg border border-line px-2 py-1 text-[11px] text-ink-muted"
                         >
                           Huỷ
                         </button>
                       </div>
                     ) : (
-                      <p className="mt-0.5 truncate font-mono text-[11.5px] text-ink-muted dark:text-gray-300">
+                      <p className="mt-0.5 truncate font-mono text-[11.5px] text-ink-muted">
                         {v || '(rỗng)'}
                       </p>
                     )}
@@ -986,7 +986,7 @@ function PodEnvManagerTabInner({
                       <button
                         type="button"
                         onClick={() => void handleCopy(`{{${k}}}`, `pk-${k}`, `{{${k}}}`)}
-                        className="inline-flex h-7 items-center gap-1 rounded-md border border-hairline bg-canvas-card px-2 font-mono text-[10.5px] font-semibold text-ink-body transition hover:border-primary/50 hover:text-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-200"
+                        className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-panel px-2 font-mono text-[10.5px] font-semibold text-ink-body transition hover:border-accent/50 hover:text-accent-text"
                         title={`Copy {{${k}}}`}
                       >
                         {copiedKey === `pk-${k}` ? (
@@ -1009,7 +1009,7 @@ function PodEnvManagerTabInner({
                             align: 'end',
                           })
                         }}
-                        className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-transparent text-ink-muted opacity-100 transition hover:border-hairline hover:bg-canvas-card hover:text-ink lg:opacity-0 lg:group-hover/row:opacity-100 lg:focus-visible:opacity-100 dark:hover:border-gray-700 dark:hover:bg-dark-elevated"
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-transparent text-ink-muted opacity-100 transition hover:border-line hover:bg-panel hover:text-ink lg:opacity-0 lg:group-hover/row:opacity-100 lg:focus-visible:opacity-100"
                         title="Tuỳ chọn biến"
                         aria-label="Tuỳ chọn biến"
                       >
@@ -1025,8 +1025,8 @@ function PodEnvManagerTabInner({
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-2 lg:flex-row lg:overflow-hidden">
           {/* Left Source / Type Filter Sidebar */}
-          <aside className="flex shrink-0 flex-col gap-2 rounded-2xl border border-hairline/80 bg-canvas-card/90 p-2.5 shadow-sm lg:w-[225px] lg:overflow-hidden dark:border-gray-800 dark:bg-dark-elevated/90">
-            <div className="grid grid-cols-3 gap-0.5 rounded-lg border border-hairline bg-canvas p-0.5 text-[10.5px] dark:border-gray-700/80 dark:bg-dark">
+          <aside className="flex shrink-0 flex-col gap-2 rounded-2xl border border-line bg-panel p-2.5 shadow-sm lg:w-[225px] lg:overflow-hidden">
+            <div className="grid grid-cols-3 gap-0.5 rounded-lg border border-line bg-ground p-0.5 text-[10.5px]">
               {(
                 [
                   { id: 'ALL', label: 'Tất cả' },
@@ -1041,7 +1041,7 @@ function PodEnvManagerTabInner({
                   className={cn(
                     'rounded-md py-1 font-semibold transition',
                     typeFilter === t.id
-                      ? 'bg-canvas-card text-ink shadow-sm ring-1 ring-hairline/80 dark:bg-dark-elevated dark:text-gray-100 dark:ring-gray-700'
+                      ? 'bg-panel text-ink shadow-sm ring-1 ring-line dark:ring-gray-700'
                       : 'text-ink-muted hover:text-ink',
                   )}
                 >
@@ -1057,8 +1057,8 @@ function PodEnvManagerTabInner({
                 className={cn(
                   'flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[11.5px] font-semibold transition',
                   sourceFilter === 'ALL'
-                    ? 'bg-primary/10 text-primary'
-                    : 'text-ink-body hover:bg-canvas dark:text-gray-300 dark:hover:bg-dark',
+                    ? 'bg-accent/10 text-accent-text'
+                    : 'text-ink-body hover:bg-ground',
                 )}
               >
                 <span>Tất cả phân hệ</span>
@@ -1074,8 +1074,8 @@ function PodEnvManagerTabInner({
                   className={cn(
                     'flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[11.5px] transition',
                     sourceFilter === src.id
-                      ? 'bg-primary/10 font-semibold text-primary'
-                      : 'font-medium text-ink-body hover:bg-canvas dark:text-gray-300 dark:hover:bg-dark',
+                      ? 'bg-accent/10 font-semibold text-accent-text'
+                      : 'font-medium text-ink-body hover:bg-ground',
                   )}
                 >
                   <span className="truncate font-mono">{src.label}</span>
@@ -1088,7 +1088,7 @@ function PodEnvManagerTabInner({
           </aside>
 
           {/* Right Variable Workspace */}
-          <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5 overflow-hidden rounded-2xl border border-hairline/80 bg-canvas-card/90 p-3 shadow-sm dark:border-gray-800 dark:bg-dark-elevated/90">
+          <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5 overflow-hidden rounded-2xl border border-line bg-panel p-3 shadow-sm">
             {/* Search & Compare Filter Toolbar */}
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
               <div className="relative min-w-[200px] flex-1 sm:max-w-sm">
@@ -1101,7 +1101,7 @@ function PodEnvManagerTabInner({
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Tìm tên biến, URL, port, mô tả..."
-                  className="h-8 w-full rounded-lg border border-hairline bg-canvas pl-8 pr-7 text-xs outline-none focus:border-primary dark:border-gray-700/80 dark:bg-dark dark:text-gray-100"
+                  className="h-8 w-full rounded-lg border border-line bg-ground pl-8 pr-7 text-xs outline-none focus:border-accent"
                 />
                 {search && (
                   <button
@@ -1136,12 +1136,12 @@ function PodEnvManagerTabInner({
 
             {/* Inline Create Panel */}
             {isAdmin && createOpen && (
-              <div className="shrink-0 space-y-2 rounded-xl border border-primary/40 bg-primary/5 p-3">
+              <div className="shrink-0 space-y-2 rounded-xl border border-accent/40 bg-accent/5 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-primary">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-accent-text">
                     <Variable size={13} /> Thêm biến Env dùng chung mới
                   </span>
-                  <div className="inline-flex rounded-lg border border-hairline bg-canvas-card p-0.5 text-[10px] dark:border-gray-700 dark:bg-dark-elevated">
+                  <div className="inline-flex rounded-lg border border-line bg-panel p-0.5 text-[10px]">
                     {(
                       [
                         { id: 'both', label: 'Cả SIT & UAT' },
@@ -1157,7 +1157,7 @@ function PodEnvManagerTabInner({
                         className={cn(
                           'rounded-md px-2 py-0.5 font-semibold transition',
                           createTarget === opt.id
-                            ? 'bg-canvas text-ink shadow-sm ring-1 ring-hairline/70 dark:bg-dark dark:text-gray-100'
+                            ? 'bg-ground text-ink shadow-sm ring-1 ring-line'
                             : 'text-ink-muted hover:text-ink',
                         )}
                       >
@@ -1177,7 +1177,7 @@ function PodEnvManagerTabInner({
                       value={createBaseKey}
                       onChange={(e) => setCreateBaseKey(e.target.value.toUpperCase())}
                       placeholder="VD: PAYMENT_K8S_URL"
-                      className="rounded-lg border border-hairline bg-canvas-card px-2.5 py-1.5 font-mono text-xs outline-none focus:border-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+                      className="rounded-lg border border-line bg-panel px-2.5 py-1.5 font-mono text-xs outline-none focus:border-accent"
                     />
                   </label>
                   {(createTarget === 'both' || createTarget === 'sit' || createTarget === 'common') && (
@@ -1195,7 +1195,7 @@ function PodEnvManagerTabInner({
                         value={createSitValue}
                         onChange={(e) => setCreateSitValue(e.target.value)}
                         placeholder={createTarget === 'common' ? 'Giá trị...' : 'http://... (SIT)'}
-                        className="rounded-lg border border-hairline bg-canvas-card px-2.5 py-1.5 font-mono text-xs outline-none focus:border-emerald-500 dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+                        className="rounded-lg border border-line bg-panel px-2.5 py-1.5 font-mono text-xs outline-none focus:border-emerald-500"
                       />
                     </label>
                   )}
@@ -1214,7 +1214,7 @@ function PodEnvManagerTabInner({
                         value={createUatValue}
                         onChange={(e) => setCreateUatValue(e.target.value)}
                         placeholder="http://... (UAT)"
-                        className="rounded-lg border border-hairline bg-canvas-card px-2.5 py-1.5 font-mono text-xs outline-none focus:border-sky-500 dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+                        className="rounded-lg border border-line bg-panel px-2.5 py-1.5 font-mono text-xs outline-none focus:border-sky-500"
                       />
                     </label>
                   )}
@@ -1226,7 +1226,7 @@ function PodEnvManagerTabInner({
                     value={createDesc}
                     onChange={(e) => setCreateDesc(e.target.value)}
                     placeholder="Mô tả ngắn (tuỳ chọn)"
-                    className="min-w-[180px] flex-1 rounded-lg border border-hairline bg-canvas-card px-2.5 py-1 text-[11px] outline-none focus:border-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+                    className="min-w-[180px] flex-1 rounded-lg border border-line bg-panel px-2.5 py-1 text-[11px] outline-none focus:border-accent"
                   />
                   <div className="flex items-center gap-2">
                     <div className="flex items-center gap-1.5 text-[11px] text-ink-muted">
@@ -1242,7 +1242,7 @@ function PodEnvManagerTabInner({
                     <button
                       type="button"
                       onClick={() => setCreateOpen(false)}
-                      className="h-7 rounded-lg border border-hairline bg-canvas-card px-2.5 text-[11px] font-semibold text-ink-muted dark:border-gray-700 dark:bg-dark-elevated"
+                      className="h-7 rounded-lg border border-line bg-panel px-2.5 text-[11px] font-semibold text-ink-muted"
                     >
                       Huỷ
                     </button>
@@ -1250,7 +1250,7 @@ function PodEnvManagerTabInner({
                       type="button"
                       disabled={creating}
                       onClick={() => void handleCreateVars()}
-                      className="inline-flex h-7 items-center gap-1 rounded-lg bg-primary px-3 text-[11px] font-semibold text-white hover:bg-primary-hover disabled:opacity-50"
+                      className="inline-flex h-7 items-center gap-1 rounded-lg bg-accent px-3 text-[11px] font-semibold text-white hover:bg-accent-hover disabled:opacity-50"
                     >
                       {creating ? <Loader2 size={11} className="animate-spin" /> : <Save size={11} />}
                       Lưu biến
@@ -1263,7 +1263,7 @@ function PodEnvManagerTabInner({
             {/* Variable List / Compare Matrix */}
             <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1">
               {visiblePairs.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-hairline p-8 text-center text-xs text-ink-muted dark:border-gray-700">
+                <div className="rounded-xl border border-dashed border-line p-8 text-center text-xs text-ink-muted">
                   Không tìm thấy biến Env phù hợp bộ lọc.
                 </div>
               ) : viewMode === 'compare' ? (
@@ -1304,9 +1304,9 @@ function PodEnvManagerTabInner({
                               align: 'start',
                             })
                           }}
-                          className="group/cell flex min-w-0 items-start justify-between gap-1 rounded-lg border border-hairline/70 bg-canvas-card px-2 py-1.5 dark:border-gray-800 dark:bg-dark-elevated"
+                          className="group/cell flex min-w-0 items-start justify-between gap-1 rounded-lg border border-line bg-panel px-2 py-1.5"
                         >
-                          <span className="min-w-0 flex-1 break-all font-mono text-[10.5px] text-ink-body dark:text-gray-200">
+                          <span className="min-w-0 flex-1 break-all font-mono text-[10.5px] text-ink-body">
                             {item.isSecret && !isRev ? '••••••••••••' : item.envValue}
                           </span>
                           <button
@@ -1323,7 +1323,7 @@ function PodEnvManagerTabInner({
                                 align: 'end',
                               })
                             }}
-                            className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-ink-muted opacity-100 transition hover:bg-canvas hover:text-ink lg:opacity-0 lg:group-hover/cell:opacity-100 lg:focus-visible:opacity-100 dark:hover:bg-dark"
+                            className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-ink-muted opacity-100 transition hover:bg-ground hover:text-ink lg:opacity-0 lg:group-hover/cell:opacity-100 lg:focus-visible:opacity-100"
                             title="Tuỳ chọn biến"
                             aria-label="Tuỳ chọn biến"
                           >
@@ -1335,7 +1335,7 @@ function PodEnvManagerTabInner({
                     return (
                       <div
                         key={pair.baseKey}
-                        className="grid grid-cols-1 gap-2 rounded-xl border border-hairline/80 bg-canvas/70 p-2.5 text-xs lg:grid-cols-12 lg:items-start dark:border-gray-800 dark:bg-dark/60"
+                        className="grid grid-cols-1 gap-2 rounded-xl border border-line bg-ground p-2.5 text-xs lg:grid-cols-12 lg:items-start"
                       >
                         <div className="min-w-0 lg:col-span-3">
                           <div className="flex flex-wrap items-center gap-1">
@@ -1348,7 +1348,7 @@ function PodEnvManagerTabInner({
                                   `{{${pair.baseKey}}}`,
                                 )
                               }
-                              className="inline-flex items-center gap-1 font-mono text-[11px] font-bold text-primary hover:underline"
+                              className="inline-flex items-center gap-1 font-mono text-[11px] font-bold text-accent-text hover:underline"
                               title="Copy biến tự đổi theo SIT/UAT"
                             >
                               <span>{`{{${pair.baseKey}}}`}</span>
@@ -1368,7 +1368,7 @@ function PodEnvManagerTabInner({
                         </div>
                         <div className="flex lg:col-span-1 lg:justify-end">
                           {pair.isSecret ? (
-                            <span className="inline-flex items-center gap-1 rounded border border-hairline bg-canvas-card px-1.5 py-0.5 text-[9.5px] font-medium text-ink-muted dark:border-gray-700 dark:bg-dark-elevated">
+                            <span className="inline-flex items-center gap-1 rounded border border-line bg-panel px-1.5 py-0.5 text-[9.5px] font-medium text-ink-muted">
                               <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
                               Secret
                             </span>
@@ -1378,7 +1378,7 @@ function PodEnvManagerTabInner({
                               Khác
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 rounded border border-hairline bg-canvas-card px-1.5 py-0.5 text-[9.5px] font-medium text-ink-muted dark:border-gray-700 dark:bg-dark-elevated">
+                            <span className="inline-flex items-center gap-1 rounded border border-line bg-panel px-1.5 py-0.5 text-[9.5px] font-medium text-ink-muted">
                               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                               Giống
                             </span>
@@ -1416,7 +1416,7 @@ function PodEnvManagerTabInner({
                           align: 'start',
                         })
                       }}
-                      className="group/row flex flex-col gap-1.5 rounded-xl border border-hairline/80 bg-canvas/80 p-2.5 transition hover:border-primary/40 dark:border-gray-800 dark:bg-dark/70"
+                      className="group/row flex flex-col gap-1.5 rounded-xl border border-line bg-ground p-2.5 transition hover:border-accent/40"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -1425,10 +1425,10 @@ function PodEnvManagerTabInner({
                           ) : (
                             <Globe size={12} className="shrink-0 text-sky-500" />
                           )}
-                          <span className="text-[12px] font-semibold text-ink dark:text-gray-100">
+                          <span className="text-[12px] font-semibold text-ink">
                             {pair.friendlyTitle}
                           </span>
-                          <span className="rounded bg-canvas-card px-1.5 py-0 font-mono text-[9.5px] font-medium text-ink-muted dark:bg-dark-elevated">
+                          <span className="rounded bg-panel px-1.5 py-0 font-mono text-[9.5px] font-medium text-ink-muted">
                             {pair.sourceLabel}
                           </span>
                           <code className="font-mono text-[10px] text-ink-muted">
@@ -1443,7 +1443,7 @@ function PodEnvManagerTabInner({
                                   cmds: totalRefCmds,
                                 })
                               }
-                              className="inline-flex items-center gap-0.5 rounded border border-hairline bg-canvas-card px-1.5 py-0 text-[9.5px] font-medium text-ink-muted transition hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark-elevated"
+                              className="inline-flex items-center gap-0.5 rounded border border-line bg-panel px-1.5 py-0 text-[9.5px] font-medium text-ink-muted transition hover:border-accent/40 hover:text-accent-text"
                               title="Xem các API đang dùng biến này"
                             >
                               <Link2 size={9} /> {totalRefCmds.length} API
@@ -1462,7 +1462,7 @@ function PodEnvManagerTabInner({
                                 `{{${pair.baseKey}}}`,
                               )
                             }
-                            className="inline-flex h-7 items-center gap-1 rounded-md border border-hairline bg-canvas-card px-2 font-mono text-[10px] font-semibold text-ink-body transition hover:border-primary/50 hover:text-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-200"
+                            className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-panel px-2 font-mono text-[10px] font-semibold text-ink-body transition hover:border-accent/50 hover:text-accent-text"
                             title={`Copy {{${pair.baseKey}}} (tự đổi theo SIT/UAT)`}
                           >
                             {copiedKey === `alias-${item.envKey}` ? (
@@ -1486,7 +1486,7 @@ function PodEnvManagerTabInner({
                                 align: 'end',
                               })
                             }}
-                            className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-transparent text-ink-muted opacity-100 transition hover:border-hairline hover:bg-canvas-card hover:text-ink lg:opacity-0 lg:group-hover/row:opacity-100 lg:focus-visible:opacity-100 dark:hover:border-gray-700 dark:hover:bg-dark-elevated"
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-transparent text-ink-muted opacity-100 transition hover:border-line hover:bg-panel hover:text-ink lg:opacity-0 lg:group-hover/row:opacity-100 lg:focus-visible:opacity-100"
                             title="Tuỳ chọn biến"
                             aria-label="Tuỳ chọn biến"
                           >
@@ -1512,7 +1512,7 @@ function PodEnvManagerTabInner({
                 <button
                   type="button"
                   onClick={() => setViewMode('personal')}
-                  className="font-semibold text-primary hover:underline"
+                  className="font-semibold text-accent-text hover:underline"
                 >
                   Cá nhân
                 </button>{' '}
@@ -1545,9 +1545,9 @@ function PodEnvManagerTabInner({
                   setSharedCtxMenu(null)
                   void handleCopy(`{{${baseKey}}}`, `alias-${item.envKey}`, `{{${baseKey}}}`)
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
               >
-                <Copy size={13} className="text-primary" />
+                <Copy size={13} className="text-accent-text" />
                 <span className="truncate font-mono text-[11px]">{`Copy {{${baseKey}}}`}</span>
               </button>
               {baseKey !== item.envKey && (
@@ -1561,7 +1561,7 @@ function PodEnvManagerTabInner({
                       `{{${item.envKey}}}`,
                     )
                   }}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
                 >
                   <Copy size={13} className="text-ink-muted" />
                   <span className="truncate font-mono text-[11px]">{`Copy {{${item.envKey}}}`}</span>
@@ -1573,7 +1573,7 @@ function PodEnvManagerTabInner({
                   setSharedCtxMenu(null)
                   void handleCopySharedValue(item)
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
               >
                 <Copy size={13} className="text-ink-muted" />
                 <span>Copy giá trị{item.isSecret ? ' (Secret)' : ''}</span>
@@ -1585,7 +1585,7 @@ function PodEnvManagerTabInner({
                     setSharedCtxMenu(null)
                     setRevealedKeys((prev) => ({ ...prev, [item.envKey]: !isRev }))
                   }}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
                 >
                   {isRev ? (
                     <EyeOff size={13} className="text-ink-muted" />
@@ -1602,7 +1602,7 @@ function PodEnvManagerTabInner({
                     setSharedCtxMenu(null)
                     setRefsDialog({ varLabel: `{{${baseKey}}}`, cmds: refCmds })
                   }}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
                 >
                   <Link2 size={13} className="text-sky-500" />
                   <span>Xem API đang dùng biến ({refCmds.length})</span>
@@ -1610,14 +1610,14 @@ function PodEnvManagerTabInner({
               )}
               {isAdmin && (
                 <>
-                  <div className="my-1 h-px bg-hairline/80 dark:bg-gray-800" />
+                  <div className="my-1 h-px bg-line dark:bg-gray-800" />
                   <button
                     type="button"
                     onClick={() => {
                       setSharedCtxMenu(null)
                       startInlineEdit(item)
                     }}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
                   >
                     <Pencil size={13} className="text-ink-muted" />
                     <span>Sửa giá trị</span>
@@ -1661,9 +1661,9 @@ function PodEnvManagerTabInner({
                 setPersonalCtxMenu(null)
                 void handleCopy(`{{${k}}}`, `pk-${k}`, `{{${k}}}`)
               }}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
             >
-              <Copy size={13} className="text-primary" />
+              <Copy size={13} className="text-accent-text" />
               <span className="truncate font-mono text-[11px]">{`Copy {{${personalCtxMenu.envKey}}}`}</span>
             </button>
             <button
@@ -1673,7 +1673,7 @@ function PodEnvManagerTabInner({
                 setPersonalCtxMenu(null)
                 void handleCopy(value, `pv-${envKey}`, `giá trị ${envKey}`)
               }}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
             >
               <Copy size={13} className="text-ink-muted" />
               <span>Copy giá trị</span>
@@ -1686,12 +1686,12 @@ function PodEnvManagerTabInner({
                 setEditingPersonalKey(envKey)
                 setEditingPersonalVal(value)
               }}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
             >
               <Pencil size={13} className="text-ink-muted" />
               <span>Sửa giá trị</span>
             </button>
-            <div className="my-1 h-px bg-hairline/80 dark:bg-gray-800" />
+            <div className="my-1 h-px bg-line dark:bg-gray-800" />
             <button
               type="button"
               onClick={() => {
@@ -1720,7 +1720,7 @@ function PodEnvManagerTabInner({
             <DialogTitle className="flex items-center gap-2 text-sm">
               <Link2 size={15} className="text-sky-500" />
               API đang dùng biến{' '}
-              <code className="font-mono text-primary">{refsDialog?.varLabel}</code>
+              <code className="font-mono text-accent-text">{refsDialog?.varLabel}</code>
             </DialogTitle>
             <DialogDescription>
               {refsDialog?.cmds.length ?? 0} API tham chiếu trực tiếp biến này.
@@ -1733,7 +1733,7 @@ function PodEnvManagerTabInner({
               return (
                 <div
                   key={cmd.id}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-hairline bg-canvas p-2.5 dark:border-gray-800 dark:bg-dark"
+                  className="flex items-center justify-between gap-2 rounded-lg border border-line bg-ground p-2.5"
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
@@ -1745,7 +1745,7 @@ function PodEnvManagerTabInner({
                       >
                         {method}
                       </span>
-                      <span className="truncate text-xs font-semibold text-ink dark:text-gray-100">
+                      <span className="truncate text-xs font-semibold text-ink">
                         {cmd.name}
                       </span>
                     </div>
@@ -1762,7 +1762,7 @@ function PodEnvManagerTabInner({
                       setRefsDialog(null)
                       onOpenApiInCallTab(id)
                     }}
-                    className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-hairline bg-canvas-card px-2 text-[10.5px] font-semibold text-ink-body hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-200"
+                    className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-line bg-panel px-2 text-[10.5px] font-semibold text-ink-body hover:border-accent/40 hover:text-accent-text"
                   >
                     <Play size={10} />
                     <span>Gọi API</span>

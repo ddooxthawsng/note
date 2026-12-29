@@ -1220,40 +1220,40 @@ export default function StorageToolPage() {
       />
 
       {/* Calm Drive Header */}
-      <header className="glass-card-pro flex min-h-[54px] flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-hairline bg-canvas-soft/85 px-3.5 py-2.5 shadow-xs dark:border-gray-800 dark:bg-dark-elevated/85 sm:px-5">
+      <header className="flex min-h-[54px] flex-wrap items-center justify-between gap-2.5 rounded-xl border border-line bg-rail px-3.5 py-2.5 sm:px-5">
         <div className="flex min-w-0 items-center gap-2.5">
           {activeTab === 'drive' && (
             <button
               type="button"
               aria-label="Mở menu thư mục"
               onClick={() => setMobileSidebarOpen(true)}
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink-body hover:bg-canvas-card lg:hidden dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-ground text-ink-body hover:bg-panel lg:hidden"
             >
               <Menu size={17} />
             </button>
           )}
 
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent-text">
             <HardDrive size={18} />
           </div>
 
           <div className="flex min-w-0 items-center gap-2">
-            <h1 className="truncate font-serif text-lg font-normal tracking-tight text-ink sm:text-xl dark:text-gray-100">
+            <h1 className="truncate font-display text-xl font-medium tracking-normal text-ink sm:text-2xl">
               Kho lưu trữ Cloudflare
             </h1>
             <span
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-hairline bg-canvas px-2 py-0.5 text-[11px] font-medium text-ink-muted dark:border-gray-700 dark:bg-dark"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-line bg-ground px-2 py-0.5 text-[11px] font-medium text-ink-muted"
             >
               <span
                 className={cn(
                   'h-1.5 w-1.5 rounded-full',
                   quota.usedPercent >= 95
-                    ? 'bg-error'
+                    ? 'bg-status-err'
                     : quota.usedPercent >= 80
                       ? 'bg-amber-500'
                       : quota.backend === 'r2'
-                        ? 'bg-accent-teal'
-                        : 'bg-warning',
+                        ? 'bg-status-ok'
+                        : 'bg-status-warn',
                 )}
               />
               <span>{quota.backend === 'r2' ? 'R2' : 'D1'}</span>
@@ -1263,15 +1263,15 @@ export default function StorageToolPage() {
 
         {/* Calm Tab Switcher + Secondary Actions Menu */}
         <div className="flex shrink-0 items-center gap-1.5">
-          <div className="flex items-center rounded-xl border border-hairline bg-canvas/80 p-0.5 dark:border-gray-700 dark:bg-dark">
+          <div className="flex items-center rounded-xl border border-line bg-ground p-0.5">
             <button
               type="button"
               onClick={() => switchTab('drive')}
               className={cn(
                 'inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition',
                 activeTab === 'drive'
-                  ? 'bg-primary/10 font-semibold text-primary'
-                  : 'text-ink-muted hover:text-ink dark:text-gray-300 dark:hover:text-gray-100',
+                  ? 'bg-accent/10 font-semibold text-accent-text'
+                  : 'text-ink-muted hover:text-ink',
               )}
             >
               <HardDrive size={13} />
@@ -1283,8 +1283,8 @@ export default function StorageToolPage() {
               className={cn(
                 'inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition',
                 activeTab === 'settings'
-                  ? 'bg-primary/10 font-semibold text-primary'
-                  : 'text-ink-muted hover:text-ink dark:text-gray-300 dark:hover:text-gray-100',
+                  ? 'bg-accent/10 font-semibold text-accent-text'
+                  : 'text-ink-muted hover:text-ink',
               )}
             >
               <Settings size={13} />
@@ -1298,10 +1298,10 @@ export default function StorageToolPage() {
               <button
                 type="button"
                 aria-label="Tùy chọn kho lưu trữ"
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink-body transition hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-ground text-ink-body transition hover:border-accent/40 hover:text-accent-text"
               >
                 {refreshing ? (
-                  <Loader2 size={15} className="animate-spin text-primary" />
+                  <Loader2 size={15} className="animate-spin text-accent-text" />
                 ) : (
                   <MoreHorizontal size={16} />
                 )}
@@ -1351,7 +1351,7 @@ export default function StorageToolPage() {
                 <>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
-                    className="text-error data-[highlighted]:bg-error/10 data-[highlighted]:text-error"
+                    className="text-status-err data-[highlighted]:bg-status-err/10 data-[highlighted]:text-status-err"
                     onSelect={() => void handleEmptyTrash()}
                   >
                     <Trash2 size={14} />
@@ -1370,7 +1370,7 @@ export default function StorageToolPage() {
           className={cn(
             'flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-3 text-xs font-medium',
             quota.usedPercent >= 95 || quota.quotaStatus === 'blocked'
-              ? 'border-error/50 bg-error/15 text-error'
+              ? 'border-status-err/50 bg-status-err/15 text-status-err'
               : 'border-amber-400/50 bg-amber-500/15 text-amber-700 dark:text-amber-300',
           )}
         >
@@ -1502,14 +1502,14 @@ export default function StorageToolPage() {
         <DialogContent
           size="5xl"
           hideCloseButton
-          overlayClassName="bg-black/70 backdrop-blur-xs"
+          overlayClassName="bg-black/70"
           className="max-h-[92vh]"
         >
           {previewState.file && previewState.kind && (
             <>
-              <div className="flex items-center justify-between gap-3 border-b border-hairline px-4 py-3 dark:border-gray-800">
+              <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
                 <div className="min-w-0">
-                  <DialogTitle className="truncate font-sans text-sm font-semibold text-ink dark:text-gray-100">
+                  <DialogTitle className="truncate font-sans text-sm font-semibold text-ink">
                     {previewState.file.fileName}
                   </DialogTitle>
                   <DialogDescription className="text-xs text-ink-muted">
@@ -1528,7 +1528,7 @@ export default function StorageToolPage() {
                         .then(() => toast.success('Đã chép nội dung'))
                         .catch(() => toast.error('Không thể sao chép'))
                     }}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-hairline px-3 py-1.5 text-xs font-medium text-ink transition hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:text-gray-200"
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-line px-3 py-1.5 text-xs font-medium text-ink transition hover:border-accent/40 hover:text-accent-text"
                   >
                     <Copy size={14} />
                     <span>Copy</span>
@@ -1537,7 +1537,7 @@ export default function StorageToolPage() {
                 <button
                   type="button"
                   onClick={() => previewState.file && void handleDownloadFile(previewState.file)}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-primary px-3 py-1.5 text-xs font-medium text-white transition hover:bg-primary-hover"
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-accent px-3 py-1.5 text-xs font-medium text-white transition hover:bg-accent-hover"
                 >
                   <Download size={14} />
                   <span>Tải xuống</span>
@@ -1546,7 +1546,7 @@ export default function StorageToolPage() {
                   type="button"
                   aria-label="Đóng xem trước"
                   onClick={closePreviewModal}
-                  className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-lg text-ink-muted transition hover:bg-canvas-card hover:text-ink dark:hover:bg-dark"
+                  className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-lg text-ink-muted transition hover:bg-panel hover:text-ink"
                 >
                   <X size={18} />
                 </button>
@@ -1570,7 +1570,7 @@ export default function StorageToolPage() {
                   src={previewState.url}
                   title={previewState.file.fileName}
                   referrerPolicy="no-referrer"
-                  className="h-[75dvh] w-full rounded-lg border border-hairline bg-white dark:border-gray-800"
+                  className="h-[75dvh] w-full rounded-lg border border-line bg-white"
                 />
               ) : previewState.kind === 'video' && previewState.url ? (
                 <video
@@ -1580,35 +1580,35 @@ export default function StorageToolPage() {
                   className="max-h-[75vh] max-w-full rounded-lg bg-black shadow-md"
                 />
               ) : previewState.kind === 'audio' && previewState.url ? (
-                <div className="w-full max-w-md rounded-2xl border border-hairline bg-canvas p-6 text-center shadow-md dark:border-gray-800 dark:bg-dark-elevated">
-                  <p className="mb-3 truncate text-sm font-semibold text-ink dark:text-gray-100">
+                <div className="w-full max-w-md rounded-2xl border border-line bg-ground p-6 text-center shadow-md">
+                  <p className="mb-3 truncate text-sm font-semibold text-ink">
                     {previewState.file.fileName}
                   </p>
                   <audio controls src={previewState.url} className="w-full" />
                 </div>
               ) : previewState.kind === 'text' ? (
-                <pre className="h-[72vh] w-full overflow-auto whitespace-pre-wrap break-words rounded-xl border border-hairline bg-canvas p-4 font-mono text-xs leading-relaxed text-ink dark:border-gray-800 dark:bg-dark dark:text-gray-100">
+                <pre className="h-[72vh] w-full overflow-auto whitespace-pre-wrap break-words rounded-xl border border-line bg-ground p-4 font-mono text-xs leading-relaxed text-ink">
                   {previewState.textContent || '(Tệp trống)'}
                 </pre>
               ) : previewState.kind === 'csv' && previewState.csvRows ? (
-                <div className="h-[72vh] w-full overflow-auto rounded-xl border border-hairline bg-canvas dark:border-gray-800 dark:bg-dark">
+                <div className="h-[72vh] w-full overflow-auto rounded-xl border border-line bg-ground">
                   <table className="w-full border-collapse text-left text-xs">
                     <tbody>
                       {previewState.csvRows.map((row, rIdx) => (
                         <tr
                           key={rIdx}
                           className={cn(
-                            'border-b border-hairline/60 dark:border-gray-800',
-                            rIdx === 0 && 'bg-canvas-soft font-semibold dark:bg-dark-elevated',
+                            'border-b border-line',
+                            rIdx === 0 && 'bg-rail font-semibold',
                           )}
                         >
-                          <td className="select-none border-r border-hairline/60 px-2 py-1.5 font-mono text-[10px] text-ink-muted dark:border-gray-800">
+                          <td className="select-none border-r border-line px-2 py-1.5 font-mono text-[10px] text-ink-muted">
                             {rIdx + 1}
                           </td>
                           {row.map((cell, cIdx) => (
                             <td
                               key={cIdx}
-                              className="max-w-[260px] truncate border-r border-hairline/50 px-2.5 py-1.5 text-ink dark:border-gray-800 dark:text-gray-200"
+                              className="max-w-[260px] truncate border-r border-line px-2.5 py-1.5 text-ink"
                             >
                               {cell}
                             </td>
@@ -1632,8 +1632,8 @@ export default function StorageToolPage() {
                           className={cn(
                             'rounded-lg px-3 py-1.5 text-xs font-medium transition',
                             (previewState.activeSheetIdx ?? 0) === idx
-                              ? 'bg-primary text-white shadow-xs'
-                              : 'border border-hairline bg-canvas text-ink-body hover:border-primary/40 dark:border-gray-800 dark:bg-dark dark:text-gray-300',
+                              ? 'bg-accent text-white shadow-xs'
+                              : 'border border-line bg-ground text-ink-body hover:border-accent/40',
                           )}
                         >
                           {sheet.name}
@@ -1647,30 +1647,30 @@ export default function StorageToolPage() {
                       previewState.officeData.sheets[0]
                     if (!sheet || sheet.rows.length === 0) {
                       return (
-                        <div className="flex flex-1 items-center justify-center rounded-xl border border-hairline bg-canvas text-xs text-ink-muted dark:border-gray-800 dark:bg-dark">
+                        <div className="flex flex-1 items-center justify-center rounded-xl border border-line bg-ground text-xs text-ink-muted">
                           Sheet trống.
                         </div>
                       )
                     }
                     return (
-                      <div className="flex-1 overflow-auto rounded-xl border border-hairline bg-canvas dark:border-gray-800 dark:bg-dark">
+                      <div className="flex-1 overflow-auto rounded-xl border border-line bg-ground">
                         <table className="w-full border-collapse text-left text-xs">
                           <tbody>
                             {sheet.rows.map((row, rIdx) => (
                               <tr
                                 key={rIdx}
                                 className={cn(
-                                  'border-b border-hairline/60 dark:border-gray-800',
-                                  rIdx === 0 && 'bg-canvas-soft font-semibold dark:bg-dark-elevated',
+                                  'border-b border-line',
+                                  rIdx === 0 && 'bg-rail font-semibold',
                                 )}
                               >
-                                <td className="select-none border-r border-hairline/60 px-2 py-1.5 font-mono text-[10px] text-ink-muted dark:border-gray-800">
+                                <td className="select-none border-r border-line px-2 py-1.5 font-mono text-[10px] text-ink-muted">
                                   {rIdx + 1}
                                 </td>
                                 {row.map((cell, cIdx) => (
                                   <td
                                     key={cIdx}
-                                    className="max-w-[260px] truncate border-r border-hairline/50 px-2.5 py-1.5 text-ink dark:border-gray-800 dark:text-gray-200"
+                                    className="max-w-[260px] truncate border-r border-line px-2.5 py-1.5 text-ink"
                                   >
                                     {cell}
                                   </td>
@@ -1684,11 +1684,11 @@ export default function StorageToolPage() {
                   })()}
                 </div>
               ) : previewState.kind === 'docx' && previewState.officeData ? (
-                <div className="h-[72vh] w-full max-w-3xl overflow-auto rounded-xl border border-hairline bg-canvas p-6 shadow-sm dark:border-gray-800 dark:bg-dark">
+                <div className="h-[72vh] w-full max-w-3xl overflow-auto rounded-xl border border-line bg-ground p-6 shadow-sm">
                   {previewState.officeData.paragraphs.length === 0 ? (
                     <p className="text-xs text-ink-muted">Tài liệu không có đoạn văn bản.</p>
                   ) : (
-                    <div className="space-y-3 text-sm leading-relaxed text-ink dark:text-gray-100">
+                    <div className="space-y-3 text-sm leading-relaxed text-ink">
                       {previewState.officeData.paragraphs.map((p, idx) => (
                         <p key={idx} className="whitespace-pre-wrap break-words">
                           {p}

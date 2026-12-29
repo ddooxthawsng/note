@@ -154,10 +154,10 @@ export default function StorageSidebar({
   const clampedPercent = Math.min(100, Math.max(0, Math.round(quota.usedPercent)))
   const progressBarClass =
     clampedPercent >= 95
-      ? 'bg-error'
+      ? 'bg-status-err'
       : clampedPercent >= 80
-        ? 'bg-warning'
-        : 'bg-primary'
+        ? 'bg-status-warn'
+        : 'bg-accent'
 
   function handleFolderDragOver(e: DragEvent<HTMLElement>, targetId: string | null) {
     if (!canUpload) return
@@ -208,8 +208,8 @@ export default function StorageSidebar({
               className={cn(
                 'flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-semibold shadow-sm transition',
                 canUpload
-                  ? 'bg-primary text-white hover:bg-primary-hover'
-                  : 'cursor-not-allowed border border-hairline bg-canvas-card text-ink-muted dark:border-gray-700 dark:bg-dark',
+                  ? 'bg-accent text-white hover:bg-accent-hover'
+                  : 'cursor-not-allowed border border-line bg-panel text-ink-muted',
               )}
             >
               {canUpload ? <Plus size={18} /> : <Lock size={16} />}
@@ -222,9 +222,9 @@ export default function StorageSidebar({
                 onTriggerUpload()
                 onCloseMobile()
               }}
-              className="min-h-[40px] gap-2.5 px-3 py-2 text-sm text-ink dark:text-gray-100"
+              className="min-h-[40px] gap-2.5 px-3 py-2 text-sm text-ink"
             >
-              <UploadCloud size={16} className="text-primary" />
+              <UploadCloud size={16} className="text-accent-text" />
               <span>Tải tệp lên</span>
             </DropdownMenuItem>
             <DropdownMenuItem
@@ -232,9 +232,9 @@ export default function StorageSidebar({
                 onRequestCreateFolder(activeView === 'all' ? selectedFolderId : null)
                 onCloseMobile()
               }}
-              className="min-h-[40px] gap-2.5 px-3 py-2 text-sm text-ink dark:text-gray-100"
+              className="min-h-[40px] gap-2.5 px-3 py-2 text-sm text-ink"
             >
-              <FolderPlus size={16} className="text-accent-teal" />
+              <FolderPlus size={16} className="text-status-ok" />
               <span>Tạo thư mục mới</span>
             </DropdownMenuItem>
           </DropdownMenuContent>
@@ -266,9 +266,9 @@ export default function StorageSidebar({
                 className={cn(
                   'flex min-h-[42px] w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-sm transition',
                   isActive
-                    ? 'bg-primary/15 font-semibold text-primary'
-                    : 'text-ink-body hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark',
-                  isRootDropTarget && 'ring-2 ring-primary bg-primary/10',
+                    ? 'bg-accent/15 font-semibold text-accent-text'
+                    : 'text-ink-body hover:bg-panel',
+                  isRootDropTarget && 'ring-2 ring-accent bg-accent/10',
                 )}
               >
                 <span className="flex items-center gap-2.5 truncate">
@@ -276,13 +276,13 @@ export default function StorageSidebar({
                     size={16}
                     className={cn(
                       'shrink-0',
-                      item.key === 'starred' && isActive ? 'text-warning' : '',
-                      item.key === 'trash' && isActive ? 'text-error' : '',
+                      item.key === 'starred' && isActive ? 'text-status-warn' : '',
+                      item.key === 'trash' && isActive ? 'text-status-err' : '',
                     )}
                   />
                   <span className="truncate">{item.label}</span>
                 </span>
-                <span className="shrink-0 rounded-full bg-canvas px-2 py-0.5 text-xs text-ink-muted dark:bg-dark-soft">
+                <span className="shrink-0 rounded-full bg-ground px-2 py-0.5 text-xs text-ink-muted">
                   {item.count}
                 </span>
               </button>
@@ -291,7 +291,7 @@ export default function StorageSidebar({
         </nav>
 
         {/* Scope Separation: Manual Uploads vs Per-Machine Sync */}
-        <div className="border-t border-hairline/80 pt-3 dark:border-gray-800">
+        <div className="border-t border-line pt-3">
           <div className="mb-1.5 px-1 text-xs font-semibold uppercase tracking-wider text-ink-muted">
             Phân tách Upload &amp; Máy tính
           </div>
@@ -305,8 +305,8 @@ export default function StorageSidebar({
               className={cn(
                 'flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs transition',
                 storageScope === 'all'
-                  ? 'bg-primary/15 font-semibold text-primary'
-                  : 'text-ink-body hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark',
+                  ? 'bg-accent/15 font-semibold text-accent-text'
+                  : 'text-ink-body hover:bg-panel',
               )}
             >
               <Layers size={14} className="shrink-0" />
@@ -321,8 +321,8 @@ export default function StorageSidebar({
               className={cn(
                 'flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs transition',
                 storageScope === 'manual'
-                  ? 'bg-primary/15 font-semibold text-primary'
-                  : 'text-ink-body hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark',
+                  ? 'bg-accent/15 font-semibold text-accent-text'
+                  : 'text-ink-body hover:bg-panel',
               )}
             >
               <UploadCloud size={14} className="shrink-0" />
@@ -351,8 +351,8 @@ export default function StorageSidebar({
                   className={cn(
                     'group flex w-full items-center gap-1 rounded-xl pr-1 transition',
                     isSelectedMachine
-                      ? 'bg-accent-teal/15 font-semibold text-accent-teal'
-                      : 'text-ink-body hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark',
+                      ? 'bg-status-ok/15 font-semibold text-status-ok'
+                      : 'text-ink-body hover:bg-panel',
                   )}
                 >
                   <button
@@ -376,7 +376,7 @@ export default function StorageSidebar({
                       type="button"
                       title={`Gộp "${m.machineName}" vào Kho chung`}
                       onClick={() => onMergeMachine(m.machineId, m.machineName)}
-                      className="rounded-lg p-1 text-ink-muted opacity-100 transition hover:bg-canvas hover:text-primary sm:opacity-0 sm:group-hover:opacity-100 dark:hover:bg-dark-soft"
+                      className="rounded-lg p-1 text-ink-muted opacity-100 transition hover:bg-ground hover:text-accent-text sm:opacity-0 sm:group-hover:opacity-100"
                     >
                       <GitMerge size={12} />
                     </button>
@@ -388,7 +388,7 @@ export default function StorageSidebar({
         </div>
 
         {/* Nested Folder Tree */}
-        <div className="border-t border-hairline/80 pt-3 dark:border-gray-800">
+        <div className="border-t border-line pt-3">
           <div className="mb-2 flex items-center justify-between px-1">
             <span className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
               Thư mục
@@ -398,7 +398,7 @@ export default function StorageSidebar({
                 type="button"
                 title="Tạo thư mục mới"
                 onClick={() => onRequestCreateFolder(activeView === 'all' ? selectedFolderId : null)}
-                className="rounded-lg p-1 text-ink-muted transition hover:bg-canvas-card hover:text-primary dark:hover:bg-dark"
+                className="rounded-lg p-1 text-ink-muted transition hover:bg-panel hover:text-accent-text"
               >
                 <FolderPlus size={14} />
               </button>
@@ -406,7 +406,7 @@ export default function StorageSidebar({
           </div>
 
           {visibleFolderRows.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-hairline px-3 py-3 text-center text-xs text-ink-muted dark:border-gray-800">
+            <div className="rounded-xl border border-dashed border-line px-3 py-3 text-center text-xs text-ink-muted">
               Chưa có thư mục nào
             </div>
           ) : (
@@ -430,9 +430,9 @@ export default function StorageSidebar({
                     className={cn(
                       'group flex min-h-[38px] items-center gap-1 rounded-xl pr-1 transition',
                       isSelected
-                        ? 'bg-primary/15 text-primary'
-                        : 'text-ink-body hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark',
-                      isDropTarget && 'ring-2 ring-primary bg-primary/10',
+                        ? 'bg-accent/15 text-accent-text'
+                        : 'text-ink-body hover:bg-panel',
+                      isDropTarget && 'ring-2 ring-accent bg-accent/10',
                     )}
                     style={{ paddingLeft: `${Math.min(depth, 4) * 12 + 4}px` }}
                   >
@@ -441,7 +441,7 @@ export default function StorageSidebar({
                       aria-label={isExpanded ? 'Thu gọn thư mục' : 'Mở rộng thư mục'}
                       onClick={() => onToggleExpandFolder(folder.id)}
                       className={cn(
-                        'flex h-7 w-5 shrink-0 items-center justify-center rounded text-ink-muted hover:text-ink dark:hover:text-gray-100',
+                        'flex h-7 w-5 shrink-0 items-center justify-center rounded text-ink-muted hover:text-ink',
                         !hasChildren && 'invisible',
                       )}
                     >
@@ -458,7 +458,7 @@ export default function StorageSidebar({
                     >
                       <span className="flex items-center gap-1.5 truncate">
                         {isSelected ? (
-                          <FolderOpen size={15} className="shrink-0 text-primary" />
+                          <FolderOpen size={15} className="shrink-0 text-accent-text" />
                         ) : (
                           <Folder size={15} className="shrink-0 text-ink-muted" />
                         )}
@@ -475,7 +475,7 @@ export default function StorageSidebar({
                           type="button"
                           aria-label={`Tùy chọn thư mục ${folder.name}`}
                           onClick={(e) => e.stopPropagation()}
-                          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-ink-muted opacity-100 transition hover:bg-canvas hover:text-ink sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 dark:hover:bg-dark-soft dark:hover:text-gray-100"
+                          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-ink-muted opacity-100 transition hover:bg-ground hover:text-ink sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100"
                         >
                           <MoreHorizontal size={13} />
                         </button>
@@ -503,7 +503,7 @@ export default function StorageSidebar({
                             </DropdownMenuItem>
                             <DropdownMenuSeparator />
                             <DropdownMenuItem
-                              className="text-error data-[highlighted]:bg-error/10 data-[highlighted]:text-error"
+                              className="text-status-err data-[highlighted]:bg-status-err/10 data-[highlighted]:text-status-err"
                               onSelect={() => onDeleteFolder(folder)}
                             >
                               <Trash2 size={13} />
@@ -522,15 +522,15 @@ export default function StorageSidebar({
       </div>
 
       {/* Compact Storage Quota Meter */}
-      <div className="rounded-xl border border-hairline bg-canvas/85 p-3 dark:border-gray-800 dark:bg-dark/70">
+      <div className="rounded-xl border border-line bg-ground p-3">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-ink dark:text-gray-100">Bộ nhớ</span>
+          <span className="text-xs font-semibold text-ink">Bộ nhớ</span>
           <span
             className={cn(
               'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase',
               quota.backend === 'r2'
-                ? 'bg-accent-teal/15 text-accent-teal'
-                : 'bg-warning/15 text-warning',
+                ? 'bg-status-ok/15 text-status-ok'
+                : 'bg-status-warn/15 text-status-warn',
             )}
           >
             <Cloud size={10} />
@@ -538,7 +538,7 @@ export default function StorageSidebar({
           </span>
         </div>
 
-        <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-canvas-strong dark:bg-dark-elevated">
+        <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-active">
           <div
             className={cn('h-full rounded-full transition-all duration-500', progressBarClass)}
             style={{ width: `${clampedPercent}%` }}
@@ -548,7 +548,7 @@ export default function StorageSidebar({
         <div className="mt-2 space-y-0.5 text-[11px] text-ink-muted">
           <div className="flex items-center justify-between gap-2">
             <span>Của bạn:</span>
-            <span className="font-mono font-medium text-ink dark:text-gray-200">
+            <span className="font-mono font-medium text-ink">
               {formatStorageBytes(quota.userUsedBytes ?? quota.usedBytes)}
             </span>
           </div>
@@ -560,7 +560,7 @@ export default function StorageSidebar({
           </div>
           <div className="flex items-center justify-between gap-2">
             <span>Còn lại:</span>
-            <span className="font-mono text-accent-teal">
+            <span className="font-mono text-status-ok">
               {formatStorageBytes(quota.remainingBytes)}
             </span>
           </div>
@@ -572,9 +572,9 @@ export default function StorageSidebar({
             onOpenSettings()
             onCloseMobile()
           }}
-          className="mt-3 flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl border border-hairline bg-canvas-soft px-3 py-1.5 text-xs font-medium text-ink-body transition hover:bg-canvas-card dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-200 dark:hover:bg-dark-soft"
+          className="mt-3 flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl border border-line bg-rail px-3 py-1.5 text-xs font-medium text-ink-body transition hover:bg-panel"
         >
-          <Settings size={13} className="text-primary" />
+          <Settings size={13} className="text-accent-text" />
           <span>Cấu hình &amp; Đồng bộ</span>
         </button>
       </div>
@@ -584,7 +584,7 @@ export default function StorageSidebar({
   return (
     <>
       {/* Desktop Sidebar */}
-      <aside className="hidden w-64 shrink-0 rounded-2xl border border-hairline bg-canvas-soft/85 p-3.5 shadow-sm dark:border-gray-800 dark:bg-dark-elevated/85 lg:sticky lg:top-0 lg:flex lg:max-h-[calc(100dvh-9.5rem)] lg:flex-col lg:overflow-y-auto">
+      <aside className="hidden w-64 shrink-0 rounded-2xl border border-line bg-rail p-3.5 shadow-sm lg:sticky lg:top-0 lg:flex lg:max-h-[calc(100dvh-9.5rem)] lg:flex-col lg:overflow-y-auto">
         {sidebarContent}
       </aside>
 
@@ -597,14 +597,14 @@ export default function StorageSidebar({
       >
         <SheetContent side="left" hideCloseButton className="w-72 max-w-[85vw] p-4 lg:hidden">
           <div className="mb-3 flex items-center justify-between">
-            <SheetTitle className="font-serif text-lg font-normal text-ink dark:text-gray-100">
+            <SheetTitle className="text-lg font-normal text-ink">
               Kho lưu trữ
             </SheetTitle>
             <button
               type="button"
               aria-label="Đóng thanh bên"
               onClick={onCloseMobile}
-              className="rounded-lg p-1.5 text-ink-muted hover:bg-canvas-card dark:hover:bg-dark"
+              className="rounded-lg p-1.5 text-ink-muted hover:bg-panel"
             >
               <X size={18} />
             </button>
@@ -633,14 +633,14 @@ export default function StorageSidebar({
                 onSelectView('all', target.id)
                 onCloseMobile()
               }}
-              className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+              className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
             >
               <FolderOpen size={13} className="text-ink-muted" />
               <span>Mở thư mục</span>
             </button>
             {canUpload && (
               <>
-                <div className="my-1 h-px bg-hairline/80 dark:bg-gray-800/80" />
+                <div className="my-1 h-px bg-line dark:bg-gray-800/80" />
                 <button
                   type="button"
                   onClick={() => {
@@ -649,7 +649,7 @@ export default function StorageSidebar({
                     onCloseMobile()
                     onRequestCreateFolder(target.id)
                   }}
-                  className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                  className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
                 >
                   <FolderPlus size={13} className="text-ink-muted" />
                   <span>Tạo thư mục con</span>
@@ -662,12 +662,12 @@ export default function StorageSidebar({
                     onCloseMobile()
                     onRequestRenameFolder(target)
                   }}
-                  className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                  className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
                 >
                   <Edit3 size={13} className="text-ink-muted" />
                   <span>Đổi tên...</span>
                 </button>
-                <div className="my-1 h-px bg-hairline/80 dark:bg-gray-800/80" />
+                <div className="my-1 h-px bg-line dark:bg-gray-800/80" />
                 <button
                   type="button"
                   onClick={() => {
@@ -675,7 +675,7 @@ export default function StorageSidebar({
                     setFolderCtxMenu(null)
                     onDeleteFolder(target)
                   }}
-                  className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-error transition hover:bg-error/10"
+                  className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-status-err transition hover:bg-status-err/10"
                 >
                   <Trash2 size={13} />
                   <span>Xóa thư mục...</span>

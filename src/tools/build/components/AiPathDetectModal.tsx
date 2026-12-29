@@ -38,7 +38,7 @@ const CONF_META: Record<PathMatchSuggestion['confidence'], { label: string; cls:
   },
   low: {
     label: 'Thấp',
-    cls: 'bg-gray-500/15 text-gray-600 dark:text-gray-300',
+    cls: 'bg-gray-500/15 text-gray-600',
   },
 }
 
@@ -108,11 +108,11 @@ export default function AiPathDetectModal({
     >
       <DialogContent size="3xl" hideCloseButton className="max-h-[88vh]">
         {/* Header */}
-        <div className="flex items-start justify-between gap-3 border-b border-hairline px-5 py-3.5 dark:border-gray-800">
+        <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-3.5">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <Sparkles size={16} className="text-purple-500" />
-              <DialogTitle className="font-sans text-sm font-bold text-ink dark:text-gray-100">
+              <DialogTitle className="font-sans text-sm font-bold text-ink">
                 AI tự xác định đường dẫn dự án
               </DialogTitle>
               <span
@@ -138,7 +138,7 @@ export default function AiPathDetectModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1 text-ink-muted hover:bg-canvas-soft hover:text-ink dark:hover:bg-dark"
+            className="rounded-lg p-1 text-ink-muted hover:bg-rail hover:text-ink"
             aria-label="Đóng"
           >
             <X size={16} />
@@ -148,7 +148,7 @@ export default function AiPathDetectModal({
         {/* Rows */}
         <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-4">
           {scannedDirs.length === 0 ? (
-            <div className="rounded-xl border border-hairline bg-canvas p-6 text-center text-xs text-ink-muted dark:border-gray-800 dark:bg-dark">
+            <div className="rounded-xl border border-line bg-ground p-6 text-center text-xs text-ink-muted">
               Không tìm thấy thư mục con nào trong <code className="font-mono">{workspaceRoot}</code>. Kiểm tra lại Workspace Root.
             </div>
           ) : (
@@ -169,8 +169,8 @@ export default function AiPathDetectModal({
                   className={cn(
                     'rounded-xl border p-3 transition',
                     isChecked
-                      ? 'border-primary/50 bg-primary/5 dark:bg-primary/10'
-                      : 'border-hairline bg-canvas dark:border-gray-800 dark:bg-dark',
+                      ? 'border-accent/50 bg-accent/5'
+                      : 'border-line bg-ground',
                   )}
                 >
                   <div className="flex flex-wrap items-center gap-2">
@@ -186,14 +186,14 @@ export default function AiPathDetectModal({
                           return next
                         })
                       }}
-                      className="h-4 w-4 rounded border-hairline text-primary focus:ring-primary"
+                      className="h-4 w-4 rounded border-line text-accent-text focus:ring-accent"
                     />
                     <span className={cn('rounded px-1.5 py-0.5 text-[9px] font-bold uppercase', kindBadge)}>
                       {p.kind}
                     </span>
-                    <span className="text-xs font-semibold text-ink dark:text-gray-100">{p.name}</span>
+                    <span className="text-xs font-semibold text-ink">{p.name}</span>
                     {p.group && (
-                      <span className="rounded-full bg-canvas-soft px-1.5 py-0.5 text-[10px] text-ink-muted dark:bg-dark-elevated">
+                      <span className="rounded-full bg-rail px-1.5 py-0.5 text-[10px] text-ink-muted">
                         {p.group}
                       </span>
                     )}
@@ -223,7 +223,7 @@ export default function AiPathDetectModal({
 
                   <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-12 sm:items-center">
                     <div className="truncate font-mono text-[10px] text-ink-muted sm:col-span-4" title={p.currentPath}>
-                      Hiện tại: <span className="text-ink-body dark:text-gray-300">{p.currentPath || '(trống)'}</span>
+                      Hiện tại: <span className="text-ink-body">{p.currentPath || '(trống)'}</span>
                     </div>
                     <div className="flex items-center gap-1.5 sm:col-span-8">
                       <FolderOpen size={13} className="shrink-0 text-emerald-600 dark:text-emerald-400" />
@@ -266,7 +266,7 @@ export default function AiPathDetectModal({
                           {sug.markers.slice(0, 4).map((m) => (
                             <code
                               key={m}
-                              className="rounded bg-canvas-soft px-1 py-0 font-mono text-[9px] text-ink-body dark:bg-dark-elevated dark:text-gray-300"
+                              className="rounded bg-rail px-1 py-0 font-mono text-[9px] text-ink-body"
                             >
                               {m}
                             </code>
@@ -282,19 +282,19 @@ export default function AiPathDetectModal({
         </div>
 
         {/* Footer */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline bg-canvas-soft/60 px-5 py-3 dark:border-gray-800 dark:bg-dark/60">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line bg-rail px-5 py-3">
           <div className="flex items-center gap-2 text-[11px]">
             <button
               type="button"
               onClick={() => toggleAll(true)}
-              className="rounded-lg border border-hairline px-2.5 py-1 font-medium text-ink-body hover:border-primary hover:text-primary dark:border-gray-700 dark:text-gray-300"
+              className="rounded-lg border border-line px-2.5 py-1 font-medium text-ink-body hover:border-accent hover:text-accent-text"
             >
               Chọn tất cả
             </button>
             <button
               type="button"
               onClick={() => toggleAll(false)}
-              className="rounded-lg border border-hairline px-2.5 py-1 font-medium text-ink-body hover:text-ink dark:border-gray-700 dark:text-gray-300"
+              className="rounded-lg border border-line px-2.5 py-1 font-medium text-ink-body hover:text-ink"
             >
               Bỏ chọn
             </button>
@@ -303,7 +303,7 @@ export default function AiPathDetectModal({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl border border-hairline px-3.5 py-1.5 text-xs font-medium text-ink-muted hover:text-ink dark:border-gray-700"
+              className="rounded-xl border border-line px-3.5 py-1.5 text-xs font-medium text-ink-muted hover:text-ink"
             >
               Đóng
             </button>
@@ -318,7 +318,7 @@ export default function AiPathDetectModal({
                 }
                 onApply(map)
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-1.5 text-xs font-semibold text-white hover:bg-primary-hover disabled:opacity-45"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-1.5 text-xs font-semibold text-white hover:bg-accent-hover disabled:opacity-45"
             >
               <Check size={13} />
               Áp dụng ({applyableCount} đường dẫn)

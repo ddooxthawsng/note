@@ -98,7 +98,7 @@ registerUserPrefsApplyHandler((prefs, uid) => {
   if (prefs.ui) {
     useUiStore.getState().applyRemoteUiPrefs({
       theme: prefs.ui.theme,
-      seasonal: prefs.ui.seasonal,
+      sidebarCollapsed: prefs.ui.sidebarCollapsed,
     })
   }
   if (prefs.workspaceNav && typeof prefs.workspaceNav === 'object') {

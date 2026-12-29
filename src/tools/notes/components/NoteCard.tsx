@@ -117,9 +117,9 @@ export default memo(function NoteCard({
         'group flex min-w-0 cursor-pointer flex-col overflow-hidden rounded-xl border transition duration-200 hover:shadow-sm hover:scale-[1.01] active:scale-[0.99] animate-fade-in-up select-none',
         titleOnly ? 'min-h-[3rem] h-auto p-3' : 'min-h-[8rem] h-auto p-3.5',
         note.color
-          ? cardColors[note.color] || 'border-hairline bg-canvas-card dark:border-gray-800 dark:bg-dark-elevated'
-          : 'border-hairline bg-canvas-card dark:border-gray-800 dark:bg-dark-elevated hover:border-primary/60 dark:hover:border-primary/60',
-        dropPosition && 'border-primary bg-primary/5 scale-[1.02]',
+          ? cardColors[note.color] || 'border-line bg-panel'
+          : 'border-line bg-panel hover:border-accent/60 dark:hover:border-accent/60',
+        dropPosition && 'border-accent bg-accent/5 scale-[1.02]',
         dropPosition === 'before' && dropAxis === 'horizontal' && 'border-l-4 border-l-primary',
         dropPosition === 'after' && dropAxis === 'horizontal' && 'border-r-4 border-r-primary',
         dropPosition === 'before' && dropAxis === 'vertical' && 'border-t-4 border-t-primary',
@@ -128,10 +128,10 @@ export default memo(function NoteCard({
     >
       <div className={cn('flex items-start justify-between gap-2', !titleOnly && 'mb-1.5')}>
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
-          {note.isPinned && <Pin size={14} className="shrink-0 fill-primary/10 text-primary" />}
+          {note.isPinned && <Pin size={14} className="shrink-0 fill-accent/10 text-accent-text" />}
           <h3
             title={note.title || 'Untitled Note'}
-            className="overflow-hidden break-words font-serif text-[17px] font-medium text-ink dark:text-gray-100"
+            className="overflow-hidden break-words text-[17px] font-medium text-ink"
             style={{
               display: '-webkit-box',
               WebkitBoxOrient: 'vertical',
@@ -152,7 +152,7 @@ export default memo(function NoteCard({
                     e.stopPropagation()
                     withCatch(() => togglePin(note.id, !note.isPinned))
                   }}
-                  className={cn('rounded p-1 hover:bg-canvas dark:hover:bg-dark', note.isPinned && 'text-primary')}
+                  className={cn('rounded p-1 hover:bg-ground', note.isPinned && 'text-accent-text')}
                 >
                   <Pin size={15} />
                 </button>
@@ -162,7 +162,7 @@ export default memo(function NoteCard({
                     e.stopPropagation()
                     withCatch(() => toggleFavorite(note.id, !note.isFavorite))
                   }}
-                  className={cn('rounded p-1 hover:bg-canvas dark:hover:bg-dark', note.isFavorite && 'text-warning')}
+                  className={cn('rounded p-1 hover:bg-ground', note.isFavorite && 'text-status-warn')}
                 >
                   <Star size={15} />
                 </button>
@@ -178,7 +178,7 @@ export default memo(function NoteCard({
                     toast.success('Moved to trash')
                   })
                 }}
-                className="rounded p-1 text-ink-muted hover:bg-canvas hover:text-error dark:hover:bg-dark"
+                className="rounded p-1 text-ink-muted hover:bg-ground hover:text-status-err"
               >
                 <Trash2 size={15} />
               </button>
@@ -191,7 +191,7 @@ export default memo(function NoteCard({
         <>
           <p
             title={previewText}
-            className="mb-3 flex-1 overflow-hidden break-words text-sm text-ink-muted dark:text-gray-400"
+            className="mb-3 flex-1 overflow-hidden break-words text-sm text-ink-muted"
             style={{
               display: '-webkit-box',
               WebkitBoxOrient: 'vertical',
@@ -214,7 +214,7 @@ export default memo(function NoteCard({
                     'inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold',
                     !isOwner && canEdit
                       ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
-                      : 'bg-primary/10 text-primary',
+                      : 'bg-accent/10 text-accent-text',
                   )}
                   title={
                     isOwner
@@ -236,7 +236,7 @@ export default memo(function NoteCard({
           {note.tags.length > 0 && (
             <div className="mt-2.5 flex flex-wrap gap-1">
               {note.tags.slice(0, 3).map((t) => (
-                <span key={t} className="rounded-full border border-hairline/80 bg-canvas px-2.5 py-0.5 text-[11px] font-medium text-ink-muted dark:border-gray-800 dark:bg-dark">
+                <span key={t} className="rounded-full border border-line bg-ground px-2.5 py-0.5 text-[11px] font-medium text-ink-muted">
                   #{t}
                 </span>
               ))}

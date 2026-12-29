@@ -36,7 +36,7 @@ export const AlertDialogOverlay = forwardRef<
   <RadixAlertDialog.Overlay
     ref={ref}
     className={cn(
-      'fixed inset-0 z-[90] bg-black/55 backdrop-blur-sm animate-fade-in',
+      'fixed inset-0 z-[90] bg-black/45 backdrop-blur-[2px] animate-fade-in',
       className,
     )}
     {...props}
@@ -54,7 +54,7 @@ export const AlertDialogContent = forwardRef<
       ref={ref}
       aria-describedby={ariaDescribedBy}
       className={cn(
-        'fixed left-1/2 top-1/2 z-[90] flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-2xl border border-hairline bg-canvas p-6 text-ink shadow-2xl outline-none animate-fade-in dark:border-gray-800 dark:bg-dark-elevated dark:text-gray-100',
+        'fixed left-1/2 top-1/2 z-[90] flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-xl border border-line bg-panel p-5 text-ink shadow-overlay outline-none animate-fade-in',
         className,
       )}
       {...props}
@@ -73,7 +73,7 @@ export const AlertDialogTitle = forwardRef<
 >(({ className, ...props }, ref) => (
   <RadixAlertDialog.Title
     ref={ref}
-    className={cn('font-serif text-xl font-normal text-ink dark:text-gray-100', className)}
+    className={cn('text-base font-semibold tracking-tight text-ink', className)}
     {...props}
   />
 ))
@@ -85,7 +85,7 @@ export const AlertDialogDescription = forwardRef<
 >(({ className, ...props }, ref) => (
   <RadixAlertDialog.Description
     ref={ref}
-    className={cn('whitespace-pre-wrap text-sm text-ink-body dark:text-gray-300', className)}
+    className={cn('whitespace-pre-wrap text-[13px] leading-relaxed text-ink-body', className)}
     {...props}
   />
 ))

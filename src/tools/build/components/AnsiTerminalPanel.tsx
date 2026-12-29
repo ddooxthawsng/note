@@ -326,7 +326,7 @@ function AnsiTerminalPanelInner({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-800 bg-[#161b22] px-3 py-2">
         <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
           <span className="mr-1 inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-gray-300">
-            <TerminalIcon size={14} className="text-primary" />
+            <TerminalIcon size={14} className="text-accent-text" />
             <span className="hidden sm:inline">Terminal</span>
             {(runningCount > 0 || queuedCount > 0) && (
               <span className="rounded-full bg-gray-800 px-1.5 py-0 text-[10px] font-medium text-gray-300">
@@ -346,7 +346,7 @@ function AnsiTerminalPanelInner({
                 className={cn(
                   'group flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition',
                   isActive
-                    ? 'border-primary/50 bg-[#0d1117] text-white'
+                    ? 'border-accent/50 bg-[#0d1117] text-white'
                     : 'border-transparent bg-gray-800/60 text-gray-400 hover:bg-gray-800 hover:text-gray-200',
                 )}
               >
@@ -533,7 +533,7 @@ function AnsiTerminalPanelInner({
                   </span>
                 )}
                 {activeRun.noteSyncStatus && (
-                  <span className="rounded-full bg-primary/20 px-2 py-0.5 font-semibold text-primary">
+                  <span className="rounded-full bg-accent/20 px-2 py-0.5 font-semibold text-accent-text">
                     {activeRun.noteSyncStatus}
                   </span>
                 )}
@@ -581,7 +581,7 @@ function AnsiTerminalPanelInner({
               ref={scrollRef}
               onScroll={handleScroll}
               className={cn(
-                'overflow-y-auto px-3 py-2.5 font-mono text-xs leading-relaxed selection:bg-primary/40',
+                'overflow-y-auto px-3 py-2.5 font-mono text-xs leading-relaxed selection:bg-accent/40',
                 fillHeight ? 'h-full' : 'h-56 max-h-[42dvh] sm:h-72 sm:max-h-none',
               )}
             >
@@ -617,7 +617,7 @@ function AnsiTerminalPanelInner({
               <button
                 type="button"
                 onClick={scrollToBottom}
-                className="absolute bottom-2 right-3 inline-flex items-center gap-1 rounded-full border border-primary/40 bg-[#161b22]/95 px-2.5 py-1 text-[10px] font-semibold text-primary shadow-lg backdrop-blur hover:bg-primary hover:text-white"
+                className="absolute bottom-2 right-3 inline-flex items-center gap-1 rounded-full border border-accent/40 bg-[#161b22]/95 px-2.5 py-1 text-[10px] font-semibold text-accent-text shadow-lg hover:bg-accent-hover hover:text-white"
               >
                 <ArrowDown size={11} />
                 <span>Cuộn xuống cuối</span>
@@ -640,9 +640,9 @@ function AnsiTerminalPanelInner({
                   ? [{ value: '', label: '(home)' }]
                   : cwdOptions
               }
-              className="max-w-[210px] border-gray-700 bg-[#0d1117] font-mono text-gray-200 dark:border-gray-700 dark:bg-[#0d1117]"
+              className="max-w-[210px] border-gray-700 bg-[#0d1117] font-mono text-gray-200 dark:bg-[#0d1117]"
             />
-            <div className="flex min-w-[200px] flex-1 items-center gap-1.5 rounded-lg border border-gray-700 bg-[#0d1117] px-2.5 py-1.5 focus-within:border-primary">
+            <div className="flex min-w-[200px] flex-1 items-center gap-1.5 rounded-lg border border-gray-700 bg-[#0d1117] px-2.5 py-1.5 focus-within:border-accent">
               <span className="font-mono text-xs font-bold text-emerald-400">$</span>
               <input
                 type="text"
@@ -656,7 +656,7 @@ function AnsiTerminalPanelInner({
               <button
                 type="button"
                 onClick={() => onSaveQuickCommand(quickCmd.trim())}
-                className="inline-flex items-center gap-1 rounded-lg border border-gray-700 bg-[#0d1117] px-2.5 py-1.5 text-xs font-semibold text-gray-200 hover:border-primary hover:text-primary"
+                className="inline-flex items-center gap-1 rounded-lg border border-gray-700 bg-[#0d1117] px-2.5 py-1.5 text-xs font-semibold text-gray-200 hover:border-accent hover:text-accent-text"
                 title="Lưu lệnh này vào tab Shell / API"
               >
                 <Save size={12} />
@@ -666,7 +666,7 @@ function AnsiTerminalPanelInner({
             <button
               type="submit"
               disabled={!agentConnected || !quickCmd.trim()}
-              className="inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex items-center gap-1 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Send size={12} />
               <span>Chạy</span>

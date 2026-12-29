@@ -293,19 +293,19 @@ export default function CloudflareMonitorPage() {
             <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
               Admin · Telemetry &amp; GraphQL Analytics
             </p>
-            <h1 className="text-3xl font-serif font-normal text-ink dark:text-gray-100">
+            <h1 className="font-display text-3xl font-semibold tracking-normal text-ink">
               Cloudflare Monitor
             </h1>
             <p className="mt-1 break-all text-xs text-ink-muted font-mono">{apiBase}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-lg border border-hairline bg-canvas p-0.5 text-xs dark:border-gray-800 dark:bg-dark-soft">
+            <div className="inline-flex rounded-lg border border-line bg-ground p-0.5 text-xs">
               <button
                 type="button"
                 onClick={() => setRange('24h')}
                 className={cn(
                   'rounded-md px-3 py-1.5 font-medium transition',
-                  range === '24h' ? 'bg-primary text-white' : 'text-ink-muted',
+                  range === '24h' ? 'bg-accent text-white' : 'text-ink-muted',
                 )}
               >
                 24 giờ
@@ -315,7 +315,7 @@ export default function CloudflareMonitorPage() {
                 onClick={() => setRange('7d')}
                 className={cn(
                   'rounded-md px-3 py-1.5 font-medium transition',
-                  range === '7d' ? 'bg-primary text-white' : 'text-ink-muted',
+                  range === '7d' ? 'bg-accent text-white' : 'text-ink-muted',
                 )}
               >
                 7 ngày
@@ -324,7 +324,7 @@ export default function CloudflareMonitorPage() {
             <button
               type="button"
               onClick={() => setShowConfigForm((v) => !v)}
-              className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-canvas px-3 py-2 text-xs font-medium text-ink transition hover:border-primary/50 dark:border-gray-800 dark:bg-dark-soft dark:text-gray-200"
+              className="inline-flex items-center gap-1.5 rounded-md border border-line bg-ground px-3 py-2 text-xs font-medium text-ink transition hover:border-accent/50"
             >
               <Settings2 size={15} />
               Cấu hình GraphQL API
@@ -336,7 +336,7 @@ export default function CloudflareMonitorPage() {
               className={cn(
                 'inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-xs font-medium transition disabled:opacity-60',
                 hasLoaded
-                  ? 'border border-hairline bg-canvas text-ink-body hover:bg-canvas-card dark:border-gray-800 dark:bg-dark-soft dark:text-gray-200'
+                  ? 'border border-line bg-ground text-ink-body hover:bg-panel'
                   : 'bg-emerald-600 text-white hover:bg-emerald-700',
               )}
             >
@@ -347,7 +347,7 @@ export default function CloudflareMonitorPage() {
               href="https://dash.cloudflare.com"
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-xs font-medium text-white transition hover:bg-primary-hover"
+              className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-2 text-xs font-medium text-white transition hover:bg-accent-hover"
             >
               CF Dashboard
               <ExternalLink size={14} />
@@ -357,14 +357,14 @@ export default function CloudflareMonitorPage() {
 
         {/* GraphQL Analytics API Config Drawer */}
         {!hasLoaded && !loading && (
-          <div className="flex flex-col items-start justify-between gap-3 rounded-lg border border-hairline bg-canvas-card p-4 sm:flex-row sm:items-center dark:border-gray-800 dark:bg-dark-soft">
+          <div className="flex flex-col items-start justify-between gap-3 rounded-lg border border-line bg-panel p-4 sm:flex-row sm:items-center">
             <div className="text-xs text-ink-muted">
-              Chế độ thủ công đang bật để tiết kiệm D1 Rows Read. Bấm <strong className="text-ink dark:text-gray-100">Tải Metrics</strong> khi cần xem số liệu mới nhất.
+              Chế độ thủ công đang bật để tiết kiệm D1 Rows Read. Bấm <strong className="text-ink">Tải Metrics</strong> khi cần xem số liệu mới nhất.
             </div>
             <button
               type="button"
               onClick={() => void loadAll(range)}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-white transition hover:bg-primary-hover"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white transition hover:bg-accent-hover"
             >
               <RefreshCw size={14} />
               Tải Metrics ({range === '24h' ? '24 giờ' : '7 ngày'})
@@ -373,12 +373,12 @@ export default function CloudflareMonitorPage() {
         )}
 
         {(showConfigForm || (hasLoaded && !cfConfig.configured)) && (
-          <section className="rounded-xl border border-primary/30 bg-canvas-card p-4 shadow-sm dark:bg-dark-elevated">
+          <section className="rounded-xl border border-accent/30 bg-panel p-4 shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="flex items-start gap-2.5">
-                <KeyRound size={18} className="mt-0.5 text-primary" />
+                <KeyRound size={18} className="mt-0.5 text-accent-text" />
                 <div>
-                  <h2 className="text-sm font-semibold text-ink dark:text-gray-100">
+                  <h2 className="text-sm font-semibold text-ink">
                     Kết nối Cloudflare GraphQL Analytics API
                     {cfConfig.configured && (
                       <span className="ml-2 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] text-emerald-600 dark:text-emerald-400">
@@ -412,7 +412,7 @@ export default function CloudflareMonitorPage() {
                   value={cfConfig.accountId}
                   onChange={(e) => setCfConfig((p) => ({ ...p, accountId: e.target.value }))}
                   placeholder="32 ký tự hex trong URL CF Dashboard"
-                  className="w-full rounded-md border border-hairline bg-canvas px-2.5 py-1.5 text-xs font-mono dark:border-gray-700 dark:bg-dark"
+                  className="w-full rounded-md border border-line bg-ground px-2.5 py-1.5 text-xs font-mono"
                 />
               </div>
               <div>
@@ -424,7 +424,7 @@ export default function CloudflareMonitorPage() {
                   value={apiTokenInput}
                   onChange={(e) => setApiTokenInput(e.target.value)}
                   placeholder={cfConfig.hasApiToken ? `Đã lưu (${cfConfig.maskedToken})` : 'Bearer token...'}
-                  className="w-full rounded-md border border-hairline bg-canvas px-2.5 py-1.5 text-xs font-mono dark:border-gray-700 dark:bg-dark"
+                  className="w-full rounded-md border border-line bg-ground px-2.5 py-1.5 text-xs font-mono"
                 />
               </div>
               <div>
@@ -435,7 +435,7 @@ export default function CloudflareMonitorPage() {
                   type="text"
                   value={cfConfig.scriptName}
                   onChange={(e) => setCfConfig((p) => ({ ...p, scriptName: e.target.value }))}
-                  className="w-full rounded-md border border-hairline bg-canvas px-2.5 py-1.5 text-xs font-mono dark:border-gray-700 dark:bg-dark"
+                  className="w-full rounded-md border border-line bg-ground px-2.5 py-1.5 text-xs font-mono"
                 />
               </div>
               <div>
@@ -446,7 +446,7 @@ export default function CloudflareMonitorPage() {
                   type="text"
                   value={cfConfig.databaseId}
                   onChange={(e) => setCfConfig((p) => ({ ...p, databaseId: e.target.value }))}
-                  className="w-full rounded-md border border-hairline bg-canvas px-2.5 py-1.5 text-xs font-mono dark:border-gray-700 dark:bg-dark"
+                  className="w-full rounded-md border border-line bg-ground px-2.5 py-1.5 text-xs font-mono"
                 />
               </div>
               <div>
@@ -458,7 +458,7 @@ export default function CloudflareMonitorPage() {
                   value={cfConfig.zoneId}
                   onChange={(e) => setCfConfig((p) => ({ ...p, zoneId: e.target.value }))}
                   placeholder="Để trống nếu chạy pages.dev/workers.dev"
-                  className="w-full rounded-md border border-hairline bg-canvas px-2.5 py-1.5 text-xs font-mono dark:border-gray-700 dark:bg-dark"
+                  className="w-full rounded-md border border-line bg-ground px-2.5 py-1.5 text-xs font-mono"
                 />
               </div>
             </div>
@@ -471,7 +471,7 @@ export default function CloudflareMonitorPage() {
                 type="button"
                 disabled={savingConfig}
                 onClick={() => void handleSaveCfConfig()}
-                className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-1.5 text-xs font-semibold text-white hover:bg-primary-hover disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-md bg-accent px-4 py-1.5 text-xs font-semibold text-white hover:bg-accent-hover disabled:opacity-50"
               >
                 {savingConfig && <Loader2 size={13} className="animate-spin" />}
                 Lưu &amp; Tải GraphQL Analytics
@@ -481,17 +481,17 @@ export default function CloudflareMonitorPage() {
         )}
 
         {analytics?.graphqlError && (
-          <div className="flex items-start gap-2 rounded-xl border border-error/40 bg-error/10 p-3 text-xs text-error">
+          <div className="flex items-start gap-2 rounded-xl border border-status-err/40 bg-status-err/10 p-3 text-xs text-status-err">
             <AlertTriangle size={16} className="mt-0.5 shrink-0" />
             <span>Lỗi GraphQL API: {analytics.graphqlError}</span>
           </div>
         )}
 
         {/* Section 1: GraphQL Workers & D1 Analytics */}
-        <section className="rounded-xl border border-hairline bg-canvas p-4 dark:border-gray-800 dark:bg-dark-soft">
+        <section className="rounded-xl border border-line bg-ground p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-base font-semibold text-ink dark:text-gray-100">
+              <h2 className="text-base font-semibold text-ink">
                 Cloudflare Workers &amp; D1 GraphQL Analytics ({range === '24h' ? '24 giờ qua' : '7 ngày qua'})
               </h2>
               <p className="text-xs text-ink-muted">
@@ -503,7 +503,7 @@ export default function CloudflareMonitorPage() {
                 'inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold',
                 analytics?.configured
                   ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                  : 'bg-canvas-card text-ink-muted border border-hairline dark:border-gray-700',
+                  : 'bg-panel text-ink-muted border border-line',
               )}
             >
               <Activity size={12} />
@@ -568,15 +568,15 @@ export default function CloudflareMonitorPage() {
         </section>
 
         {/* Section 2: Cache Hit Rate Diagnostics (explaining 0.15%) */}
-        <section className="rounded-xl border border-hairline bg-canvas p-4 dark:border-gray-800 dark:bg-dark-soft">
+        <section className="rounded-xl border border-line bg-ground p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Gauge size={18} className="text-primary" />
-              <h2 className="text-base font-semibold text-ink dark:text-gray-100">
+              <Gauge size={18} className="text-accent-text" />
+              <h2 className="text-base font-semibold text-ink">
                 Phân tích Cache Hit Rate (Vì sao hiển thị ~0.15%?)
               </h2>
             </div>
-            <span className="rounded-full bg-primary/15 px-3 py-1 text-xs font-semibold text-primary">
+            <span className="rounded-full bg-accent/15 px-3 py-1 text-xs font-semibold text-accent-text">
               {analytics?.cache.zoneConfigured
                 ? `Edge Cache Hit Rate: ${analytics.cache.hitRatePct}%`
                 : 'Client Cache + ETag 304 Active'}
@@ -584,20 +584,20 @@ export default function CloudflareMonitorPage() {
           </div>
 
           <div className="grid gap-3 md:grid-cols-3">
-            <div className="rounded-lg border border-hairline bg-canvas-card p-3 text-xs dark:border-gray-800 dark:bg-dark-elevated">
-              <div className="font-semibold text-ink dark:text-gray-100">1. Vì sao CF Dashboard chỉ hiện ~0.15%?</div>
+            <div className="rounded-lg border border-line bg-panel p-3 text-xs">
+              <div className="font-semibold text-ink">1. Vì sao CF Dashboard chỉ hiện ~0.15%?</div>
               <p className="mt-1 text-ink-muted leading-relaxed">
                 Gần như toàn bộ traffic là API động có header <code>Authorization: Bearer ...</code> trên <code>*.workers.dev</code>. Cloudflare Edge <strong>luôn bypass cache</strong> với request có <code>Authorization</code> (và <code>workers.dev</code> không chạy CDN Cache Rules mặc định) để tránh rò rỉ dữ liệu giữa user. Chỉ ~0.15% tài nguyên công khai/favicon được Edge hit.
               </p>
             </div>
-            <div className="rounded-lg border border-hairline bg-canvas-card p-3 text-xs dark:border-gray-800 dark:bg-dark-elevated">
-              <div className="font-semibold text-ink dark:text-gray-100">2. Cache thực tế đang chạy ở đâu?</div>
+            <div className="rounded-lg border border-line bg-panel p-3 text-xs">
+              <div className="font-semibold text-ink">2. Cache thực tế đang chạy ở đâu?</div>
               <p className="mt-1 text-ink-muted leading-relaxed">
                 Hệ thống tối ưu ở 3 tầng an toàn hơn: (a) <strong>IndexedDB Snapshot TTL</strong> + <strong>Cache API LRU</strong> (<code>tool-note-files-v1</code>) ngay trên trình duyệt, (b) <strong>ETag / 304 Not Modified</strong> giảm payload JSON, và (c) header <code>Cache-Control: private, max-age=86400</code> cho file tải xuống.
               </p>
             </div>
-            <div className="rounded-lg border border-hairline bg-canvas-card p-3 text-xs dark:border-gray-800 dark:bg-dark-elevated">
-              <div className="font-semibold text-ink dark:text-gray-100">3. Đã bổ sung tối ưu tĩnh</div>
+            <div className="rounded-lg border border-line bg-panel p-3 text-xs">
+              <div className="font-semibold text-ink">3. Đã bổ sung tối ưu tĩnh</div>
               <p className="mt-1 text-ink-muted leading-relaxed">
                 Đã thêm tệp <code>public/_headers</code> cho Cloudflare Pages (<code>/assets/*</code> cache immutable 1 năm, <code>index.html</code> re-validate) và bật <code>Cache-Control: public, max-age=300</code> cho endpoint công khai <code>/api/markdown/capabilities</code>. Nếu gắn Custom Domain vào Pages, tỷ lệ Cache Hit sẽ tăng vọt ở bảng <code>Zone Analytics</code>.
               </p>
@@ -606,10 +606,10 @@ export default function CloudflareMonitorPage() {
         </section>
 
         {/* Section 3: Quotas (D1 Storage + AI Neurons + Telegram) */}
-        <section className="rounded-xl border border-hairline bg-canvas p-4 dark:border-gray-800 dark:bg-dark-soft">
+        <section className="rounded-xl border border-line bg-ground p-4">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-base font-semibold text-ink dark:text-gray-100">
+              <h2 className="text-base font-semibold text-ink">
                 Hạn mức Free Tier &amp; Hạ tầng lưu trữ
               </h2>
               <p className="text-xs text-ink-muted">
@@ -617,7 +617,7 @@ export default function CloudflareMonitorPage() {
               </p>
             </div>
             {metrics && (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-accent/30 bg-accent/10 px-3 py-1 text-xs font-semibold text-accent-text">
                 <Cloud size={13} />
                 Storage Backend: {metrics.backend}
               </span>
@@ -625,18 +625,18 @@ export default function CloudflareMonitorPage() {
           </div>
 
           <div className="grid gap-4 lg:grid-cols-2">
-            <div className="rounded-lg border border-hairline bg-canvas-card p-3.5 dark:border-gray-800 dark:bg-dark-elevated">
+            <div className="rounded-lg border border-line bg-panel p-3.5">
               <div className="mb-2 flex items-center justify-between text-sm">
-                <span className="font-medium text-ink dark:text-gray-100">
+                <span className="font-medium text-ink">
                   Dung lượng {metrics?.backend ?? 'D1'}: {loading ? '...' : `${formatBytes(metrics?.usedBytes ?? 0)} / ${formatBytes(metrics?.limitBytes ?? 0)}`}
                 </span>
                 <span className="text-xs font-semibold text-ink-muted">{usedPct}%</span>
               </div>
-              <div className="h-2.5 w-full overflow-hidden rounded-full bg-canvas-strong dark:bg-dark">
+              <div className="h-2.5 w-full overflow-hidden rounded-full bg-active">
                 <div
                   className={cn(
                     'h-full rounded-full transition-all',
-                    usedPct >= 95 ? 'bg-error' : usedPct >= 80 ? 'bg-amber-500' : 'bg-primary',
+                    usedPct >= 95 ? 'bg-status-err' : usedPct >= 80 ? 'bg-amber-500' : 'bg-accent',
                   )}
                   style={{ width: `${usedPct}%` }}
                 />
@@ -646,18 +646,18 @@ export default function CloudflareMonitorPage() {
               </p>
             </div>
 
-            <div className="rounded-lg border border-hairline bg-canvas-card p-3.5 dark:border-gray-800 dark:bg-dark-elevated">
+            <div className="rounded-lg border border-line bg-panel p-3.5">
               <div className="mb-2 flex items-center justify-between text-sm">
-                <span className="font-medium text-ink dark:text-gray-100">
+                <span className="font-medium text-ink">
                   Workers AI Neurons hôm nay: {formatNumber(aiNeuronsToday)} / {formatNumber(aiNeuronsLimit)}
                 </span>
                 <span className="text-xs font-semibold text-ink-muted">{aiPct}%</span>
               </div>
-              <div className="h-2.5 w-full overflow-hidden rounded-full bg-canvas-strong dark:bg-dark">
+              <div className="h-2.5 w-full overflow-hidden rounded-full bg-active">
                 <div
                   className={cn(
                     'h-full rounded-full transition-all',
-                    aiPct >= 95 ? 'bg-error' : aiPct >= 80 ? 'bg-amber-500' : 'bg-emerald-500',
+                    aiPct >= 95 ? 'bg-status-err' : aiPct >= 80 ? 'bg-amber-500' : 'bg-emerald-500',
                   )}
                   style={{ width: `${aiPct}%` }}
                 />
@@ -695,15 +695,15 @@ export default function CloudflareMonitorPage() {
 
         {/* Recent blobs / info */}
         {metrics && metrics.recentObjects.length > 0 && (
-          <section className="rounded-xl border border-hairline bg-canvas p-4 dark:border-gray-800 dark:bg-dark-soft">
-            <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-ink dark:text-gray-100">
-              <FileArchive size={16} className="text-primary" />
+          <section className="rounded-xl border border-line bg-ground p-4">
+            <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-ink">
+              <FileArchive size={16} className="text-accent-text" />
               <span>Tệp lưu trữ gần đây ({metrics.recentObjects.length})</span>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="border-b border-hairline text-[11px] text-ink-muted dark:border-gray-800">
+                  <tr className="border-b border-line text-[11px] text-ink-muted">
                     <th className="py-2 pr-3">File Key</th>
                     <th className="py-2 pr-3">Dung lượng</th>
                     <th className="py-2">Thời gian</th>
@@ -711,7 +711,7 @@ export default function CloudflareMonitorPage() {
                 </thead>
                 <tbody>
                   {metrics.recentObjects.slice(0, 10).map((obj) => (
-                    <tr key={obj.key} className="border-b border-hairline/50 dark:border-gray-800/50">
+                    <tr key={obj.key} className="border-b border-line">
                       <td className="py-1.5 pr-3 font-mono truncate max-w-md">{obj.key}</td>
                       <td className="py-1.5 pr-3 text-ink-muted">{formatBytes(obj.size)}</td>
                       <td className="py-1.5 text-ink-muted">{obj.uploaded?.slice(0, 19).replace('T', ' ')}</td>
@@ -723,8 +723,8 @@ export default function CloudflareMonitorPage() {
           </section>
         )}
 
-        <div className="flex items-center gap-2 rounded-lg border border-hairline bg-canvas-card px-3 py-2 text-[11px] text-ink-muted dark:border-gray-800 dark:bg-dark-elevated">
-          <Info size={14} className="shrink-0 text-primary" />
+        <div className="flex items-center gap-2 rounded-lg border border-line bg-panel px-3 py-2 text-[11px] text-ink-muted">
+          <Info size={14} className="shrink-0 text-accent-text" />
           <span>
             Mẹo: Cấu hình Telegram Bot Token &amp; Chat ID nằm tại <strong>Settings → Kho, Nén ảnh &amp; Telegram</strong>.
           </span>
@@ -753,14 +753,14 @@ function KpiBox({
         'rounded-lg border p-3.5',
         warn
           ? 'border-amber-500/40 bg-amber-500/10'
-          : 'border-hairline bg-canvas-card dark:border-gray-800 dark:bg-dark-elevated',
+          : 'border-line bg-panel',
       )}
     >
       <div className="flex items-center justify-between text-xs text-ink-muted">
         <span>{label}</span>
-        <Icon size={15} className={warn ? 'text-amber-500' : 'text-primary'} />
+        <Icon size={15} className={warn ? 'text-amber-500' : 'text-accent-text'} />
       </div>
-      <div className="mt-1 text-xl font-semibold text-ink dark:text-gray-100">{value}</div>
+      <div className="mt-1 text-xl font-semibold text-ink">{value}</div>
       <div className="mt-1 text-[11px] text-ink-muted">{sub}</div>
     </div>
   )
@@ -777,8 +777,8 @@ function MiniBarChart({
 }) {
   const maxVal = Math.max(1, ...data.map((d) => d.value))
   return (
-    <div className="rounded-lg border border-hairline bg-canvas-card p-3.5 dark:border-gray-800 dark:bg-dark-elevated">
-      <div className="mb-3 flex items-center justify-between text-xs font-semibold text-ink dark:text-gray-100">
+    <div className="rounded-lg border border-line bg-panel p-3.5">
+      <div className="mb-3 flex items-center justify-between text-xs font-semibold text-ink">
         <span>{title}</span>
         <span className="text-[11px] font-normal text-ink-muted">Đỉnh: {formatNumber(maxVal)}</span>
       </div>
@@ -828,12 +828,12 @@ function MetricCard({
   error: string | null
 }) {
   return (
-    <div className="rounded-lg border border-hairline bg-canvas-card p-3 dark:border-gray-800 dark:bg-dark-elevated">
+    <div className="rounded-lg border border-line bg-panel p-3">
       <div className="flex items-center justify-between text-[11px] font-medium text-ink-muted">
         <span>{label}</span>
-        <Icon size={14} className="text-primary" />
+        <Icon size={14} className="text-accent-text" />
       </div>
-      <div className="mt-1.5 text-lg font-semibold text-ink dark:text-gray-100">
+      <div className="mt-1.5 text-lg font-semibold text-ink">
         {loading ? (
           <Loader2 size={16} className="animate-spin text-ink-muted" />
         ) : error ? (

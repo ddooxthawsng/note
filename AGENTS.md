@@ -54,38 +54,37 @@ npm.cmd run build
   - **NEVER** rotate `JWT_SECRET` while `BUILD_K8S_ENC_KEY` is unset if `v1:` encrypted secrets exist in D1.
   - **NEVER** execute a live remote production deploy without explicit user confirmation; default to `--dry-run` or `--verify-only` when validating changes.
 
-## 4. Frontend UI Core Library & No-Raw-HTML Rule (`src/shared/ui/`)
-- **Canonical core library:** **`radix-ui` + `class-variance-authority` (`@/shared/ui`)** (details: `docs/wiki/rules-ui-core.md`).
-- **Mandatory primitives mapping (never hand-roll raw HTML equivalents):**
+## 4. Frontend Design System — FARO / Castagneto Nocturne (`DESIGN.md`, `src/shared/ui/`, `src/shared/motion/`)
+- **Authoritative spec:** `PRODUCT.md`, `DESIGN.md`, and `docs/wiki/design-system.md` (grounded in `impeccable` v4.13.22 Operate Mode + `taste-skill` v2.6).
+- **Brand:** **FARO** (`public/faro.svg` lighthouse mark, `<FaroMark />` / `<FaroWordmark />` in `src/shared/components/FaroLogo.tsx`).
+- **Visual world:** *Daylight Coastal Villa* (Warm Limestone Light) / *Midnight Sea* (Deep Midnight Navy Dark) OKLCH semantic tokens, single **Burnt Vermilion** accent (`bg-accent`, `text-accent-text`), **Antique Brass** micro-accent (`text-brass`, `bg-brass`), `Oswald` (`font-display`, main `h1` hero & Auth titles only, Title Case) + `Plus Jakarta Sans` + `JetBrains Mono` (`tabular-nums` for code/data only), pill `Button variant="primary"` text CTAs (`rounded-full`), flat `1px` borders (`border-line`).
+- **Motion tokens:** Centralized `--motion-duration-*` & `--motion-ease-*` in `src/index.css` (GPU `transform`/`opacity` only, LCP-safe `skipInitialAnimation` on first paint, full `prefers-reduced-motion: reduce` overrides).
+- **Headless primitives (`@/shared/ui`, backed by `radix-ui` + `cva`):**
   - Modals -> `Dialog` (`@/shared/ui`)
   - Drawers / Mobile sheets -> `Sheet` (`@/shared/ui`)
-  - Confirm / Prompt dialogs -> `confirmDialog` / `promptDialog` (`@/shared/utils/dialog`, backed by `GlobalDialogHost` Radix `AlertDialog` + `Dialog`) — **NEVER** `window.confirm`, `window.prompt`, or `document.createElement('dialog')`
+  - Confirm / Prompt dialogs -> `confirmDialog` / `promptDialog` (`@/shared/utils/dialog`, backed by `GlobalDialogHost`)
   - Dropdown menus -> `DropdownMenu` (`@/shared/ui`)
   - Popovers / Floating / Cursor context menus -> `Popover` / `FloatingPopover` (`@/shared/ui`)
-  - Select inputs -> `Select` (`@/shared/ui`) for non-empty enums, `CustomSelect` (`@/shared/components/CustomSelect`) for searchable/rich/empty-option selects — **NEVER** native `<select>`
-  - Toggle switches -> `Switch` (`@/shared/ui`) — **NEVER** manual `role="switch"` `<button>`
-  - Tooltips / Tabs / Buttons / Inputs / Badges -> `Tooltip`, `Tabs`, `Button`, `Input`, `Textarea`, `Badge` (`@/shared/ui`)
-  - Non-overlay portals -> `Portal` (`@/shared/ui`) — **NEVER** raw `createPortal` outside `src/shared/ui/`
-- **Forbidden patterns outside `src/shared/ui/`:**
-  - Native `<select>` elements
-  - Raw `fixed inset-0` modal/drawer backdrops (`bg-black/...`)
-  - Non-portaled `absolute` dropdowns/popovers (`top-full` or `bottom-full` with `z-*` in the same className)
-  - `document.createElement('dialog')`
-  - Direct `createPortal(...)` calls
-  - Manual `role="dialog"` or `role="switch"` attributes
-- **Standardized Z-Index Layer Ladder (strictly enforced):**
-  - `z-0`: Background (`ThreeBackground`)
-  - `z-10`: App shell wrapper
+  - Select inputs -> `Select` (`@/shared/ui`) or `CustomSelect` (`@/shared/components/CustomSelect`) — **NEVER** native `<select>`
+  - Toggle switches -> `Switch` (`@/shared/ui`)
+  - Tabs / Tooltips / Buttons / Inputs / Badges / Skeleton / EmptyState / Portal -> `@/shared/ui`
+- **Motion primitives (`@/shared/motion`, backed by `motion/react`):**
+  - `MotionProvider` (`LazyMotion strict` + `MotionConfig reducedMotion="user"`), `RouteStage`, `PresencePanel`, `SharedIndicator` (`layoutId`), `StateCrossfade`.
+- **Forbidden patterns:**
+  - Deleted legacy systems: `ThreeBackground` / `three`, seasonal themes/decor/effects, `glass-card-pro`, `Cormorant Garamond`, decorative loops (`animate-badge-pulse`, `animate-shimmer-glow`, `animate-float-slow`, `animate-bounce-soft`, `animate-stagger-*`).
+  - Outside `src/shared/ui/`: native `<select>`, `fixed inset-0 ... bg-black/`, non-portaled `absolute top-full/bottom-full z-*`, `document.createElement('dialog')`, raw `createPortal(...)`, manual `role="dialog"` or `role="switch"`.
+- **Standardized Z-Index Layer Ladder:**
+  - `z-10`: App shell wrapper (`AppLayout`)
   - `z-20`: Sticky/relative in-page toolbars & bulk action bars
-  - `z-30`: Top `Navbar`
+  - `z-30`: `AppSidebarRail` & `TopCommandBar`
   - `z-40`: Floating in-page widgets (`NotesQuickChat` FAB, `MobileLiveRunBar`)
-  - `z-[60]`: Portaled `Dialog` & `Sheet`
+  - `z-[60]`: Portaled `Dialog`, `Sheet`, `CommandPalette`
   - `z-[70]`: Portaled `DropdownMenu`, `Popover`, `FloatingPopover`, `Select`, `CustomSelect`
   - `z-[80]`: Portaled `Tooltip`
   - `z-[90]`: Global imperative `AlertDialog` / `promptDialog` (`GlobalDialogHost`)
   - `9999`: `react-hot-toast` (`<Toaster>`)
 - **Mandatory Verification After Any UI Component Change:**
 ```powershell
-node --test scripts/ui-core-convention.test.mjs
+node --test scripts/design-system-guard.test.mjs
 npm.cmd run build
 ```

@@ -16,7 +16,7 @@ export type PrefSection = (typeof PREF_SECTIONS)[number]
 export interface UserAccountPreferences {
   ui?: {
     theme?: 'light' | 'dark'
-    seasonal?: Record<string, unknown>
+    sidebarCollapsed?: boolean
   }
   workspaceNav?: Record<string, unknown>
   notes?: {

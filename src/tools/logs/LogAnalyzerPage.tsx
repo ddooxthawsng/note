@@ -1343,29 +1343,29 @@ export default function LogAnalyzerPage() {
       onDrop={handleDrop}
     >
       {/* Row 1: Unified Page Header */}
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/80 bg-canvas-card/85 px-3 py-2 shadow-sm backdrop-blur-xl dark:border-gray-800/80 dark:bg-dark-elevated/85">
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-panel px-3 py-2 shadow-sm">
         {/* Title */}
         <div
           className="flex shrink-0 items-center gap-2"
           title="Gộp multi-line Java/Oracle, ẩn secret tự động, gom cụm lỗi trùng & chẩn đoán bằng AI"
         >
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/10 text-primary">
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent/10 text-accent-text">
             <Sparkles size={15} />
           </div>
-          <h1 className="text-sm font-semibold leading-tight text-ink dark:text-gray-100">
+          <h1 className="font-display text-base font-medium leading-tight tracking-normal text-ink">
             Pod Log AI
           </h1>
         </div>
 
         {/* Calm neutral mode switch */}
-        <div className="inline-flex shrink-0 rounded-lg border border-hairline bg-canvas p-0.5 text-xs dark:border-gray-700 dark:bg-dark">
+        <div className="inline-flex shrink-0 rounded-lg border border-line bg-ground p-0.5 text-xs">
           <button
             type="button"
             onClick={() => setSourceMode('k8s')}
             className={cn(
               'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 font-medium transition',
               sourceMode === 'k8s'
-                ? 'border-hairline/80 bg-canvas-card text-ink shadow-sm dark:border-gray-600/80 dark:bg-dark-elevated dark:text-gray-100'
+                ? 'border-line bg-panel text-ink shadow-sm dark:border-gray-600/80'
                 : 'border-transparent text-ink-muted hover:text-ink',
             )}
           >
@@ -1378,7 +1378,7 @@ export default function LogAnalyzerPage() {
             className={cn(
               'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 font-medium transition',
               sourceMode === 'paste'
-                ? 'border-hairline/80 bg-canvas-card text-ink shadow-sm dark:border-gray-600/80 dark:bg-dark-elevated dark:text-gray-100'
+                ? 'border-line bg-panel text-ink shadow-sm dark:border-gray-600/80'
                 : 'border-transparent text-ink-muted hover:text-ink',
             )}
           >
@@ -1395,7 +1395,7 @@ export default function LogAnalyzerPage() {
                 <button
                   type="button"
                   title={`${connAgentShort} · ${connConfigShort} · ${connNsShort}`}
-                  className="inline-flex h-8 max-w-full items-center gap-1.5 rounded-lg border border-hairline bg-canvas px-2.5 text-xs font-medium text-ink transition hover:border-primary/40 dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                  className="inline-flex h-8 max-w-full items-center gap-1.5 rounded-lg border border-line bg-ground px-2.5 text-xs font-medium text-ink transition hover:border-accent/40"
                 >
                   <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', connDotClass)} />
                   <span className="shrink-0">{connAgentShort}</span>
@@ -1413,7 +1413,7 @@ export default function LogAnalyzerPage() {
                   {/* Agent connection status & controls */}
                   <div className="flex flex-col gap-2">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-ink dark:text-gray-100">
+                      <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-ink">
                         <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', connDotClass)} />
                         <span className="truncate">
                           {transportMode === 'local'
@@ -1426,7 +1426,7 @@ export default function LogAnalyzerPage() {
                       <button
                         type="button"
                         onClick={() => void connectLocal()}
-                        className="shrink-0 rounded-md border border-hairline bg-canvas px-2 py-1 text-[10.5px] font-medium text-ink-body transition hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                        className="shrink-0 rounded-md border border-line bg-ground px-2 py-1 text-[10.5px] font-medium text-ink-body transition hover:border-accent/40 hover:text-ink"
                       >
                         {localAgentHealth.connected ? 'Kết nối lại' : 'Kết nối Local'}
                       </button>
@@ -1470,7 +1470,7 @@ export default function LogAnalyzerPage() {
                             toast.error((err as Error).message),
                           )
                         }}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-2.5 py-1.5 text-[11px] font-semibold text-primary transition hover:bg-primary/20"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-accent/40 bg-accent/10 px-2.5 py-1.5 text-[11px] font-semibold text-accent-text transition hover:bg-accent/20"
                       >
                         <Download size={12} /> Cập nhật Agent v2.1+
                       </button>
@@ -1479,13 +1479,13 @@ export default function LogAnalyzerPage() {
                     <button
                       type="button"
                       onClick={() => navigate('/settings?tab=agent')}
-                      className="inline-flex items-center gap-1 self-start text-[11px] font-medium text-ink-muted transition hover:text-primary"
+                      className="inline-flex items-center gap-1 self-start text-[11px] font-medium text-ink-muted transition hover:text-accent-text"
                     >
                       <span>Cài đặt Local Agent →</span>
                     </button>
                   </div>
 
-                  <div className="border-t border-hairline/70 pt-2.5 dark:border-gray-800">
+                  <div className="border-t border-line pt-2.5">
                     <div className="flex flex-col gap-2.5">
                       <div className="flex flex-col gap-1">
                         <span className="text-[10.5px] font-medium text-ink-muted">
@@ -1528,7 +1528,7 @@ export default function LogAnalyzerPage() {
 
             {/* Compact SIT | UAT pill switcher (or CustomSelect if >4 envs) */}
             {useEnvPills ? (
-              <div className="inline-flex h-8 shrink-0 items-center gap-0.5 rounded-lg border border-hairline bg-canvas p-0.5 dark:border-gray-700 dark:bg-dark">
+              <div className="inline-flex h-8 shrink-0 items-center gap-0.5 rounded-lg border border-line bg-ground p-0.5">
                 {envOptions.map((e) => {
                   const active = e.envId === selectedEnvId
                   return (
@@ -1540,7 +1540,7 @@ export default function LogAnalyzerPage() {
                       className={cn(
                         'inline-flex h-full items-center gap-1.5 rounded-md border px-2 text-[11px] font-semibold uppercase transition',
                         active
-                          ? 'border-hairline/80 bg-canvas-card text-ink shadow-sm dark:border-gray-600/80 dark:bg-dark-elevated dark:text-gray-100'
+                          ? 'border-line bg-panel text-ink shadow-sm dark:border-gray-600/80'
                           : 'border-transparent text-ink-muted hover:text-ink',
                       )}
                     >
@@ -1580,7 +1580,7 @@ export default function LogAnalyzerPage() {
               disabled={loadingPods || !selectedEnvId || transportMode === 'none'}
               title="Tải lại danh sách Pods"
               aria-label="Tải lại danh sách Pods"
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink-muted transition hover:border-primary/40 hover:text-ink disabled:opacity-50 dark:border-gray-700 dark:bg-dark dark:text-gray-300"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-ground text-ink-muted transition hover:border-accent/40 hover:text-ink disabled:opacity-50"
             >
               {loadingPods ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
             </button>
@@ -1604,7 +1604,7 @@ export default function LogAnalyzerPage() {
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-canvas px-2.5 text-xs font-medium text-ink transition hover:border-primary/40 dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-ground px-2.5 text-xs font-medium text-ink transition hover:border-accent/40"
               >
                 <Upload size={13} /> Mở file .log
               </button>
@@ -1614,15 +1614,15 @@ export default function LogAnalyzerPage() {
                   handleApplyRawText(DEMO_JAVA_ORACLE_LOG, 'Demo: Spring Boot + Oracle ORA-00060')
                   toast.success('Đã nạp log mẫu!')
                 }}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-canvas px-2.5 text-xs font-medium text-ink-body transition hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-ground px-2.5 text-xs font-medium text-ink-body transition hover:border-accent/40 hover:text-accent-text"
               >
-                <FlaskConical size={13} className="text-primary" /> Log mẫu
+                <FlaskConical size={13} className="text-accent-text" /> Log mẫu
               </button>
               {entries.length > 0 && (
                 <button
                   type="button"
                   onClick={() => setPasteDraftOpen((o) => !o)}
-                  className="inline-flex h-8 items-center rounded-lg border border-hairline bg-canvas px-2.5 text-xs text-ink-muted transition hover:text-ink dark:border-gray-700 dark:bg-dark"
+                  className="inline-flex h-8 items-center rounded-lg border border-line bg-ground px-2.5 text-xs text-ink-muted transition hover:text-ink"
                 >
                   {pasteDraftOpen ? 'Ẩn ô dán' : 'Sửa log dán'}
                 </button>
@@ -1644,14 +1644,14 @@ export default function LogAnalyzerPage() {
             className={cn(
               'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition',
               aiPanelOpen
-                ? 'border-primary/40 bg-primary/10 text-primary'
-                : 'border-hairline bg-canvas text-ink-body hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200',
+                ? 'border-accent/40 bg-accent/10 text-accent-text'
+                : 'border-line bg-ground text-ink-body hover:border-accent/40 hover:text-ink',
             )}
           >
-            <Sparkles size={13} className={aiPanelOpen ? 'text-primary' : 'text-ink-muted'} />
+            <Sparkles size={13} className={aiPanelOpen ? 'text-accent-text' : 'text-ink-muted'} />
             <span>AI</span>
             {!aiPanelOpen && (diagnosis || focusLabel) && (
-              <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+              <span className="h-1.5 w-1.5 rounded-full bg-accent" />
             )}
           </button>
         </div>
@@ -1812,8 +1812,8 @@ export default function LogAnalyzerPage() {
           className={cn(
             'rounded-xl border border-dashed p-2.5 transition',
             draggingFile
-              ? 'border-primary bg-primary/10'
-              : 'border-hairline bg-canvas-card/70 dark:border-gray-700 dark:bg-dark-elevated/70',
+              ? 'border-accent bg-accent/10'
+              : 'border-line bg-panel',
           )}
         >
           <textarea
@@ -1828,20 +1828,20 @@ export default function LogAnalyzerPage() {
             }}
             rows={entries.length > 0 ? 4 : 6}
             placeholder="Dán K8s pod log, Java/Spring stack trace, mã ORA-xxxxx, JSON log... hoặc kéo thả file .log / .txt (tối đa 10 MB) vào đây."
-            className="w-full resize-y rounded-lg border border-hairline/70 bg-canvas p-2.5 font-mono text-xs text-ink outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+            className="w-full resize-y rounded-lg border border-line bg-ground p-2.5 font-mono text-xs text-ink outline-none focus:border-accent"
           />
         </div>
       )}
 
       {/* Mobile Tab Switcher */}
-      <div className="flex gap-1 rounded-lg border border-hairline bg-canvas p-0.5 lg:hidden dark:border-gray-700 dark:bg-dark">
+      <div className="flex gap-1 rounded-lg border border-line bg-ground p-0.5 lg:hidden">
         <button
           type="button"
           onClick={() => setMobilePane('logs')}
           className={cn(
             'flex-1 rounded-md border py-1.5 text-xs font-semibold transition',
             mobilePane === 'logs'
-              ? 'border-hairline/80 bg-canvas-card text-ink shadow-sm dark:border-gray-600/80 dark:bg-dark-elevated dark:text-gray-100'
+              ? 'border-line bg-panel text-ink shadow-sm dark:border-gray-600/80'
               : 'border-transparent text-ink-muted',
           )}
         >
@@ -1856,7 +1856,7 @@ export default function LogAnalyzerPage() {
           className={cn(
             'flex-1 rounded-md border py-1.5 text-xs font-semibold transition',
             mobilePane === 'ai'
-              ? 'border-hairline/80 bg-canvas-card text-ink shadow-sm dark:border-gray-600/80 dark:bg-dark-elevated dark:text-gray-100'
+              ? 'border-line bg-panel text-ink shadow-sm dark:border-gray-600/80'
               : 'border-transparent text-ink-muted',
           )}
         >

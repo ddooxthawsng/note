@@ -65,7 +65,7 @@ function EnvRow({
   }
 
   return (
-    <div className="rounded-lg border border-hairline/80 bg-canvas p-2.5 shadow-sm dark:border-gray-800 dark:bg-dark">
+    <div className="rounded-lg border border-line bg-ground p-2.5 shadow-sm">
       <div className="mb-1.5 flex items-center justify-between gap-1.5">
         {editingKey ? (
           <div className="flex min-w-0 flex-1 items-center gap-1">
@@ -82,13 +82,13 @@ function EnvRow({
                 }
               }}
               onBlur={commitKey}
-              className="min-w-0 flex-1 rounded border border-primary/50 bg-canvas-soft px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink outline-none dark:bg-dark-elevated dark:text-gray-100"
+              className="min-w-0 flex-1 rounded border border-accent/50 bg-rail px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink outline-none"
             />
             <button
               type="button"
               onMouseDown={(e) => e.preventDefault()}
               onClick={commitKey}
-              className="rounded p-0.5 text-success hover:bg-success/10"
+              className="rounded p-0.5 text-status-ok hover:bg-status-ok/10"
               title="Lưu tên biến"
             >
               <Check size={12} />
@@ -108,7 +108,7 @@ function EnvRow({
                 {item.env}
               </span>
             )}
-            <span className="truncate font-mono text-[11px] font-semibold text-ink dark:text-gray-100" title={item.key}>
+            <span className="truncate font-mono text-[11px] font-semibold text-ink" title={item.key}>
               {item.key}
             </span>
             {canEdit && (
@@ -118,7 +118,7 @@ function EnvRow({
                   setDraftKey(item.key)
                   setEditingKey(true)
                 }}
-                className="shrink-0 rounded p-0.5 text-ink-muted hover:bg-canvas-card hover:text-primary dark:hover:bg-dark-elevated"
+                className="shrink-0 rounded p-0.5 text-ink-muted hover:bg-panel hover:text-accent-text"
                 title="Đổi tên biến (data-env-key)"
               >
                 <Pencil size={10} />
@@ -127,7 +127,7 @@ function EnvRow({
           </div>
         )}
         <span
-          className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary"
+          className="shrink-0 rounded-full bg-accent/10 px-1.5 py-0.5 text-[10px] font-semibold text-accent-text"
           title={`Xuất hiện ${item.occurrences} vị trí trong template — sửa 1 lần tự đồng bộ tất cả`}
         >
           ×{item.occurrences}
@@ -155,7 +155,7 @@ function EnvRow({
             }
           }}
           className={cn(
-            'min-w-0 flex-1 rounded-md border border-hairline bg-canvas-soft px-2 py-1 font-mono text-xs font-semibold text-ink outline-none transition focus:border-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100',
+            'min-w-0 flex-1 rounded-md border border-line bg-rail px-2 py-1 font-mono text-xs font-semibold text-ink outline-none transition focus:border-accent',
             !canEdit && 'cursor-default opacity-80',
           )}
         />
@@ -164,7 +164,7 @@ function EnvRow({
             <button
               type="button"
               onClick={() => stepValue(-1)}
-              className="inline-flex h-6 w-6 items-center justify-center rounded border border-hairline bg-canvas-soft text-ink-muted transition hover:border-primary/50 hover:text-primary dark:border-gray-700 dark:bg-dark-elevated"
+              className="inline-flex h-6 w-6 items-center justify-center rounded border border-line bg-rail text-ink-muted transition hover:border-accent/50 hover:text-accent-text"
               title="Giảm 1"
             >
               <Minus size={11} />
@@ -172,7 +172,7 @@ function EnvRow({
             <button
               type="button"
               onClick={() => stepValue(1)}
-              className="inline-flex h-6 w-6 items-center justify-center rounded border border-primary/30 bg-primary/10 text-primary transition hover:bg-primary hover:text-white"
+              className="inline-flex h-6 w-6 items-center justify-center rounded border border-accent/30 bg-accent/10 text-accent-text transition hover:bg-accent-hover hover:text-white"
               title="Tăng 1"
             >
               <Plus size={11} />
@@ -203,11 +203,11 @@ export default function BuildEnvSidebar({
   }, [envVars])
 
   return (
-    <aside className="flex w-full max-h-64 shrink-0 flex-col border-t border-hairline bg-canvas-soft/60 dark:border-gray-800 dark:bg-dark-elevated/60 lg:max-h-none lg:w-80 lg:border-l lg:border-t-0">
-      <div className="flex items-center justify-between gap-2 border-b border-hairline px-3.5 py-2.5 dark:border-gray-800">
+    <aside className="flex w-full max-h-64 shrink-0 flex-col border-t border-line bg-rail lg:max-h-none lg:w-80 lg:border-l lg:border-t-0">
+      <div className="flex items-center justify-between gap-2 border-b border-line px-3.5 py-2.5">
         <div className="flex min-w-0 items-center gap-1.5">
-          <Variable size={15} className="shrink-0 text-primary" />
-          <h3 className="truncate text-xs font-semibold uppercase tracking-wider text-ink dark:text-gray-100">
+          <Variable size={15} className="shrink-0 text-accent-text" />
+          <h3 className="truncate text-xs font-semibold uppercase tracking-wider text-ink">
             Env / Biến ({envVars.length})
           </h3>
         </div>
@@ -215,7 +215,7 @@ export default function BuildEnvSidebar({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-md p-1 text-ink-muted hover:bg-canvas-card hover:text-ink dark:hover:bg-dark"
+            className="rounded-md p-1 text-ink-muted hover:bg-panel hover:text-ink"
             title="Ẩn bảng Env"
           >
             <X size={14} />
@@ -225,7 +225,7 @@ export default function BuildEnvSidebar({
 
       <div className="flex-1 space-y-3 overflow-y-auto p-3">
         <p className="text-[11px] leading-snug text-ink-muted">
-          Tự động lấy từ các ô bôi đen <code className="rounded bg-primary/10 px-1 text-primary">#</code> trong template. Sửa tại đây sẽ cập nhật đồng bộ tất cả vị trí trùng biến.
+          Tự động lấy từ các ô bôi đen <code className="rounded bg-accent/10 px-1 text-accent-text">#</code> trong template. Sửa tại đây sẽ cập nhật đồng bộ tất cả vị trí trùng biến.
         </p>
 
         {groups.map(([groupTitle, items]) => (

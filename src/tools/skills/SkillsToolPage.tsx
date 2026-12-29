@@ -1015,7 +1015,7 @@ export default function SkillsToolPage() {
           type="button"
           onClick={() => toggleFolder(node.path)}
           style={{ paddingLeft: `${depth * 12 + 6}px` }}
-          className="flex w-full items-center justify-between gap-1.5 rounded-lg py-1 pr-2 text-left text-xs font-medium text-ink transition hover:bg-canvas-card dark:text-gray-200 dark:hover:bg-dark-elevated"
+          className="flex w-full items-center justify-between gap-1.5 rounded-lg py-1 pr-2 text-left text-xs font-medium text-ink transition hover:bg-panel"
         >
           <span className="flex min-w-0 items-center gap-1.5">
             {isExpanded ? (
@@ -1032,7 +1032,7 @@ export default function SkillsToolPage() {
               {node.name}/
             </span>
           </span>
-          <span className="shrink-0 rounded bg-canvas-strong px-1.5 py-0.2 font-mono text-[10px] text-ink-muted dark:bg-dark-elevated">
+          <span className="shrink-0 rounded bg-active px-1.5 py-0.2 font-mono text-[10px] text-ink-muted">
             {fileCount}
           </span>
         </button>
@@ -1063,11 +1063,11 @@ export default function SkillsToolPage() {
                   className={cn(
                     'flex w-full items-center gap-1.5 rounded-lg py-1 pr-2 text-left font-mono text-[11px] transition',
                     isActive
-                      ? 'bg-canvas-strong font-semibold text-ink dark:bg-dark-soft dark:text-gray-100'
-                      : 'text-ink-body hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark-elevated',
+                      ? 'bg-active font-semibold text-ink'
+                      : 'text-ink-body hover:bg-panel',
                   )}
                 >
-                  {isActive && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />}
+                  {isActive && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />}
                   {isScript ? (
                     <FileCode2 size={12} className="shrink-0" />
                   ) : isJson ? (
@@ -1089,11 +1089,11 @@ export default function SkillsToolPage() {
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:overflow-hidden px-2 py-2 sm:px-3 sm:py-3 animate-fade-in-up">
       <div className="flex w-full min-h-0 flex-1 flex-col gap-3">
         {/* Header Bar — single solid primary CTA (Tải ZIP) + secondary DropdownMenu */}
-        <div className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-hairline/80 bg-canvas-card/90 px-4 py-2.5 backdrop-blur-xl shadow-sm dark:border-gray-800/80 dark:bg-dark-elevated/90">
+        <div className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-line bg-panel px-4 py-2.5 shadow-sm">
           <div className="flex min-w-0 flex-wrap items-center gap-2.5">
             <div className="flex items-center gap-2">
-              <Sparkles size={16} className="shrink-0 text-primary" />
-              <h1 className="font-serif text-lg sm:text-xl font-normal text-ink dark:text-gray-100">
+              <Sparkles size={16} className="shrink-0 text-accent-text" />
+              <h1 className="font-display text-xl font-medium tracking-normal text-ink sm:text-2xl">
                 Skills Vault
               </h1>
               <Tooltip>
@@ -1101,7 +1101,7 @@ export default function SkillsToolPage() {
                   <button
                     type="button"
                     aria-label="Thông tin Static Skills Vault"
-                    className="rounded-md p-1 text-ink-muted transition hover:bg-canvas hover:text-ink dark:hover:bg-dark"
+                    className="rounded-md p-1 text-ink-muted transition hover:bg-ground hover:text-ink"
                   >
                     <Info size={14} />
                   </button>
@@ -1111,7 +1111,7 @@ export default function SkillsToolPage() {
                 </TooltipContent>
               </Tooltip>
             </div>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-canvas/80 px-2.5 py-0.5 text-[11px] font-medium text-ink-muted dark:border-gray-700 dark:bg-dark dark:text-gray-300">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-ground px-2.5 py-0.5 text-[11px] font-medium text-ink-muted">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
               <span className="font-mono">{exportedSkills.length}/{skills.length}</span>
               <span>skills · {generatedFiles.length} files</span>
@@ -1222,13 +1222,13 @@ export default function SkillsToolPage() {
         {/* 2-Column Static Vault & Config Workbench */}
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-12">
           {/* Left Panel: Domain Summary + Static Endpoints + Export Vault */}
-          <aside className="flex flex-col gap-3.5 rounded-2xl border border-hairline/80 bg-canvas-card/75 p-3.5 backdrop-blur-xl dark:border-gray-800/80 dark:bg-dark-elevated/75 lg:col-span-4 xl:col-span-3 lg:overflow-y-auto">
-            <div className="rounded-xl border border-primary/20 bg-primary/5 p-3 dark:border-primary/25 dark:bg-primary/10">
-              <p className="text-xs font-semibold text-ink dark:text-gray-100">
+          <aside className="flex flex-col gap-3.5 rounded-2xl border border-line bg-panel p-3.5 lg:col-span-4 xl:col-span-3 lg:overflow-y-auto">
+            <div className="rounded-xl border border-accent/20 bg-accent/5 p-3">
+              <p className="text-xs font-semibold text-ink">
                 Menu cây 2 tầng (Root -&gt; Branch -&gt; Skill)
               </p>
               <p className="mt-1 text-[11px] leading-relaxed text-ink-muted">
-                Bước A đọc <code className="font-mono text-primary">AGENTS.md</code> + <code className="font-mono text-primary">manifest.json</code> (Root ≤2KB). Bước B mở các <code className="font-mono text-primary">branches/*.json</code> khớp tác vụ. Bước C tự chọn &amp; nạp các <code className="font-mono text-primary">SKILL.md</code> theo input (không giới hạn số lượng).
+                Bước A đọc <code className="font-mono text-accent-text">AGENTS.md</code> + <code className="font-mono text-accent-text">manifest.json</code> (Root ≤2KB). Bước B mở các <code className="font-mono text-accent-text">branches/*.json</code> khớp tác vụ. Bước C tự chọn &amp; nạp các <code className="font-mono text-accent-text">SKILL.md</code> theo input (không giới hạn số lượng).
               </p>
             </div>
 
@@ -1247,20 +1247,20 @@ export default function SkillsToolPage() {
                   className={cn(
                     'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition',
                     activeDomain === 'All' && activeTab === 'wiki'
-                      ? 'border-ink/25 bg-canvas-strong text-ink dark:border-gray-500 dark:bg-dark-soft dark:text-gray-100'
-                      : 'border-hairline/80 bg-canvas/70 text-ink-muted hover:text-ink dark:border-gray-700/80 dark:bg-dark dark:text-gray-400',
+                      ? 'border-ink/25 bg-active text-ink dark:border-gray-500'
+                      : 'border-line bg-ground text-ink-muted hover:text-ink',
                   )}
                 >
                   <span
                     className={cn(
                       'h-1.5 w-1.5 rounded-full',
                       activeDomain === 'All' && activeTab === 'wiki'
-                        ? 'bg-primary'
+                        ? 'bg-accent'
                         : 'bg-ink-muted/35',
                     )}
                   />
                   <span>Tất cả</span>
-                  <span className="rounded-full bg-canvas/80 px-1.5 font-mono text-[10px] text-ink-muted dark:bg-dark/70">
+                  <span className="rounded-full bg-ground px-1.5 font-mono text-[10px] text-ink-muted">
                     {exportedSkills.length}
                   </span>
                 </button>
@@ -1278,18 +1278,18 @@ export default function SkillsToolPage() {
                       className={cn(
                         'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition',
                         active
-                          ? 'border-ink/25 bg-canvas-strong text-ink dark:border-gray-500 dark:bg-dark-soft dark:text-gray-100'
-                          : 'border-hairline/80 bg-canvas/70 text-ink-muted hover:text-ink dark:border-gray-700/80 dark:bg-dark dark:text-gray-400',
+                          ? 'border-ink/25 bg-active text-ink dark:border-gray-500'
+                          : 'border-line bg-ground text-ink-muted hover:text-ink',
                       )}
                     >
                       <span
                         className={cn(
                           'h-1.5 w-1.5 rounded-full',
-                          active ? 'bg-primary' : 'bg-ink-muted/35',
+                          active ? 'bg-accent' : 'bg-ink-muted/35',
                         )}
                       />
                       <span>{cat}</span>
-                      <span className="rounded-full bg-canvas/80 px-1.5 font-mono text-[10px] text-ink-muted dark:bg-dark/70">
+                      <span className="rounded-full bg-ground px-1.5 font-mono text-[10px] text-ink-muted">
                         {count}
                       </span>
                     </button>
@@ -1299,27 +1299,28 @@ export default function SkillsToolPage() {
             </div>
 
             {/* Static Endpoints Card */}
-            <div className="space-y-1.5 border-t border-hairline/70 pt-3 dark:border-gray-800">
+            <div className="space-y-1.5 border-t border-line pt-3">
               <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
                 Static Endpoints
               </p>
               {[
-                { label: '/skills/manifest.json (Root ≤2KB)', path: '/skills/manifest.json', icon: FileJson },
-                { label: '/skills/INDEX.md', path: '/skills/INDEX.md', icon: BookOpen },
+                { label: '/skills/manifest.json', title: 'Root Index ≤ 2 KB', path: '/skills/manifest.json', icon: FileJson },
+                { label: '/skills/INDEX.md', title: 'Markdown Index', path: '/skills/INDEX.md', icon: BookOpen },
               ].map((ep) => {
                 const Icon = ep.icon
                 return (
                   <div
                     key={ep.path}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-hairline/70 bg-canvas/70 px-2.5 py-1.5 dark:border-gray-800 dark:bg-dark/60"
+                    className="flex items-center justify-between gap-2 rounded-xl border border-line bg-ground px-2.5 py-1.5"
                   >
                     <a
                       href={ep.path}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="flex min-w-0 items-center gap-1.5 font-mono text-xs text-ink hover:text-primary dark:text-gray-200"
+                      title={ep.title}
+                      className="flex min-w-0 items-center gap-1.5 font-mono text-xs text-ink hover:text-accent-text"
                     >
-                      <Icon size={13} className="shrink-0 text-primary" />
+                      <Icon size={13} className="shrink-0 text-accent-text" />
                       <span className="truncate">{ep.label}</span>
                     </a>
                     <button
@@ -1328,7 +1329,7 @@ export default function SkillsToolPage() {
                       onClick={() =>
                         void handleCopyText(`${originPrefix}${ep.path}`, ep.label)
                       }
-                      className="shrink-0 rounded-md p-1 text-ink-muted transition hover:bg-canvas-card hover:text-primary dark:hover:bg-dark-elevated"
+                      className="shrink-0 rounded-md p-1 text-ink-muted transition hover:bg-panel hover:text-accent-text"
                     >
                       <Copy size={12} />
                     </button>
@@ -1338,7 +1339,7 @@ export default function SkillsToolPage() {
             </div>
 
             {/* Stack & Style Scoped Export Selector */}
-            <div className="space-y-2.5 border-t border-hairline/70 pt-3 dark:border-gray-800">
+            <div className="space-y-2.5 border-t border-line pt-3">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
                   Chọn Kiến Trúc ({exportedSkills.length}/{skills.length})
@@ -1346,7 +1347,7 @@ export default function SkillsToolPage() {
                 <button
                   type="button"
                   onClick={() => setActiveTab('conflict-tree')}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-canvas/80 px-2 py-0.5 font-mono text-[10px] font-medium text-ink-body transition hover:border-ink/25 dark:border-gray-700 dark:bg-dark dark:text-gray-300"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-line bg-ground px-2 py-0.5 font-mono text-[10px] font-medium text-ink-body transition hover:border-ink/25"
                 >
                   <span
                     className={cn(
@@ -1375,14 +1376,14 @@ export default function SkillsToolPage() {
                       className={cn(
                         'inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-medium transition',
                         isMatch
-                          ? 'border-ink/25 bg-canvas-strong text-ink dark:border-gray-500 dark:bg-dark-soft dark:text-gray-100'
-                          : 'border-hairline/80 bg-canvas/70 text-ink-muted hover:text-ink dark:border-gray-700/80 dark:bg-dark dark:text-gray-400',
+                          ? 'border-ink/25 bg-active text-ink dark:border-gray-500'
+                          : 'border-line bg-ground text-ink-muted hover:text-ink',
                       )}
                     >
                       <span
                         className={cn(
                           'h-1.5 w-1.5 rounded-full',
-                          isMatch ? 'bg-primary' : 'bg-ink-muted/35',
+                          isMatch ? 'bg-accent' : 'bg-ink-muted/35',
                         )}
                       />
                       <span>{preset.label}</span>
@@ -1419,8 +1420,8 @@ export default function SkillsToolPage() {
                     className={cn(
                       'inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-medium transition',
                       includeCore
-                        ? 'border-ink/25 bg-canvas-strong text-ink dark:border-gray-500 dark:bg-dark-soft dark:text-gray-100'
-                        : 'border-hairline/80 bg-canvas/60 text-ink-muted hover:text-ink dark:border-gray-700/80 dark:bg-dark dark:text-gray-400',
+                        ? 'border-ink/25 bg-active text-ink dark:border-gray-500'
+                        : 'border-line bg-ground text-ink-muted hover:text-ink',
                     )}
                   >
                     <span
@@ -1430,7 +1431,7 @@ export default function SkillsToolPage() {
                       )}
                     />
                     <span>Core nền tảng</span>
-                    <span className="rounded bg-canvas/80 px-1 font-mono text-[10px] text-ink-muted dark:bg-dark/70">
+                    <span className="rounded bg-ground px-1 font-mono text-[10px] text-ink-muted">
                       {coreSkillsCount}
                     </span>
                   </button>
@@ -1459,8 +1460,8 @@ export default function SkillsToolPage() {
                       className={cn(
                         'inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-medium transition',
                         includeCustom
-                          ? 'border-ink/25 bg-canvas-strong text-ink dark:border-gray-500 dark:bg-dark-soft dark:text-gray-100'
-                          : 'border-hairline/80 bg-canvas/60 text-ink-muted hover:text-ink dark:border-gray-700/80 dark:bg-dark dark:text-gray-400',
+                          ? 'border-ink/25 bg-active text-ink dark:border-gray-500'
+                          : 'border-line bg-ground text-ink-muted hover:text-ink',
                       )}
                     >
                       <span
@@ -1470,7 +1471,7 @@ export default function SkillsToolPage() {
                         )}
                       />
                       <span>Bật Custom</span>
-                      <span className="rounded bg-canvas/80 px-1 font-mono text-[10px] text-ink-muted dark:bg-dark/70">
+                      <span className="rounded bg-ground px-1 font-mono text-[10px] text-ink-muted">
                         {customSkills.length}
                       </span>
                     </button>
@@ -1493,8 +1494,8 @@ export default function SkillsToolPage() {
                             className={cn(
                               'inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-medium transition',
                               checked
-                                ? 'border-ink/25 bg-canvas-strong text-ink dark:border-gray-500 dark:bg-dark-soft dark:text-gray-100'
-                                : 'border-hairline/80 bg-canvas/60 text-ink-muted hover:text-ink dark:border-gray-700/80 dark:bg-dark dark:text-gray-400',
+                                ? 'border-ink/25 bg-active text-ink dark:border-gray-500'
+                                : 'border-line bg-ground text-ink-muted hover:text-ink',
                             )}
                           >
                             <span
@@ -1504,7 +1505,7 @@ export default function SkillsToolPage() {
                               )}
                             />
                             <span>{st.label}</span>
-                            <span className="rounded bg-canvas/80 px-1 font-mono text-[10px] text-ink-muted dark:bg-dark/70">
+                            <span className="rounded bg-ground px-1 font-mono text-[10px] text-ink-muted">
                               {st.count}
                             </span>
                           </button>
@@ -1519,7 +1520,7 @@ export default function SkillsToolPage() {
               {hasOptionalStyleSkills && (
                 <div className="flex items-center justify-between gap-2 pt-0.5">
                   <span className="text-[11px] font-medium text-ink-muted">Caveman mở rộng:</span>
-                  <div className="inline-flex rounded-lg border border-hairline bg-canvas/80 p-0.5 dark:border-gray-700 dark:bg-dark">
+                  <div className="inline-flex rounded-lg border border-line bg-ground p-0.5">
                     {(
                       [
                         { id: 'none', label: 'Mặc định (Core)' },
@@ -1551,8 +1552,8 @@ export default function SkillsToolPage() {
                         className={cn(
                           'inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-medium transition',
                           styleMode === opt.id
-                            ? 'bg-canvas-strong text-ink dark:bg-dark-soft dark:text-gray-100'
-                            : 'text-ink-muted hover:text-ink dark:text-gray-400',
+                            ? 'bg-active text-ink'
+                            : 'text-ink-muted hover:text-ink',
                         )}
                       >
                         {styleMode === opt.id && (
@@ -1567,7 +1568,7 @@ export default function SkillsToolPage() {
             </div>
 
             {/* Export Static Vault Controls */}
-            <div className="space-y-2.5 border-t border-hairline/70 pt-3 dark:border-gray-800">
+            <div className="space-y-2.5 border-t border-line pt-3">
               <div>
                 <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-ink-muted">
                   Export Static Vault
@@ -1579,13 +1580,13 @@ export default function SkillsToolPage() {
                     setOptions((prev) => ({ ...prev, projectName: e.target.value }))
                   }
                   placeholder="my-agent-project"
-                  className="w-full rounded-xl border border-hairline bg-canvas/90 px-3 py-1.5 text-sm font-medium text-ink outline-none transition focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                  className="w-full rounded-xl border border-line bg-ground px-3 py-1.5 text-sm font-medium text-ink outline-none transition focus:border-accent"
                 />
               </div>
 
               {/* Init vs Update Mode */}
               <div className="space-y-1">
-                <div className="grid grid-cols-2 gap-1 rounded-xl border border-hairline bg-canvas/80 p-0.5 dark:border-gray-700 dark:bg-dark">
+                <div className="grid grid-cols-2 gap-1 rounded-xl border border-line bg-ground p-0.5">
                   {(
                     [
                       { id: 'init', label: 'Init mới / Quy hoạch' },
@@ -1599,8 +1600,8 @@ export default function SkillsToolPage() {
                       className={cn(
                         'rounded-lg px-2 py-1 text-[11px] font-medium transition',
                         (options.exportMode ?? 'init') === m.id
-                          ? 'bg-canvas-strong text-ink dark:bg-dark-soft dark:text-gray-100'
-                          : 'text-ink-muted hover:text-ink dark:text-gray-400',
+                          ? 'bg-active text-ink'
+                          : 'text-ink-muted hover:text-ink',
                       )}
                     >
                       {m.label}
@@ -1616,7 +1617,7 @@ export default function SkillsToolPage() {
 
               {/* Single Repo vs Split FE/BE Layout */}
               <div className="space-y-1">
-                <div className="grid grid-cols-2 gap-1 rounded-xl border border-hairline bg-canvas/80 p-0.5 dark:border-gray-700 dark:bg-dark">
+                <div className="grid grid-cols-2 gap-1 rounded-xl border border-line bg-ground p-0.5">
                   {(
                     [
                       { id: 'single', label: 'Gộp 1 repo' },
@@ -1630,8 +1631,8 @@ export default function SkillsToolPage() {
                       className={cn(
                         'rounded-lg px-2 py-1 text-[11px] font-medium transition',
                         (options.exportLayout ?? 'single') === l.id
-                          ? 'bg-canvas-strong text-ink dark:bg-dark-soft dark:text-gray-100'
-                          : 'text-ink-muted hover:text-ink dark:text-gray-400',
+                          ? 'bg-active text-ink'
+                          : 'text-ink-muted hover:text-ink',
                       )}
                     >
                       {l.label}
@@ -1682,7 +1683,7 @@ export default function SkillsToolPage() {
 
               <div className="flex items-center justify-between text-xs text-ink-muted pt-1">
                 <span>Tổng file tải về</span>
-                <span className="font-semibold text-ink dark:text-gray-200">
+                <span className="font-semibold text-ink">
                   {generatedFiles.length} files ({exportedSkills.length}/{skills.length} skills)
                 </span>
               </div>
@@ -1716,9 +1717,9 @@ export default function SkillsToolPage() {
           </aside>
 
           {/* Right Panel: Tab 1 = Abstract Conflict Tree, Tab 2 = Folder Tree & Config Viewer, Tab 3 = Wiki Router */}
-          <section className="flex min-h-[460px] flex-col gap-3 rounded-2xl border border-hairline/80 bg-canvas-card/75 p-3.5 backdrop-blur-xl dark:border-gray-800/80 dark:bg-dark-elevated/75 lg:col-span-8 xl:col-span-9 lg:min-h-0">
+          <section className="flex min-h-[460px] flex-col gap-3 rounded-2xl border border-line bg-panel p-3.5 lg:col-span-8 xl:col-span-9 lg:min-h-0">
             {/* Top Controls: Radix Tabs + Context Action */}
-            <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-hairline/70 pb-3 dark:border-gray-800">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-line pb-3">
               <Tabs
                 value={activeTab}
                 onValueChange={(val) => setActiveTab(val as RightTab)}
@@ -1727,11 +1728,11 @@ export default function SkillsToolPage() {
                 <TabsList>
                   <TabsTrigger
                     value="conflict-tree"
-                    className="data-[state=active]:bg-canvas-strong data-[state=active]:text-ink data-[state=active]:shadow-none dark:data-[state=active]:bg-dark-soft dark:data-[state=active]:text-gray-100"
+                    className="data-[state=active]:bg-active data-[state=active]:text-ink data-[state=active]:shadow-none dark:data-[state=active]:bg-subtle dark:data-[state=active]:text-gray-100"
                   >
                     <GitBranch size={14} />
                     <span>Conflict Tree</span>
-                    <span className="inline-flex items-center gap-1 rounded-full bg-canvas/80 px-1.5 font-mono text-[10px] text-ink-muted dark:bg-dark/70">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-ground px-1.5 font-mono text-[10px] text-ink-muted">
                       <span
                         className={cn(
                           'h-1.5 w-1.5 rounded-full',
@@ -1745,21 +1746,21 @@ export default function SkillsToolPage() {
                   </TabsTrigger>
                   <TabsTrigger
                     value="files"
-                    className="data-[state=active]:bg-canvas-strong data-[state=active]:text-ink data-[state=active]:shadow-none dark:data-[state=active]:bg-dark-soft dark:data-[state=active]:text-gray-100"
+                    className="data-[state=active]:bg-active data-[state=active]:text-ink data-[state=active]:shadow-none dark:data-[state=active]:bg-subtle dark:data-[state=active]:text-gray-100"
                   >
                     <FolderTree size={14} />
                     <span>Cấu trúc &amp; Config</span>
-                    <span className="rounded-full bg-canvas/80 px-1.5 font-mono text-[10px] text-ink-muted dark:bg-dark/70">
+                    <span className="rounded-full bg-ground px-1.5 font-mono text-[10px] text-ink-muted">
                       {generatedFiles.length}
                     </span>
                   </TabsTrigger>
                   <TabsTrigger
                     value="wiki"
-                    className="data-[state=active]:bg-canvas-strong data-[state=active]:text-ink data-[state=active]:shadow-none dark:data-[state=active]:bg-dark-soft dark:data-[state=active]:text-gray-100"
+                    className="data-[state=active]:bg-active data-[state=active]:text-ink data-[state=active]:shadow-none dark:data-[state=active]:bg-subtle dark:data-[state=active]:text-gray-100"
                   >
                     <BookOpen size={14} />
                     <span>Wiki Router</span>
-                    <span className="rounded-full bg-canvas/80 px-1.5 font-mono text-[10px] text-ink-muted dark:bg-dark/70">
+                    <span className="rounded-full bg-ground px-1.5 font-mono text-[10px] text-ink-muted">
                       {exportedSkills.length}
                     </span>
                   </TabsTrigger>
@@ -1777,7 +1778,7 @@ export default function SkillsToolPage() {
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Tìm skill hoặc trigger (vd: bug, react, auth, tdd)..."
-                    className="w-full rounded-xl border border-hairline bg-canvas/90 py-1.5 pl-8 pr-8 text-xs text-ink outline-none transition focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                    className="w-full rounded-xl border border-line bg-ground py-1.5 pl-8 pr-8 text-xs text-ink outline-none transition focus:border-accent"
                   />
                   {search && (
                     <button
@@ -1796,7 +1797,7 @@ export default function SkillsToolPage() {
                   onClick={() =>
                     void handleCopyText(activePreviewFile.content, activePreviewFile.path)
                   }
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-hairline bg-canvas/80 px-3 py-1.5 text-xs font-medium text-ink-body transition hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-300"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-ground px-3 py-1.5 text-xs font-medium text-ink-body transition hover:border-accent/40 hover:text-accent-text"
                 >
                   <Copy size={13} />
                   <span>Copy file đang xem</span>
@@ -1845,11 +1846,11 @@ export default function SkillsToolPage() {
                         className={cn(
                           'inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 font-mono text-[11px] transition',
                           isActive
-                            ? 'border-ink/25 bg-canvas-strong font-semibold text-ink dark:border-gray-500 dark:bg-dark-soft dark:text-gray-100'
-                            : 'border-hairline bg-canvas/80 text-ink-body hover:border-ink/25 dark:border-gray-700 dark:bg-dark dark:text-gray-300',
+                            ? 'border-ink/25 bg-active font-semibold text-ink dark:border-gray-500'
+                            : 'border-line bg-ground text-ink-body hover:border-ink/25',
                         )}
                       >
-                        {isActive && <span className="h-1.5 w-1.5 rounded-full bg-primary" />}
+                        {isActive && <span className="h-1.5 w-1.5 rounded-full bg-accent" />}
                         <span>{q.label}</span>
                       </button>
                     )
@@ -1858,7 +1859,7 @@ export default function SkillsToolPage() {
 
                 <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-12">
                   {/* Collapsible Nested Folder Tree */}
-                  <div className="flex max-h-72 flex-col gap-2 rounded-xl border border-hairline/70 bg-canvas/70 p-2.5 dark:border-gray-800 dark:bg-dark/70 lg:col-span-5 lg:max-h-none lg:min-h-0">
+                  <div className="flex max-h-72 flex-col gap-2 rounded-xl border border-line bg-ground p-2.5 lg:col-span-5 lg:max-h-none lg:min-h-0">
                     <div className="relative">
                       <Search
                         size={13}
@@ -1869,7 +1870,7 @@ export default function SkillsToolPage() {
                         value={treeFilter}
                         onChange={(e) => setTreeFilter(e.target.value)}
                         placeholder="Lọc đường dẫn file (vd: AGENTS, INIT, rust)..."
-                        className="w-full rounded-lg border border-hairline bg-canvas/90 py-1.5 pl-7 pr-7 font-mono text-[11px] text-ink outline-none transition focus:border-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+                        className="w-full rounded-lg border border-line bg-ground py-1.5 pl-7 pr-7 font-mono text-[11px] text-ink outline-none transition focus:border-accent"
                       />
                       {treeFilter && (
                         <button
@@ -1897,7 +1898,7 @@ export default function SkillsToolPage() {
                   </div>
 
                   {/* Live Config / Verbatim SKILL.md Viewer */}
-                  <div className="flex min-h-[320px] flex-col overflow-hidden rounded-xl border border-hairline/70 bg-gray-950 text-gray-100 dark:border-gray-800 lg:col-span-7 lg:min-h-0">
+                  <div className="flex min-h-[320px] flex-col overflow-hidden rounded-xl border border-line bg-gray-950 text-gray-100 lg:col-span-7 lg:min-h-0">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-800 bg-gray-900/90 px-3 py-1.5 font-mono text-[11px] text-gray-400">
                       <div className="flex min-w-0 items-center gap-2">
                         <span className="truncate text-gray-200">
@@ -1918,7 +1919,7 @@ export default function SkillsToolPage() {
                       </div>
                       <div className="flex shrink-0 items-center gap-2">
                         {loadingPreviewSlug && (
-                          <span className="inline-flex items-center gap-1 text-primary">
+                          <span className="inline-flex items-center gap-1 text-accent-text">
                             <Loader2 size={11} className="animate-spin" />
                             <span>Đang nạp file gốc...</span>
                           </span>
@@ -1942,11 +1943,11 @@ export default function SkillsToolPage() {
               <div className="min-h-0 flex-1 overflow-y-auto pr-1 space-y-4">
                 {loading ? (
                   <div className="flex h-48 items-center justify-center gap-2 text-sm text-ink-muted">
-                    <Loader2 size={18} className="animate-spin text-primary" />
+                    <Loader2 size={18} className="animate-spin text-accent-text" />
                     <span>Đang tải Static Skills Vault...</span>
                   </div>
                 ) : groupedFilteredSkills.length === 0 ? (
-                  <div className="flex h-44 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-hairline p-4 text-sm text-ink-muted dark:border-gray-700">
+                  <div className="flex h-44 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-line p-4 text-sm text-ink-muted">
                     <p>Không tìm thấy skill khớp từ khóa.</p>
                     <button
                       type="button"
@@ -1954,7 +1955,7 @@ export default function SkillsToolPage() {
                         setSearch('')
                         setActiveDomain('All')
                       }}
-                      className="rounded-lg border border-hairline px-3 py-1 text-xs font-medium text-ink hover:border-primary/40 dark:border-gray-700 dark:text-gray-200"
+                      className="rounded-lg border border-line px-3 py-1 text-xs font-medium text-ink hover:border-accent/40"
                     >
                       Xem tất cả
                     </button>
@@ -1963,13 +1964,13 @@ export default function SkillsToolPage() {
                   groupedFilteredSkills.map((group) => (
                     <div
                       key={group.category}
-                      className="overflow-hidden rounded-xl border border-hairline/80 bg-canvas/60 dark:border-gray-800 dark:bg-dark/50"
+                      className="overflow-hidden rounded-xl border border-line bg-ground"
                     >
-                      <div className="flex items-center justify-between border-b border-hairline/70 bg-canvas-card/80 px-3.5 py-2 dark:border-gray-800 dark:bg-dark-elevated/80">
-                        <h2 className="font-sans text-xs font-semibold uppercase tracking-wider text-ink dark:text-gray-100">
+                      <div className="flex items-center justify-between border-b border-line bg-panel px-3.5 py-2">
+                        <h2 className="font-sans text-xs font-semibold uppercase tracking-wider text-ink">
                           {group.category}
                         </h2>
-                        <span className="rounded-full bg-primary/10 px-2 py-0.5 font-mono text-[11px] font-medium text-primary">
+                        <span className="rounded-full bg-accent/10 px-2 py-0.5 font-mono text-[11px] font-medium text-accent-text">
                           {group.items.length} skills
                         </span>
                       </div>
@@ -1977,7 +1978,7 @@ export default function SkillsToolPage() {
                       <div className="overflow-x-auto">
                         <table className="w-full min-w-[680px] border-collapse text-left text-xs">
                           <thead>
-                            <tr className="border-b border-hairline/60 text-[11px] uppercase tracking-wider text-ink-muted dark:border-gray-800">
+                            <tr className="border-b border-line text-[11px] uppercase tracking-wider text-ink-muted">
                               <th className="px-3.5 py-2 font-semibold">Skill</th>
                               <th className="px-3.5 py-2 font-semibold">
                                 Trigger ngắn gọn (Khớp -&gt; gọi)
@@ -1986,24 +1987,24 @@ export default function SkillsToolPage() {
                               <th className="px-3.5 py-2 text-right font-semibold">Nguồn</th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-hairline/50 dark:divide-gray-800/70">
+                          <tbody className="divide-y divide-line ">
                             {group.items.map((skill) => (
                               <tr
                                 key={skill.id}
                                 onContextMenu={(e) => openSkillContextMenu(e, skill)}
                                 title="Chuột phải để mở thao tác nhanh"
-                                className="cursor-context-menu transition hover:bg-canvas-card/70 dark:hover:bg-dark-elevated/60"
+                                className="cursor-context-menu transition hover:bg-panel"
                               >
                                 <td className="px-3.5 py-2.5 align-top">
-                                  <div className="font-semibold text-ink dark:text-gray-100">
+                                  <div className="font-semibold text-ink">
                                     {skill.name}
                                   </div>
                                   <div className="mt-0.5 flex flex-wrap items-center gap-1">
-                                    <code className="rounded bg-canvas-strong px-1.5 py-0.5 font-mono text-[10px] text-ink-body dark:bg-dark-elevated dark:text-gray-300">
+                                    <code className="rounded bg-active px-1.5 py-0.5 font-mono text-[10px] text-ink-body">
                                       {skill.slug}
                                     </code>
                                     {skill.profile && (
-                                      <span className="inline-flex items-center gap-1 rounded border border-hairline/80 bg-canvas/80 px-1.5 py-0.5 font-mono text-[10px] font-medium text-ink-muted dark:border-gray-700 dark:bg-dark dark:text-gray-300">
+                                      <span className="inline-flex items-center gap-1 rounded border border-line bg-ground px-1.5 py-0.5 font-mono text-[10px] font-medium text-ink-muted">
                                         <span
                                           className={cn(
                                             'h-1.5 w-1.5 rounded-full',
@@ -2019,7 +2020,7 @@ export default function SkillsToolPage() {
                                       </span>
                                     )}
                                     {skill.source === 'custom' && (
-                                      <span className="inline-flex items-center gap-1 rounded border border-hairline/80 bg-canvas/80 px-1.5 py-0.5 text-[10px] font-medium text-ink-muted dark:border-gray-700 dark:bg-dark dark:text-gray-300">
+                                      <span className="inline-flex items-center gap-1 rounded border border-line bg-ground px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
                                         <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
                                         custom
                                       </span>
@@ -2027,7 +2028,7 @@ export default function SkillsToolPage() {
                                   </div>
                                 </td>
 
-                                <td className="px-3.5 py-2.5 align-top leading-relaxed text-ink-body dark:text-gray-300">
+                                <td className="px-3.5 py-2.5 align-top leading-relaxed text-ink-body">
                                   <div>{skill.summary || skill.trigger || skill.description}</div>
                                   {skill.conflictsWith && skill.conflictsWith.length > 0 && (
                                     <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] text-amber-700 dark:text-amber-300">
@@ -2049,7 +2050,7 @@ export default function SkillsToolPage() {
                                     <button
                                       type="button"
                                       onClick={() => handleInspectSkillInFiles(skill, false)}
-                                      className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-canvas px-2 py-1 font-mono text-[11px] font-medium text-ink transition hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                                      className="inline-flex items-center gap-1 rounded-lg border border-line bg-ground px-2 py-1 font-mono text-[11px] font-medium text-ink transition hover:border-accent/40 hover:text-accent-text"
                                     >
                                       <FileText size={11} className="text-ink-muted" />
                                       <span>{skill.slug}/SKILL.md</span>
@@ -2058,7 +2059,7 @@ export default function SkillsToolPage() {
                                       <button
                                         type="button"
                                         onClick={() => handleInspectSkillInFiles(skill, true)}
-                                        className="rounded-lg border border-hairline bg-canvas px-1.5 py-1 font-mono text-[10px] font-medium text-ink-muted transition hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-300"
+                                        className="rounded-lg border border-line bg-ground px-1.5 py-1 font-mono text-[10px] font-medium text-ink-muted transition hover:border-accent/40 hover:text-accent-text"
                                       >
                                         [ref]
                                       </button>
@@ -2084,7 +2085,7 @@ export default function SkillsToolPage() {
                                             `.agents/skills/${skill.slug}/scripts/${first.name}`,
                                           )
                                         }}
-                                        className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-canvas px-1.5 py-1 font-mono text-[10px] font-medium text-ink-muted transition hover:border-ink/25 hover:text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-300"
+                                        className="inline-flex items-center gap-1 rounded-lg border border-line bg-ground px-1.5 py-1 font-mono text-[10px] font-medium text-ink-muted transition hover:border-ink/25 hover:text-ink"
                                       >
                                         <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                                         scripts ({skill.scripts.length})
@@ -2115,7 +2116,7 @@ export default function SkillsToolPage() {
                                         target="_blank"
                                         rel="noopener noreferrer"
                                         title="Mở raw static SKILL.md"
-                                        className="rounded-lg border border-hairline px-2 py-1 text-[11px] font-medium text-ink-muted transition hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:text-gray-300"
+                                        className="rounded-lg border border-line px-2 py-1 text-[11px] font-medium text-ink-muted transition hover:border-accent/40 hover:text-accent-text"
                                       >
                                         Static
                                       </a>
@@ -2126,7 +2127,7 @@ export default function SkillsToolPage() {
                                         target="_blank"
                                         rel="noopener noreferrer"
                                         title="Mở GitHub repo"
-                                        className="inline-flex items-center gap-1 rounded-lg border border-hairline px-2 py-1 text-[11px] font-medium text-ink-muted transition hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:text-gray-300"
+                                        className="inline-flex items-center gap-1 rounded-lg border border-line px-2 py-1 text-[11px] font-medium text-ink-muted transition hover:border-accent/40 hover:text-accent-text"
                                       >
                                         <span>GitHub</span>
                                         <ExternalLink size={10} />
@@ -2162,8 +2163,8 @@ export default function SkillsToolPage() {
           const isExported = exportedSkills.some((s) => s.slug === targetSkill.slug)
           return (
             <div className="flex flex-col gap-0.5">
-              <div className="border-b border-hairline/70 px-2.5 py-1.5 dark:border-gray-800">
-                <div className="truncate text-xs font-semibold text-ink dark:text-gray-100">
+              <div className="border-b border-line px-2.5 py-1.5">
+                <div className="truncate text-xs font-semibold text-ink">
                   {targetSkill.name}
                 </div>
                 <div className="truncate font-mono text-[10px] text-ink-muted">
@@ -2176,7 +2177,7 @@ export default function SkillsToolPage() {
                   setSkillCtxMenu(null)
                   handleInspectSkillInFiles(targetSkill, false)
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-ink-body transition hover:bg-panel hover:text-ink"
               >
                 <Eye size={13} className="text-ink-muted" />
                 <span>Xem SKILL.md</span>
@@ -2187,7 +2188,7 @@ export default function SkillsToolPage() {
                   setSkillCtxMenu(null)
                   void handleCopyText(targetSkill.slug, `slug "${targetSkill.slug}"`)
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-ink-body transition hover:bg-panel hover:text-ink"
               >
                 <Copy size={13} className="text-ink-muted" />
                 <span>Copy slug</span>
@@ -2198,12 +2199,12 @@ export default function SkillsToolPage() {
                   setSkillCtxMenu(null)
                   handleToggleSkillLeaf(targetSkill)
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-ink-body transition hover:bg-panel hover:text-ink"
               >
                 {isExported ? (
                   <Square size={13} className="text-ink-muted" />
                 ) : (
-                  <CheckSquare size={13} className="text-primary" />
+                  <CheckSquare size={13} className="text-accent-text" />
                 )}
                 <span>{isExported ? 'Bỏ chọn export' : 'Chọn export'}</span>
               </button>
@@ -2216,12 +2217,12 @@ export default function SkillsToolPage() {
                       setEditingSkill(targetSkill)
                       setModalOpen(true)
                     }}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-ink-body transition hover:bg-panel hover:text-ink"
                   >
                     <Edit3 size={13} className="text-ink-muted" />
                     <span>Sửa skill tuỳ chỉnh</span>
                   </button>
-                  <div className="my-1 h-px bg-hairline/80 dark:bg-gray-800/80" />
+                  <div className="my-1 h-px bg-line dark:bg-gray-800/80" />
                   <button
                     type="button"
                     onClick={() => {
@@ -2229,7 +2230,7 @@ export default function SkillsToolPage() {
                       setSkillCtxMenu(null)
                       void handleDeleteCustomSkill(targetSkill)
                     }}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-error transition hover:bg-error/10"
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-status-err transition hover:bg-status-err/10"
                   >
                     <Trash2 size={13} />
                     <span>Xoá skill tuỳ chỉnh...</span>
@@ -2306,7 +2307,7 @@ function CheckboxOption({
   hint: string
 }) {
   return (
-    <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-hairline/60 bg-canvas/60 p-2 transition hover:border-primary/40 dark:border-gray-800 dark:bg-dark/50">
+    <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-line bg-ground p-2 transition hover:border-accent/40">
       <input
         type="checkbox"
         checked={checked}
@@ -2314,7 +2315,7 @@ function CheckboxOption({
         className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded accent-[#cc785c]"
       />
       <div className="min-w-0">
-        <div className="truncate font-mono text-[11px] font-medium text-ink dark:text-gray-200">
+        <div className="truncate font-mono text-[11px] font-medium text-ink">
           {label}
         </div>
         <div className="text-[10px] text-ink-muted">{hint}</div>

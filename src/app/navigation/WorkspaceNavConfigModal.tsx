@@ -39,6 +39,7 @@ import {
 } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 import { getPermittedToolIds, TOOLS_BY_ID } from './toolsRegistry'
+import { FaroMark } from '@/shared/components/FaroLogo'
 import {
   MAX_BAR_PINNED,
   MAX_GROUP_NAME_LENGTH,
@@ -289,20 +290,20 @@ export default function WorkspaceNavConfigModal() {
         }}
       >
         {/* Header */}
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-hairline px-5 py-4 dark:border-gray-800">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-5 py-4">
           <div className="min-w-0">
-            <DialogTitle className="font-serif text-2xl font-normal text-ink dark:text-gray-100">
-              Tùy chỉnh Dashboard &amp; Menu
+            <DialogTitle className="text-base font-semibold tracking-tight text-ink">
+              Tùy chỉnh Dashboard &amp; Thanh menu trái
             </DialogTitle>
             <DialogDescription className="mt-0.5 text-xs text-ink-muted">
-              Kéo thả nhóm, công cụ hoặc ghim lối tắt lên thanh menu góc trên trái. Mọi thay đổi áp dụng tức thì.
+              Kéo thả nhóm, công cụ hoặc ghim lối tắt lên thanh menu trái. Mọi thay đổi áp dụng tức thì.
             </DialogDescription>
           </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={handleReset}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-canvas-card px-2.5 py-1.5 text-xs font-medium text-ink-body transition hover:bg-canvas-strong dark:border-gray-700 dark:bg-dark dark:text-gray-300 dark:hover:bg-dark-soft"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-panel px-2.5 py-1.5 text-xs font-medium text-ink-body transition hover:bg-active"
             >
               <RotateCcw size={13} />
               Khôi phục mặc định
@@ -311,7 +312,7 @@ export default function WorkspaceNavConfigModal() {
               type="button"
               onClick={closeConfigModal}
               aria-label="Đóng"
-              className="rounded-lg p-1.5 text-ink-muted transition hover:bg-canvas-card hover:text-ink dark:hover:bg-dark dark:hover:text-gray-100"
+              className="rounded-lg p-1.5 text-ink-muted transition hover:bg-panel hover:text-ink"
             >
               <X size={18} />
             </button>
@@ -319,7 +320,7 @@ export default function WorkspaceNavConfigModal() {
         </div>
 
         {/* Top controls bar */}
-        <div className="flex flex-col gap-3 border-b border-hairline bg-canvas-soft/60 px-5 py-3 dark:border-gray-800 dark:bg-dark/40">
+        <div className="flex flex-col gap-3 border-b border-line bg-rail px-5 py-3">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <form onSubmit={handleCreateGroup} className="flex min-w-0 flex-1 items-center gap-2">
               <input
@@ -329,19 +330,19 @@ export default function WorkspaceNavConfigModal() {
                 maxLength={MAX_GROUP_NAME_LENGTH}
                 placeholder="Tên nhóm mới (VD: Dự án A)..."
                 disabled={!canCreateMoreGroups}
-                className="min-w-0 flex-1 rounded-lg border border-hairline bg-canvas px-3 py-1.5 text-xs sm:text-sm text-ink outline-none transition focus:border-primary disabled:opacity-60 dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                className="min-w-0 flex-1 rounded-lg border border-line bg-ground px-3 py-1.5 text-xs sm:text-sm text-ink outline-none transition focus:border-accent disabled:opacity-60"
               />
               <button
                 type="submit"
                 disabled={!newGroupName.trim() || !canCreateMoreGroups}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs sm:text-sm font-medium text-white transition hover:bg-primary-hover disabled:opacity-50"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs sm:text-sm font-medium text-white transition hover:bg-accent-hover disabled:opacity-50"
               >
                 <FolderPlus size={14} />
                 Tạo nhóm
               </button>
             </form>
 
-            <label className="inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 text-xs font-medium text-ink-body transition hover:border-primary/40 dark:border-gray-700 dark:bg-dark dark:text-gray-300">
+            <label className="inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-lg border border-line bg-ground px-2.5 py-1.5 text-xs font-medium text-ink-body transition hover:border-accent/40">
               <Switch
                 checked={config.compactCards}
                 onCheckedChange={setCompactCards}
@@ -352,14 +353,14 @@ export default function WorkspaceNavConfigModal() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium text-ink-muted">
-            <span className="rounded-full bg-canvas px-2 py-0.5 dark:bg-dark-elevated">
-              Đang hiện <strong className="text-ink dark:text-gray-100">{resolved.allVisibleTools.length}</strong>/
+            <span className="rounded-full bg-ground px-2 py-0.5">
+              Đang hiện <strong className="text-ink">{resolved.allVisibleTools.length}</strong>/
               {permittedToolIds.size} công cụ
             </span>
-            <span className="rounded-full bg-canvas px-2 py-0.5 dark:bg-dark-elevated">
-              Đã ghim <strong className="text-primary">{resolved.pinnedTools.length}</strong>/{MAX_BAR_PINNED} góc trên trái
+            <span className="rounded-full bg-ground px-2 py-0.5">
+              Đã ghim <strong className="text-accent-text">{resolved.pinnedTools.length}</strong>/{MAX_BAR_PINNED} góc trên trái
             </span>
-            <span className="rounded-full bg-canvas px-2 py-0.5 dark:bg-dark-elevated">
+            <span className="rounded-full bg-ground px-2 py-0.5">
               {config.groups.length}/{MAX_GROUPS} nhóm
             </span>
           </div>
@@ -379,22 +380,22 @@ export default function WorkspaceNavConfigModal() {
             className={cn(
               'rounded-xl border p-3 transition',
               dropTarget?.kind === 'pinned-bar' || dropTarget?.kind === 'pinned'
-                ? 'border-primary bg-primary/5 ring-2 ring-primary/25'
-                : 'border-primary/30 bg-primary/[0.04] dark:border-primary/25 dark:bg-primary/[0.06]',
+                ? 'border-accent bg-accent/5 ring-2 ring-accent/25'
+                : 'border-accent/30 bg-accent/[0.04] /[0.06]',
             )}
           >
             <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-ink dark:text-gray-100">
-                  <Pin size={13} className="text-primary" />
-                  <span>Góc trên trái · Thanh menu chính</span>
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+                  <Pin size={13} className="text-accent-text" />
+                  <span>Thanh menu trái · Lối tắt ghim</span>
                 </div>
                 <p className="text-[11px] text-ink-muted">
-                  Kéo thả chip để đổi thứ tự, hoặc kéo bất kỳ công cụ nào từ dưới lên đây để ghim (hiển thị tối đa {MAX_BAR_PINNED} lối tắt trên màn hình lớn).
+                  Kéo thả chip để đổi thứ tự, hoặc kéo công cụ từ dưới lên đây để ghim (hiển thị tối đa {MAX_BAR_PINNED} lối tắt).
                 </p>
               </div>
 
-              <label className="inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-lg border border-hairline bg-canvas px-2.5 py-1 text-[11px] font-medium text-ink-body dark:border-gray-700 dark:bg-dark dark:text-gray-300">
+              <label className="inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-lg border border-line bg-ground px-2.5 py-1 text-[11px] font-medium text-ink-body">
                 <Switch
                   checked={showDashboardLink}
                   onCheckedChange={setShowDashboardLink}
@@ -404,16 +405,14 @@ export default function WorkspaceNavConfigModal() {
               </label>
             </div>
 
-            <div className="flex min-h-[42px] flex-wrap items-center gap-1.5 rounded-lg border border-dashed border-hairline bg-canvas/85 p-2 dark:border-gray-700 dark:bg-dark/75">
+            <div className="flex min-h-[42px] flex-wrap items-center gap-1.5 rounded-lg border border-dashed border-line bg-ground p-2">
               {/* Brand anchor preview */}
-              <span className="inline-flex select-none items-center gap-1.5 rounded-md px-1.5 py-1 font-serif text-sm font-semibold text-ink-muted opacity-70">
-                <span className="flex h-5 w-5 items-center justify-center rounded bg-primary/15 text-primary">
-                  <LayoutDashboard size={12} />
-                </span>
-                Tool
+              <span className="inline-flex select-none items-center gap-1.5 rounded-md px-1.5 py-1 font-display text-sm font-semibold tracking-[0.08em] text-ink-muted opacity-85">
+                <FaroMark size={20} />
+                FARO
               </span>
 
-              <span className="mx-0.5 h-4 w-px bg-hairline dark:bg-gray-700" aria-hidden="true" />
+              <span className="mx-0.5 h-4 w-px bg-line dark:bg-gray-700" aria-hidden="true" />
 
               {/* Dashboard link toggleable chip */}
               <button
@@ -423,11 +422,11 @@ export default function WorkspaceNavConfigModal() {
                 className={cn(
                   'inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs font-medium transition',
                   showDashboardLink
-                    ? 'border-hairline bg-canvas-card text-ink hover:border-primary/50 dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100'
-                    : 'border-dashed border-hairline/80 bg-transparent text-ink-muted line-through opacity-60 hover:opacity-100',
+                    ? 'border-line bg-panel text-ink hover:border-accent/50'
+                    : 'border-dashed border-line bg-transparent text-ink-muted line-through opacity-60 hover:opacity-100',
                 )}
               >
-                <LayoutDashboard size={13} className={showDashboardLink ? 'text-primary' : ''} />
+                <LayoutDashboard size={13} className={showDashboardLink ? 'text-accent-text' : ''} />
                 <span>Dashboard</span>
               </button>
 
@@ -461,22 +460,22 @@ export default function WorkspaceNavConfigModal() {
                     onDragOver={(e) => handlePinnedChipDragOver(e, toolId)}
                     onDrop={(e) => handlePinnedChipDrop(e, toolId)}
                     className={cn(
-                      'relative inline-flex cursor-grab items-center gap-1 rounded-lg border border-primary/35 bg-primary/10 px-2 py-1 text-xs font-medium text-primary transition active:cursor-grabbing dark:bg-primary/15',
+                      'relative inline-flex cursor-grab items-center gap-1 rounded-lg border border-accent/35 bg-accent/10 px-2 py-1 text-xs font-medium text-accent-text transition active:cursor-grabbing',
                       isDragging && 'opacity-40',
                       isOverflow && 'opacity-60',
                     )}
                   >
                     {dropBefore && (
-                      <span className="pointer-events-none absolute -left-1 top-0.5 bottom-0.5 w-0.5 rounded-full bg-primary" />
+                      <span className="pointer-events-none absolute -left-1 top-0.5 bottom-0.5 w-0.5 rounded-full bg-accent" />
                     )}
                     {dropAfter && (
-                      <span className="pointer-events-none absolute -right-1 top-0.5 bottom-0.5 w-0.5 rounded-full bg-primary" />
+                      <span className="pointer-events-none absolute -right-1 top-0.5 bottom-0.5 w-0.5 rounded-full bg-accent" />
                     )}
                     <GripVertical size={12} className="shrink-0 opacity-60" />
                     <Icon size={13} className="shrink-0" />
                     <span className="whitespace-nowrap">{tool.desktopLabel}</span>
                     {isOverflow && (
-                      <span className="rounded bg-canvas/80 px-1 text-[9px] text-ink-muted dark:bg-dark">
+                      <span className="rounded bg-ground px-1 text-[9px] text-ink-muted">
                         &gt;{MAX_BAR_PINNED}
                       </span>
                     )}
@@ -485,7 +484,7 @@ export default function WorkspaceNavConfigModal() {
                       onClick={() => toggleToolPinned(toolId)}
                       aria-label={`Bỏ ghim ${tool.title}`}
                       title={`Bỏ ghim ${tool.title}`}
-                      className="ml-0.5 rounded p-0.5 hover:bg-primary/20"
+                      className="ml-0.5 rounded p-0.5 hover:bg-accent/20"
                     >
                       <X size={11} />
                     </button>
@@ -505,7 +504,7 @@ export default function WorkspaceNavConfigModal() {
                   <button
                     type="button"
                     disabled={unpinnedVisibleTools.length === 0}
-                    className="inline-flex items-center gap-1 rounded-lg border border-dashed border-primary/40 bg-canvas px-2 py-1 text-xs font-medium text-primary transition hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-dark-elevated"
+                    className="inline-flex items-center gap-1 rounded-lg border border-dashed border-accent/40 bg-ground px-2 py-1 text-xs font-medium text-accent-text transition hover:bg-accent/10 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <Plus size={12} />
                     <span>Ghim thêm</span>
@@ -523,7 +522,7 @@ export default function WorkspaceNavConfigModal() {
                         onSelect={() => pinToolAt(toolId)}
                         className="gap-2 py-1.5 text-xs"
                       >
-                        <Icon size={14} className="shrink-0 text-primary" />
+                        <Icon size={14} className="shrink-0 text-accent-text" />
                         <span className="truncate">{tool.title}</span>
                       </DropdownMenuItem>
                     )
@@ -569,17 +568,17 @@ export default function WorkspaceNavConfigModal() {
                 className={cn(
                   'relative rounded-xl border transition',
                   isGroupHidden
-                    ? 'border-hairline/70 bg-canvas-soft/40 opacity-75 dark:border-gray-800/70 dark:bg-dark/30'
-                    : 'border-hairline bg-canvas-card/45 dark:border-gray-800 dark:bg-dark/50',
+                    ? 'border-line bg-rail opacity-75'
+                    : 'border-line bg-panel',
                   isDraggingGroup && 'opacity-45',
-                  isGroupBodyDrop && 'border-primary ring-2 ring-primary/30',
+                  isGroupBodyDrop && 'border-accent ring-2 ring-accent/30',
                 )}
               >
                 {isGroupDropBefore && (
-                  <span className="pointer-events-none absolute -top-1.5 left-2 right-2 h-0.5 rounded-full bg-primary" />
+                  <span className="pointer-events-none absolute -top-1.5 left-2 right-2 h-0.5 rounded-full bg-accent" />
                 )}
                 {isGroupDropAfter && (
-                  <span className="pointer-events-none absolute -bottom-1.5 left-2 right-2 h-0.5 rounded-full bg-primary" />
+                  <span className="pointer-events-none absolute -bottom-1.5 left-2 right-2 h-0.5 rounded-full bg-accent" />
                 )}
 
                 {/* Group Header */}
@@ -593,7 +592,7 @@ export default function WorkspaceNavConfigModal() {
                   }}
                   onDragEnd={clearDrag}
                   className={cn(
-                    'flex flex-wrap items-center justify-between gap-2 border-b border-hairline/80 px-3 py-2 dark:border-gray-800/80',
+                    'flex flex-wrap items-center justify-between gap-2 border-b border-line px-3 py-2',
                     !isEditing && 'cursor-grab active:cursor-grabbing',
                   )}
                 >
@@ -610,7 +609,7 @@ export default function WorkspaceNavConfigModal() {
                         disabled={groupIdx === 0}
                         title="Đưa nhóm lên"
                         aria-label="Đưa nhóm lên"
-                        className="rounded p-1 text-ink-muted transition hover:bg-canvas hover:text-ink disabled:opacity-30 dark:hover:bg-dark-elevated dark:hover:text-gray-100"
+                        className="rounded p-1 text-ink-muted transition hover:bg-ground hover:text-ink disabled:opacity-30"
                       >
                         <ArrowUp size={13} />
                       </button>
@@ -620,7 +619,7 @@ export default function WorkspaceNavConfigModal() {
                         disabled={groupIdx === config.groups.length - 1}
                         title="Đưa nhóm xuống"
                         aria-label="Đưa nhóm xuống"
-                        className="rounded p-1 text-ink-muted transition hover:bg-canvas hover:text-ink disabled:opacity-30 dark:hover:bg-dark-elevated dark:hover:text-gray-100"
+                        className="rounded p-1 text-ink-muted transition hover:bg-ground hover:text-ink disabled:opacity-30"
                       >
                         <ArrowDown size={13} />
                       </button>
@@ -640,12 +639,12 @@ export default function WorkspaceNavConfigModal() {
                           value={editingGroupName}
                           onChange={(e) => setEditingGroupName(e.target.value)}
                           maxLength={MAX_GROUP_NAME_LENGTH}
-                          className="min-w-0 flex-1 rounded-md border border-primary bg-canvas px-2 py-1 text-xs font-semibold text-ink outline-none dark:bg-dark dark:text-gray-100"
+                          className="min-w-0 flex-1 rounded-md border border-accent bg-ground px-2 py-1 text-xs font-semibold text-ink outline-none"
                         />
                         <button
                           type="submit"
                           aria-label="Lưu tên nhóm"
-                          className="rounded-md bg-primary p-1 text-white hover:bg-primary-hover"
+                          className="rounded-md bg-accent p-1 text-white hover:bg-accent-hover"
                         >
                           <Check size={13} />
                         </button>
@@ -653,7 +652,7 @@ export default function WorkspaceNavConfigModal() {
                           type="button"
                           onClick={() => setEditingGroupId(null)}
                           aria-label="Hủy đổi tên"
-                          className="rounded-md p-1 text-ink-muted hover:bg-canvas dark:hover:bg-dark-elevated"
+                          className="rounded-md p-1 text-ink-muted hover:bg-ground"
                         >
                           <X size={13} />
                         </button>
@@ -662,13 +661,13 @@ export default function WorkspaceNavConfigModal() {
                       <div className="flex min-w-0 items-center gap-2">
                         <span
                           className={cn(
-                            'truncate text-sm font-semibold text-ink dark:text-gray-100',
+                            'truncate text-sm font-semibold text-ink',
                             isGroupHidden && 'line-through opacity-70',
                           )}
                         >
                           {group.name}
                         </span>
-                        <span className="shrink-0 rounded-full bg-canvas px-1.5 py-0.5 text-[10px] font-medium text-ink-muted dark:bg-dark-elevated">
+                        <span className="shrink-0 rounded-full bg-ground px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
                           {permittedToolsInGroup.length}
                         </span>
                         {isGroupHidden && (
@@ -687,7 +686,7 @@ export default function WorkspaceNavConfigModal() {
                         onClick={() => startEditingGroup(group.id, group.name)}
                         title="Đổi tên nhóm"
                         aria-label={`Đổi tên nhóm ${group.name}`}
-                        className="rounded-lg p-1.5 text-ink-muted transition hover:bg-canvas hover:text-ink dark:hover:bg-dark-elevated dark:hover:text-gray-100"
+                        className="rounded-lg p-1.5 text-ink-muted transition hover:bg-ground hover:text-ink"
                       >
                         <Pencil size={13} />
                       </button>
@@ -700,7 +699,7 @@ export default function WorkspaceNavConfigModal() {
                           'inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition',
                           isGroupHidden
                             ? 'bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 dark:text-amber-300'
-                            : 'text-ink-muted hover:bg-canvas hover:text-ink dark:hover:bg-dark-elevated dark:hover:text-gray-100',
+                            : 'text-ink-muted hover:bg-ground hover:text-ink',
                         )}
                       >
                         {isGroupHidden ? <EyeOff size={13} /> : <Eye size={13} />}
@@ -716,7 +715,7 @@ export default function WorkspaceNavConfigModal() {
                             : 'Cần giữ ít nhất 1 nhóm'
                         }
                         aria-label={`Xóa nhóm ${group.name}`}
-                        className="rounded-lg p-1.5 text-ink-muted transition hover:bg-error/10 hover:text-error disabled:opacity-30"
+                        className="rounded-lg p-1.5 text-ink-muted transition hover:bg-status-err/10 hover:text-status-err disabled:opacity-30"
                       >
                         <Trash2 size={13} />
                       </button>
@@ -725,12 +724,12 @@ export default function WorkspaceNavConfigModal() {
                 </div>
 
                 {/* Group tools list */}
-                <div className="divide-y divide-hairline/50 dark:divide-gray-800/50">
+                <div className="divide-y divide-line ">
                   {permittedToolsInGroup.length === 0 ? (
                     <div
                       className={cn(
                         'px-4 py-4 text-center text-xs italic text-ink-muted transition',
-                        isGroupBodyDrop && 'bg-primary/5 text-primary',
+                        isGroupBodyDrop && 'bg-accent/5 text-accent-text',
                       )}
                     >
                       Nhóm trống — kéo thả công cụ vào đây
@@ -772,14 +771,14 @@ export default function WorkspaceNavConfigModal() {
                           className={cn(
                             'relative flex flex-wrap items-center justify-between gap-2 px-3 py-2 transition cursor-grab active:cursor-grabbing',
                             effectivelyHidden && 'opacity-55',
-                            isDraggingTool && 'opacity-35 bg-primary/5',
+                            isDraggingTool && 'opacity-35 bg-accent/5',
                           )}
                         >
                           {isToolDropBefore && (
-                            <span className="pointer-events-none absolute top-0 left-2 right-2 h-0.5 rounded-full bg-primary" />
+                            <span className="pointer-events-none absolute top-0 left-2 right-2 h-0.5 rounded-full bg-accent" />
                           )}
                           {isToolDropAfter && (
-                            <span className="pointer-events-none absolute bottom-0 left-2 right-2 h-0.5 rounded-full bg-primary" />
+                            <span className="pointer-events-none absolute bottom-0 left-2 right-2 h-0.5 rounded-full bg-accent" />
                           )}
 
                           <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -795,7 +794,7 @@ export default function WorkspaceNavConfigModal() {
                                 disabled={toolIdx === 0}
                                 title="Lên"
                                 aria-label={`Đưa ${tool.title} lên`}
-                                className="flex h-8 w-8 items-center justify-center rounded text-ink-muted hover:text-ink disabled:opacity-25 sm:h-4 sm:w-5 dark:hover:text-gray-100"
+                                className="flex h-8 w-8 items-center justify-center rounded text-ink-muted hover:text-ink disabled:opacity-25 sm:h-4 sm:w-5"
                               >
                                 <ChevronUp size={13} />
                               </button>
@@ -805,20 +804,20 @@ export default function WorkspaceNavConfigModal() {
                                 disabled={toolIdx === permittedToolsInGroup.length - 1}
                                 title="Xuống"
                                 aria-label={`Đưa ${tool.title} xuống`}
-                                className="flex h-8 w-8 items-center justify-center rounded text-ink-muted hover:text-ink disabled:opacity-25 sm:h-4 sm:w-5 dark:hover:text-gray-100"
+                                className="flex h-8 w-8 items-center justify-center rounded text-ink-muted hover:text-ink disabled:opacity-25 sm:h-4 sm:w-5"
                               >
                                 <ChevronDown size={13} />
                               </button>
                             </div>
 
-                            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent-text">
                               <Icon size={15} />
                             </span>
 
                             <div className="min-w-0">
                               <div
                                 className={cn(
-                                  'truncate text-xs sm:text-sm font-medium text-ink dark:text-gray-100',
+                                  'truncate text-xs sm:text-sm font-medium text-ink',
                                   effectivelyHidden && 'line-through',
                                 )}
                               >
@@ -867,8 +866,8 @@ export default function WorkspaceNavConfigModal() {
                               className={cn(
                                 'rounded-lg p-1.5 transition disabled:opacity-30',
                                 isPinned && !effectivelyHidden
-                                  ? 'bg-primary/15 text-primary hover:bg-primary/25'
-                                  : 'text-ink-muted hover:bg-canvas hover:text-ink dark:hover:bg-dark-elevated dark:hover:text-gray-100',
+                                  ? 'bg-accent/15 text-accent-text hover:bg-accent/25'
+                                  : 'text-ink-muted hover:bg-ground hover:text-ink',
                               )}
                             >
                               <Pin size={13} className={cn(isPinned && !effectivelyHidden && 'fill-current')} />
@@ -883,7 +882,7 @@ export default function WorkspaceNavConfigModal() {
                                 'rounded-lg p-1.5 transition',
                                 isToolHidden
                                   ? 'bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 dark:text-amber-300'
-                                  : 'text-ink-muted hover:bg-canvas hover:text-ink dark:hover:bg-dark-elevated dark:hover:text-gray-100',
+                                  : 'text-ink-muted hover:bg-ground hover:text-ink',
                               )}
                             >
                               {isToolHidden ? <EyeOff size={13} /> : <Eye size={13} />}
@@ -900,14 +899,14 @@ export default function WorkspaceNavConfigModal() {
         </div>
 
         {/* Footer */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline bg-canvas-soft/60 px-5 py-3 dark:border-gray-800 dark:bg-dark/40">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line bg-rail px-5 py-3">
           <span className="text-[11px] text-ink-muted">
             Áp dụng tức thì cho cả Dashboard &amp; thanh menu (lưu riêng theo tài khoản trên trình duyệt).
           </span>
           <button
             type="button"
             onClick={closeConfigModal}
-            className="rounded-lg bg-primary px-4 py-1.5 text-sm font-medium text-white shadow-sm transition hover:bg-primary-hover active:scale-95"
+            className="rounded-lg bg-accent px-4 py-1.5 text-sm font-medium text-white shadow-sm transition hover:bg-accent-hover active:scale-95"
           >
             Xong
           </button>

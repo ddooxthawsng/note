@@ -444,12 +444,12 @@ export default function StorageSettingsTab({
   return (
     <div className="space-y-6 animate-fade-in">
       {/* Section 1: Windows Sync Per-User Profile */}
-      <section className="glass-card-pro rounded-2xl border border-hairline bg-canvas-soft/85 p-4 shadow-sm dark:border-gray-800 dark:bg-dark-elevated/85 sm:p-6">
+      <section className="rounded-xl border border-line bg-rail p-4 sm:p-6">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <div className="flex flex-wrap items-center gap-2.5">
-              <Monitor size={20} className="text-primary" />
-              <h2 className="font-serif text-xl text-ink dark:text-gray-100">
+              <Monitor size={20} className="text-accent-text" />
+              <h2 className="text-xl text-ink">
                 Đồng bộ thư mục Windows (Theo Profile đăng nhập)
               </h2>
             </div>
@@ -463,8 +463,8 @@ export default function StorageSettingsTab({
               className={cn(
                 'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium',
                 canWindowsSync
-                  ? 'border-success/30 bg-success/15 text-success'
-                  : 'border-error/30 bg-error/10 text-error',
+                  ? 'border-status-ok/30 bg-status-ok/15 text-status-ok'
+                  : 'border-status-err/30 bg-status-err/10 text-status-err',
               )}
             >
               {canWindowsSync ? <ShieldCheck size={13} /> : <Lock size={13} />}
@@ -474,8 +474,8 @@ export default function StorageSettingsTab({
               className={cn(
                 'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium',
                 canUpload
-                  ? 'border-accent-teal/30 bg-accent-teal/15 text-accent-teal'
-                  : 'border-hairline bg-canvas text-ink-muted dark:border-gray-700 dark:bg-dark',
+                  ? 'border-status-ok/30 bg-status-ok/15 text-status-ok'
+                  : 'border-line bg-ground text-ink-muted',
               )}
             >
               {canUpload ? <UploadCloud size={13} /> : <Lock size={13} />}
@@ -485,13 +485,13 @@ export default function StorageSettingsTab({
         </div>
 
         {/* Active Profile Card */}
-        <div className="mt-4 flex flex-col gap-2 rounded-xl border border-hairline bg-canvas/85 p-3.5 text-xs dark:border-gray-800 dark:bg-dark/70 sm:flex-row sm:items-center sm:justify-between">
+        <div className="mt-4 flex flex-col gap-2 rounded-xl border border-line bg-ground p-3.5 text-xs sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent-text">
               <UserCheck size={17} />
             </div>
             <div className="min-w-0">
-              <div className="truncate font-semibold text-ink dark:text-gray-100">
+              <div className="truncate font-semibold text-ink">
                 {user?.displayName || user?.email || 'Chưa xác định'}
               </div>
               <div className="truncate text-ink-muted">
@@ -499,13 +499,13 @@ export default function StorageSettingsTab({
               </div>
             </div>
           </div>
-          <div className="rounded-lg border border-hairline bg-canvas-soft px-3 py-1.5 font-mono text-[11px] text-ink-body dark:border-gray-800 dark:bg-dark-elevated dark:text-gray-300">
+          <div className="rounded-lg border border-line bg-rail px-3 py-1.5 font-mono text-[11px] text-ink-body">
             {windowsPathPreview}
           </div>
         </div>
 
         {!canWindowsSync ? (
-          <div className="mt-4 rounded-xl border border-error/30 bg-error/10 p-4 text-xs text-ink-body dark:text-gray-200">
+          <div className="mt-4 rounded-xl border border-status-err/30 bg-status-err/10 p-4 text-xs text-ink-body">
             <strong>Tính năng Đồng bộ Windows đang bị khóa</strong> cho tài khoản này. Vui lòng liên
             hệ Admin để bật quyền <code>windowsSync</code> trong{' '}
             <strong>Cài đặt → Phân quyền</strong>.
@@ -513,14 +513,14 @@ export default function StorageSettingsTab({
         ) : (
           <>
             {!winSupported && (
-              <div className="mt-4 rounded-xl border border-warning/30 bg-warning/10 px-4 py-3 text-xs text-ink-body dark:text-gray-200">
+              <div className="mt-4 rounded-xl border border-status-warn/30 bg-status-warn/10 px-4 py-3 text-xs text-ink-body">
                 Trình duyệt hiện tại chưa hỗ trợ File System Access API (cần Chrome/Edge trên
                 Windows). Bạn vẫn có thể tải script PowerShell riêng cho profile này bên dưới.
               </div>
             )}
 
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
-              <div className="rounded-xl border border-hairline bg-canvas/70 p-3 dark:border-gray-800 dark:bg-dark/40">
+              <div className="rounded-xl border border-line bg-ground p-3">
                 <div className="mb-1 flex items-center justify-between text-xs font-medium text-ink-muted">
                   <span>Tên máy tính này (Tách riêng kho sync)</span>
                   <span className="font-mono text-[10px]">{machineIdentity.machineId}</span>
@@ -531,7 +531,7 @@ export default function StorageSettingsTab({
                     value={machineNameInput}
                     onChange={(e) => setMachineNameInput(e.target.value)}
                     placeholder="Tên máy Windows..."
-                    className="min-h-[36px] flex-1 rounded-lg border border-hairline bg-canvas px-2.5 text-xs text-ink outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                    className="min-h-[36px] flex-1 rounded-lg border border-line bg-ground px-2.5 text-xs text-ink outline-none focus:border-accent"
                   />
                   <button
                     type="button"
@@ -541,15 +541,15 @@ export default function StorageSettingsTab({
                       setMachineNameInput(saved.machineName)
                       toast.success(`Đã đổi tên máy đồng bộ thành "${saved.machineName}"`)
                     }}
-                    className="rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-white hover:bg-primary-hover"
+                    className="rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover"
                   >
                     Lưu tên máy
                   </button>
                 </div>
               </div>
 
-              <div className="rounded-xl border border-hairline bg-canvas/70 p-3 text-xs dark:border-gray-800 dark:bg-dark/40">
-                <div className="font-medium text-ink dark:text-gray-100">
+              <div className="rounded-xl border border-line bg-ground p-3 text-xs">
+                <div className="font-medium text-ink">
                   Telegram Fallback (&gt;{' '}
                   {quota.telegramThresholdBytes
                     ? Math.round(quota.telegramThresholdBytes / (1024 * 1024))
@@ -566,7 +566,7 @@ export default function StorageSettingsTab({
 
             {/* Sync Target: Unified vs Per-Machine + Cloud Folder Selection */}
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
-              <div className="rounded-xl border border-hairline bg-canvas/70 p-3 dark:border-gray-800 dark:bg-dark/40">
+              <div className="rounded-xl border border-line bg-ground p-3">
                 <div className="mb-1.5 text-xs font-medium text-ink-muted">
                   Chế độ lưu trữ khi đồng bộ
                 </div>
@@ -593,7 +593,7 @@ export default function StorageSettingsTab({
                 </p>
               </div>
 
-              <div className="rounded-xl border border-hairline bg-canvas/70 p-3 dark:border-gray-800 dark:bg-dark/40">
+              <div className="rounded-xl border border-line bg-ground p-3">
                 <div className="mb-1.5 text-xs font-medium text-ink-muted">
                   Thư mục Cloud gốc để đồng bộ
                 </div>
@@ -622,7 +622,7 @@ export default function StorageSettingsTab({
             </div>
 
             {canUpload && onMergeMachine && machines.length > 0 && (
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-hairline bg-canvas/60 px-3.5 py-2.5 text-xs dark:border-gray-800 dark:bg-dark/40">
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-ground px-3.5 py-2.5 text-xs">
                 <span className="text-ink-muted">
                   Đang có <strong>{machines.length}</strong> máy tính tách riêng. Bạn có thể gộp vào Kho chung:
                 </span>
@@ -632,7 +632,7 @@ export default function StorageSettingsTab({
                       key={m.machineId}
                       type="button"
                       onClick={() => onMergeMachine(m.machineId, m.machineName)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-primary/30 bg-primary/10 px-2.5 py-1 text-[11px] font-medium text-primary transition hover:bg-primary/20"
+                      className="inline-flex items-center gap-1 rounded-lg border border-accent/30 bg-accent/10 px-2.5 py-1 text-[11px] font-medium text-accent-text transition hover:bg-accent/20"
                     >
                       <GitMerge size={12} />
                       <span>
@@ -658,7 +658,7 @@ export default function StorageSettingsTab({
                   value={newWinFolderName}
                   onChange={(e) => setNewWinFolderName(e.target.value)}
                   placeholder={profileSlug}
-                  className="min-h-[42px] w-full rounded-xl border border-hairline bg-canvas px-3.5 py-2 text-sm text-ink outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                  className="min-h-[42px] w-full rounded-xl border border-line bg-ground px-3.5 py-2 text-sm text-ink outline-none focus:border-accent"
                 />
               </div>
 
@@ -667,7 +667,7 @@ export default function StorageSettingsTab({
                   type="button"
                   disabled={!winSupported || linkingWin}
                   onClick={() => void handlePickOrCreateWindowsFolder()}
-                  className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-medium text-white transition hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-accent px-4 py-2 text-sm font-medium text-white transition hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {linkingWin ? (
                     <Loader2 size={15} className="animate-spin" />
@@ -680,25 +680,25 @@ export default function StorageSettingsTab({
                 <button
                   type="button"
                   onClick={handleDownloadScript}
-                  className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-hairline bg-canvas px-4 py-2 text-sm font-medium text-ink-body transition hover:bg-canvas-card dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                  className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-line bg-ground px-4 py-2 text-sm font-medium text-ink-body transition hover:bg-panel"
                 >
-                  <Terminal size={15} className="text-accent-teal" />
+                  <Terminal size={15} className="text-status-ok" />
                   <span>Tải .ps1 ({profileSlug})</span>
                 </button>
               </div>
             </div>
 
             {linkedWinDir ? (
-              <div className="mt-4 space-y-3 rounded-xl border border-hairline bg-canvas/80 p-4 dark:border-gray-800 dark:bg-dark/60">
+              <div className="mt-4 space-y-3 rounded-xl border border-line bg-ground p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="inline-flex items-center gap-2 rounded-full border border-success/30 bg-success/15 px-3 py-1 text-xs font-medium text-success">
+                  <div className="inline-flex items-center gap-2 rounded-full border border-status-ok/30 bg-status-ok/15 px-3 py-1 text-xs font-medium text-status-ok">
                     <CheckCircle2 size={13} />
                     <span>Đã liên kết: {linkedWinDir.name}</span>
                   </div>
                   <button
                     type="button"
                     onClick={() => void handleUnlinkWindowsFolder()}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-error/30 bg-error/10 px-3 py-1.5 text-xs font-medium text-error hover:bg-error/20"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-status-err/30 bg-status-err/10 px-3 py-1.5 text-xs font-medium text-status-err hover:bg-status-err/20"
                   >
                     <Unlink size={13} />
                     <span>Ngắt kết nối profile</span>
@@ -733,7 +733,7 @@ export default function StorageSettingsTab({
                       }
                       void onRunWindowsSync(linkedWinDir.handle, direction, false, syncTarget)
                     }}
-                    className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-accent-teal px-4 py-2 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
+                    className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-status-ok px-4 py-2 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
                   >
                     {syncingWin ? (
                       <Loader2 size={14} className="animate-spin" />
@@ -753,8 +753,8 @@ export default function StorageSettingsTab({
                       className="min-h-[40px] min-w-[175px]"
                     />
                     {autoSyncIntervalSec > 0 && (
-                      <span className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-accent-teal/40 bg-accent-teal/10 px-3 py-1.5 text-xs font-medium text-accent-teal">
-                        <span className="h-2 w-2 rounded-full bg-accent-teal animate-pulse" />
+                      <span className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-status-ok/40 bg-status-ok/10 px-3 py-1.5 text-xs font-medium text-status-ok">
+                        <span className="h-2 w-2 rounded-full bg-status-ok animate-pulse" />
                         <span>
                           Đang bật (
                           {AUTO_SYNC_INTERVAL_OPTIONS.find(
@@ -768,9 +768,9 @@ export default function StorageSettingsTab({
                 </div>
 
                 {winProgress && (
-                  <div className="space-y-1.5 rounded-lg border border-hairline/70 bg-canvas-soft px-3 py-2 text-xs dark:border-gray-800 dark:bg-dark-elevated">
+                  <div className="space-y-1.5 rounded-lg border border-line bg-rail px-3 py-2 text-xs">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="truncate font-medium text-ink dark:text-gray-200">
+                      <span className="truncate font-medium text-ink">
                         {winProgress.phase === 'pull'
                           ? 'Đang kéo về Windows: '
                           : winProgress.phase === 'push'
@@ -782,9 +782,9 @@ export default function StorageSettingsTab({
                         {winProgress.current}/{winProgress.total}
                       </span>
                     </div>
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-canvas-strong dark:bg-dark">
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-active">
                       <div
-                        className="h-full rounded-full bg-accent-teal transition-all"
+                        className="h-full rounded-full bg-status-ok transition-all"
                         style={{
                           width: `${winProgress.total > 0 ? Math.min(100, Math.round((winProgress.current / winProgress.total) * 100)) : 0}%`,
                         }}
@@ -794,19 +794,19 @@ export default function StorageSettingsTab({
                 )}
               </div>
             ) : (
-              <div className="mt-4 rounded-xl border border-dashed border-hairline px-4 py-3 text-xs text-ink-muted dark:border-gray-800">
+              <div className="mt-4 rounded-xl border border-dashed border-line px-4 py-3 text-xs text-ink-muted">
                 Profile này chưa liên kết thư mục Windows nào. Nhấn{' '}
                 <strong>Chọn / Tạo thư mục Windows</strong> để bắt đầu.
               </div>
             )}
 
             {/* Configurable Ignore Rules & No-Compression Notice */}
-            <div className="mt-4 rounded-xl border border-hairline bg-canvas/75 p-4 dark:border-gray-800 dark:bg-dark/50">
+            <div className="mt-4 rounded-xl border border-line bg-ground p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <div className="flex items-center gap-2 text-sm font-semibold text-ink dark:text-gray-100">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-ink">
                     <span>Quy tắc bỏ qua khi đồng bộ (Ignore)</span>
-                    <span className="rounded-full border border-hairline bg-canvas-soft px-2 py-0.5 font-mono text-[11px] font-medium text-ink-muted dark:border-gray-700 dark:bg-dark-elevated">
+                    <span className="rounded-full border border-line bg-rail px-2 py-0.5 font-mono text-[11px] font-medium text-ink-muted">
                       {parsedIgnoreRules.length} mẫu
                     </span>
                   </div>
@@ -819,7 +819,7 @@ export default function StorageSettingsTab({
                   <button
                     type="button"
                     onClick={handleResetIgnorePatterns}
-                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-hairline bg-canvas px-3 py-1 text-xs font-medium text-ink-body hover:bg-canvas-card dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-line bg-ground px-3 py-1 text-xs font-medium text-ink-body hover:bg-panel"
                   >
                     <RotateCcw size={13} />
                     <span>Khôi phục mặc định</span>
@@ -827,7 +827,7 @@ export default function StorageSettingsTab({
                   <button
                     type="button"
                     onClick={handleSaveIgnorePatterns}
-                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-primary px-3 py-1 text-xs font-semibold text-white hover:bg-primary-hover"
+                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-accent px-3 py-1 text-xs font-semibold text-white hover:bg-accent-hover"
                   >
                     <Save size={13} />
                     <span>Lưu Ignore</span>
@@ -842,7 +842,7 @@ export default function StorageSettingsTab({
                 onChange={(e) => setIgnoreText(e.target.value)}
                 placeholder={'node_modules\n.git\n*.tmp\ncache/\ntemp/secret'}
                 spellCheck={false}
-                className="mt-3 w-full rounded-xl border border-hairline bg-canvas px-3 py-2 font-mono text-xs leading-relaxed text-ink outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                className="mt-3 w-full rounded-xl border border-line bg-ground px-3 py-2 font-mono text-xs leading-relaxed text-ink outline-none focus:border-accent"
               />
               <p className="mt-1.5 text-[11px] text-ink-muted">
                 Mỗi dòng 1 mẫu: <code>node_modules</code>, <code>*.mp4</code>, <code>*.log</code>,{' '}
@@ -852,17 +852,17 @@ export default function StorageSettingsTab({
             </div>
 
             {/* Per-User Sync History */}
-            <div className="mt-5 border-t border-hairline pt-4 dark:border-gray-800">
+            <div className="mt-5 border-t border-line pt-4">
               <div className="mb-2.5 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-sm font-semibold text-ink dark:text-gray-100">
-                  <History size={15} className="text-primary" />
+                <div className="flex items-center gap-2 text-sm font-semibold text-ink">
+                  <History size={15} className="text-accent-text" />
                   <span>Lịch sử đồng bộ của tài khoản này</span>
                 </div>
                 {history.length > 0 && (
                   <button
                     type="button"
                     onClick={handleClearHistory}
-                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-ink-muted hover:bg-error/10 hover:text-error"
+                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-ink-muted hover:bg-status-err/10 hover:text-status-err"
                   >
                     <Trash2 size={12} />
                     <span>Xóa lịch sử</span>
@@ -877,20 +877,20 @@ export default function StorageSettingsTab({
                   {history.map((entry) => (
                     <div
                       key={entry.id}
-                      className="rounded-xl border border-hairline/80 bg-canvas/80 px-3 py-2 text-xs dark:border-gray-800 dark:bg-dark/60"
+                      className="rounded-xl border border-line bg-ground px-3 py-2 text-xs"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-semibold text-ink dark:text-gray-100">
+                        <span className="font-semibold text-ink">
                           {entry.folderName} · <span className="uppercase">{entry.direction}</span>
                         </span>
                         <span className="text-ink-muted">{formatDateTime(entry.syncedAt)}</span>
                       </div>
-                      <div className="mt-1 flex flex-wrap items-center gap-3 text-ink-body dark:text-gray-300">
+                      <div className="mt-1 flex flex-wrap items-center gap-3 text-ink-body">
                         <span>
-                          Kéo về: <strong className="text-accent-teal">{entry.downloaded}</strong>
+                          Kéo về: <strong className="text-status-ok">{entry.downloaded}</strong>
                         </span>
                         <span>
-                          Đẩy lên: <strong className="text-primary">{entry.uploaded}</strong>
+                          Đẩy lên: <strong className="text-accent-text">{entry.uploaded}</strong>
                         </span>
                         <span>
                           Thư mục: <strong>{entry.foldersCreated}</strong>
@@ -899,7 +899,7 @@ export default function StorageSettingsTab({
                           Bỏ qua: <strong>{entry.skipped}</strong>
                         </span>
                         {entry.errors.length > 0 && (
-                          <span className="text-error">Lỗi: {entry.errors.length}</span>
+                          <span className="text-status-err">Lỗi: {entry.errors.length}</span>
                         )}
                       </div>
                     </div>
@@ -912,12 +912,12 @@ export default function StorageSettingsTab({
       </section>
 
       {/* Section 2: Rust Squoosh Image Compression Pipeline */}
-      <section className="glass-card-pro rounded-2xl border border-hairline bg-canvas-soft/85 p-4 shadow-sm dark:border-gray-800 dark:bg-dark-elevated/85 sm:p-6">
+      <section className="rounded-xl border border-line bg-rail p-4 sm:p-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <div className="flex items-center gap-2">
-              <Sparkles size={20} className="text-success" />
-              <h2 className="font-serif text-xl text-ink dark:text-gray-100">
+              <Sparkles size={20} className="text-status-ok" />
+              <h2 className="text-xl text-ink">
                 Nén ảnh Rust (Squoosh Pipeline)
               </h2>
             </div>
@@ -931,8 +931,8 @@ export default function StorageSettingsTab({
             className={cn(
               'inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-medium transition',
               sessionAutoCompress
-                ? 'border-success/40 bg-success/15 text-success'
-                : 'border-hairline bg-canvas text-ink-muted dark:border-gray-700 dark:bg-dark',
+                ? 'border-status-ok/40 bg-status-ok/15 text-status-ok'
+                : 'border-line bg-ground text-ink-muted',
             )}
           >
             <Switch
@@ -946,7 +946,7 @@ export default function StorageSettingsTab({
 
         {/* Compression Config Grid */}
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <label className="flex flex-col gap-1.5 rounded-xl border border-hairline bg-canvas p-3 text-xs dark:border-gray-800 dark:bg-dark">
+          <label className="flex flex-col gap-1.5 rounded-xl border border-line bg-ground p-3 text-xs">
             <span className="font-medium text-ink-muted">Mặc định hệ thống</span>
             <CustomSelect
               ariaLabel="Mặc định hệ thống"
@@ -964,7 +964,7 @@ export default function StorageSettingsTab({
             />
           </label>
 
-          <label className="flex flex-col gap-1.5 rounded-xl border border-hairline bg-canvas p-3 text-xs dark:border-gray-800 dark:bg-dark">
+          <label className="flex flex-col gap-1.5 rounded-xl border border-line bg-ground p-3 text-xs">
             <span className="font-medium text-ink-muted">
               Chất lượng (Quality: {draftConfig.quality})
             </span>
@@ -977,11 +977,11 @@ export default function StorageSettingsTab({
               onChange={(e) =>
                 setDraftConfig((c) => ({ ...c, quality: Number(e.target.value) }))
               }
-              className="accent-primary"
+              className="accent-accent"
             />
           </label>
 
-          <label className="flex flex-col gap-1.5 rounded-xl border border-hairline bg-canvas p-3 text-xs dark:border-gray-800 dark:bg-dark">
+          <label className="flex flex-col gap-1.5 rounded-xl border border-line bg-ground p-3 text-xs">
             <span className="font-medium text-ink-muted">Kích thước tối đa (px)</span>
             <input
               type="number"
@@ -996,11 +996,11 @@ export default function StorageSettingsTab({
                   maxDimension: Math.max(0, Number(e.target.value) || 0),
                 }))
               }
-              className="rounded-lg border border-hairline bg-canvas-soft px-2.5 py-1.5 text-sm text-ink outline-none disabled:opacity-70 dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+              className="rounded-lg border border-line bg-rail px-2.5 py-1.5 text-sm text-ink outline-none disabled:opacity-70"
             />
           </label>
 
-          <label className="flex flex-col gap-1.5 rounded-xl border border-hairline bg-canvas p-3 text-xs dark:border-gray-800 dark:bg-dark">
+          <label className="flex flex-col gap-1.5 rounded-xl border border-line bg-ground p-3 text-xs">
             <span className="font-medium text-ink-muted">Định dạng đầu ra</span>
             <CustomSelect
               ariaLabel="Định dạng đầu ra"
@@ -1030,7 +1030,7 @@ export default function StorageSettingsTab({
               type="button"
               disabled={savingConfig}
               onClick={() => void handleSaveGlobalConfig()}
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-white hover:bg-primary-hover disabled:opacity-50"
+              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white hover:bg-accent-hover disabled:opacity-50"
             >
               {savingConfig ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
               <span>Lưu cấu hình toàn hệ thống</span>
@@ -1044,10 +1044,10 @@ export default function StorageSettingsTab({
         )}
 
         {/* Interactive Squoosh Mini-Tester */}
-        <div className="mt-5 rounded-xl border border-hairline bg-canvas/85 p-4 dark:border-gray-800 dark:bg-dark/65">
+        <div className="mt-5 rounded-xl border border-line bg-ground p-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-2 text-sm font-semibold text-ink dark:text-gray-100">
-              <ImageIcon size={16} className="text-accent-teal" />
+            <div className="flex items-center gap-2 text-sm font-semibold text-ink">
+              <ImageIcon size={16} className="text-status-ok" />
               <span>Thử nén ảnh ngay (Rust WASM &amp; Server API)</span>
             </div>
 
@@ -1068,7 +1068,7 @@ export default function StorageSettingsTab({
               <button
                 type="button"
                 onClick={() => testFileInputRef.current?.click()}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-hairline bg-canvas-soft px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-canvas-card dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-200"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-line bg-rail px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-panel"
               >
                 <UploadCloud size={14} />
                 <span>{testSourceFile ? 'Đổi ảnh thử' : 'Chọn ảnh (.jpg, .png, .webp)'}</span>
@@ -1078,7 +1078,7 @@ export default function StorageSettingsTab({
                 type="button"
                 disabled={!testSourceFile || testingMode !== null}
                 onClick={() => void handleRunCompressionTest('wasm')}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-accent-teal px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-status-ok px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50"
               >
                 {testingMode === 'wasm' ? (
                   <Loader2 size={14} className="animate-spin" />
@@ -1093,7 +1093,7 @@ export default function StorageSettingsTab({
                 disabled={!testSourceFile || !canUpload || testingMode !== null}
                 title={!canUpload ? 'API /api/images/compress yêu cầu quyền Upload' : ''}
                 onClick={() => void handleRunCompressionTest('api')}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-hover disabled:opacity-50"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-accent px-3 py-1.5 text-xs font-semibold text-white hover:bg-accent-hover disabled:opacity-50"
               >
                 {testingMode === 'api' ? (
                   <Loader2 size={14} className="animate-spin" />
@@ -1107,21 +1107,21 @@ export default function StorageSettingsTab({
 
           {testSourceFile && (
             <div className="mt-3 text-xs text-ink-muted">
-              Ảnh gốc: <strong className="text-ink dark:text-gray-100">{testSourceFile.name}</strong>{' '}
+              Ảnh gốc: <strong className="text-ink">{testSourceFile.name}</strong>{' '}
               ({formatStorageBytes(testSourceFile.size)})
             </div>
           )}
 
           {testResult && (
-            <div className="mt-3 flex flex-col gap-3 rounded-xl border border-success/30 bg-success/10 p-3.5 text-xs sm:flex-row sm:items-center sm:justify-between">
+            <div className="mt-3 flex flex-col gap-3 rounded-xl border border-status-ok/30 bg-status-ok/10 p-3.5 text-xs sm:flex-row sm:items-center sm:justify-between">
               <div className="space-y-1">
-                <div className="font-semibold text-success">
+                <div className="font-semibold text-status-ok">
                   {testResult.engine} ·{' '}
                   {testResult.result.compressed
                     ? `Tiết kiệm ${testResult.result.savedPercent}% (${formatStorageBytes(testResult.result.savedBytes)})`
                     : 'Giữ nguyên bản gốc (đã tối ưu)'}
                 </div>
-                <div className="text-ink-body dark:text-gray-200">
+                <div className="text-ink-body">
                   Trước: <strong>{formatStorageBytes(testResult.result.originalBytes)}</strong> → Sau:{' '}
                   <strong>{formatStorageBytes(testResult.result.compressedBytes)}</strong> ·{' '}
                   Kích thước: {testResult.result.width || '—'}×{testResult.result.height || '—'} ·{' '}
@@ -1135,7 +1135,7 @@ export default function StorageSettingsTab({
                   onClick={() =>
                     saveStorageBlob(testResult.outputFile, testResult.outputFile.name)
                   }
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-hairline bg-canvas px-3 py-1.5 font-medium text-ink hover:bg-canvas-card dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-line bg-ground px-3 py-1.5 font-medium text-ink hover:bg-panel"
                 >
                   <Download size={13} />
                   <span>Tải về</span>
@@ -1145,7 +1145,7 @@ export default function StorageSettingsTab({
                     type="button"
                     disabled={savingToDrive}
                     onClick={() => void handleSaveCompressedToDrive()}
-                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-primary px-3 py-1.5 font-medium text-white hover:bg-primary-hover disabled:opacity-50"
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-accent px-3 py-1.5 font-medium text-white hover:bg-accent-hover disabled:opacity-50"
                   >
                     {savingToDrive ? (
                       <Loader2 size={13} className="animate-spin" />
@@ -1162,11 +1162,11 @@ export default function StorageSettingsTab({
       </section>
 
       {/* Section 3: Quota & Backend Breakdown */}
-      <section className="glass-card-pro rounded-2xl border border-hairline bg-canvas-soft/85 p-4 shadow-sm dark:border-gray-800 dark:bg-dark-elevated/85 sm:p-6">
+      <section className="rounded-xl border border-line bg-rail p-4 sm:p-6">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <HardDrive size={20} className="text-primary" />
-            <h2 className="font-serif text-xl text-ink dark:text-gray-100">
+            <HardDrive size={20} className="text-accent-text" />
+            <h2 className="text-xl text-ink">
               Thông số Quota &amp; Backend
             </h2>
           </div>
@@ -1174,8 +1174,8 @@ export default function StorageSettingsTab({
             className={cn(
               'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium',
               quota.backend === 'r2'
-                ? 'border-accent-teal/30 bg-accent-teal/15 text-accent-teal'
-                : 'border-warning/30 bg-warning/15 text-warning',
+                ? 'border-status-ok/30 bg-status-ok/15 text-status-ok'
+                : 'border-status-warn/30 bg-status-warn/15 text-status-warn',
             )}
           >
             <Cloud size={13} />
@@ -1184,9 +1184,9 @@ export default function StorageSettingsTab({
         </div>
 
         <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-          <div className="rounded-xl border border-hairline bg-canvas p-3 dark:border-gray-800 dark:bg-dark">
+          <div className="rounded-xl border border-line bg-ground p-3">
             <div className="text-xs text-ink-muted">Dung lượng của bạn</div>
-            <div className="mt-1 text-base font-semibold text-ink dark:text-gray-100">
+            <div className="mt-1 text-base font-semibold text-ink">
               {formatStorageBytes(quota.userUsedBytes ?? quota.usedBytes)}
             </div>
             <div className="text-[11px] text-ink-muted">
@@ -1194,31 +1194,31 @@ export default function StorageSettingsTab({
             </div>
           </div>
 
-          <div className="rounded-xl border border-hairline bg-canvas p-3 dark:border-gray-800 dark:bg-dark">
+          <div className="rounded-xl border border-line bg-ground p-3">
             <div className="text-xs text-ink-muted">Tổng đã dùng (Hệ thống)</div>
-            <div className="mt-1 text-base font-semibold text-ink dark:text-gray-100">
+            <div className="mt-1 text-base font-semibold text-ink">
               {formatStorageBytes(quota.usedBytes)}
             </div>
             <div className="text-[11px] text-ink-muted">{clampedPercent}% giới hạn</div>
           </div>
 
-          <div className="rounded-xl border border-hairline bg-canvas p-3 dark:border-gray-800 dark:bg-dark">
+          <div className="rounded-xl border border-line bg-ground p-3">
             <div className="text-xs text-ink-muted">Giới hạn tổng</div>
-            <div className="mt-1 text-base font-semibold text-ink dark:text-gray-100">
+            <div className="mt-1 text-base font-semibold text-ink">
               {formatStorageBytes(quota.limitBytes)}
             </div>
           </div>
 
-          <div className="rounded-xl border border-hairline bg-canvas p-3 dark:border-gray-800 dark:bg-dark">
+          <div className="rounded-xl border border-line bg-ground p-3">
             <div className="text-xs text-ink-muted">Dung lượng còn lại</div>
-            <div className="mt-1 text-base font-semibold text-accent-teal">
+            <div className="mt-1 text-base font-semibold text-status-ok">
               {formatStorageBytes(quota.remainingBytes)}
             </div>
           </div>
 
-          <div className="rounded-xl border border-hairline bg-canvas p-3 dark:border-gray-800 dark:bg-dark">
+          <div className="rounded-xl border border-line bg-ground p-3">
             <div className="text-xs text-ink-muted">Tối đa mỗi tệp</div>
-            <div className="mt-1 text-base font-semibold text-ink dark:text-gray-100">
+            <div className="mt-1 text-base font-semibold text-ink">
               {formatStorageBytes(quota.maxFileBytes)}
             </div>
             <div className="text-[11px] text-ink-muted">Tổng {quota.fileCount} tệp</div>

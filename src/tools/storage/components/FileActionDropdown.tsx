@@ -62,9 +62,9 @@ export default function FileActionDropdown({
             onClose()
             onPreview()
           }}
-          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-ink hover:bg-canvas-card dark:text-gray-100 dark:hover:bg-dark"
+          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-ink hover:bg-panel"
         >
-          <Eye size={14} className="text-primary" />
+          <Eye size={14} className="text-accent-text" />
           <span>Xem trước</span>
         </button>
       )}
@@ -74,9 +74,9 @@ export default function FileActionDropdown({
           onClose()
           onDownload()
         }}
-        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-ink hover:bg-canvas-card dark:text-gray-100 dark:hover:bg-dark"
+        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-ink hover:bg-panel"
       >
-        <Download size={14} className="text-accent-teal" />
+        <Download size={14} className="text-status-ok" />
         <span>Tải xuống</span>
       </button>
       <button
@@ -85,7 +85,7 @@ export default function FileActionDropdown({
           onClose()
           onDetails()
         }}
-        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-ink hover:bg-canvas-card dark:text-gray-100 dark:hover:bg-dark"
+        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-ink hover:bg-panel"
       >
         <Info size={14} />
         <span>Chi tiết tệp</span>
@@ -99,9 +99,9 @@ export default function FileActionDropdown({
               onClose()
               onToggleStar()
             }}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-ink hover:bg-canvas-card dark:text-gray-100 dark:hover:bg-dark"
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-ink hover:bg-panel"
           >
-            <Star size={14} className="text-warning" />
+            <Star size={14} className="text-status-warn" />
             <span>{file.isStarred ? 'Bỏ gắn sao' : 'Gắn sao'}</span>
           </button>
           <button
@@ -110,7 +110,7 @@ export default function FileActionDropdown({
               onClose()
               onRename()
             }}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-ink hover:bg-canvas-card dark:text-gray-100 dark:hover:bg-dark"
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-ink hover:bg-panel"
           >
             <Edit3 size={14} />
             <span>Đổi tên</span>
@@ -121,19 +121,19 @@ export default function FileActionDropdown({
               onClose()
               onMove()
             }}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-ink hover:bg-canvas-card dark:text-gray-100 dark:hover:bg-dark"
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-ink hover:bg-panel"
           >
             <FolderInput size={14} />
             <span>Di chuyển</span>
           </button>
-          <div className="my-1 border-t border-hairline dark:border-gray-800" />
+          <div className="my-1 border-t border-line" />
           <button
             type="button"
             onClick={() => {
               onClose()
               onTrashOrDelete(false)
             }}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-error hover:bg-error/10"
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-status-err hover:bg-status-err/10"
           >
             <Trash2 size={14} />
             <span>Chuyển vào thùng rác</span>
@@ -143,14 +143,14 @@ export default function FileActionDropdown({
 
       {canUpload && inTrash && (
         <>
-          <div className="my-1 border-t border-hairline dark:border-gray-800" />
+          <div className="my-1 border-t border-line" />
           <button
             type="button"
             onClick={() => {
               onClose()
               onRestore()
             }}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-accent-teal hover:bg-accent-teal/10"
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-status-ok hover:bg-status-ok/10"
           >
             <RotateCcw size={14} />
             <span>Khôi phục</span>
@@ -161,7 +161,7 @@ export default function FileActionDropdown({
               onClose()
               onTrashOrDelete(true)
             }}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-error hover:bg-error/10"
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-status-err hover:bg-status-err/10"
           >
             <Trash2 size={14} />
             <span>Xóa vĩnh viễn</span>

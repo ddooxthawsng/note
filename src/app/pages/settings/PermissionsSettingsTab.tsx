@@ -102,10 +102,10 @@ export default function PermissionsSettingsTab() {
 
 
   return (
-        <section className="rounded-xl border border-hairline bg-canvas-card/85 backdrop-blur-md p-5 dark:border-gray-800 dark:bg-dark-elevated/85">
+        <section className="min-w-0 overflow-hidden rounded-xl border border-line bg-panel p-5">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="font-serif text-[19px] font-medium text-ink dark:text-gray-100">
+              <h2 className="text-[19px] font-medium text-ink">
                 Ma trận phân quyền chức năng
               </h2>
               <p className="text-xs text-ink-muted">
@@ -115,7 +115,7 @@ export default function PermissionsSettingsTab() {
             <button
               type="button"
               onClick={() => void loadAdminUsers()}
-              className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-canvas px-3 py-1.5 text-xs font-medium text-ink-body transition hover:bg-canvas-soft dark:border-gray-800 dark:bg-dark dark:text-gray-300"
+              className="inline-flex items-center gap-1.5 rounded-md border border-line bg-ground px-3 py-1.5 text-xs font-medium text-ink-body transition hover:bg-rail"
             >
               <RefreshCw size={13} className={loadingUsers ? 'animate-spin' : ''} />
               Làm mới
@@ -124,36 +124,36 @@ export default function PermissionsSettingsTab() {
 
           {loadingUsers ? (
             <div className="flex h-40 items-center justify-center">
-              <Loader2 className="animate-spin text-primary" size={26} />
+              <Loader2 className="animate-spin text-accent-text" size={26} />
             </div>
           ) : adminUsers.length === 0 ? (
             <p className="py-8 text-center text-sm text-ink-muted">Chưa có người dùng nào.</p>
           ) : (
-            <div className="overflow-x-auto rounded-lg border border-hairline dark:border-gray-800">
-              <table className="w-full min-w-[920px] border-collapse text-left text-xs">
+            <div className="overflow-x-auto rounded-lg border border-line">
+              <table className="w-full min-w-[1080px] border-collapse text-left text-xs">
                 <thead>
-                  <tr className="border-b border-hairline bg-canvas-soft/60 text-[11px] font-semibold uppercase tracking-wider text-ink-muted dark:border-gray-800 dark:bg-dark/40">
-                    <th className="sticky left-0 z-10 bg-canvas-soft px-3 py-3 dark:bg-dark-soft">Tài khoản</th>
+                  <tr className="border-b border-line bg-rail text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                    <th className="sticky left-0 z-10 whitespace-nowrap bg-rail px-3 py-3">Tài khoản</th>
                     {FEATURE_PERMISSION_META.map((meta) => (
-                      <th key={meta.key} className="px-2 py-3 text-center" title={meta.description}>
+                      <th key={meta.key} className="whitespace-nowrap px-2.5 py-3 text-center" title={meta.description}>
                         {meta.label}
                       </th>
                     ))}
-                    <th className="px-3 py-3 text-right">Nhanh</th>
+                    <th className="whitespace-nowrap px-3 py-3 text-right">Nhanh</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-hairline dark:divide-gray-800">
+                <tbody className="divide-y divide-line ">
                   {adminUsers.map((u) => {
                     const resolved = resolveUserPermissions(u)
                     const isUserAdmin = u.role === 'admin'
                     const isSaving = savingUid === u.uid
                     return (
-                      <tr key={u.uid} className="hover:bg-canvas-soft/30 dark:hover:bg-dark/20">
-                        <td className="sticky left-0 z-10 bg-canvas-card px-3 py-3 dark:bg-dark-elevated">
-                          <div className="font-semibold text-ink dark:text-gray-100">
+                      <tr key={u.uid} className="hover:bg-rail">
+                        <td className="sticky left-0 z-10 bg-panel px-3 py-3">
+                          <div className="font-semibold text-ink">
                             {u.displayName || 'Unnamed'}
                             {isUserAdmin && (
-                              <span className="ml-1.5 rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                              <span className="ml-1.5 rounded-full bg-accent/15 px-1.5 py-0.5 text-[10px] font-semibold text-accent-text">
                                 Admin
                               </span>
                             )}
@@ -178,11 +178,11 @@ export default function PermissionsSettingsTab() {
                           {isUserAdmin ? (
                             <span className="text-[11px] text-ink-muted">Full</span>
                           ) : isSaving ? (
-                            <span className="inline-flex items-center gap-1 text-[11px] text-primary">
+                            <span className="inline-flex items-center gap-1 text-[11px] text-accent-text">
                               <Loader2 size={12} className="animate-spin" /> Lưu...
                             </span>
                           ) : (
-                            <div className="inline-flex items-center gap-1">
+                            <div className="inline-flex items-center gap-1 whitespace-nowrap">
                               <button
                                 type="button"
                                 onClick={() =>
@@ -192,7 +192,7 @@ export default function PermissionsSettingsTab() {
                                     `Đã bật tất cả quyền cho ${u.displayName || u.email || u.uid}`,
                                   )
                                 }
-                                className="rounded border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-[11px] font-medium text-emerald-700 transition hover:bg-emerald-500/20 dark:text-emerald-400"
+                                className="whitespace-nowrap rounded border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-[11px] font-medium text-emerald-700 transition hover:bg-emerald-500/20 dark:text-emerald-400"
                               >
                                 Bật tất cả
                               </button>
@@ -205,7 +205,7 @@ export default function PermissionsSettingsTab() {
                                     `Đã đặt chế độ Chỉ xem cho ${u.displayName || u.email || u.uid}`,
                                   )
                                 }
-                                className="rounded border border-hairline bg-canvas px-2 py-1 text-[11px] font-medium text-ink-body transition hover:bg-canvas-card dark:border-gray-800 dark:bg-dark dark:text-gray-300"
+                                className="whitespace-nowrap rounded border border-line bg-ground px-2 py-1 text-[11px] font-medium text-ink-body transition hover:bg-panel"
                               >
                                 Chỉ xem
                               </button>

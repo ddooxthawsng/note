@@ -543,32 +543,32 @@ export default function LocalAgentSettingsTab() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-hairline/70 bg-canvas-card/70 px-4 py-2.5 text-xs text-ink-muted dark:border-gray-800 dark:bg-dark-elevated/70">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-panel px-4 py-2.5 text-xs text-ink-muted">
         <span>
           Cấu hình Local Agent &amp; Cloud Relay dùng chung cho{' '}
-          <strong className="text-ink dark:text-gray-200">Build Tool</strong>,{' '}
-          <strong className="text-ink dark:text-gray-200">Pod API</strong> và{' '}
-          <strong className="text-ink dark:text-gray-200">K8s Log AI</strong>.
+          <strong className="text-ink">Build Tool</strong>,{' '}
+          <strong className="text-ink">Pod API</strong> và{' '}
+          <strong className="text-ink">K8s Log AI</strong>.
         </span>
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => navigate('/tools/build')}
-            className="rounded-lg border border-hairline bg-canvas px-2.5 py-1 text-[11px] font-medium text-ink-body transition hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+            className="rounded-lg border border-line bg-ground px-2.5 py-1 text-[11px] font-medium text-ink-body transition hover:border-accent/40 hover:text-accent-text"
           >
             Mở Build Tool →
           </button>
           <button
             type="button"
             onClick={() => navigate('/tools/pod-api')}
-            className="rounded-lg border border-hairline bg-canvas px-2.5 py-1 text-[11px] font-medium text-ink-body transition hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+            className="rounded-lg border border-line bg-ground px-2.5 py-1 text-[11px] font-medium text-ink-body transition hover:border-accent/40 hover:text-accent-text"
           >
             Mở Pod API →
           </button>
           <button
             type="button"
             onClick={() => navigate('/tools/logs')}
-            className="rounded-lg border border-hairline bg-canvas px-2.5 py-1 text-[11px] font-medium text-ink-body transition hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+            className="rounded-lg border border-line bg-ground px-2.5 py-1 text-[11px] font-medium text-ink-body transition hover:border-accent/40 hover:text-accent-text"
           >
             Mở Log AI →
           </button>

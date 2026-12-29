@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import AuthShell from '@/features/auth/components/AuthShell'
+import { Button, Input } from '@/shared/ui'
 import { signIn } from '@/shared/services/authService'
 import { validateSignIn } from '@/shared/utils/validators'
 import { useAuth } from '@/shared/hooks/useAuth'
@@ -27,7 +28,7 @@ export default function LoginPage() {
     setLoading(true)
     try {
       await signIn(email, password)
-      toast.success('Welcome back!')
+      toast.success('Đã đăng nhập thành công')
       navigate(from, { replace: true })
     } catch (e) {
       toast.error((e as Error).message)
@@ -37,48 +38,51 @@ export default function LoginPage() {
   }
 
   return (
-    <AuthShell title="Sign in" subtitle="Welcome back to Tool">
+    <AuthShell title="Đăng nhập" subtitle="Truy cập FARO workspace của bạn">
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         <div>
-          <label className="mb-1.5 block text-sm font-semibold text-stone-800 dark:text-stone-200">Email</label>
-          <input
+          <label htmlFor="login-email" className="mb-1.5 block text-xs font-medium text-ink-body">
+            Email
+          </label>
+          <Input
+            id="login-email"
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             autoComplete="email"
-            className="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 shadow-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20 dark:border-stone-600 dark:bg-stone-800 dark:text-white dark:placeholder:text-stone-400"
             placeholder="you@example.com"
           />
         </div>
         <div>
           <div className="mb-1.5 flex items-center justify-between">
-            <label className="text-sm font-semibold text-stone-800 dark:text-stone-200">Password</label>
-            <Link to="/forgot-password" className="text-xs font-medium text-primary hover:underline">
-              Forgot?
+            <label htmlFor="login-password" className="text-xs font-medium text-ink-body">
+              Mật khẩu
+            </label>
+            <Link
+              to="/forgot-password"
+              className="text-xs font-medium text-accent-text hover:underline"
+            >
+              Quên mật khẩu?
             </Link>
           </div>
-          <input
+          <Input
+            id="login-password"
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             autoComplete="current-password"
-            className="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 shadow-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20 dark:border-stone-600 dark:bg-stone-800 dark:text-white dark:placeholder:text-stone-400"
             placeholder="••••••••"
           />
         </div>
-        <button
-          type="submit"
-          disabled={loading}
-          className="rounded-xl bg-primary py-2.5 text-sm font-semibold text-white shadow-md transition hover:bg-primary-hover active:scale-95 disabled:opacity-60"
-        >
-          {loading ? 'Signing in…' : 'Sign in'}
-        </button>
+        <Button type="submit" variant="primary" size="lg" loading={loading} className="mt-1 w-full">
+          {loading ? 'Đang đăng nhập…' : 'Đăng nhập'}
+        </Button>
       </form>
 
-      <p className="mt-6 text-center text-sm text-stone-600 dark:text-stone-400">
-        No account?{' '}
-        <Link to="/signup" className="font-semibold text-primary hover:underline">
-          Sign up
+      <p className="mt-5 text-center text-[13px] text-ink-muted">
+        Chưa có tài khoản?{' '}
+        <Link to="/signup" className="font-medium text-accent-text hover:underline">
+          Đăng ký
         </Link>
       </p>
     </AuthShell>

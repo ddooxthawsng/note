@@ -1,8 +1,8 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { AlertTriangle, HardDrive, Loader2, Shield, Sparkles, Terminal, User } from 'lucide-react'
+import { AlertTriangle, HardDrive, Shield, Sparkles, Terminal, User } from 'lucide-react'
 import { useAuth } from '@/shared/hooks/useAuth'
-import { cn } from '@/shared/utils/cn'
+import { Skeleton, Tabs, TabsList, TabsTrigger } from '@/shared/ui'
 import { hasFeaturePermission } from '@/shared/utils/permissions'
 import ProfileSettingsTab from './settings/ProfileSettingsTab'
 import AiSettingsTab from './settings/AiSettingsTab'
@@ -71,19 +71,19 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="w-full min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6 lg:px-8 animate-fade-in-up">
+    <div className="w-full min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6 lg:px-8">
       <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-3xl font-serif font-normal text-ink dark:text-gray-100 tracking-tight">Settings</h1>
-          <p className="mt-1 text-xs sm:text-sm text-ink-muted">
+          <h1 className="font-display text-2xl font-semibold tracking-normal text-ink">Settings</h1>
+          <p className="mt-1 text-[13px] text-ink-muted">
             Quản lý tài khoản, nhà cung cấp AI đa nền tảng, cấu hình Telegram Fallback (&gt;X MB), nén ảnh, Local Agent &amp; PC và phân quyền hệ thống.
           </p>
         </div>
       </div>
 
       {user?.mustChangePassword && (
-        <div className="mb-5 flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50/90 px-4 py-3 text-sm text-amber-900 dark:border-amber-700/70 dark:bg-amber-950/50 dark:text-amber-200">
-          <AlertTriangle size={18} className="mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" />
+        <div className="mb-5 flex items-start gap-3 rounded-xl border border-status-warn/30 bg-status-warn-soft px-4 py-3 text-sm text-status-warn">
+          <AlertTriangle size={18} className="mt-0.5 shrink-0" />
           <div>
             <p className="font-semibold">Bạn đang dùng mật khẩu mặc định — hãy đổi mật khẩu mới</p>
             <p className="mt-0.5 text-xs opacity-90">
@@ -93,28 +93,16 @@ export default function SettingsPage() {
         </div>
       )}
 
-      {/* Navigation Tabs — flex-wrap so labels never clip */}
-      <div className="mb-6 flex flex-wrap gap-1.5 rounded-xl border border-hairline bg-canvas-card/70 p-1.5 backdrop-blur-md dark:border-gray-800 dark:bg-dark-elevated/70">
-        {visibleTabs.map(({ id, label, icon: Icon }) => {
-          const active = activeTab === id
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => handleSelectTab(id)}
-              className={cn(
-                'inline-flex shrink-0 items-center gap-2 rounded-lg px-3.5 py-2 text-xs sm:text-sm font-medium transition',
-                active
-                  ? 'bg-primary text-white shadow-sm'
-                  : 'text-ink-body hover:bg-canvas dark:text-gray-300 dark:hover:bg-dark',
-              )}
-            >
-              <Icon size={15} />
+      <Tabs value={activeTab} onValueChange={(v) => handleSelectTab(v as SettingsTab)} className="mb-6">
+        <TabsList layoutId="settings-tabs" activeValue={activeTab} className="flex-wrap">
+          {visibleTabs.map(({ id, label, icon: Icon }) => (
+            <TabsTrigger key={id} value={id} className="px-3 py-1.5 text-xs sm:text-[13px]">
+              <Icon size={14} />
               <span>{label}</span>
-            </button>
-          )
-        })}
-      </div>
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
 
       {activeTab === 'profile' && <ProfileSettingsTab />}
       {activeTab === 'ai' && <AiSettingsTab />}
@@ -122,9 +110,10 @@ export default function SettingsPage() {
       {activeTab === 'agent' && canUseAgent && (
         <Suspense
           fallback={
-            <div className="flex items-center justify-center rounded-2xl border border-hairline bg-canvas-card/70 p-10 text-xs text-ink-muted dark:border-gray-800 dark:bg-dark-elevated/70">
-              <Loader2 size={18} className="mr-2 animate-spin text-primary" />
-              Đang tải cài đặt Local Agent...
+            <div className="space-y-3 rounded-xl border border-line bg-panel p-6">
+              <Skeleton className="h-5 w-48" />
+              <Skeleton className="h-24 w-full" />
+              <Skeleton className="h-16 w-full" />
             </div>
           }
         >

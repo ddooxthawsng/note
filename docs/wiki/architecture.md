@@ -12,7 +12,7 @@ updated: 2026-12-29
 > - See [[adr-log]] and [[system-topology.canvas]].
 
 ## System Type
-- **Frontend (`src/`):** React 18 + Vite + TypeScript + Zustand + **Radix UI + CVA (`src/shared/ui/`)** + **Seasonal Studio v2 (`src/shared/theme/seasonalTheme.ts`, 11 Solar/Vietnamese Lunar themes + custom events, full tinted Light/Dark surfaces, inline SVG garlands/logo hats/silhouettes, 3-layer parallax Canvas 2D + click bursts/fireworks, Dashboard countdown banner, and 3-tab Studio modal)** + Tiptap + Three.js (`ThreeBackground`, idle-deferred & 30fps-capped) + Tailwind + Rust/WASM client core (`rust-core`), with 12 secondary routes code-split via `React.lazy`.
+- **Frontend (`src/`):** React 18 + Vite + TypeScript + Zustand + **Swiss Precision Design System (`PRODUCT.md`, `DESIGN.md`, `[[design-system]]`)** — OKLCH semantic tokens (`Plus Jakarta Sans` + `JetBrains Mono`), headless **Radix UI + CVA (`src/shared/ui/`)**, **`motion/react` v15 (`src/shared/motion/`)**, collapsible `AppSidebarRail` + `TopCommandBar` + `CommandPalette` (`Ctrl+K`) + `MobileBottomBar`, Tiptap, and Rust/WASM client core (`rust-core`), with 12 secondary routes code-split via `React.lazy`.
 - **Backend (`cloudflare/`):** Pure Rust Cloudflare Worker (`tool-note-api`, `worker 0.9.0` + `worker-build 0.9.0`) with Smart Placement, D1 SQLite (`tool-note-db`), optional R2 (`FILES_BUCKET`) with D1 chunked blob fallback, and Durable Object WebSocket Hibernation (`ChatRoomDO`).
 
 ## Core Modules

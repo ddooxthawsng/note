@@ -337,12 +337,12 @@ function K8sCheckPanelInner({
   return (
     <>
       {/* Compact Docked Card in Left 2/5 Column */}
-      <section className="overflow-hidden rounded-xl border border-hairline/90 bg-canvas-card/90 shadow-sm backdrop-blur-xl dark:border-gray-800 dark:bg-dark-elevated/90">
+      <section className="overflow-hidden rounded-xl border border-line bg-panel shadow-sm">
         {/* Card Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline/70 px-3 py-2 dark:border-gray-800">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-3 py-2">
           <div className="flex items-center gap-2 min-w-0">
-            <ScanSearch size={14} className="shrink-0 text-primary" />
-            <span className="text-[11px] font-bold uppercase tracking-wider text-ink dark:text-gray-100">
+            <ScanSearch size={14} className="shrink-0 text-accent-text" />
+            <span className="text-[11px] font-bold uppercase tracking-wider text-ink">
               K8s / YAML
             </span>
             <span
@@ -361,7 +361,7 @@ function K8sCheckPanelInner({
             <button
               type="button"
               onClick={() => onOpenModal('logs')}
-              className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-canvas-soft px-2 py-1 text-[11px] font-semibold text-ink-body hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+              className="inline-flex items-center gap-1 rounded-lg border border-line bg-rail px-2 py-1 text-[11px] font-semibold text-ink-body hover:border-accent/40 hover:text-accent-text"
               title="Mở lịch sử log snapshot K8s"
             >
               <History size={11} />
@@ -371,7 +371,7 @@ function K8sCheckPanelInner({
               type="button"
               disabled={configuredCount === 0 || anyScanning}
               onClick={onScanAll}
-              className="inline-flex items-center gap-1 rounded-lg bg-primary px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-primary-hover disabled:opacity-45"
+              className="inline-flex items-center gap-1 rounded-lg bg-accent px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-accent-hover disabled:opacity-45"
             >
               {anyScanning ? <Loader2 size={11} className="animate-spin" /> : <RefreshCw size={11} />}
               <span>Quét tất cả</span>
@@ -432,7 +432,7 @@ function K8sCheckPanelInner({
             return (
               <div
                 key={env.id}
-                className="flex flex-col gap-1.5 rounded-lg border border-hairline/70 bg-canvas/70 p-2 dark:border-gray-800 dark:bg-dark/50"
+                className="flex flex-col gap-1.5 rounded-lg border border-line bg-ground p-2"
               >
                 <input
                   ref={(el) => {
@@ -475,21 +475,21 @@ function K8sCheckPanelInner({
                       <button
                         type="button"
                         onClick={() => onClearEnvFile(env.id)}
-                        className="shrink-0 rounded p-0.5 text-emerald-700/70 hover:text-error dark:text-emerald-300/70"
+                        className="shrink-0 rounded p-0.5 text-emerald-700/70 hover:text-status-err dark:text-emerald-300/70"
                         title="Xoá file đã lưu"
                       >
                         <Trash2 size={11} />
                       </button>
                     </div>
                   ) : hasPath ? (
-                    <div className="flex min-w-0 flex-1 items-center gap-1 rounded-lg border border-hairline bg-canvas-card px-2 py-1 text-[11px] text-ink-body dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-200">
+                    <div className="flex min-w-0 flex-1 items-center gap-1 rounded-lg border border-line bg-panel px-2 py-1 text-[11px] text-ink-body">
                       <span className="truncate font-mono" title={cfg.path}>
                         {getBaseName(cfg.path)}
                       </span>
                       <button
                         type="button"
                         onClick={() => fileInputRefs.current[env.id]?.click()}
-                        className="ml-auto inline-flex shrink-0 items-center gap-0.5 rounded bg-primary/10 px-1.5 py-0.5 text-[9px] font-semibold text-primary hover:bg-primary hover:text-white"
+                        className="ml-auto inline-flex shrink-0 items-center gap-0.5 rounded bg-accent/10 px-1.5 py-0.5 text-[9px] font-semibold text-accent-text hover:bg-accent-hover hover:text-white"
                         title="Nhập & lưu file trực tiếp"
                       >
                         <Upload size={9} /> Nhập file
@@ -499,7 +499,7 @@ function K8sCheckPanelInner({
                     <button
                       type="button"
                       onClick={() => fileInputRefs.current[env.id]?.click()}
-                      className="inline-flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg border border-dashed border-primary/50 bg-primary/5 px-2.5 py-1 text-[11px] font-semibold text-primary transition hover:bg-primary/15"
+                      className="inline-flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg border border-dashed border-accent/50 bg-accent/5 px-2.5 py-1 text-[11px] font-semibold text-accent-text transition hover:bg-accent/15"
                     >
                       <Upload size={12} />
                       <span className="truncate">Nhập file (.kubeconfig / .yml)</span>
@@ -514,8 +514,8 @@ function K8sCheckPanelInner({
                     className={cn(
                       'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition',
                       showSettings
-                        ? 'border-primary/50 bg-primary/10 text-primary'
-                        : 'border-hairline bg-canvas-soft text-ink-muted hover:text-primary dark:border-gray-700 dark:bg-dark',
+                        ? 'border-accent/50 bg-accent/10 text-accent-text'
+                        : 'border-line bg-rail text-ink-muted hover:text-accent-text',
                     )}
                     title="Tuỳ chọn nâng cao (nguồn, đường dẫn/URL, namespace, context)"
                   >
@@ -526,7 +526,7 @@ function K8sCheckPanelInner({
                     type="button"
                     disabled={!canScan || Boolean(status?.loading)}
                     onClick={() => onScanEnv(env.id)}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-primary/40 bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary hover:bg-primary hover:text-white disabled:opacity-40"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-accent/40 bg-accent/10 px-2.5 py-1 text-[11px] font-semibold text-accent-text hover:bg-accent-hover hover:text-white disabled:opacity-40"
                   >
                     {status?.loading ? <Loader2 size={11} className="animate-spin" /> : <RefreshCw size={11} />}
                     <span>Quét</span>
@@ -535,7 +535,7 @@ function K8sCheckPanelInner({
 
                 {/* Optional Advanced Settings */}
                 {showSettings && (
-                  <div className="flex flex-wrap items-center gap-1.5 border-t border-hairline/50 pt-1.5 dark:border-gray-800">
+                  <div className="flex flex-wrap items-center gap-1.5 border-t border-line pt-1.5">
                     <CustomSelect
                       size="sm"
                       ariaLabel={`Nguồn K8s cho ${env.label}`}
@@ -555,14 +555,14 @@ function K8sCheckPanelInner({
                       value={cfg.path}
                       onChange={(e) => onUpdateEnvConfig(env.id, { path: e.target.value })}
                       placeholder={cfg.sourceType === 'web-api' ? 'https://k8s-api:6443' : 'Đường dẫn file/thư mục (tuỳ chọn)'}
-                      className="min-w-[140px] flex-1 rounded-lg border border-hairline bg-canvas px-2 py-1 font-mono text-[10px] outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                      className="min-w-[140px] flex-1 rounded-lg border border-line bg-ground px-2 py-1 font-mono text-[10px] outline-none focus:border-accent"
                     />
                     <input
                       type="text"
                       value={cfg.namespace || ''}
                       onChange={(e) => onUpdateEnvConfig(env.id, { namespace: e.target.value })}
                       placeholder="Namespace"
-                      className="w-[95px] rounded-lg border border-hairline bg-canvas px-2 py-1 font-mono text-[10px] outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                      className="w-[95px] rounded-lg border border-line bg-ground px-2 py-1 font-mono text-[10px] outline-none focus:border-accent"
                     />
                     {cfg.sourceType === 'web-api' ? (
                       <input
@@ -570,7 +570,7 @@ function K8sCheckPanelInner({
                         value={cfg.token || ''}
                         onChange={(e) => onUpdateEnvConfig(env.id, { token: e.target.value })}
                         placeholder="Bearer Token"
-                        className="w-[115px] rounded-lg border border-hairline bg-canvas px-2 py-1 font-mono text-[10px] outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                        className="w-[115px] rounded-lg border border-line bg-ground px-2 py-1 font-mono text-[10px] outline-none focus:border-accent"
                       />
                     ) : status?.contexts && status.contexts.length > 0 ? (
                       <CustomSelect
@@ -590,7 +590,7 @@ function K8sCheckPanelInner({
                         value={cfg.context || ''}
                         onChange={(e) => onUpdateEnvConfig(env.id, { context: e.target.value })}
                         placeholder="Context"
-                        className="w-[95px] rounded-lg border border-hairline bg-canvas px-2 py-1 font-mono text-[10px] outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                        className="w-[95px] rounded-lg border border-line bg-ground px-2 py-1 font-mono text-[10px] outline-none focus:border-accent"
                       />
                     )}
                   </div>
@@ -652,13 +652,13 @@ function K8sCheckPanelInner({
                 {/* Compact Scan Status Summary */}
                 {status?.error ? (
                   <div className="flex items-center justify-between gap-2 text-[10px]">
-                    <p className="truncate font-medium text-error" title={status.error}>
+                    <p className="truncate font-medium text-status-err" title={status.error}>
                       {status.error}
                     </p>
                     <button
                       type="button"
                       onClick={() => onOpenModal(env.id)}
-                      className="shrink-0 font-semibold text-primary hover:underline"
+                      className="shrink-0 font-semibold text-accent-text hover:underline"
                     >
                       Chi tiết
                     </button>
@@ -688,7 +688,7 @@ function K8sCheckPanelInner({
                     <button
                       type="button"
                       onClick={() => onOpenModal(env.id)}
-                      className="shrink-0 font-semibold text-primary hover:underline"
+                      className="shrink-0 font-semibold text-accent-text hover:underline"
                     >
                       Xem chi tiết →
                     </button>
@@ -710,18 +710,18 @@ function K8sCheckPanelInner({
         <DialogContent
           size="5xl"
           hideCloseButton
-          className="max-h-[90vh] bg-canvas-card dark:bg-dark-elevated"
+          className="max-h-[90vh] bg-panel"
         >
           {/* Modal Header */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-4 py-3 dark:border-gray-800">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/15 text-primary">
+              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent/15 text-accent-text">
                 <ScanSearch size={15} />
               </div>
-              <DialogTitle className="font-sans text-sm font-semibold text-ink dark:text-gray-100">
+              <DialogTitle className="font-sans text-sm font-semibold text-ink">
                 Đối chiếu K8s / YAML
               </DialogTitle>
-                <span className="rounded-full bg-canvas-soft px-2 py-0.5 text-[10px] font-semibold text-ink-muted dark:bg-dark">
+                <span className="rounded-full bg-rail px-2 py-0.5 text-[10px] font-semibold text-ink-muted">
                   Profile: {activeProfileName}
                 </span>
               </div>
@@ -739,7 +739,7 @@ function K8sCheckPanelInner({
                       if (modalActiveTab === 'all') onScanAll()
                       else onScanEnv(modalActiveTab)
                     }}
-                    className="inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-1.5 text-[11px] font-semibold text-white transition hover:bg-primary-hover disabled:opacity-45"
+                    className="inline-flex items-center gap-1 rounded-lg bg-accent px-3 py-1.5 text-[11px] font-semibold text-white transition hover:bg-accent-hover disabled:opacity-45"
                   >
                     {(modalActiveTab === 'all' ? anyScanning : Boolean(scanStatuses[modalActiveTab]?.loading)) ? (
                       <Loader2 size={12} className="animate-spin" />
@@ -754,7 +754,7 @@ function K8sCheckPanelInner({
                 <button
                   type="button"
                   onClick={onCloseModal}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-hairline bg-canvas-soft text-ink-muted hover:text-ink dark:border-gray-700 dark:bg-dark"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-rail text-ink-muted hover:text-ink"
                   title="Đóng (Esc)"
                 >
                   <X size={15} />
@@ -763,7 +763,7 @@ function K8sCheckPanelInner({
             </div>
 
             {/* Modal Tab Bar (splits by environment when scanning all) */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline/70 bg-canvas-soft/50 px-4 py-2 dark:border-gray-800 dark:bg-dark/40">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-rail px-4 py-2">
               <div className="flex flex-wrap items-center gap-1">
                 <button
                   type="button"
@@ -771,8 +771,8 @@ function K8sCheckPanelInner({
                   className={cn(
                     'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition',
                     modalActiveTab === 'all'
-                      ? 'bg-primary text-white shadow-sm'
-                      : 'bg-canvas text-ink-body hover:text-primary dark:bg-dark-elevated dark:text-gray-300',
+                      ? 'bg-accent text-white shadow-sm'
+                      : 'bg-ground text-ink-body hover:text-accent-text',
                   )}
                 >
                   <span>Tất cả</span>
@@ -797,8 +797,8 @@ function K8sCheckPanelInner({
                       className={cn(
                         'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition',
                         active
-                          ? 'bg-primary text-white shadow-sm'
-                          : 'bg-canvas text-ink-body hover:text-primary dark:bg-dark-elevated dark:text-gray-300',
+                          ? 'bg-accent text-white shadow-sm'
+                          : 'bg-ground text-ink-body hover:text-accent-text',
                       )}
                     >
                       {envStatus?.loading ? (
@@ -834,8 +834,8 @@ function K8sCheckPanelInner({
                 className={cn(
                   'inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition',
                   modalActiveTab === 'logs'
-                    ? 'bg-primary text-white shadow-sm'
-                    : 'bg-canvas text-ink-body hover:text-primary dark:bg-dark-elevated dark:text-gray-300',
+                    ? 'bg-accent text-white shadow-sm'
+                    : 'bg-ground text-ink-body hover:text-accent-text',
                 )}
               >
                 <History size={11} />
@@ -855,7 +855,7 @@ function K8sCheckPanelInner({
                       <button
                         type="button"
                         onClick={() => void handleClearLogsClick()}
-                        className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-canvas-soft px-2.5 py-1 text-[11px] font-semibold text-ink-muted hover:text-error dark:border-gray-700 dark:bg-dark"
+                        className="inline-flex items-center gap-1 rounded-lg border border-line bg-rail px-2.5 py-1 text-[11px] font-semibold text-ink-muted hover:text-status-err"
                       >
                         <Trash2 size={12} /> Xoá log
                       </button>
@@ -863,7 +863,7 @@ function K8sCheckPanelInner({
                   </div>
 
                   {logs.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-hairline px-4 py-10 text-center text-xs text-ink-muted dark:border-gray-700">
+                    <div className="rounded-xl border border-dashed border-line px-4 py-10 text-center text-xs text-ink-muted">
                       Chưa có bản ghi snapshot nào.
                     </div>
                   ) : (
@@ -874,8 +874,8 @@ function K8sCheckPanelInner({
                           <div
                             key={entry.id}
                             className={cn(
-                              'rounded-xl border bg-canvas/70 p-3 text-xs dark:bg-dark/60',
-                              hasRevert ? 'border-amber-500/40' : 'border-hairline/70 dark:border-gray-800',
+                              'rounded-xl border bg-ground p-3 text-xs',
+                              hasRevert ? 'border-amber-500/40' : 'border-line',
                             )}
                           >
                             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -936,7 +936,7 @@ function K8sCheckPanelInner({
                                     'inline-flex items-center gap-1 rounded border px-2 py-0.5 font-mono text-[11px]',
                                     ch.wasRevertRisk
                                       ? 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200'
-                                      : 'border-hairline bg-canvas-card text-ink-body dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-200',
+                                      : 'border-line bg-panel text-ink-body',
                                   )}
                                 >
                                   <strong>{ch.varKey}</strong>: {ch.previousValue} → {ch.nextValue}
@@ -953,14 +953,14 @@ function K8sCheckPanelInner({
                 <div className="flex flex-col gap-3">
                   {/* Per-env metadata / loading / error */}
                   {activeEnvMeta && scanStatuses[activeEnvMeta.id]?.loading && tabDriftItems.length === 0 && (
-                    <div className="flex items-center justify-center gap-2 rounded-xl border border-hairline bg-canvas-soft/50 py-10 text-xs text-ink-muted dark:border-gray-800 dark:bg-dark/40">
-                      <Loader2 size={16} className="animate-spin text-primary" />
+                    <div className="flex items-center justify-center gap-2 rounded-xl border border-line bg-rail py-10 text-xs text-ink-muted">
+                      <Loader2 size={16} className="animate-spin text-accent-text" />
                       <span>Đang quét K8s cho môi trường <strong>{activeEnvMeta.label}</strong>...</span>
                     </div>
                   )}
 
                   {activeEnvMeta && scanStatuses[activeEnvMeta.id]?.loading && tabDriftItems.length > 0 && (
-                    <div className="flex items-center gap-2 rounded-lg border border-primary/25 bg-primary/5 px-3 py-1.5 text-[11px] text-primary">
+                    <div className="flex items-center gap-2 rounded-lg border border-accent/25 bg-accent/5 px-3 py-1.5 text-[11px] text-accent-text">
                       <Loader2 size={12} className="animate-spin" />
                       <span>Đang làm mới dữ liệu K8s <strong>{activeEnvMeta.label}</strong>...</span>
                     </div>
@@ -983,16 +983,16 @@ function K8sCheckPanelInner({
                   )}
 
                   {activeEnvMeta && scanStatuses[activeEnvMeta.id]?.scannedAt && !scanStatuses[activeEnvMeta.id]?.loading && (
-                    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-hairline/60 bg-canvas-soft/50 px-3 py-1.5 text-[11px] text-ink-muted dark:border-gray-800 dark:bg-dark/40">
+                    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-rail px-3 py-1.5 text-[11px] text-ink-muted">
                       <span>
-                        Đã quét lúc <strong className="text-ink dark:text-gray-200">{formatTime(scanStatuses[activeEnvMeta.id].scannedAt!)}</strong>
+                        Đã quét lúc <strong className="text-ink">{formatTime(scanStatuses[activeEnvMeta.id].scannedAt!)}</strong>
                       </span>
                       <span>·</span>
                       <span>
-                        Nguồn: <code className="font-mono font-semibold text-ink dark:text-gray-200">{scanStatuses[activeEnvMeta.id].resolvedPath || activeEnvMeta.label}</code>
+                        Nguồn: <code className="font-mono font-semibold text-ink">{scanStatuses[activeEnvMeta.id].resolvedPath || activeEnvMeta.label}</code>
                       </span>
                       {scanStatuses[activeEnvMeta.id].transport && (
-                        <span className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary">
+                        <span className="rounded bg-accent/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-accent-text">
                           {scanStatuses[activeEnvMeta.id].transport}
                         </span>
                       )}
@@ -1009,7 +1009,7 @@ function K8sCheckPanelInner({
                         <div className="flex flex-wrap items-center gap-1.5">
                           {(
                             [
-                              { id: 'all', label: `Tất cả (${tabDriftItems.length})`, cls: 'bg-canvas-soft text-ink-body dark:bg-dark dark:text-gray-200' },
+                              { id: 'all', label: `Tất cả (${tabDriftItems.length})`, cls: 'bg-rail text-ink-body' },
                               { id: 'match', label: `Khớp (${counts.match})`, cls: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' },
                               { id: 'k8s-ahead', label: `K8s mới hơn (${counts['k8s-ahead']})`, cls: 'bg-sky-500/15 text-sky-700 dark:text-sky-300' },
                               ...(counts['pending-deploy'] > 0
@@ -1019,7 +1019,7 @@ function K8sCheckPanelInner({
                               ...(counts.diff > 0
                                 ? [{ id: 'diff', label: `Khác (${counts.diff})`, cls: 'bg-purple-500/15 text-purple-700 dark:text-purple-300' }]
                                 : []),
-                              { id: 'not-found', label: `Không thấy (${counts['not-found']})`, cls: 'bg-canvas-soft text-ink-muted dark:bg-dark' },
+                              { id: 'not-found', label: `Không thấy (${counts['not-found']})`, cls: 'bg-rail text-ink-muted' },
                             ] as Array<{ id: StatusFilter; label: string; cls: string }>
                           ).map((pill) => (
                             <button
@@ -1029,7 +1029,7 @@ function K8sCheckPanelInner({
                               className={cn(
                                 'rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition',
                                 pill.cls,
-                                statusFilter === pill.id ? 'ring-1 ring-primary' : 'opacity-80 hover:opacity-100',
+                                statusFilter === pill.id ? 'ring-1 ring-accent' : 'opacity-80 hover:opacity-100',
                               )}
                             >
                               {pill.label}
@@ -1041,7 +1041,7 @@ function K8sCheckPanelInner({
                           type="button"
                           disabled={!canEdit || savingOverwrite || selectedItems.length === 0}
                           onClick={() => void handleOverwriteBatch()}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-[11px] font-semibold text-white transition hover:bg-primary-hover disabled:opacity-45"
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-[11px] font-semibold text-white transition hover:bg-accent-hover disabled:opacity-45"
                         >
                           {savingOverwrite ? <Loader2 size={12} className="animate-spin" /> : <History size={12} />}
                           <span>Ghi đè {selectedItems.length} mục đã chọn (tự lưu log ver trước)</span>
@@ -1066,9 +1066,9 @@ function K8sCheckPanelInner({
                         </div>
                       )}
 
-                      <div className="overflow-x-auto rounded-xl border border-hairline/70 dark:border-gray-800">
+                      <div className="overflow-x-auto rounded-xl border border-line">
                         <table className="w-full min-w-[680px] border-collapse text-left text-xs">
-                          <thead className="bg-canvas-soft/70 text-[10px] uppercase tracking-wider text-ink-muted dark:bg-dark/60">
+                          <thead className="bg-rail text-[10px] uppercase tracking-wider text-ink-muted">
                             <tr>
                               <th className="w-10 px-2.5 py-2 text-center">Chọn</th>
                               <th className="px-2.5 py-2">Dự án / Môi trường</th>
@@ -1078,7 +1078,7 @@ function K8sCheckPanelInner({
                               <th className="px-2.5 py-2 text-right">Thao tác</th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-hairline/50 dark:divide-gray-800">
+                          <tbody className="divide-y divide-line ">
                             {filteredItems.map((item) => {
                               const key = makeItemKey(item)
                               const canOverwrite = Boolean(
@@ -1100,7 +1100,7 @@ function K8sCheckPanelInner({
                                 <tr
                                   key={key}
                                   className={cn(
-                                    'hover:bg-canvas-soft/40 dark:hover:bg-dark/40',
+                                    'hover:bg-rail',
                                     item.isRevertRisk && 'bg-amber-500/5',
                                     item.status === 'pending-deploy' && 'bg-teal-500/5',
                                   )}
@@ -1111,12 +1111,12 @@ function K8sCheckPanelInner({
                                       disabled={!canOverwrite || !canEdit}
                                       checked={checked}
                                       onChange={() => toggleItemKey(item)}
-                                      className="rounded border-hairline text-primary disabled:opacity-30"
+                                      className="rounded border-line text-accent-text disabled:opacity-30"
                                     />
                                   </td>
                                   <td className="px-2.5 py-2">
                                     <div className="flex items-center gap-1.5">
-                                      <span className="font-semibold text-ink dark:text-gray-100">
+                                      <span className="font-semibold text-ink">
                                         {item.projectName}
                                       </span>
                                       <span className={cn('rounded px-1.5 py-0.5 text-[9px] font-bold uppercase', styles.badge)}>
@@ -1159,7 +1159,7 @@ function K8sCheckPanelInner({
                                                   ? 'text-teal-600 dark:text-teal-300'
                                                   : item.isRevertRisk
                                                     ? 'text-amber-600 dark:text-amber-300'
-                                                    : 'text-ink dark:text-gray-100',
+                                                    : 'text-ink',
                                           )}
                                         >
                                           {item.k8sTag}
@@ -1197,7 +1197,7 @@ function K8sCheckPanelInner({
                                         Khác định dạng
                                       </span>
                                     ) : (
-                                      <span className="inline-flex items-center gap-1 rounded-full bg-canvas-soft px-2 py-0.5 text-[10px] font-medium text-ink-muted dark:bg-dark">
+                                      <span className="inline-flex items-center gap-1 rounded-full bg-rail px-2 py-0.5 text-[10px] font-medium text-ink-muted">
                                         <HelpCircle size={11} /> Không thấy
                                       </span>
                                     )}
@@ -1228,7 +1228,7 @@ function K8sCheckPanelInner({
                                           <button
                                             type="button"
                                             onClick={() => onCopyKubectlCommand(item)}
-                                            className="inline-flex h-6 w-6 items-center justify-center rounded border border-hairline bg-canvas-soft text-ink-muted hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark"
+                                            className="inline-flex h-6 w-6 items-center justify-center rounded border border-line bg-rail text-ink-muted hover:border-accent/40 hover:text-accent-text"
                                             title="Copy lệnh kubectl set image"
                                           >
                                             <Copy size={11} />
@@ -1254,7 +1254,7 @@ function K8sCheckPanelInner({
                                             'rounded-md border px-2.5 py-1 text-[10px] font-semibold transition disabled:opacity-45',
                                             item.isRevertRisk
                                               ? 'border-amber-500/50 bg-amber-500/15 text-amber-800 hover:bg-amber-600 hover:text-white dark:text-amber-200'
-                                              : 'border-primary/40 bg-primary/10 text-primary hover:bg-primary hover:text-white',
+                                              : 'border-accent/40 bg-accent/10 text-accent-text hover:bg-accent-hover hover:text-white',
                                           )}
                                         >
                                           Ghi đè
@@ -1273,7 +1273,7 @@ function K8sCheckPanelInner({
                       </div>
                     </>
                   ) : !activeEnvMeta || (!scanStatuses[activeEnvMeta.id]?.loading && !scanStatuses[activeEnvMeta.id]?.error) ? (
-                    <div className="rounded-xl border border-dashed border-hairline px-4 py-10 text-center text-xs text-ink-muted dark:border-gray-700">
+                    <div className="rounded-xl border border-dashed border-line px-4 py-10 text-center text-xs text-ink-muted">
                       {anyScanning
                         ? 'Đang quét K8s...'
                         : 'Chưa có dữ liệu đối chiếu cho tab này. Nhập file .kubeconfig / .yml rồi bấm "Quét".'}

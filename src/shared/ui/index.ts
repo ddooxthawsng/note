@@ -1,7 +1,9 @@
 export { Button, buttonVariants, type ButtonProps } from './Button'
-export { Input, Textarea } from './Input'
+export { Input, Textarea, type InputProps, type TextareaProps } from './Input'
 export { Badge, badgeVariants, type BadgeProps } from './Badge'
 export { Portal, type PortalProps } from './Portal'
+export { Skeleton, SkeletonLine, SkeletonCard } from './Skeleton'
+export { EmptyState, type EmptyStateProps } from './EmptyState'
 export {
   Dialog,
   DialogTrigger,
@@ -13,7 +15,6 @@ export {
   DialogTitle,
   DialogDescription,
   DialogFooter,
-  type DialogOverlayProps,
   type DialogContentProps,
   type DialogSize,
 } from './Dialog'
@@ -80,5 +81,5 @@ export {
   type SelectTriggerProps,
 } from './Select'
 export { Switch } from './Switch'
-export { Tabs, TabsList, TabsTrigger, TabsContent } from './Tabs'
+export { Tabs, TabsList, TabsTrigger, TabsContent, type TabsListProps } from './Tabs'
 export { TooltipProvider, Tooltip, TooltipTrigger, TooltipContent } from './Tooltip'

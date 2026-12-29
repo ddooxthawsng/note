@@ -2,508 +2,172 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ============================================================================
+   Castagneto Nocturne Design Tokens (OKLCH)
+   Light: Daylight Coastal Villa | Dark: Midnight Sea
+   Accent: Burnt Vermilion | Micro-accent: Antique Brass
+   ============================================================================ */
 :root {
-  color-scheme: light dark;
-  --color-primary: 204 120 92;
-  --color-primary-hover: 169 88 62;
-  --color-accent-a: 93 184 166;
-  --color-accent-b: 232 165 90;
-  --color-canvas: 250 249 245;
-  --color-canvas-soft: 245 240 232;
-  --color-canvas-card: 239 233 222;
-  --color-canvas-strong: 232 224 210;
-  --color-dark: 24 23 21;
-  --color-dark-elevated: 37 35 32;
-  --color-dark-soft: 31 30 27;
-  --color-hairline: 230 223 216;
-  --color-hairline-soft: 235 230 223;
-  --seasonal-glow-a: transparent;
-  --seasonal-glow-b: transparent;
-  --seasonal-glow-c: transparent;
-  --seasonal-strip: none;
-  --seasonal-glow-opacity: 1;
+  color-scheme: light;
+
+  /* Surface channels (L C H for Tailwind v3 <alpha-value>) */
+  --surface-ground-lch: 0.968 0.014 84;
+  --surface-rail-lch: 0.942 0.018 82;
+  --surface-panel-lch: 0.992 0.006 84;
+  --surface-subtle-lch: 0.922 0.020 82;
+  --surface-active-lch: 0.892 0.024 80;
+
+  /* Ink channels */
+  --ink-primary-lch: 0.205 0.036 252;
+  --ink-body-lch: 0.330 0.028 252;
+  --ink-muted-lch: 0.500 0.020 250;
+  --ink-faint-lch: 0.630 0.016 248;
+
+  /* Border channels */
+  --border-subtle-lch: 0.875 0.018 82;
+  --border-strong-lch: 0.785 0.024 80;
+
+  /* Burnt Vermilion Accent channels */
+  --accent-lch: 0.555 0.195 29;
+  --accent-hover-lch: 0.495 0.200 28;
+  --accent-text-lch: 0.495 0.195 28;
+  --accent-soft-lch: 0.935 0.036 34;
+  --accent-ink-lch: 0.985 0.008 85;
+
+  /* Antique / Burnished Brass micro-accent channels */
+  --brass-lch: 0.575 0.105 80;
+  --brass-soft-lch: 0.935 0.035 84;
+
+  /* Semantic Status channels */
+  --status-ok-lch: 0.50 0.14 156;
+  --status-ok-soft-lch: 0.94 0.032 156;
+  --status-warn-lch: 0.60 0.15 76;
+  --status-warn-soft-lch: 0.95 0.04 82;
+  --status-err-lch: 0.52 0.20 24;
+  --status-err-soft-lch: 0.94 0.035 24;
+  --status-info-lch: 0.50 0.13 245;
+  --status-info-soft-lch: 0.94 0.028 245;
+
+  /* Derived full OKLCH colors for plain CSS & JS inline styles */
+  --surface-ground: oklch(var(--surface-ground-lch));
+  --surface-rail: oklch(var(--surface-rail-lch));
+  --surface-panel: oklch(var(--surface-panel-lch));
+  --surface-subtle: oklch(var(--surface-subtle-lch));
+  --surface-active: oklch(var(--surface-active-lch));
+
+  --ink-primary: oklch(var(--ink-primary-lch));
+  --ink-body: oklch(var(--ink-body-lch));
+  --ink-muted: oklch(var(--ink-muted-lch));
+  --ink-faint: oklch(var(--ink-faint-lch));
+
+  --border-subtle: oklch(var(--border-subtle-lch));
+  --border-strong: oklch(var(--border-strong-lch));
+
+  --accent: oklch(var(--accent-lch));
+  --accent-hover: oklch(var(--accent-hover-lch));
+  --accent-text: oklch(var(--accent-text-lch));
+  --accent-soft: oklch(var(--accent-soft-lch));
+  --accent-ink: oklch(var(--accent-ink-lch));
+
+  --brass: oklch(var(--brass-lch));
+  --brass-soft: oklch(var(--brass-soft-lch));
+
+  --status-ok: oklch(var(--status-ok-lch));
+  --status-ok-soft: oklch(var(--status-ok-soft-lch));
+  --status-warn: oklch(var(--status-warn-lch));
+  --status-warn-soft: oklch(var(--status-warn-soft-lch));
+  --status-err: oklch(var(--status-err-lch));
+  --status-err-soft: oklch(var(--status-err-soft-lch));
+  --status-info: oklch(var(--status-info-lch));
+  --status-info-soft: oklch(var(--status-info-soft-lch));
+
+  /* Floating Overlay Elevation (panels/cards stay flat with 1px border) */
+  --shadow-popover:
+    0 8px 24px -6px oklch(0.20 0.036 252 / 0.14),
+    0 2px 6px -2px oklch(0.20 0.036 252 / 0.08);
+  --shadow-overlay:
+    0 20px 48px -12px oklch(0.16 0.034 252 / 0.26),
+    0 4px 12px -4px oklch(0.16 0.034 252 / 0.12);
+
+  /* Centralized Motion Tokens (GPU transform/opacity only) */
+  --motion-duration-instant: 100ms;
+  --motion-duration-fast: 200ms;
+  --motion-duration-base: 350ms;
+  --motion-duration-slow: 600ms;
+  --motion-duration-cinematic: 1000ms;
+
+  --motion-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --motion-ease-editorial: cubic-bezier(0.19, 1, 0.22, 1);
+  --motion-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
-html[data-season-intensity='off'] {
-  --seasonal-glow-opacity: 0;
+html.dark {
+  color-scheme: dark;
+
+  --surface-ground-lch: 0.158 0.032 252;
+  --surface-rail-lch: 0.128 0.028 252;
+  --surface-panel-lch: 0.198 0.034 252;
+  --surface-subtle-lch: 0.242 0.035 252;
+  --surface-active-lch: 0.285 0.036 252;
+
+  --ink-primary-lch: 0.938 0.024 85;
+  --ink-body-lch: 0.845 0.018 82;
+  --ink-muted-lch: 0.680 0.018 240;
+  --ink-faint-lch: 0.520 0.020 248;
+
+  --border-subtle-lch: 0.280 0.032 252;
+  --border-strong-lch: 0.375 0.034 250;
+
+  --accent-lch: 0.605 0.195 30;
+  --accent-hover-lch: 0.655 0.190 32;
+  --accent-text-lch: 0.725 0.175 32;
+  --accent-soft-lch: 0.265 0.062 30;
+  --accent-ink-lch: 0.985 0.010 85;
+
+  --brass-lch: 0.790 0.105 84;
+  --brass-soft-lch: 0.255 0.042 84;
+
+  --status-ok-lch: 0.72 0.14 158;
+  --status-ok-soft-lch: 0.24 0.042 158;
+  --status-warn-lch: 0.79 0.13 82;
+  --status-warn-soft-lch: 0.26 0.048 82;
+  --status-err-lch: 0.68 0.19 25;
+  --status-err-soft-lch: 0.26 0.055 25;
+  --status-info-lch: 0.72 0.12 240;
+  --status-info-soft-lch: 0.25 0.045 245;
+
+  --shadow-popover:
+    0 10px 28px -6px oklch(0.05 0.02 252 / 0.58),
+    0 2px 8px -2px oklch(0.05 0.02 252 / 0.40);
+  --shadow-overlay:
+    0 24px 56px -12px oklch(0.04 0.02 252 / 0.72),
+    0 6px 16px -4px oklch(0.04 0.02 252 / 0.50);
 }
-html[data-season-intensity='subtle'] {
-  --seasonal-glow-opacity: 0.45;
-}
-html[data-season-intensity='balanced'] {
-  --seasonal-glow-opacity: 0.9;
-}
-html[data-season-intensity='festive'] {
-  --seasonal-glow-opacity: 1.3;
+
+/* HMR-safe Castagneto display & brass utilities (mirrored in tailwind.config.js) */
+@layer utilities {
+  .font-display {
+    font-family: 'Oswald', 'Plus Jakarta Sans', sans-serif;
+    letter-spacing: 0.01em;
+  }
+  .text-brass {
+    color: var(--brass);
+  }
+  .bg-brass {
+    background-color: var(--brass);
+  }
+  .bg-brass-soft {
+    background-color: var(--brass-soft);
+  }
+  .border-brass {
+    border-color: var(--brass);
+  }
 }
 
 /* ============================================================================
-   Seasonal Theme Accent Palettes (11 Seasons / Holidays + Default)
+   Base & Browser Surface Theming
    ============================================================================ */
-html[data-season='noel'] {
-  --color-primary: 196 60 60;
-  --color-primary-hover: 162 42 42;
-  --color-accent-a: 46 139 103;
-  --color-accent-b: 218 165 32;
-  --seasonal-glow-a: rgba(196, 60, 60, 0.11);
-  --seasonal-glow-b: rgba(46, 139, 103, 0.11);
-  --seasonal-glow-c: rgba(218, 165, 32, 0.08);
-  --seasonal-strip: linear-gradient(90deg, #c43c3c 0%, #2e8b67 35%, #daa520 65%, #c43c3c 100%);
-}
-html.dark[data-season='noel'] {
-  --color-primary: 226 88 88;
-  --color-primary-hover: 200 62 62;
-  --color-accent-a: 66 176 132;
-  --color-accent-b: 238 190 64;
-  --seasonal-glow-a: rgba(226, 88, 88, 0.14);
-  --seasonal-glow-b: rgba(46, 139, 103, 0.16);
-  --seasonal-glow-c: rgba(238, 190, 64, 0.08);
-  --seasonal-strip: linear-gradient(90deg, #e25858 0%, #42b084 35%, #eebe40 65%, #e25858 100%);
-}
-
-html[data-season='new-year'] {
-  --color-primary: 196 146 32;
-  --color-primary-hover: 162 118 22;
-  --color-accent-a: 59 130 246;
-  --color-accent-b: 245 208 97;
-  --seasonal-glow-a: rgba(229, 184, 66, 0.13);
-  --seasonal-glow-b: rgba(59, 130, 246, 0.1);
-  --seasonal-glow-c: rgba(245, 208, 97, 0.09);
-  --seasonal-strip: linear-gradient(90deg, #e5b842 0%, #3b82f6 50%, #f5d061 100%);
-}
-html.dark[data-season='new-year'] {
-  --color-primary: 236 188 70;
-  --color-primary-hover: 208 160 44;
-  --color-accent-a: 96 165 250;
-  --seasonal-glow-a: rgba(236, 188, 70, 0.14);
-  --seasonal-glow-b: rgba(59, 130, 246, 0.14);
-  --seasonal-glow-c: rgba(246, 223, 130, 0.09);
-  --seasonal-strip: linear-gradient(90deg, #ecbc46 0%, #60a5fa 50%, #f6df82 100%);
-}
-
-html[data-season='tet'] {
-  --color-primary: 204 46 46;
-  --color-primary-hover: 170 32 32;
-  --color-accent-a: 217 155 30;
-  --color-accent-b: 232 121 150;
-  --seasonal-glow-a: rgba(204, 46, 46, 0.12);
-  --seasonal-glow-b: rgba(217, 155, 30, 0.12);
-  --seasonal-glow-c: rgba(232, 121, 150, 0.09);
-  --seasonal-strip: linear-gradient(90deg, #cc2e2e 0%, #d99b1e 50%, #e87996 100%);
-}
-html.dark[data-season='tet'] {
-  --color-primary: 234 78 78;
-  --color-primary-hover: 208 54 54;
-  --color-accent-a: 242 184 52;
-  --color-accent-b: 244 140 168;
-  --seasonal-glow-a: rgba(234, 78, 78, 0.16);
-  --seasonal-glow-b: rgba(242, 184, 52, 0.12);
-  --seasonal-glow-c: rgba(244, 140, 168, 0.08);
-  --seasonal-strip: linear-gradient(90deg, #ea4e4e 0%, #f2b834 50%, #f48ca8 100%);
-}
-
-html[data-season='valentine'] {
-  --color-primary: 200 62 108;
-  --color-primary-hover: 168 44 86;
-  --color-accent-a: 229 140 168;
-  --color-accent-b: 245 184 200;
-  --seasonal-glow-a: rgba(200, 62, 108, 0.1);
-  --seasonal-glow-b: rgba(229, 140, 168, 0.1);
-  --seasonal-glow-c: rgba(245, 184, 200, 0.08);
-  --seasonal-strip: linear-gradient(90deg, #c83e6c 0%, #e58ca8 50%, #c83e6c 100%);
-}
-html.dark[data-season='valentine'] {
-  --color-primary: 232 96 140;
-  --color-primary-hover: 206 70 116;
-  --color-accent-a: 244 156 184;
-  --color-accent-b: 249 202 216;
-  --seasonal-glow-a: rgba(232, 96, 140, 0.14);
-  --seasonal-glow-b: rgba(244, 156, 184, 0.11);
-  --seasonal-glow-c: rgba(249, 202, 216, 0.06);
-  --seasonal-strip: linear-gradient(90deg, #e8608c 0%, #f49cb8 50%, #e8608c 100%);
-}
-
-html[data-season='spring'] {
-  --color-primary: 204 92 126;
-  --color-primary-hover: 172 68 100;
-  --color-accent-a: 79 166 130;
-  --color-accent-b: 240 170 185;
-  --seasonal-glow-a: rgba(204, 92, 126, 0.09);
-  --seasonal-glow-b: rgba(79, 166, 130, 0.09);
-  --seasonal-glow-c: rgba(240, 170, 185, 0.08);
-  --seasonal-strip: linear-gradient(90deg, #cc5c7e 0%, #f0aab9 50%, #4fa682 100%);
-}
-html.dark[data-season='spring'] {
-  --color-primary: 228 118 150;
-  --color-primary-hover: 204 92 126;
-  --color-accent-a: 98 188 150;
-  --color-accent-b: 244 182 196;
-  --seasonal-glow-a: rgba(228, 118, 150, 0.12);
-  --seasonal-glow-b: rgba(98, 188, 150, 0.1);
-  --seasonal-glow-c: rgba(244, 182, 196, 0.06);
-  --seasonal-strip: linear-gradient(90deg, #e47696 0%, #f4b6c4 50%, #62bc96 100%);
-}
-
-html[data-season='summer'] {
-  --color-primary: 15 139 141;
-  --color-primary-hover: 12 112 114;
-  --color-accent-a: 56 163 218;
-  --color-accent-b: 232 165 56;
-  --seasonal-glow-a: rgba(15, 139, 141, 0.1);
-  --seasonal-glow-b: rgba(56, 163, 218, 0.1);
-  --seasonal-glow-c: rgba(232, 165, 56, 0.07);
-  --seasonal-strip: linear-gradient(90deg, #0f8b8d 0%, #38a3da 50%, #e8a538 100%);
-}
-html.dark[data-season='summer'] {
-  --color-primary: 45 190 185;
-  --color-primary-hover: 30 158 155;
-  --color-accent-a: 86 184 234;
-  --color-accent-b: 242 182 78;
-  --seasonal-glow-a: rgba(45, 190, 185, 0.13);
-  --seasonal-glow-b: rgba(86, 184, 234, 0.12);
-  --seasonal-glow-c: rgba(242, 182, 78, 0.06);
-  --seasonal-strip: linear-gradient(90deg, #2dbeb9 0%, #56b8ea 50%, #f2b64e 100%);
-}
-
-html[data-season='national-day'] {
-  --color-primary: 198 40 40;
-  --color-primary-hover: 162 28 28;
-  --color-accent-a: 230 184 0;
-  --color-accent-b: 245 208 66;
-  --seasonal-glow-a: rgba(198, 40, 40, 0.12);
-  --seasonal-glow-b: rgba(230, 184, 0, 0.12);
-  --seasonal-glow-c: rgba(245, 208, 66, 0.08);
-  --seasonal-strip: linear-gradient(90deg, #c62828 0%, #e6b800 50%, #c62828 100%);
-}
-html.dark[data-season='national-day'] {
-  --color-primary: 228 66 66;
-  --color-primary-hover: 198 44 44;
-  --color-accent-a: 242 200 42;
-  --color-accent-b: 250 220 96;
-  --seasonal-glow-a: rgba(228, 66, 66, 0.16);
-  --seasonal-glow-b: rgba(242, 200, 42, 0.13);
-  --seasonal-glow-c: rgba(250, 220, 96, 0.07);
-  --seasonal-strip: linear-gradient(90deg, #e44242 0%, #f2c82a 50%, #e44242 100%);
-}
-
-html[data-season='mid-autumn'] {
-  --color-primary: 198 134 24;
-  --color-primary-hover: 164 108 16;
-  --color-accent-a: 214 90 54;
-  --color-accent-b: 244 196 92;
-  --seasonal-glow-a: rgba(198, 134, 24, 0.11);
-  --seasonal-glow-b: rgba(214, 90, 54, 0.09);
-  --seasonal-glow-c: rgba(244, 196, 92, 0.09);
-  --seasonal-strip: linear-gradient(90deg, #d65a36 0%, #c68618 50%, #f4c45c 100%);
-}
-html.dark[data-season='mid-autumn'] {
-  --color-primary: 234 172 60;
-  --color-primary-hover: 206 144 36;
-  --color-accent-a: 230 112 74;
-  --color-accent-b: 250 210 112;
-  --seasonal-glow-a: rgba(234, 172, 60, 0.14);
-  --seasonal-glow-b: rgba(230, 112, 74, 0.11);
-  --seasonal-glow-c: rgba(250, 210, 112, 0.08);
-  --seasonal-strip: linear-gradient(90deg, #e6704a 0%, #eaac3c 50%, #fad270 100%);
-}
-
-html[data-season='autumn'] {
-  --color-primary: 194 94 52;
-  --color-primary-hover: 162 72 36;
-  --color-accent-a: 106 150 112;
-  --color-accent-b: 212 160 23;
-  --seasonal-glow-a: rgba(194, 94, 52, 0.1);
-  --seasonal-glow-b: rgba(212, 160, 23, 0.09);
-  --seasonal-glow-c: rgba(106, 150, 112, 0.06);
-  --seasonal-strip: linear-gradient(90deg, #c25e34 0%, #d4a017 50%, #6a9670 100%);
-}
-html.dark[data-season='autumn'] {
-  --color-primary: 222 122 74;
-  --color-primary-hover: 196 96 52;
-  --color-accent-a: 126 172 132;
-  --color-accent-b: 232 182 48;
-  --seasonal-glow-a: rgba(222, 122, 74, 0.12);
-  --seasonal-glow-b: rgba(232, 182, 48, 0.09);
-  --seasonal-glow-c: rgba(126, 172, 132, 0.06);
-  --seasonal-strip: linear-gradient(90deg, #de7a4a 0%, #e8b630 50%, #7eac84 100%);
-}
-
-html[data-season='halloween'] {
-  --color-primary: 212 96 28;
-  --color-primary-hover: 176 74 18;
-  --color-accent-a: 139 92 246;
-  --color-accent-b: 234 179 8;
-  --seasonal-glow-a: rgba(212, 96, 28, 0.11);
-  --seasonal-glow-b: rgba(139, 92, 246, 0.13);
-  --seasonal-glow-c: rgba(234, 179, 8, 0.07);
-  --seasonal-strip: linear-gradient(90deg, #d4601c 0%, #8b5cf6 55%, #eab308 100%);
-}
-html.dark[data-season='halloween'] {
-  --color-primary: 244 126 48;
-  --color-primary-hover: 214 98 28;
-  --color-accent-a: 162 120 252;
-  --color-accent-b: 244 198 40;
-  --seasonal-glow-a: rgba(244, 126, 48, 0.14);
-  --seasonal-glow-b: rgba(139, 92, 246, 0.17);
-  --seasonal-glow-c: rgba(244, 198, 40, 0.07);
-  --seasonal-strip: linear-gradient(90deg, #f47e30 0%, #a278fc 55%, #f4c628 100%);
-}
-
-html[data-season='winter'] {
-  --color-primary: 62 122 178;
-  --color-primary-hover: 46 98 148;
-  --color-accent-a: 94 174 204;
-  --color-accent-b: 148 163 184;
-  --seasonal-glow-a: rgba(62, 122, 178, 0.1);
-  --seasonal-glow-b: rgba(94, 174, 204, 0.1);
-  --seasonal-glow-c: rgba(186, 230, 253, 0.08);
-  --seasonal-strip: linear-gradient(90deg, #3e7ab2 0%, #5eaecc 55%, #94a3b8 100%);
-}
-html.dark[data-season='winter'] {
-  --color-primary: 102 168 228;
-  --color-primary-hover: 74 140 202;
-  --color-accent-a: 120 198 226;
-  --color-accent-b: 176 190 208;
-  --seasonal-glow-a: rgba(102, 168, 228, 0.14);
-  --seasonal-glow-b: rgba(120, 198, 226, 0.11);
-  --seasonal-glow-c: rgba(186, 230, 253, 0.07);
-  --seasonal-strip: linear-gradient(90deg, #66a8e4 0%, #78c6e2 55%, #b0bed0 100%);
-}
-
-/* ============================================================================
-   Full Tinted Surfaces (Light + Dark) — toggleable via data-season-tinted
-   ============================================================================ */
-html[data-season-tinted='true'][data-season='noel'] {
-  --color-canvas: 247 250 248;
-  --color-canvas-soft: 238 244 241;
-  --color-canvas-card: 229 239 234;
-  --color-canvas-strong: 217 230 223;
-  --color-hairline: 210 224 216;
-  --color-hairline-soft: 224 234 228;
-}
-html.dark[data-season-tinted='true'][data-season='noel'] {
-  --color-dark: 17 25 23;
-  --color-dark-elevated: 25 37 34;
-  --color-dark-soft: 20 30 27;
-}
-
-html[data-season-tinted='true'][data-season='new-year'] {
-  --color-canvas: 250 249 245;
-  --color-canvas-soft: 243 239 228;
-  --color-canvas-card: 235 228 210;
-  --color-canvas-strong: 224 215 194;
-  --color-hairline: 222 214 196;
-}
-html.dark[data-season-tinted='true'][data-season='new-year'] {
-  --color-dark: 18 21 31;
-  --color-dark-elevated: 27 32 48;
-  --color-dark-soft: 22 26 38;
-}
-
-html[data-season-tinted='true'][data-season='tet'] {
-  --color-canvas: 253 248 240;
-  --color-canvas-soft: 248 238 223;
-  --color-canvas-card: 242 227 204;
-  --color-canvas-strong: 234 214 186;
-  --color-hairline: 230 210 184;
-}
-html.dark[data-season-tinted='true'][data-season='tet'] {
-  --color-dark: 28 19 19;
-  --color-dark-elevated: 41 28 27;
-  --color-dark-soft: 34 23 22;
-}
-
-html[data-season-tinted='true'][data-season='valentine'] {
-  --color-canvas: 253 246 248;
-  --color-canvas-soft: 247 234 240;
-  --color-canvas-card: 241 221 230;
-  --color-canvas-strong: 232 206 218;
-  --color-hairline: 230 206 216;
-}
-html.dark[data-season-tinted='true'][data-season='valentine'] {
-  --color-dark: 28 20 25;
-  --color-dark-elevated: 41 29 36;
-  --color-dark-soft: 34 24 30;
-}
-
-html[data-season-tinted='true'][data-season='spring'] {
-  --color-canvas: 253 248 250;
-  --color-canvas-soft: 246 236 240;
-  --color-canvas-card: 239 224 231;
-  --color-canvas-strong: 228 210 219;
-  --color-hairline: 226 208 217;
-}
-html.dark[data-season-tinted='true'][data-season='spring'] {
-  --color-dark: 24 21 27;
-  --color-dark-elevated: 36 31 41;
-  --color-dark-soft: 30 26 34;
-}
-
-html[data-season-tinted='true'][data-season='summer'] {
-  --color-canvas: 244 251 251;
-  --color-canvas-soft: 232 245 246;
-  --color-canvas-card: 220 238 240;
-  --color-canvas-strong: 204 228 232;
-  --color-hairline: 202 224 228;
-}
-html.dark[data-season-tinted='true'][data-season='summer'] {
-  --color-dark: 16 25 30;
-  --color-dark-elevated: 24 37 44;
-  --color-dark-soft: 20 31 37;
-}
-
-html[data-season-tinted='true'][data-season='national-day'] {
-  --color-canvas: 253 248 242;
-  --color-canvas-soft: 247 238 226;
-  --color-canvas-card: 240 226 207;
-  --color-canvas-strong: 230 212 188;
-  --color-hairline: 228 210 186;
-}
-html.dark[data-season-tinted='true'][data-season='national-day'] {
-  --color-dark: 27 20 19;
-  --color-dark-elevated: 40 29 26;
-  --color-dark-soft: 33 24 22;
-}
-
-html[data-season-tinted='true'][data-season='mid-autumn'] {
-  --color-canvas: 252 249 240;
-  --color-canvas-soft: 245 237 216;
-  --color-canvas-card: 237 226 196;
-  --color-canvas-strong: 226 212 178;
-  --color-hairline: 222 208 176;
-}
-html.dark[data-season-tinted='true'][data-season='mid-autumn'] {
-  --color-dark: 18 21 34;
-  --color-dark-elevated: 27 32 52;
-  --color-dark-soft: 22 26 42;
-}
-
-html[data-season-tinted='true'][data-season='autumn'] {
-  --color-canvas: 251 247 240;
-  --color-canvas-soft: 243 234 220;
-  --color-canvas-card: 234 220 200;
-  --color-canvas-strong: 224 206 182;
-  --color-hairline: 220 204 182;
-}
-html.dark[data-season-tinted='true'][data-season='autumn'] {
-  --color-dark: 26 21 18;
-  --color-dark-elevated: 38 31 26;
-  --color-dark-soft: 32 26 22;
-}
-
-html[data-season-tinted='true'][data-season='halloween'] {
-  --color-canvas: 249 246 252;
-  --color-canvas-soft: 239 232 247;
-  --color-canvas-card: 229 218 242;
-  --color-canvas-strong: 215 200 234;
-  --color-hairline: 214 202 230;
-}
-html.dark[data-season-tinted='true'][data-season='halloween'] {
-  --color-dark: 21 17 29;
-  --color-dark-elevated: 32 25 44;
-  --color-dark-soft: 26 21 36;
-}
-
-html[data-season-tinted='true'][data-season='winter'] {
-  --color-canvas: 245 249 252;
-  --color-canvas-soft: 234 242 248;
-  --color-canvas-card: 221 233 244;
-  --color-canvas-strong: 205 220 236;
-  --color-hairline: 202 216 232;
-}
-html.dark[data-season-tinted='true'][data-season='winter'] {
-  --color-dark: 17 23 32;
-  --color-dark-elevated: 25 34 48;
-  --color-dark-soft: 21 28 40;
-}
-
-/* Multi-stop Aurora ambient backdrop */
-html[data-season]:not([data-season='default']) body::before {
-  content: '';
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 0;
-  opacity: var(--seasonal-glow-opacity);
-  background:
-    radial-gradient(62% 45% at 10% 0%, var(--seasonal-glow-a), transparent 68%),
-    radial-gradient(58% 48% at 92% 100%, var(--seasonal-glow-b), transparent 72%),
-    radial-gradient(45% 35% at 55% 15%, var(--seasonal-glow-c), transparent 70%);
-}
-
-.seasonal-navbar-strip {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 2px;
-  background: var(--seasonal-strip);
-  pointer-events: none;
-}
-
-@keyframes seasonalTwinkle {
-  0%, 100% {
-    opacity: 0.45;
-    transform: scale(0.92);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1.12);
-  }
-}
-
-@keyframes seasonalSway {
-  0%, 100% {
-    transform: rotate(-4deg);
-  }
-  50% {
-    transform: rotate(4deg);
-  }
-}
-
-.animate-seasonal-twinkle {
-  animation: seasonalTwinkle 2.4s ease-in-out infinite;
-  transform-box: fill-box;
-  transform-origin: center;
-}
-
-.animate-seasonal-sway {
-  animation: seasonalSway 4.2s ease-in-out infinite;
-  transform-box: fill-box;
-  transform-origin: top center;
-}
-
-/* Seasonal Card Trims (Frosted Snow Rim / Gold Foil Sheen / Spectral Glow) */
-html[data-season-decor='true']:not([data-season-intensity='subtle']):not([data-season-intensity='off'])[data-season='noel'] .glass-card-pro,
-html[data-season-decor='true']:not([data-season-intensity='subtle']):not([data-season-intensity='off'])[data-season='winter'] .glass-card-pro {
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.55),
-    inset 0 4px 12px -6px rgba(186, 230, 253, 0.35),
-    0 4px 18px -10px rgba(15, 23, 42, 0.25);
-}
-html.dark[data-season-decor='true']:not([data-season-intensity='subtle']):not([data-season-intensity='off'])[data-season='noel'] .glass-card-pro,
-html.dark[data-season-decor='true']:not([data-season-intensity='subtle']):not([data-season-intensity='off'])[data-season='winter'] .glass-card-pro {
-  box-shadow:
-    inset 0 1px 0 rgba(226, 244, 255, 0.28),
-    inset 0 6px 14px -8px rgba(186, 230, 253, 0.25),
-    0 6px 22px -12px rgba(0, 0, 0, 0.55);
-}
-
-html[data-season-decor='true']:not([data-season-intensity='subtle']):not([data-season-intensity='off'])[data-season='tet'] .glass-card-pro,
-html[data-season-decor='true']:not([data-season-intensity='subtle']):not([data-season-intensity='off'])[data-season='new-year'] .glass-card-pro,
-html[data-season-decor='true']:not([data-season-intensity='subtle']):not([data-season-intensity='off'])[data-season='mid-autumn'] .glass-card-pro,
-html[data-season-decor='true']:not([data-season-intensity='subtle']):not([data-season-intensity='off'])[data-season='national-day'] .glass-card-pro {
-  box-shadow:
-    inset 0 1px 0 rgba(245, 208, 97, 0.42),
-    inset 0 4px 14px -8px rgba(235, 178, 46, 0.22);
-}
-
-html[data-season-decor='true']:not([data-season-intensity='subtle']):not([data-season-intensity='off'])[data-season='halloween'] .glass-card-pro:hover {
-  box-shadow:
-    0 0 0 1px rgba(244, 126, 48, 0.35),
-    0 8px 26px -10px rgba(139, 92, 246, 0.38);
-}
-
 html,
 body,
 #root {
@@ -513,35 +177,98 @@ body,
 }
 
 body {
-  @apply bg-canvas text-ink-body antialiased dark:bg-dark dark:text-gray-300;
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background-color: var(--surface-ground);
+  color: var(--ink-body);
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior-y: contain;
+  caret-color: var(--accent-text);
+}
+
+html.dark body {
+  letter-spacing: 0.005em;
 }
 
 h1, h2, h3, h4, h5, h6 {
-  font-family: 'Cormorant Garamond', Tiempos Headline, Garamond, 'Times New Roman', serif;
-  @apply text-ink dark:text-gray-100 font-normal tracking-tight;
+  font-family: inherit;
+  color: var(--ink-primary);
+  letter-spacing: -0.02em;
+  text-wrap: balance;
 }
 
-/* Tiptap editor surface */
+p {
+  text-wrap: pretty;
+}
+
+::selection {
+  background-color: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+a {
+  text-underline-offset: 3px;
+}
+
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Refined Thin Scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: var(--border-strong);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--ink-muted);
+}
+
+/* ============================================================================
+   Tiptap Editor Surface (Read Mode measure & typography)
+   ============================================================================ */
 .ProseMirror {
-  @apply min-h-[40dvh] sm:min-h-[60dvh] outline-none font-sans text-ink-body dark:text-gray-300 text-[16px] leading-relaxed;
+  @apply min-h-[40dvh] sm:min-h-[60dvh] outline-none font-sans text-[15px] sm:text-[16px] leading-[1.65];
+  color: var(--ink-body);
 }
 
 .ProseMirror p.is-editor-empty:first-child::before {
   content: attr(data-placeholder);
-  @apply pointer-events-none float-left h-0 text-gray-400;
+  color: var(--ink-faint);
+  @apply pointer-events-none float-left h-0;
 }
 
 .ProseMirror h1 {
-  @apply mb-2 mt-4 text-3xl font-bold;
+  @apply mb-2 mt-5 text-2xl font-semibold tracking-tight;
+  color: var(--ink-primary);
 }
 .ProseMirror h2 {
-  @apply mb-2 mt-3 text-2xl font-bold;
+  @apply mb-2 mt-4 text-xl font-semibold tracking-tight;
+  color: var(--ink-primary);
 }
 .ProseMirror h3 {
-  @apply mb-2 mt-3 text-xl font-semibold;
+  @apply mb-1.5 mt-3 text-lg font-semibold;
+  color: var(--ink-primary);
 }
 .ProseMirror ul {
   @apply ml-6 list-disc;
@@ -550,351 +277,76 @@ h1, h2, h3, h4, h5, h6 {
   @apply ml-6 list-decimal;
 }
 .ProseMirror blockquote {
-  @apply border-l-4 border-gray-300 pl-4 italic text-gray-600 dark:border-gray-600 dark:text-gray-400;
+  border-left: 3px solid var(--border-strong);
+  color: var(--ink-muted);
+  @apply my-2 pl-4 italic;
 }
 .ProseMirror pre {
-  @apply my-2 max-w-full overflow-x-auto rounded-lg bg-gray-900 p-4 font-mono text-sm text-gray-100;
+  background-color: var(--surface-rail);
+  border: 1px solid var(--border-subtle);
+  color: var(--ink-primary);
+  @apply my-2 max-w-full overflow-x-auto rounded-lg p-3.5 font-mono text-[13px];
 }
 .ProseMirror code {
-  @apply rounded bg-gray-200 px-1 py-0.5 font-mono text-sm dark:bg-gray-800;
+  background-color: var(--surface-subtle);
+  color: var(--ink-primary);
+  @apply rounded px-1 py-0.5 font-mono text-[13px];
 }
 .ProseMirror pre code {
   @apply bg-transparent p-0;
 }
 
 .copy-block {
-  @apply relative my-2 rounded-xl border border-primary/30 bg-primary/5 px-4 py-3 font-mono text-sm;
+  border: 1px solid color-mix(in oklch, var(--accent) 30%, transparent);
+  background-color: var(--accent-soft);
+  @apply relative my-2 rounded-lg px-4 py-3 font-mono text-[13px];
 }
 .copy-block-content {
   white-space: pre-wrap;
 }
 .copy-number {
-  @apply rounded bg-primary/15 px-0.5 font-semibold text-primary underline decoration-dotted underline-offset-2;
+  background-color: color-mix(in oklch, var(--accent) 16%, transparent);
+  color: var(--accent-text);
+  @apply rounded px-0.5 font-semibold underline decoration-dotted underline-offset-2;
 }
 
-/* Custom CSS Keyframe Animations */
-@keyframes fadeInUp {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes scaleIn {
-  from {
-    opacity: 0;
-    transform: scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-@keyframes slideDown {
-  from {
-    opacity: 0;
-    transform: translateY(-8px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.animate-fade-in-up {
-  animation: fadeInUp 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-.animate-fade-in {
-  animation: fadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-.animate-scale-in {
-  animation: scaleIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
-}
-
-.animate-slide-down {
-  animation: slideDown 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-/* Voice recording wave animations */
-@keyframes voiceBar1 {
-  0%, 100% { height: 4px; }
-  50% { height: 12px; }
-}
-@keyframes voiceBar2 {
-  0%, 100% { height: 6px; }
-  50% { height: 16px; }
-}
-@keyframes voiceBar3 {
-  0%, 100% { height: 5px; }
-  50% { height: 14px; }
-}
-@keyframes voiceBar4 {
-  0%, 100% { height: 3px; }
-  50% { height: 10px; }
-}
-
-@keyframes bounceSoft {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-4px); }
-}
-
-.animate-voice-bar-1 {
-  animation: voiceBar1 0.8s ease-in-out infinite;
-}
-.animate-voice-bar-2 {
-  animation: voiceBar2 0.6s ease-in-out infinite 0.15s;
-}
-.animate-voice-bar-3 {
-  animation: voiceBar3 0.7s ease-in-out infinite 0.05s;
-}
-.animate-voice-bar-4 {
-  animation: voiceBar4 0.9s ease-in-out infinite 0.2s;
-}
-
-.animate-bounce-soft {
-  animation: bounceSoft 3s ease-in-out infinite;
-}
-
-/* UI/UX Pro Max GPU-composited micro-animations */
-@keyframes floatSlow {
-  0%, 100% {
-    transform: translate3d(0, 0, 0);
-  }
-  50% {
-    transform: translate3d(0, -6px, 0);
-  }
-}
-
-@keyframes shimmerGlow {
-  0%, 100% {
-    opacity: 0.72;
-    transform: scale3d(1, 1, 1);
-  }
-  50% {
-    opacity: 1;
-    transform: scale3d(1.03, 1.03, 1);
-  }
-}
-
-@keyframes cardReveal {
-  from {
-    opacity: 0;
-    transform: translate3d(0, 14px, 0) scale3d(0.985, 0.985, 1);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
-  }
-}
-
-@keyframes badgePulse {
-  0%, 100% {
-    opacity: 0.85;
-    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
-  }
-  50% {
-    opacity: 1;
-    transform: translate3d(0, -1px, 0) scale3d(1.02, 1.02, 1);
-  }
-}
-
-.animate-float-slow {
-  animation: floatSlow 5.5s ease-in-out infinite;
-}
-
-.animate-shimmer-glow {
-  animation: shimmerGlow 3.2s ease-in-out infinite;
-}
-
-.animate-badge-pulse {
-  animation: badgePulse 2.8s ease-in-out infinite;
-}
-
-.animate-stagger-1,
-.animate-stagger-2,
-.animate-stagger-3,
-.animate-stagger-4,
-.animate-stagger-5,
-.animate-stagger-6,
-.animate-stagger-7 {
-  opacity: 0;
-  animation: cardReveal 0.48s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-.animate-stagger-1 { animation-delay: 40ms; }
-.animate-stagger-2 { animation-delay: 100ms; }
-.animate-stagger-3 { animation-delay: 160ms; }
-.animate-stagger-4 { animation-delay: 220ms; }
-.animate-stagger-5 { animation-delay: 280ms; }
-.animate-stagger-6 { animation-delay: 340ms; }
-.animate-stagger-7 { animation-delay: 400ms; }
-
-/* Refined Thin Scrollbars (light + dark mode) */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: rgba(113, 113, 122, 0.32) transparent;
-}
-
-.dark * {
-  scrollbar-color: rgba(148, 163, 184, 0.28) transparent;
-}
-
-::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
-}
-
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-::-webkit-scrollbar-thumb {
-  background-color: rgba(113, 113, 122, 0.32);
-  border-radius: 9999px;
-  border: 2px solid transparent;
-  background-clip: content-box;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background-color: rgb(var(--color-primary) / 0.65);
-}
-
-.dark ::-webkit-scrollbar-thumb {
-  background-color: rgba(148, 163, 184, 0.28);
-}
-
-.dark ::-webkit-scrollbar-thumb:hover {
-  background-color: rgb(var(--color-primary) / 0.65);
-}
-
-/* Interactive Glass Card Pro with pointer spotlight & 3D tilt */
-.glass-card-pro {
-  position: relative;
-  overflow: hidden;
-  transform: perspective(950px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translate3d(0, 0, 0);
-  transition:
-    transform 0.42s cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 0.42s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.glass-card-pro::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  opacity: 0;
-  background: radial-gradient(
-    360px circle at var(--mx, 50%) var(--my, 50%),
-    rgb(var(--color-primary) / 0.16),
-    rgb(var(--color-accent-a) / 0.08) 42%,
-    transparent 72%
-  );
-  transition: opacity 0.35s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .glass-card-pro:hover {
-    will-change: transform;
-    transform: perspective(950px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translate3d(0, -3px, 0);
-  }
-  .glass-card-pro:hover::before,
-  .glass-card-pro:focus-within::before {
-    opacity: 1;
-  }
-}
-
-/* Accessible focus-visible ring */
-:where(a, button, input, select, textarea, [tabindex]):focus-visible {
-  outline: 2px solid rgb(var(--color-primary));
-  outline-offset: 2px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
-  }
-
-  .animate-stagger-1,
-  .animate-stagger-2,
-  .animate-stagger-3,
-  .animate-stagger-4,
-  .animate-stagger-5,
-  .animate-stagger-6,
-  .animate-stagger-7 {
-    opacity: 1 !important;
-  }
-
-  .glass-card-pro,
-  .glass-card-pro:hover {
-    transform: none !important;
-  }
-}
-
-/* Custom Highlights/Marks style matching theme */
+/* Highlights / Marks */
 mark {
-  background-color: rgb(var(--color-primary) / 0.15);
-  color: rgb(var(--color-primary));
+  background-color: var(--accent-soft);
+  color: var(--accent-text);
   border-radius: 4px;
   padding: 0 4px;
 }
 mark.red {
-  background-color: rgba(198, 69, 69, 0.15);
-  color: #c64545;
+  background-color: var(--status-err-soft);
+  color: var(--status-err);
 }
 mark.amber {
-  background-color: rgba(212, 160, 23, 0.15);
-  color: #d4a017;
+  background-color: var(--status-warn-soft);
+  color: var(--status-warn);
 }
 mark.teal {
-  background-color: rgba(93, 184, 166, 0.15);
-  color: #5db8a6;
+  background-color: var(--status-ok-soft);
+  color: var(--status-ok);
 }
 mark.blue {
-  background-color: rgba(26, 115, 232, 0.15);
-  color: #1a73e8;
+  background-color: var(--status-info-soft);
+  color: var(--status-info);
 }
 mark.purple {
-  background-color: rgba(168, 0, 215, 0.15);
-  color: #a800d7;
+  background-color: oklch(0.94 0.04 300);
+  color: oklch(0.45 0.18 300);
+}
+.dark mark.purple {
+  background-color: oklch(0.26 0.06 300);
+  color: oklch(0.78 0.15 300);
 }
 
-[data-highlight-swatch="red"] {
-  background-color: #c64545;
-}
-[data-highlight-swatch="amber"] {
-  background-color: #d4a017;
-}
-[data-highlight-swatch="teal"] {
-  background-color: #5db8a6;
-}
-[data-highlight-swatch="blue"] {
-  background-color: #1a73e8;
-}
-[data-highlight-swatch="purple"] {
-  background-color: #a800d7;
-}
+[data-highlight-swatch="red"] { background-color: #dc2626; }
+[data-highlight-swatch="amber"] { background-color: #d97706; }
+[data-highlight-swatch="teal"] { background-color: #0d9488; }
+[data-highlight-swatch="blue"] { background-color: #2563eb; }
+[data-highlight-swatch="purple"] { background-color: #7c3aed; }
 
 .check-item {
   margin: 0.35rem 0;
@@ -909,7 +361,7 @@ mark.purple {
 
 .check-item input[type='checkbox'] {
   margin-top: 0.35rem;
-  accent-color: rgb(var(--color-primary));
+  accent-color: var(--accent);
 }
 
 .ProseMirror .check-item input[type='checkbox'] {
@@ -918,32 +370,175 @@ mark.purple {
 
 .check-item[data-checked='true'] span,
 .shared-note-content .check-item.is-checked span {
-  color: #8e8b82;
+  color: var(--ink-muted);
   text-decoration: line-through;
 }
 
-/* Dark mode overrides for marks */
-.dark mark {
-  background-color: rgb(var(--color-primary) / 0.25);
-  color: rgb(var(--color-primary));
+/* Static atmospheric lighthouse beacon wash (zero loop, GPU-free, editorial focal accent) */
+.faro-beacon-wash {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(620px 260px at 14% -6%, oklch(var(--brass-lch) / 0.11), transparent 68%),
+    radial-gradient(520px 240px at 86% 2%, oklch(var(--accent-lch) / 0.09), transparent 70%);
 }
-.dark mark.red {
-  background-color: rgba(198, 69, 69, 0.25);
-  color: #ff8888;
+
+html.dark .faro-beacon-wash {
+  background-image:
+    radial-gradient(680px 300px at 14% -8%, oklch(var(--brass-lch) / 0.13), transparent 70%),
+    radial-gradient(560px 260px at 86% 0%, oklch(var(--accent-lch) / 0.12), transparent 72%);
 }
-.dark mark.amber {
-  background-color: rgba(212, 160, 23, 0.25);
-  color: #ffd666;
+
+/* ============================================================================
+   Operate-Mode Functional Animations (GPU-only, token-driven)
+   ============================================================================ */
+@keyframes uiFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
-.dark mark.teal {
-  background-color: rgba(93, 184, 166, 0.25);
-  color: #81c995;
+
+@keyframes uiFadeInUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
 }
-.dark mark.blue {
-  background-color: rgba(26, 115, 232, 0.25);
-  color: #8ab4f8;
+
+@keyframes uiPopIn {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translate3d(0, -2px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
 }
-.dark mark.purple {
-  background-color: rgba(215, 174, 251, 0.25);
-  color: #d7aefb;
+
+@keyframes uiSlideDown {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes uiSlideRight {
+  from { transform: translate3d(100%, 0, 0); }
+  to { transform: translate3d(0, 0, 0); }
+}
+
+@keyframes uiSlideLeft {
+  from { transform: translate3d(-100%, 0, 0); }
+  to { transform: translate3d(0, 0, 0); }
+}
+
+@keyframes uiSlideBottom {
+  from { transform: translate3d(0, 100%, 0); }
+  to { transform: translate3d(0, 0, 0); }
+}
+
+@keyframes uiSkeletonPulse {
+  0%, 100% { opacity: 0.65; }
+  50% { opacity: 0.35; }
+}
+
+.animate-fade-in {
+  animation: uiFadeIn var(--motion-duration-fast) var(--motion-ease-out) both;
+}
+
+.animate-fade-in-up {
+  animation: uiFadeInUp var(--motion-duration-fast) var(--motion-ease-editorial) both;
+}
+
+.animate-pop-in {
+  animation: uiPopIn var(--motion-duration-fast) var(--motion-ease-out) both;
+}
+
+.animate-scale-in {
+  animation: uiFadeIn var(--motion-duration-fast) var(--motion-ease-out) both;
+}
+
+.animate-slide-down {
+  animation: uiSlideDown var(--motion-duration-fast) var(--motion-ease-out) both;
+}
+
+.animate-sheet-right {
+  animation: uiSlideRight var(--motion-duration-base) var(--motion-ease-editorial) both;
+}
+
+.animate-sheet-left {
+  animation: uiSlideLeft var(--motion-duration-base) var(--motion-ease-editorial) both;
+}
+
+.animate-sheet-bottom {
+  animation: uiSlideBottom var(--motion-duration-base) var(--motion-ease-editorial) both;
+}
+
+.animate-skeleton {
+  animation: uiSkeletonPulse 1.6s ease-in-out infinite;
+}
+
+/* Voice recording wave (GPU transform: scaleY only) */
+@keyframes voiceBarScale {
+  0%, 100% { transform: scaleY(0.35); }
+  50% { transform: scaleY(1); }
+}
+
+.animate-voice-bar-1,
+.animate-voice-bar-2,
+.animate-voice-bar-3,
+.animate-voice-bar-4 {
+  transform-origin: bottom;
+}
+
+.animate-voice-bar-1 { animation: voiceBarScale 0.8s ease-in-out infinite; }
+.animate-voice-bar-2 { animation: voiceBarScale 0.6s ease-in-out infinite 0.15s; }
+.animate-voice-bar-3 { animation: voiceBarScale 0.7s ease-in-out infinite 0.05s; }
+.animate-voice-bar-4 { animation: voiceBarScale 0.9s ease-in-out infinite 0.2s; }
+
+/* Reduced Motion: override tokens, strip spatial movement, preserve legible opacity feedback */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-duration-instant: 0ms;
+    --motion-duration-fast: 0ms;
+    --motion-duration-base: 0ms;
+    --motion-duration-slow: 150ms;
+    --motion-duration-cinematic: 150ms;
+  }
+
+  .faro-beacon-wash {
+    display: none;
+  }
+
+  .animate-fade-in-up,
+  .animate-pop-in,
+  .animate-slide-down,
+  .animate-sheet-right,
+  .animate-sheet-left,
+  .animate-sheet-bottom {
+    animation-name: uiFadeIn;
+    animation-duration: 120ms;
+    transform: none !important;
+  }
+
+  .animate-skeleton,
+  .animate-voice-bar-1,
+  .animate-voice-bar-2,
+  .animate-voice-bar-3,
+  .animate-voice-bar-4 {
+    animation: none !important;
+  }
+
+  * {
+    scroll-behavior: auto !important;
+  }
 }

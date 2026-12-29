@@ -101,7 +101,7 @@ export default function ContextMenu() {
           <button
             type="button"
             onClick={handleEdit}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark"
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-panel"
           >
             {canEdit ? <Edit3 size={15} /> : <Eye size={15} />}
             {canEdit ? 'Edit Note' : 'View Note'}
@@ -112,18 +112,18 @@ export default function ContextMenu() {
               <button
                 type="button"
                 onClick={() => handleAction(() => togglePin(targetId, !data?.isPinned), data?.isPinned ? 'Unpinned' : 'Pinned')}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-panel"
               >
-                <Pin size={15} className={data?.isPinned ? 'fill-primary text-primary' : ''} />
+                <Pin size={15} className={data?.isPinned ? 'fill-accent text-accent-text' : ''} />
                 {data?.isPinned ? 'Unpin Note' : 'Pin Note'}
               </button>
 
               <button
                 type="button"
                 onClick={() => handleAction(() => toggleFavorite(targetId, !data?.isFavorite), data?.isFavorite ? 'Removed from favorites' : 'Added to favorites')}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-panel"
               >
-                <Star size={15} className={data?.isFavorite ? 'fill-warning text-warning' : ''} />
+                <Star size={15} className={data?.isFavorite ? 'fill-warning text-status-warn' : ''} />
                 {data?.isFavorite ? 'Unfavorite' : 'Favorite'}
               </button>
             </>
@@ -135,7 +135,7 @@ export default function ContextMenu() {
               <button
                 type="button"
                 onClick={() => setShowSubmenu((v) => !v)}
-                className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark"
+                className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-panel"
               >
                 <div className="flex items-center gap-2">
                   <Folder size={15} /> Move to folder
@@ -147,11 +147,11 @@ export default function ContextMenu() {
                 )}
               </button>
               {showSubmenu && (
-                <div className="mt-1 max-h-44 space-y-0.5 overflow-y-auto rounded-lg border border-hairline bg-canvas-soft/60 p-1 dark:border-gray-800 dark:bg-dark/60">
+                <div className="mt-1 max-h-44 space-y-0.5 overflow-y-auto rounded-lg border border-line bg-rail p-1">
                   <button
                     type="button"
                     onClick={() => handleAction(() => updateNote(targetId, { folderId: null }), 'Moved to root')}
-                    className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs text-ink-body hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark-elevated"
+                    className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs text-ink-body hover:bg-panel"
                   >
                     No folder (Unassign)
                   </button>
@@ -160,7 +160,7 @@ export default function ContextMenu() {
                       key={f.id}
                       type="button"
                       onClick={() => handleAction(() => updateNote(targetId, { folderId: f.id }), `Moved to ${f.name}`)}
-                      className="flex w-full items-center gap-2 truncate rounded-md px-2 py-1.5 text-left text-xs text-ink-body hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark-elevated"
+                      className="flex w-full items-center gap-2 truncate rounded-md px-2 py-1.5 text-left text-xs text-ink-body hover:bg-panel"
                     >
                       <Folder size={12} className="shrink-0 text-ink-muted" />
                       <span className="truncate">{f.name}</span>
@@ -173,11 +173,11 @@ export default function ContextMenu() {
 
           {canDelete && (
             <>
-              <div className="my-1 border-t border-hairline dark:border-gray-800" />
+              <div className="my-1 border-t border-line" />
               <button
                 type="button"
                 onClick={() => handleAction(() => softDeleteNote(targetId), 'Moved to Trash')}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm text-error hover:bg-error/10"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm text-status-err hover:bg-status-err/10"
               >
                 <Trash2 size={15} /> Move to Trash
               </button>
@@ -192,7 +192,7 @@ export default function ContextMenu() {
             <button
               type="button"
               onClick={handleRenameFolder}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark"
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-panel"
             >
               <Edit3 size={15} /> Rename Folder
             </button>
@@ -202,7 +202,7 @@ export default function ContextMenu() {
             <button
               type="button"
               onClick={handleDeleteFolder}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm text-error hover:bg-error/10"
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm text-status-err hover:bg-status-err/10"
             >
               <Trash2 size={15} /> Delete Folder
             </button>
@@ -221,7 +221,7 @@ export default function ContextMenu() {
           <button
             type="button"
             onClick={() => handleAction(() => restoreNote(targetId), 'Restored note')}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm text-primary hover:bg-primary/10"
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm text-accent-text hover:bg-accent/10"
           >
             <RotateCcw size={15} /> Restore Note
           </button>
@@ -236,7 +236,7 @@ export default function ContextMenu() {
                 setContextMenu(null)
               }
             }}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm text-error hover:bg-error/10"
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm text-status-err hover:bg-status-err/10"
           >
             <Trash2 size={15} /> Delete Permanently
           </button>

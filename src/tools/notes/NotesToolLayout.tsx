@@ -34,9 +34,9 @@ const NotesQuickChat = lazy(() => import('@/tools/notes/components/NotesQuickCha
 function EditorModalFallback() {
   return (
     <Portal>
-      <div className="fixed inset-0 z-[60] flex items-center justify-center bg-canvas/60 backdrop-blur-[3px] dark:bg-dark/60">
-        <div className="flex items-center gap-2 rounded-xl border border-hairline bg-canvas px-4 py-3 text-sm text-ink-muted shadow-xl dark:border-gray-800 dark:bg-dark-elevated">
-          <Loader2 size={18} className="animate-spin text-primary" />
+      <div className="fixed inset-0 z-[60] flex items-center justify-center bg-ground -[3px]">
+        <div className="flex items-center gap-2 rounded-xl border border-line bg-ground px-4 py-3 text-sm text-ink-muted shadow-xl">
+          <Loader2 size={18} className="animate-spin text-accent-text" />
           <span>Đang mở trình soạn thảo...</span>
         </div>
       </div>
@@ -281,27 +281,27 @@ export default function NotesToolLayout() {
         onCloseMobile={() => setMobileSidebarOpen(false)}
       />
       <section className="flex min-w-0 flex-1 flex-col overflow-y-auto lg:overflow-hidden">
-        <div className="relative z-20 border-b border-hairline/80 bg-canvas/85 px-3 sm:px-4 py-3 backdrop-blur-xl dark:border-gray-800/80 dark:bg-dark/85">
+        <div className="relative z-20 border-b border-line bg-ground px-3 sm:px-4 py-3">
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setMobileSidebarOpen(true)}
               aria-label="Open folders menu"
-              className="lg:hidden rounded-lg border border-hairline bg-canvas p-2 text-ink-body transition hover:border-primary hover:text-primary dark:border-gray-800 dark:bg-dark-elevated dark:text-gray-200"
+              className="lg:hidden rounded-lg border border-line bg-ground p-2 text-ink-body transition hover:border-accent hover:text-accent-text"
             >
               <Menu size={18} />
             </button>
             {showNoteActions && (
               <div className="min-w-[110px] pr-2">
                 <div className="flex items-center gap-2">
-                  <h1 className="font-serif text-xl font-medium leading-tight text-ink dark:text-gray-100">{titleText}</h1>
+                  <h1 className="font-display text-2xl font-medium leading-tight tracking-normal text-ink">{titleText}</h1>
                   {currentFolder && currentFolder.userId !== user?.uid && (
                     <span
                       className={cn(
                         'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold',
                         currentFolderRole === 'edit'
                           ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
-                          : 'bg-primary/10 text-primary',
+                          : 'bg-accent/10 text-accent-text',
                       )}
                     >
                       {currentFolderRole === 'edit' ? <Edit3 size={10} /> : <Eye size={10} />}
@@ -324,8 +324,8 @@ export default function NotesToolLayout() {
                       void handleAiSearch()
                     }
                   }}
-                  placeholder="Search notes... (Ctrl+Enter: Tìm AI)"
-                  className="w-full rounded-md border border-hairline bg-canvas-soft py-1.5 pl-9 pr-3 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary/20 dark:border-gray-800 dark:bg-dark-elevated dark:text-gray-200 dark:focus:border-primary"
+                  placeholder="Tìm ghi chú... (Ctrl+Enter: AI)"
+                  className="w-full rounded-md border border-line bg-rail py-1.5 pl-9 pr-3 text-sm outline-none focus:border-accent focus:ring-1 focus:ring-accent/20"
                 />
               </div>
               {canUseAi && (
@@ -334,7 +334,7 @@ export default function NotesToolLayout() {
                   disabled={aiSearching}
                   onClick={() => void handleAiSearch()}
                   title="Tìm kiếm ngữ nghĩa & tóm tắt bằng AI miễn phí"
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-primary/40 bg-primary/10 px-2.5 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary/20 disabled:opacity-50"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-accent/40 bg-accent/10 px-2.5 py-1.5 text-xs font-semibold text-accent-text transition hover:bg-accent/20 disabled:opacity-50"
                 >
                   {aiSearching ? (
                     <Loader2 size={14} className="animate-spin" />
@@ -352,7 +352,7 @@ export default function NotesToolLayout() {
                   <DropdownMenuTrigger asChild>
                     <button
                       type="button"
-                      className="flex min-w-[135px] items-center justify-between gap-1.5 rounded-md border border-hairline bg-canvas px-3 py-1.5 text-left text-sm text-ink-body outline-none transition hover:bg-canvas-soft dark:border-gray-800 dark:bg-dark-elevated dark:text-gray-300 dark:hover:bg-dark"
+                      className="flex min-w-[135px] items-center justify-between gap-1.5 rounded-md border border-line bg-ground px-3 py-1.5 text-left text-sm text-ink-body outline-none transition hover:bg-rail"
                     >
                       <span>{currentSortLabel}</span>
                       <ChevronDown size={14} className="shrink-0 text-ink-muted" />
@@ -370,7 +370,7 @@ export default function NotesToolLayout() {
                         className={cn(
                           'px-2.5 py-1.5 text-xs',
                           sortBy === o.value &&
-                            'bg-primary text-white data-[highlighted]:bg-primary data-[highlighted]:text-white',
+                            'bg-accent text-white data-[highlighted]:bg-accent data-[highlighted]:text-white',
                         )}
                       >
                         {o.label}
@@ -383,7 +383,7 @@ export default function NotesToolLayout() {
                   <PopoverTrigger asChild>
                     <button
                       type="button"
-                      className="flex items-center gap-2 rounded-md border border-hairline bg-canvas px-3 py-2 text-sm font-medium text-ink-body transition hover:bg-canvas-soft dark:border-gray-800 dark:bg-dark-elevated dark:text-gray-300 dark:hover:bg-dark"
+                      className="flex items-center gap-2 rounded-md border border-line bg-ground px-3 py-2 text-sm font-medium text-ink-body transition hover:bg-rail"
                       aria-label="Note view settings"
                     >
                       <SlidersHorizontal size={15} />
@@ -393,7 +393,7 @@ export default function NotesToolLayout() {
                   <PopoverContent align="end" className="w-56 p-3">
                     <div className="mb-3">
                       <p className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-ink-muted">Display</p>
-                      <div className="flex rounded-md border border-hairline bg-canvas-soft p-0.5 dark:border-gray-800 dark:bg-dark">
+                      <div className="flex rounded-md border border-line bg-rail p-0.5">
                         {[
                           ['normal', 'Full'],
                           ['title', 'Title'],
@@ -405,8 +405,8 @@ export default function NotesToolLayout() {
                             className={cn(
                               'flex-1 rounded px-2 py-1.5 text-sm font-medium transition',
                               viewMode === value
-                                ? 'bg-primary text-white'
-                                : 'text-ink-body hover:bg-canvas dark:text-gray-300 dark:hover:bg-dark-elevated',
+                                ? 'bg-accent text-white'
+                                : 'text-ink-body hover:bg-ground',
                             )}
                           >
                             {label}
@@ -423,10 +423,10 @@ export default function NotesToolLayout() {
                             type="button"
                             onClick={() => updateColumns(value)}
                             className={cn(
-                              'rounded-md border border-hairline px-2 py-1.5 text-sm font-semibold transition dark:border-gray-800',
+                              'rounded-md border border-line px-2 py-1.5 text-sm font-semibold transition',
                               columns === value
-                                ? 'bg-primary text-white'
-                                : 'bg-canvas-soft text-ink-body hover:bg-canvas dark:bg-dark dark:text-gray-300 dark:hover:bg-dark-elevated',
+                                ? 'bg-accent text-white'
+                                : 'bg-rail text-ink-body hover:bg-ground',
                             )}
                           >
                             {value}
@@ -437,12 +437,12 @@ export default function NotesToolLayout() {
                     <button
                       type="button"
                       onClick={toggleSidebarDefaultCollapsed}
-                      className="mt-3 flex w-full items-center justify-between rounded-md border border-hairline bg-canvas-soft px-3 py-2 text-sm font-medium text-ink-body transition hover:bg-canvas dark:border-gray-800 dark:bg-dark dark:text-gray-300 dark:hover:bg-dark-elevated"
+                      className="mt-3 flex w-full items-center justify-between rounded-md border border-line bg-rail px-3 py-2 text-sm font-medium text-ink-body transition hover:bg-ground"
                     >
                       <span>Start collapsed</span>
                       <span className={cn(
                         'rounded px-2 py-0.5 text-xs font-semibold',
-                        sidebarDefaultCollapsed ? 'bg-primary text-white' : 'bg-canvas text-ink-muted dark:bg-dark-elevated',
+                        sidebarDefaultCollapsed ? 'bg-accent text-white' : 'bg-ground text-ink-muted',
                       )}>
                         {sidebarDefaultCollapsed ? 'On' : 'Off'}
                       </span>
@@ -452,7 +452,7 @@ export default function NotesToolLayout() {
 
                 <button
                   onClick={handleNew}
-                  className="flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-primary-hover active:scale-95"
+                  className="flex items-center gap-2 rounded-md bg-accent px-4 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-accent-hover active:scale-95"
                 >
                   <Plus size={16} /> New
                 </button>
@@ -461,14 +461,14 @@ export default function NotesToolLayout() {
           </div>
         </div>
         {aiSearchResult && (
-          <div className="border-b border-hairline/80 bg-primary/5 px-4 py-3 dark:border-gray-800 dark:bg-dark-elevated/90 animate-slide-down">
+          <div className="border-b border-line bg-accent/5 px-4 py-3 animate-slide-down">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0 flex-1 space-y-2">
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-primary">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-accent-text">
                   <Sparkles size={14} />
                   <span>Kết quả Tìm AI ({aiSearchResult.model})</span>
                 </div>
-                <p className="text-sm leading-relaxed text-ink dark:text-gray-100">
+                <p className="text-sm leading-relaxed text-ink">
                   {aiSearchResult.answer}
                 </p>
                 {aiSearchResult.matches.length > 0 && (
@@ -478,14 +478,14 @@ export default function NotesToolLayout() {
                         key={match.id}
                         type="button"
                         onClick={() => setEditingNoteId(match.id)}
-                        className="flex flex-col gap-1 rounded-xl border border-hairline bg-canvas/90 p-2.5 text-left transition hover:border-primary/60 dark:border-gray-700 dark:bg-dark/80"
+                        className="flex flex-col gap-1 rounded-xl border border-line bg-ground p-2.5 text-left transition hover:border-accent/60"
                       >
-                        <div className="flex items-center gap-1.5 text-xs font-semibold text-ink dark:text-gray-100">
-                          <NotebookPen size={13} className="shrink-0 text-primary" />
+                        <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+                          <NotebookPen size={13} className="shrink-0 text-accent-text" />
                           <span className="truncate">{match.title}</span>
                         </div>
                         {match.reason && (
-                          <span className="text-[11px] font-medium text-accent-teal">
+                          <span className="text-[11px] font-medium text-status-ok">
                             {match.reason}
                           </span>
                         )}
@@ -503,7 +503,7 @@ export default function NotesToolLayout() {
                 type="button"
                 aria-label="Đóng kết quả Tìm AI"
                 onClick={() => setAiSearchResult(null)}
-                className="rounded-lg p-1 text-ink-muted hover:bg-canvas-card hover:text-ink dark:hover:bg-dark"
+                className="rounded-lg p-1 text-ink-muted hover:bg-panel hover:text-ink"
               >
                 <X size={16} />
               </button>

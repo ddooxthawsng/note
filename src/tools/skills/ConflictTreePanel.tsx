@@ -120,21 +120,21 @@ export default function ConflictTreePanel({
                 </span>
               </span>
 
-              <span className="rounded-full border border-hairline bg-canvas/80 px-2.5 py-0.5 font-mono text-[11px] text-ink-body dark:border-gray-700 dark:bg-dark dark:text-gray-300">
+              <span className="rounded-full border border-line bg-ground px-2.5 py-0.5 font-mono text-[11px] text-ink-body">
                 {analysis.activeSkillCount}/{analysis.totalSkillCount} active skills
               </span>
 
-              <span className="rounded-full border border-hairline bg-canvas/80 px-2.5 py-0.5 font-mono text-[11px] text-ink-muted dark:border-gray-700 dark:bg-dark dark:text-gray-400">
+              <span className="rounded-full border border-line bg-ground px-2.5 py-0.5 font-mono text-[11px] text-ink-muted">
                 {analysis.resolvedForkCount}/{analysis.forks.length} nhánh đối kháng đã chốt ·{' '}
                 {analysis.harmonyPercent}% hài hòa
               </span>
             </div>
 
             <div className="flex items-center gap-2 pt-0.5">
-              <Layers size={15} className="shrink-0 text-primary" />
-              <h2 className="font-sans text-sm font-semibold text-ink dark:text-gray-100">
+              <Layers size={15} className="shrink-0 text-accent-text" />
+              <h2 className="font-sans text-sm font-semibold text-ink">
                 ROOT · Cây Kiến Trúc &amp; Phân Giải Xung Đột (
-                <code className="font-mono text-xs text-primary">
+                <code className="font-mono text-xs text-accent-text">
                   {projectName.trim() || 'my-agent-project'}
                 </code>
                 )
@@ -169,7 +169,7 @@ export default function ConflictTreePanel({
                 'inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition',
                 autoZeroConflict
                   ? 'border-emerald-500/45 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
-                  : 'border-hairline bg-canvas/90 text-ink-body hover:border-primary/40 dark:border-gray-700 dark:bg-dark dark:text-gray-300',
+                  : 'border-line bg-ground text-ink-body hover:border-accent/40',
               )}
             >
               {autoZeroConflict ? <Lock size={13} /> : <Unlock size={13} />}
@@ -179,10 +179,10 @@ export default function ConflictTreePanel({
         </div>
 
         {/* 1-Click Architecture Blueprints + Tree View Filter */}
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-hairline/60 pt-2.5 dark:border-gray-800">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2.5">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="mr-0.5 inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-              <Sparkles size={11} className="text-primary" />
+              <Sparkles size={11} className="text-accent-text" />
               <span>Kiến trúc mẫu:</span>
             </span>
             {presets.map((preset) => {
@@ -197,8 +197,8 @@ export default function ConflictTreePanel({
                   className={cn(
                     'inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition',
                     active
-                      ? 'border-primary bg-primary text-white shadow-sm'
-                      : 'border-hairline bg-canvas/85 text-ink-body hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-300',
+                      ? 'border-accent bg-accent text-white shadow-sm'
+                      : 'border-line bg-ground text-ink-body hover:border-accent/40 hover:text-accent-text',
                   )}
                 >
                   {isCleanBlueprint && (
@@ -217,7 +217,7 @@ export default function ConflictTreePanel({
           </div>
 
           {/* Filter Mode Segmented Switch */}
-          <div className="inline-flex flex-wrap sm:flex-nowrap rounded-lg border border-hairline bg-canvas/85 p-0.5 dark:border-gray-700 dark:bg-dark">
+          <div className="inline-flex flex-wrap sm:flex-nowrap rounded-lg border border-line bg-ground p-0.5">
             {(
               [
                 { id: 'all', label: 'Toàn bộ cây (5 tầng)' },
@@ -235,8 +235,8 @@ export default function ConflictTreePanel({
                 className={cn(
                   'rounded-md px-2 py-0.5 text-[11px] font-medium transition',
                   filterMode === tab.id
-                    ? 'bg-primary text-white'
-                    : 'text-ink-muted hover:text-ink dark:text-gray-400',
+                    ? 'bg-accent text-white'
+                    : 'text-ink-muted hover:text-ink',
                 )}
               >
                 {tab.label}
@@ -252,7 +252,7 @@ export default function ConflictTreePanel({
             {analysis.activeEdges.map((edge) => (
               <span
                 key={`${edge.a}::${edge.b}`}
-                className="inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-canvas/85 px-1.5 py-0.5 font-mono text-[10px] text-ink dark:bg-dark dark:text-gray-200"
+                className="inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-ground px-1.5 py-0.5 font-mono text-[10px] text-ink"
               >
                 <span>{edge.a}</span>
                 <Zap size={10} className="text-amber-600 dark:text-amber-400" />
@@ -273,13 +273,13 @@ export default function ConflictTreePanel({
           <button
             type="button"
             onClick={() => setFilterMode('all')}
-            className="rounded-lg border border-hairline bg-canvas px-3 py-1 text-xs font-medium text-ink hover:border-primary/40 dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+            className="rounded-lg border border-line bg-ground px-3 py-1 text-xs font-medium text-ink hover:border-accent/40"
           >
             Xem toàn bộ cây kiến trúc
           </button>
         </div>
       ) : (
-        <div className="ml-2.5 border-l-2 border-primary/30 pl-4 space-y-3 dark:border-primary/35">
+        <div className="ml-2.5 border-l-2 border-accent/30 pl-4 space-y-3">
           {visibleLayers.map((layer) => (
             <ArchLayerBranch
               key={layer.meta.id}
@@ -336,22 +336,22 @@ function ArchLayerBranch({
       {/* Horizontal Tree Connector from Root Trunk */}
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute -left-4 top-5 w-4 border-t-2 border-primary/30 dark:border-primary/35"
+        className="pointer-events-none absolute -left-4 top-5 w-4 border-t-2 border-accent/30"
       />
       <span
         aria-hidden="true"
         className={cn(
-          'pointer-events-none absolute -left-[21px] top-[15px] h-2.5 w-2.5 rounded-full border-2 border-canvas dark:border-dark-elevated',
+          'pointer-events-none absolute -left-[21px] top-[15px] h-2.5 w-2.5 rounded-full border-2 border-line dark:border-panel',
           hasConflict ? 'bg-amber-500' : 'bg-emerald-500',
         )}
       />
 
       {/* Level 1 Layer Node Header */}
-      <div className="overflow-hidden rounded-xl border border-hairline/80 bg-canvas/75 shadow-sm dark:border-gray-800 dark:bg-dark/65">
+      <div className="overflow-hidden rounded-xl border border-line bg-ground shadow-sm">
         <button
           type="button"
           onClick={onToggleLayer}
-          className="flex w-full flex-wrap items-center justify-between gap-2 bg-canvas-card/85 px-3.5 py-2.5 text-left transition hover:bg-canvas-card dark:bg-dark-elevated/85 dark:hover:bg-dark-elevated"
+          className="flex w-full flex-wrap items-center justify-between gap-2 bg-panel px-3.5 py-2.5 text-left transition hover:bg-panel"
         >
           <div className="flex min-w-0 items-center gap-2">
             {expanded ? (
@@ -359,11 +359,11 @@ function ArchLayerBranch({
             ) : (
               <ChevronRight size={15} className="shrink-0 text-ink-muted" />
             )}
-            <span className="shrink-0 rounded-md bg-primary/15 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-primary">
+            <span className="shrink-0 rounded-md bg-accent/15 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-accent-text">
               {layer.meta.badge}
             </span>
             <div className="min-w-0">
-              <div className="truncate text-xs sm:text-sm font-semibold text-ink dark:text-gray-100">
+              <div className="truncate text-xs sm:text-sm font-semibold text-ink">
                 {layer.meta.title}
               </div>
               <div className="hidden sm:block truncate text-[11px] text-ink-muted">
@@ -384,7 +384,7 @@ function ArchLayerBranch({
                 <span>0 xung đột</span>
               </span>
             )}
-            <span className="rounded-full border border-hairline bg-canvas px-2 py-0.5 font-mono text-[10px] text-ink-muted dark:border-gray-700 dark:bg-dark">
+            <span className="rounded-full border border-line bg-ground px-2 py-0.5 font-mono text-[10px] text-ink-muted">
               {layer.activeSkillCount}/{layer.totalSkillCount} skills
             </span>
           </div>
@@ -393,7 +393,7 @@ function ArchLayerBranch({
         {/* Level 2 Children: Decision Forks + Safe Independent Leaf Cluster */}
         {expanded && (
           <div className="p-3 pt-2.5">
-            <div className="ml-2.5 border-l-2 border-dashed border-hairline pl-4 space-y-2.5 dark:border-gray-700">
+            <div className="ml-2.5 border-l-2 border-dashed border-line pl-4 space-y-2.5">
               {visibleForks.map((fork) => (
                 <ConflictForkCard
                   key={fork.id}
@@ -407,17 +407,17 @@ function ArchLayerBranch({
 
               {/* Safe Conflict-Free Subtree (hidden when filtering to forks/conflicts only) */}
               {filterMode === 'all' && layer.safeLeaves.length > 0 && (
-                <div className="relative rounded-xl border border-hairline/75 bg-canvas-card/55 p-2.5 dark:border-gray-800 dark:bg-dark-elevated/45">
+                <div className="relative rounded-xl border border-line bg-panel p-2.5">
                   <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute -left-4 top-4 w-4 border-t-2 border-dashed border-hairline dark:border-gray-700"
+                    className="pointer-events-none absolute -left-4 top-4 w-4 border-t-2 border-dashed border-line"
                   />
                   <button
                     type="button"
                     onClick={onToggleSafeGroup}
                     className="flex w-full items-center justify-between gap-2 text-left"
                   >
-                    <span className="flex items-center gap-1.5 text-xs font-medium text-ink-body dark:text-gray-200">
+                    <span className="flex items-center gap-1.5 text-xs font-medium text-ink-body">
                       {safeExpanded ? (
                         <ChevronDown size={13} className="text-ink-muted" />
                       ) : (
@@ -435,21 +435,21 @@ function ArchLayerBranch({
                         skills đang bật
                       </span>
                     </span>
-                    <span className="text-[10px] font-medium text-primary hover:underline">
+                    <span className="text-[10px] font-medium text-accent-text hover:underline">
                       {safeExpanded ? 'Thu gọn' : 'Mở danh sách lá'}
                     </span>
                   </button>
 
                   {safeExpanded && (
-                    <div className="mt-2 flex flex-wrap gap-1.5 border-t border-hairline/60 pt-2 dark:border-gray-800">
+                    <div className="mt-2 flex flex-wrap gap-1.5 border-t border-line pt-2">
                       {layer.safeLeaves.map(({ skill, isActive }) => (
                         <div
                           key={skill.slug}
                           className={cn(
                             'inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] transition',
                             isActive
-                              ? 'border-emerald-500/35 bg-emerald-500/10 text-ink dark:text-gray-100'
-                              : 'border-hairline bg-canvas/60 text-ink-muted opacity-75 dark:border-gray-700 dark:bg-dark',
+                              ? 'border-emerald-500/35 bg-emerald-500/10 text-ink'
+                              : 'border-line bg-ground text-ink-muted opacity-75',
                           )}
                         >
                           <button
@@ -482,7 +482,7 @@ function ArchLayerBranch({
                             type="button"
                             title="Xem SKILL.md"
                             onClick={() => onInspectSkill(skill)}
-                            className="ml-0.5 rounded p-0.5 text-ink-muted hover:bg-canvas-card hover:text-primary dark:hover:bg-dark-elevated"
+                            className="ml-0.5 rounded p-0.5 text-ink-muted hover:bg-panel hover:text-accent-text"
                           >
                             <FileText size={11} />
                           </button>
@@ -524,19 +524,19 @@ function ConflictForkCard({
         isConflicted
           ? 'border-amber-500/50 bg-amber-500/[0.06] dark:border-amber-500/40 dark:bg-amber-500/[0.08]'
           : isInactive
-            ? 'border-hairline/70 bg-canvas/50 opacity-80 dark:border-gray-800 dark:bg-dark/40'
-            : 'border-emerald-500/30 bg-canvas-card/75 dark:border-emerald-500/25 dark:bg-dark-elevated/60',
+            ? 'border-line bg-ground opacity-80'
+            : 'border-emerald-500/30 bg-panel dark:border-emerald-500/25',
       )}
     >
       {/* Horizontal Branch Arm from Layer Trunk */}
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute -left-4 top-5 w-4 border-t-2 border-dashed border-hairline dark:border-gray-700"
+        className="pointer-events-none absolute -left-4 top-5 w-4 border-t-2 border-dashed border-line"
       />
       <span
         aria-hidden="true"
         className={cn(
-          'pointer-events-none absolute -left-[21px] top-[15px] h-2.5 w-2.5 rounded-full border-2 border-canvas dark:border-dark',
+          'pointer-events-none absolute -left-[21px] top-[15px] h-2.5 w-2.5 rounded-full border-2 border-line dark:border-dark',
           isConflicted ? 'bg-amber-500' : isInactive ? 'bg-gray-400' : 'bg-emerald-500',
         )}
       />
@@ -551,13 +551,13 @@ function ConflictForkCard({
                 'shrink-0',
                 isConflicted
                   ? 'text-amber-600 dark:text-amber-400'
-                  : 'text-primary',
+                  : 'text-accent-text',
               )}
             />
-            <span className="text-xs font-semibold text-ink dark:text-gray-100">
+            <span className="text-xs font-semibold text-ink">
               {fork.title}
             </span>
-            <span className="rounded-md border border-hairline bg-canvas px-1.5 py-0.5 font-mono text-[10px] text-ink-muted dark:border-gray-700 dark:bg-dark">
+            <span className="rounded-md border border-line bg-ground px-1.5 py-0.5 font-mono text-[10px] text-ink-muted">
               {fork.topologyLabel}
             </span>
             {isConflicted ? (
@@ -566,7 +566,7 @@ function ConflictForkCard({
                 <span>{fork.activeEdges.length} xung đột đang bật</span>
               </span>
             ) : isInactive ? (
-              <span className="rounded-full bg-canvas-strong px-2 py-0.5 font-mono text-[10px] text-ink-muted dark:bg-dark">
+              <span className="rounded-full bg-active px-2 py-0.5 font-mono text-[10px] text-ink-muted">
                 Đang tắt (ngoài stack chọn)
               </span>
             ) : (
@@ -591,7 +591,7 @@ function ConflictForkCard({
                 'inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition',
                 mode.isActiveExact && !isConflicted
                   ? 'border-emerald-600 bg-emerald-600 text-white shadow-sm'
-                  : 'border-hairline bg-canvas/90 text-ink-body hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-300',
+                  : 'border-line bg-ground text-ink-body hover:border-accent/40 hover:text-accent-text',
               )}
             >
               {mode.isActiveExact && !isConflicted && <Check size={11} className="shrink-0" />}
@@ -604,7 +604,7 @@ function ConflictForkCard({
               type="button"
               title="Tắt toàn bộ nhánh này khỏi bản xuất"
               onClick={() => onSelectMode([])}
-              className="rounded-lg border border-hairline bg-canvas/70 px-2 py-1 text-[10px] font-medium text-ink-muted transition hover:border-red-400/50 hover:text-error dark:border-gray-700 dark:bg-dark"
+              className="rounded-lg border border-line bg-ground px-2 py-1 text-[10px] font-medium text-ink-muted transition hover:border-red-400/50 hover:text-status-err"
             >
               Tắt nhánh
             </button>
@@ -618,7 +618,7 @@ function ConflictForkCard({
               'rounded-lg border px-2 py-1 text-[10px] font-medium transition',
               fork.allowCoexist || isConflicted
                 ? 'border-amber-500/50 bg-amber-500/20 text-amber-800 dark:text-amber-300'
-                : 'border-hairline bg-canvas/70 text-ink-muted hover:text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-400',
+                : 'border-line bg-ground text-ink-muted hover:text-ink',
             )}
           >
             Giữ song song
@@ -627,7 +627,7 @@ function ConflictForkCard({
       </div>
 
       {/* Level 3: Competing Skill Leaves inside the Fork */}
-      <div className="mt-2.5 ml-2 border-l border-hairline/90 pl-3 space-y-1.5 dark:border-gray-700">
+      <div className="mt-2.5 ml-2 border-l border-line pl-3 space-y-1.5">
         {fork.leaves.map((leaf) => {
           const { skill, isActive, roleHint, activeConflictNeighbors, allConflictNeighbors } = leaf
           const hasActiveCollision = activeConflictNeighbors.length > 0
@@ -641,12 +641,12 @@ function ConflictForkCard({
                   ? 'border-amber-500/45 bg-amber-500/10 dark:border-amber-500/40 dark:bg-amber-500/10'
                   : isActive
                     ? 'border-emerald-500/35 bg-emerald-500/[0.08] dark:border-emerald-500/30 dark:bg-emerald-500/[0.1]'
-                    : 'border-hairline/60 bg-canvas/55 text-ink-muted dark:border-gray-800 dark:bg-dark/45',
+                    : 'border-line bg-ground text-ink-muted',
               )}
             >
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute -left-3 top-1/2 w-3 border-t border-hairline/90 dark:border-gray-700"
+                className="pointer-events-none absolute -left-3 top-1/2 w-3 border-t border-line"
               />
 
               <button
@@ -676,12 +676,12 @@ function ConflictForkCard({
                     <span
                       className={cn(
                         'font-semibold',
-                        isActive ? 'text-ink dark:text-gray-100' : 'text-ink-muted',
+                        isActive ? 'text-ink' : 'text-ink-muted',
                       )}
                     >
                       {skill.name}
                     </span>
-                    <code className="rounded bg-canvas-strong px-1.5 py-0.2 font-mono text-[10px] text-ink-body dark:bg-dark-elevated dark:text-gray-300">
+                    <code className="rounded bg-active px-1.5 py-0.2 font-mono text-[10px] text-ink-body">
                       {skill.slug}
                     </code>
                     {skill.profile && (
@@ -711,7 +711,7 @@ function ConflictForkCard({
                     <span>vs {activeConflictNeighbors.join(', ')}</span>
                   </span>
                 ) : (
-                  <span className="hidden sm:inline-flex items-center rounded-md bg-canvas-strong/70 px-1.5 py-0.5 font-mono text-[10px] text-ink-muted dark:bg-dark-elevated">
+                  <span className="hidden sm:inline-flex items-center rounded-md bg-active px-1.5 py-0.5 font-mono text-[10px] text-ink-muted">
                     đối lập: {allConflictNeighbors.join(', ')}
                   </span>
                 )}
@@ -720,7 +720,7 @@ function ConflictForkCard({
                   type="button"
                   title="Đọc nội dung SKILL.md"
                   onClick={() => onInspectSkill(skill)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-canvas px-2 py-1 font-mono text-[10px] font-medium text-ink-body transition hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-300"
+                  className="inline-flex items-center gap-1 rounded-lg border border-line bg-ground px-2 py-1 font-mono text-[10px] font-medium text-ink-body transition hover:border-accent/40 hover:text-accent-text"
                 >
                   <FileText size={11} />
                   <span>SKILL.md</span>

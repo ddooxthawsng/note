@@ -93,7 +93,7 @@ type EnvCtxMenuState =
 const SECRET_PROFILE_KEY_RE = /TOKEN|SECRET|PASSWORD|PASS/i
 
 const MENU_ITEM_CLS =
-  'flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink disabled:pointer-events-none disabled:opacity-45 dark:text-gray-200 dark:hover:bg-dark dark:hover:text-white'
+  'flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-ink-body transition hover:bg-panel hover:text-ink disabled:pointer-events-none disabled:opacity-45 dark:hover:text-white'
 
 function BuildEnvTabInner({
   schema,
@@ -242,14 +242,14 @@ function BuildEnvTabInner({
   return (
     <section className="space-y-5">
       {/* Section 1: Template Variables */}
-      <div className="rounded-2xl border border-hairline/80 bg-canvas-card/85 p-5 dark:border-gray-800/80 dark:bg-dark-elevated/85">
+      <div className="rounded-2xl border border-line bg-panel p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="font-sans text-base font-semibold text-ink dark:text-gray-100">
+            <h2 className="font-sans text-base font-semibold text-ink">
               Biến Version &amp; Cấu hình chung ({schema.variables.length})
             </h2>
             <p className="text-xs text-ink-muted">
-              Mọi biến dùng chung theo dạng <code className="rounded border border-hairline bg-canvas px-1 font-mono text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200">{'{{KEY}}'}</code> — khi build thành công, biến gắn với môi trường đó tự động cập nhật (và đồng bộ về Note thủ công nếu có liên kết).
+              Mọi biến dùng chung theo dạng <code className="rounded border border-line bg-ground px-1 font-mono text-ink">{'{{KEY}}'}</code> — khi build thành công, biến gắn với môi trường đó tự động cập nhật (và đồng bộ về Note thủ công nếu có liên kết).
             </p>
           </div>
           {canEdit && dirtyCount > 0 && (
@@ -257,7 +257,7 @@ function BuildEnvTabInner({
               type="button"
               disabled={savingEnv}
               onClick={() => onSaveUpdates(envDrafts)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-primary-hover disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-accent-hover disabled:opacity-50"
             >
               {savingEnv ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
               <span>Lưu tất cả ({dirtyCount})</span>
@@ -266,7 +266,7 @@ function BuildEnvTabInner({
         </div>
 
         {!canEdit && (
-          <div className="mb-4 flex items-center gap-2 rounded-xl border border-amber-500/35 bg-canvas px-3.5 py-2 text-xs text-ink-body dark:bg-dark dark:text-gray-200">
+          <div className="mb-4 flex items-center gap-2 rounded-xl border border-amber-500/35 bg-ground px-3.5 py-2 text-xs text-ink-body">
             <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" />
             <span>Bạn đang ở chế độ chỉ xem với template này nên không thể lưu thay đổi lên bản chung.</span>
           </div>
@@ -280,7 +280,7 @@ function BuildEnvTabInner({
           <div className="overflow-x-auto">
             <table className="w-full min-w-[680px] text-left text-xs">
               <thead>
-                <tr className="border-b border-hairline text-[11px] font-semibold uppercase tracking-wider text-ink-muted dark:border-gray-800">
+                <tr className="border-b border-line text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
                   <th className="py-2 pr-3">Tên biến (Env Key)</th>
                   <th className="py-2 pr-3">Dự án / Service</th>
                   <th className="py-2 pr-3">Môi trường</th>
@@ -288,7 +288,7 @@ function BuildEnvTabInner({
                   <th className="py-2 text-right">Thao tác</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-hairline/60 dark:divide-gray-800">
+              <tbody className="divide-y divide-line ">
                 {schema.variables.map((item: TemplateVariable) => {
                   const draft = envDrafts[item.key]
                   const currentVal = draft !== undefined ? draft : item.value
@@ -310,7 +310,7 @@ function BuildEnvTabInner({
                           currentVal,
                         })
                       }}
-                      className="group transition hover:bg-canvas-soft/40 dark:hover:bg-dark/40"
+                      className="group transition hover:bg-rail"
                     >
                       <td className="py-2.5 pr-3">
                         {renamingKey === item.key ? (
@@ -327,7 +327,7 @@ function BuildEnvTabInner({
                                 }
                                 if (e.key === 'Escape') setRenamingKey(null)
                               }}
-                              className="w-44 rounded-md border border-primary/50 bg-canvas px-1.5 py-0.5 font-mono text-xs text-ink outline-none dark:bg-dark dark:text-gray-100"
+                              className="w-44 rounded-md border border-accent/50 bg-ground px-1.5 py-0.5 font-mono text-xs text-ink outline-none"
                             />
                             <button
                               type="button"
@@ -335,13 +335,13 @@ function BuildEnvTabInner({
                                 onRenameKey(item.key, renameDraft)
                                 setRenamingKey(null)
                               }}
-                              className="rounded-md bg-primary px-2 py-0.5 text-[10px] font-semibold text-white"
+                              className="rounded-md bg-accent px-2 py-0.5 text-[10px] font-semibold text-white"
                             >
                               OK
                             </button>
                           </div>
                         ) : (
-                          <code className="font-mono font-semibold text-ink dark:text-gray-100">
+                          <code className="font-mono font-semibold text-ink">
                             {item.key}
                           </code>
                         )}
@@ -351,7 +351,7 @@ function BuildEnvTabInner({
                       </td>
                       <td className="py-2.5 pr-3">
                         {envMeta ? (
-                          <span className="inline-flex items-center gap-1 rounded border border-hairline bg-canvas px-1.5 py-0.5 text-[10px] font-medium uppercase text-ink-body dark:border-gray-700 dark:bg-dark dark:text-gray-300">
+                          <span className="inline-flex items-center gap-1 rounded border border-line bg-ground px-1.5 py-0.5 text-[10px] font-medium uppercase text-ink-body">
                             <span className={cn('h-1.5 w-1.5 rounded-full', ENV_COLOR_STYLES[envMeta.color].dot)} />
                             {envMeta.label}
                           </span>
@@ -370,8 +370,8 @@ function BuildEnvTabInner({
                             value={currentVal}
                             onChange={(e) => onChangeDraft(item.key, e.target.value)}
                             className={cn(
-                              'w-32 rounded-md border bg-canvas px-2 py-1 font-mono text-xs font-semibold text-ink outline-none focus:border-primary dark:bg-dark dark:text-gray-100',
-                              isDirty ? 'border-primary' : 'border-hairline dark:border-gray-700',
+                              'w-32 rounded-md border bg-ground px-2 py-1 font-mono text-xs font-semibold text-ink outline-none focus:border-accent',
+                              isDirty ? 'border-accent' : 'border-line',
                             )}
                           />
                           {canEdit && item.isNumeric && (
@@ -382,7 +382,7 @@ function BuildEnvTabInner({
                                   const next = incrementNumericString(currentVal, -1)
                                   if (next !== null) onChangeDraft(item.key, next)
                                 }}
-                                className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-hairline bg-canvas text-ink-muted hover:text-ink dark:border-gray-700 dark:bg-dark dark:hover:text-gray-100"
+                                className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-line bg-ground text-ink-muted hover:text-ink"
                                 title="Giảm"
                               >
                                 <Minus size={11} />
@@ -393,7 +393,7 @@ function BuildEnvTabInner({
                                   const next = incrementNumericString(currentVal, 1)
                                   if (next !== null) onChangeDraft(item.key, next)
                                 }}
-                                className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-hairline bg-canvas text-ink-muted hover:text-ink dark:border-gray-700 dark:bg-dark dark:hover:text-gray-100"
+                                className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-line bg-ground text-ink-muted hover:text-ink"
                                 title="Tăng"
                               >
                                 <Plus size={11} />
@@ -409,7 +409,7 @@ function BuildEnvTabInner({
                               type="button"
                               disabled={savingEnv}
                               onClick={() => onSaveUpdates({ [item.key]: currentVal })}
-                              className="inline-flex items-center gap-1 rounded-lg border border-primary/40 bg-canvas px-2 py-1 text-[11px] font-semibold text-primary hover:bg-primary hover:text-white disabled:opacity-45 dark:bg-dark"
+                              className="inline-flex items-center gap-1 rounded-lg border border-accent/40 bg-ground px-2 py-1 text-[11px] font-semibold text-accent-text hover:bg-accent-hover hover:text-white disabled:opacity-45"
                             >
                               <Save size={11} /> Lưu
                             </button>
@@ -417,7 +417,7 @@ function BuildEnvTabInner({
                           <button
                             type="button"
                             onClick={() => handleCopyPlaceholder(item.key)}
-                            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-muted transition hover:bg-canvas-card hover:text-primary dark:hover:bg-dark"
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-muted transition hover:bg-panel hover:text-accent-text"
                             title={`Copy {{${item.key}}}`}
                             aria-label={`Copy {{${item.key}}}`}
                           >
@@ -436,7 +436,7 @@ function BuildEnvTabInner({
                                 currentVal,
                               })
                             }}
-                            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-muted transition hover:bg-canvas-card hover:text-ink sm:opacity-0 sm:focus-visible:opacity-100 sm:group-hover:opacity-100 dark:hover:bg-dark dark:hover:text-gray-100"
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-muted transition hover:bg-panel hover:text-ink sm:opacity-0 sm:focus-visible:opacity-100 sm:group-hover:opacity-100"
                             title="Thêm tác vụ"
                             aria-label={`Tác vụ cho ${item.key}`}
                           >
@@ -454,10 +454,10 @@ function BuildEnvTabInner({
       </div>
 
       {/* Section 2: Shared Global Env (ALL accounts with buildTool) */}
-      <div className="rounded-2xl border border-hairline/80 bg-canvas-card/90 p-5 dark:border-gray-800/80 dark:bg-dark-elevated/90">
+      <div className="rounded-2xl border border-line bg-panel p-5">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="font-sans text-base font-semibold text-ink dark:text-gray-100">
+            <h2 className="font-sans text-base font-semibold text-ink">
               Env Dùng Chung — Tất cả Account ({sharedEnv.length})
             </h2>
             <p className="text-xs text-ink-muted">
@@ -468,7 +468,7 @@ function BuildEnvTabInner({
             <button
               type="button"
               onClick={onMigrateLegacyEnv}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-canvas px-3 py-1.5 text-xs font-medium text-ink hover:border-amber-500 dark:bg-dark dark:text-gray-100"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-ground px-3 py-1.5 text-xs font-medium text-ink hover:border-amber-500"
             >
               <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
               Di trú {legacyEnvVarsCount} biến cũ từ trình duyệt
@@ -483,23 +483,23 @@ function BuildEnvTabInner({
               value={newSharedKey}
               onChange={(e) => setNewSharedKey(e.target.value)}
               placeholder="TEN_BIEN_CHUNG (vd: API_BASE_URL)"
-              className="w-52 rounded-xl border border-hairline bg-canvas px-3 py-1.5 font-mono text-xs uppercase outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+              className="w-52 rounded-xl border border-line bg-ground px-3 py-1.5 font-mono text-xs uppercase outline-none focus:border-accent"
             />
             <input
               type={newSharedSecret ? 'password' : 'text'}
               value={newSharedValue}
               onChange={(e) => setNewSharedValue(e.target.value)}
               placeholder="Giá trị dùng chung..."
-              className="min-w-[180px] flex-1 rounded-xl border border-hairline bg-canvas px-3 py-1.5 font-mono text-xs outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+              className="min-w-[180px] flex-1 rounded-xl border border-line bg-ground px-3 py-1.5 font-mono text-xs outline-none focus:border-accent"
             />
             <input
               type="text"
               value={newSharedDesc}
               onChange={(e) => setNewSharedDesc(e.target.value)}
               placeholder="Mô tả ngắn"
-              className="w-40 rounded-xl border border-hairline bg-canvas px-3 py-1.5 text-xs outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+              className="w-40 rounded-xl border border-line bg-ground px-3 py-1.5 text-xs outline-none focus:border-accent"
             />
-            <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-ink-body dark:text-gray-300">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-ink-body">
               <input
                 type="checkbox"
                 checked={newSharedSecret}
@@ -510,7 +510,7 @@ function BuildEnvTabInner({
             <button
               type="submit"
               disabled={!newSharedKey.trim()}
-              className="inline-flex items-center gap-1 rounded-xl bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-hover disabled:opacity-45"
+              className="inline-flex items-center gap-1 rounded-xl bg-accent px-3 py-1.5 text-xs font-semibold text-white hover:bg-accent-hover disabled:opacity-45"
             >
               <Plus size={12} /> Lưu
             </button>
@@ -522,7 +522,7 @@ function BuildEnvTabInner({
           value={sharedSearch}
           onChange={(e) => setSharedSearch(e.target.value)}
           placeholder="Tìm biến dùng chung..."
-          className="mb-2.5 w-full max-w-xs rounded-lg border border-hairline bg-canvas px-2.5 py-1 text-xs outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+          className="mb-2.5 w-full max-w-xs rounded-lg border border-line bg-ground px-2.5 py-1 text-xs outline-none focus:border-accent"
         />
 
         {filteredSharedEnv.length === 0 ? (
@@ -547,20 +547,20 @@ function BuildEnvTabInner({
                       currentVal,
                     })
                   }}
-                  className="group flex flex-wrap items-center gap-2 rounded-xl border border-hairline bg-canvas px-3 py-2 transition hover:border-primary/30 dark:border-gray-800 dark:bg-dark"
+                  className="group flex flex-wrap items-center gap-2 rounded-xl border border-line bg-ground px-3 py-2 transition hover:border-accent/30"
                 >
-                  <code className="w-48 shrink-0 truncate font-mono text-xs font-semibold text-ink dark:text-gray-100" title={item.envKey}>
+                  <code className="w-48 shrink-0 truncate font-mono text-xs font-semibold text-ink" title={item.envKey}>
                     {item.envKey}
                   </code>
                   {item.isSecret && (
-                    <span className="inline-flex items-center gap-1 rounded border border-hairline bg-canvas-soft px-1.5 py-0.5 text-[9px] font-medium uppercase text-ink-body dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-300">
+                    <span className="inline-flex items-center gap-1 rounded border border-line bg-rail px-1.5 py-0.5 text-[9px] font-medium uppercase text-ink-body">
                       <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
                       Secret
                     </span>
                   )}
                   {item.hasDecryptError && (
                     <span
-                      className="inline-flex items-center gap-1 rounded border border-red-500/35 bg-canvas-soft px-1.5 py-0.5 text-[9px] font-medium uppercase text-ink dark:bg-dark-elevated dark:text-gray-200"
+                      className="inline-flex items-center gap-1 rounded border border-red-500/35 bg-rail px-1.5 py-0.5 text-[9px] font-medium uppercase text-ink"
                       title="Không giải mã được (khoá mã hoá đã thay đổi). Nhập giá trị mới nếu muốn ghi đè."
                     >
                       <span className="h-1.5 w-1.5 rounded-full bg-red-500" />
@@ -568,7 +568,7 @@ function BuildEnvTabInner({
                     </span>
                   )}
                   {item.isSecret && !isAdmin ? (
-                    <span className="min-w-[160px] flex-1 rounded-lg border border-hairline bg-canvas-soft px-2.5 py-1 font-mono text-xs text-ink-muted dark:border-gray-700 dark:bg-dark-elevated">
+                    <span className="min-w-[160px] flex-1 rounded-lg border border-line bg-rail px-2.5 py-1 font-mono text-xs text-ink-muted">
                       {item.hasValue === false ? '(Chưa đặt giá trị)' : '•••••• (Bí mật — chỉ Admin)'}
                     </span>
                   ) : (
@@ -620,7 +620,7 @@ function BuildEnvTabInner({
                           })
                         }
                       }}
-                      className="min-w-[160px] flex-1 rounded-lg border border-hairline bg-canvas-soft px-2.5 py-1 font-mono text-xs text-ink outline-none focus:border-primary read-only:opacity-80 dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+                      className="min-w-[160px] flex-1 rounded-lg border border-line bg-rail px-2.5 py-1 font-mono text-xs text-ink outline-none focus:border-accent read-only:opacity-80"
                     />
                   )}
                   {item.description && (
@@ -632,7 +632,7 @@ function BuildEnvTabInner({
                     <button
                       type="button"
                       onClick={() => handleCopyPlaceholder(item.envKey)}
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-muted transition hover:bg-canvas-card hover:text-primary dark:hover:bg-dark-elevated"
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-muted transition hover:bg-panel hover:text-accent-text"
                       title={`Copy {{${item.envKey}}}`}
                       aria-label={`Copy {{${item.envKey}}}`}
                     >
@@ -651,7 +651,7 @@ function BuildEnvTabInner({
                           currentVal,
                         })
                       }}
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-muted transition hover:bg-canvas-card hover:text-ink sm:opacity-0 sm:focus-visible:opacity-100 sm:group-hover:opacity-100 dark:hover:bg-dark-elevated dark:hover:text-gray-100"
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-muted transition hover:bg-panel hover:text-ink sm:opacity-0 sm:focus-visible:opacity-100 sm:group-hover:opacity-100"
                       title="Thêm tác vụ"
                       aria-label={`Tác vụ cho ${item.envKey}`}
                     >
@@ -666,28 +666,28 @@ function BuildEnvTabInner({
       </div>
 
       {/* Section 3: Local Profile Path Env Table + Custom Env Vars */}
-      <div className="rounded-2xl border border-hairline/80 bg-canvas-card/85 p-5 dark:border-gray-800/80 dark:bg-dark-elevated/85">
+      <div className="rounded-2xl border border-line bg-panel p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="inline-flex items-center gap-1.5 font-sans text-base font-semibold text-ink dark:text-gray-100">
+              <h3 className="inline-flex items-center gap-1.5 font-sans text-base font-semibold text-ink">
                 <FolderOpen size={15} className="text-ink-muted" />
                 <span>
                   Biến Đường dẫn theo Profile: <span className="text-ink dark:text-white">{activeProfile.name}</span>
                 </span>
               </h3>
               {configTitle && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-hairline bg-canvas px-2.5 py-0.5 text-[10px] font-medium text-ink-body dark:border-gray-700 dark:bg-dark dark:text-gray-300">
+                <span className="inline-flex items-center gap-1 rounded-full border border-line bg-ground px-2.5 py-0.5 text-[10px] font-medium text-ink-body">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                   {configTitle}
                 </span>
               )}
-              <span className="rounded-full border border-hairline/70 bg-canvas px-2 py-0.5 font-mono text-[10px] text-ink-muted dark:border-gray-700 dark:bg-dark">
+              <span className="rounded-full border border-line bg-ground px-2 py-0.5 font-mono text-[10px] text-ink-muted">
                 Shell: {activeProfile.shell}
               </span>
             </div>
             <p className="mt-0.5 text-xs text-ink-muted">
-              Mỗi cặp <strong>(Profile, Cấu hình)</strong> giữ riêng <code className="rounded border border-hairline bg-canvas px-1 font-mono text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200">WORKSPACE_ROOT</code> và các biến <code className="rounded border border-hairline bg-canvas px-1 font-mono text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200">PATH_*</code> — dùng trực tiếp dạng <code className="font-mono">{'{{WORKSPACE_ROOT}}'}</code> / <code className="font-mono">{'{{PATH_...}}'}</code> trong lệnh và <code className="font-mono">$WORKSPACE_ROOT</code> / <code className="font-mono">$PATH_...</code> trong terminal (chỉ lưu local trên trình duyệt này).
+              Mỗi cặp <strong>(Profile, Cấu hình)</strong> giữ riêng <code className="rounded border border-line bg-ground px-1 font-mono text-ink">WORKSPACE_ROOT</code> và các biến <code className="rounded border border-line bg-ground px-1 font-mono text-ink">PATH_*</code> — dùng trực tiếp dạng <code className="font-mono">{'{{WORKSPACE_ROOT}}'}</code> / <code className="font-mono">{'{{PATH_...}}'}</code> trong lệnh và <code className="font-mono">$WORKSPACE_ROOT</code> / <code className="font-mono">$PATH_...</code> trong terminal (chỉ lưu local trên trình duyệt này).
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -696,7 +696,7 @@ function BuildEnvTabInner({
                 type="button"
                 onClick={onAiDetectPaths}
                 disabled={aiDetectingPaths || !canAiDetectPaths || !activeProfile.workspaceRoot.trim()}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-canvas px-2.5 text-xs font-medium text-ink-body transition hover:border-primary/40 hover:text-ink disabled:opacity-45 dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-ground px-2.5 text-xs font-medium text-ink-body transition hover:border-accent/40 hover:text-ink disabled:opacity-45"
                 title="Dùng AI quét Workspace Root và tự xác định đường dẫn từng dự án"
               >
                 {aiDetectingPaths ? (
@@ -721,14 +721,14 @@ function BuildEnvTabInner({
         <div className="mt-4 overflow-x-auto">
           <table className="w-full min-w-[720px] text-left text-xs">
             <thead>
-              <tr className="border-b border-hairline text-[11px] font-semibold uppercase tracking-wider text-ink-muted dark:border-gray-800">
+              <tr className="border-b border-line text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
                 <th className="py-2 pr-3">Tên biến Env</th>
                 <th className="py-2 pr-3">Phạm vi / Dự án</th>
                 <th className="py-2 pr-3">Giá trị trên {activeProfile.name}</th>
                 <th className="py-2 text-right">Đường dẫn chạy (cwd)</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-hairline/60 dark:divide-gray-800">
+            <tbody className="divide-y divide-line ">
               {pathEnvEntries.map((entry) => {
                 const isRoot = entry.scope === 'workspace-root'
                 const hasCustomOverride = !isRoot && Boolean(entry.overrideValue)
@@ -761,31 +761,31 @@ function BuildEnvTabInner({
                         hasCustomOverride,
                       })
                     }}
-                    className="group transition hover:bg-canvas-soft/40 dark:hover:bg-dark/40"
+                    className="group transition hover:bg-rail"
                   >
                     <td className="py-2.5 pr-3">
-                      <code className="font-mono font-semibold text-ink dark:text-gray-100">
+                      <code className="font-mono font-semibold text-ink">
                         {entry.key}
                       </code>
                     </td>
                     <td className="py-2.5 pr-3">
                       {isRoot ? (
-                        <span className="font-semibold text-ink dark:text-gray-200">
+                        <span className="font-semibold text-ink">
                           Workspace Root (cấu hình này)
                         </span>
                       ) : (
                         <div className="flex items-center gap-1.5">
                           {entry.projectKind && (
-                            <span className="inline-flex items-center gap-1 rounded border border-hairline bg-canvas px-1.5 py-0.5 text-[9px] font-medium uppercase text-ink-body dark:border-gray-700 dark:bg-dark dark:text-gray-300">
+                            <span className="inline-flex items-center gap-1 rounded border border-line bg-ground px-1.5 py-0.5 text-[9px] font-medium uppercase text-ink-body">
                               <span className={cn('h-1.5 w-1.5 rounded-full', kindDot)} />
                               {entry.projectKind}
                             </span>
                           )}
-                          <span className="truncate font-medium text-ink dark:text-gray-100">
+                          <span className="truncate font-medium text-ink">
                             {entry.projectName}
                           </span>
                           {entry.projectGroup && (
-                            <span className="rounded-full border border-hairline/70 bg-canvas px-1.5 py-0.5 text-[10px] text-ink-muted dark:border-gray-700 dark:bg-dark">
+                            <span className="rounded-full border border-line bg-ground px-1.5 py-0.5 text-[10px] text-ink-muted">
                               {entry.projectGroup}
                             </span>
                           )}
@@ -812,10 +812,10 @@ function BuildEnvTabInner({
                             : `Mặc định: ${entry.defaultRelativePath || '(Workspace Root)'}`
                         }
                         className={cn(
-                          'w-full min-w-[220px] rounded-lg border bg-canvas px-2.5 py-1 font-mono text-xs text-ink outline-none focus:border-primary dark:bg-dark dark:text-gray-100',
+                          'w-full min-w-[220px] rounded-lg border bg-ground px-2.5 py-1 font-mono text-xs text-ink outline-none focus:border-accent',
                           hasCustomOverride
                             ? 'border-amber-500/50'
-                            : 'border-hairline dark:border-gray-700',
+                            : 'border-line',
                         )}
                       />
                     </td>
@@ -825,7 +825,7 @@ function BuildEnvTabInner({
                           className={cn(
                             'max-w-[240px] truncate font-mono text-[11px]',
                             cwdOk
-                              ? 'text-ink-body dark:text-gray-300'
+                              ? 'text-ink-body'
                               : 'text-amber-600 dark:text-amber-400',
                           )}
                           title={entry.resolvedPath || undefined}
@@ -839,7 +839,7 @@ function BuildEnvTabInner({
                         <button
                           type="button"
                           onClick={() => handleCopyPlaceholder(entry.key)}
-                          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-muted transition hover:bg-canvas-card hover:text-primary dark:hover:bg-dark"
+                          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-muted transition hover:bg-panel hover:text-accent-text"
                           title={`Copy {{${entry.key}}}`}
                           aria-label={`Copy {{${entry.key}}}`}
                         >
@@ -859,7 +859,7 @@ function BuildEnvTabInner({
                               hasCustomOverride,
                             })
                           }}
-                          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-muted transition hover:bg-canvas-card hover:text-ink sm:opacity-0 sm:focus-visible:opacity-100 sm:group-hover:opacity-100 dark:hover:bg-dark dark:hover:text-gray-100"
+                          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-muted transition hover:bg-panel hover:text-ink sm:opacity-0 sm:focus-visible:opacity-100 sm:group-hover:opacity-100"
                           title="Thêm tác vụ"
                           aria-label={`Tác vụ cho ${entry.key}`}
                         >
@@ -875,13 +875,13 @@ function BuildEnvTabInner({
         </div>
 
         {/* Custom Per-Profile Environment Variables */}
-        <div className="mt-4 space-y-2.5 border-t border-hairline/60 pt-4 dark:border-gray-800">
+        <div className="mt-4 space-y-2.5 border-t border-line pt-4">
           <div>
-            <h4 className="text-xs font-semibold uppercase tracking-wider text-ink dark:text-gray-100">
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-ink">
               Biến môi trường Terminal theo Profile ({profileEnvEntries.length})
             </h4>
             <p className="mt-0.5 text-[11px] text-ink-muted">
-              Dùng được dạng <code className="rounded border border-hairline bg-canvas px-1 font-mono text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200">{'{{KEY}}'}</code> trong lệnh/đường dẫn <strong>và</strong> tự động truyền thành biến môi trường thật (<code className="font-mono">$KEY</code> / <code className="font-mono">%KEY%</code>) khi chạy terminal trên máy local.
+              Dùng được dạng <code className="rounded border border-line bg-ground px-1 font-mono text-ink">{'{{KEY}}'}</code> trong lệnh/đường dẫn <strong>và</strong> tự động truyền thành biến môi trường thật (<code className="font-mono">$KEY</code> / <code className="font-mono">%KEY%</code>) khi chạy terminal trên máy local.
             </p>
           </div>
 
@@ -891,19 +891,19 @@ function BuildEnvTabInner({
               value={newProfileKey}
               onChange={(e) => setNewProfileKey(e.target.value)}
               placeholder="TEN_BIEN (vd: FE_ROOT, DOCKER_CONFIG)"
-              className="w-56 rounded-xl border border-hairline bg-canvas px-3 py-1.5 font-mono text-xs uppercase outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+              className="w-56 rounded-xl border border-line bg-ground px-3 py-1.5 font-mono text-xs uppercase outline-none focus:border-accent"
             />
             <input
               type="text"
               value={newProfileValue}
               onChange={(e) => setNewProfileValue(e.target.value)}
               placeholder="Giá trị trên máy này..."
-              className="min-w-[200px] flex-1 rounded-xl border border-hairline bg-canvas px-3 py-1.5 font-mono text-xs outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+              className="min-w-[200px] flex-1 rounded-xl border border-line bg-ground px-3 py-1.5 font-mono text-xs outline-none focus:border-accent"
             />
             <button
               type="submit"
               disabled={!newProfileKey.trim()}
-              className="inline-flex items-center gap-1 rounded-xl bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-hover disabled:opacity-45"
+              className="inline-flex items-center gap-1 rounded-xl bg-accent px-3 py-1.5 text-xs font-semibold text-white hover:bg-accent-hover disabled:opacity-45"
             >
               <Plus size={12} /> Thêm biến
             </button>
@@ -930,9 +930,9 @@ function BuildEnvTabInner({
                         isSecret,
                       })
                     }}
-                    className="group flex flex-wrap items-center gap-2 rounded-xl border border-hairline bg-canvas px-3 py-2 transition hover:border-primary/30 dark:border-gray-800 dark:bg-dark"
+                    className="group flex flex-wrap items-center gap-2 rounded-xl border border-line bg-ground px-3 py-2 transition hover:border-accent/30"
                   >
-                    <code className="w-48 shrink-0 truncate font-mono text-xs font-semibold text-ink dark:text-gray-100" title={key}>
+                    <code className="w-48 shrink-0 truncate font-mono text-xs font-semibold text-ink" title={key}>
                       {key}
                     </code>
                     <input
@@ -947,13 +947,13 @@ function BuildEnvTabInner({
                           [key]: e.target.value,
                         })
                       }
-                      className="min-w-[180px] flex-1 rounded-lg border border-hairline bg-canvas-soft px-2.5 py-1 font-mono text-xs text-ink outline-none focus:border-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+                      className="min-w-[180px] flex-1 rounded-lg border border-line bg-rail px-2.5 py-1 font-mono text-xs text-ink outline-none focus:border-accent"
                     />
                     <div className="flex shrink-0 items-center gap-0.5">
                       <button
                         type="button"
                         onClick={() => handleCopyPlaceholder(key)}
-                        className="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-muted transition hover:bg-canvas-card hover:text-primary dark:hover:bg-dark-elevated"
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-muted transition hover:bg-panel hover:text-accent-text"
                         title={`Copy {{${key}}}`}
                         aria-label={`Copy {{${key}}}`}
                       >
@@ -973,7 +973,7 @@ function BuildEnvTabInner({
                             isSecret,
                           })
                         }}
-                        className="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-muted transition hover:bg-canvas-card hover:text-ink sm:opacity-0 sm:focus-visible:opacity-100 sm:group-hover:opacity-100 dark:hover:bg-dark-elevated dark:hover:text-gray-100"
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-muted transition hover:bg-panel hover:text-ink sm:opacity-0 sm:focus-visible:opacity-100 sm:group-hover:opacity-100"
                         title="Thêm tác vụ"
                         aria-label={`Tác vụ cho ${key}`}
                       >
@@ -1010,7 +1010,7 @@ function BuildEnvTabInner({
               }}
               className={MENU_ITEM_CLS}
             >
-              <Copy size={13} className="shrink-0 text-primary" />
+              <Copy size={13} className="shrink-0 text-accent-text" />
               <span className="truncate font-mono text-[11px]">{`Copy {{${ctxMenu.item.key}}}`}</span>
             </button>
             <button
@@ -1058,7 +1058,7 @@ function BuildEnvTabInner({
                 }}
                 className={MENU_ITEM_CLS}
               >
-                <Copy size={13} className="shrink-0 text-primary" />
+                <Copy size={13} className="shrink-0 text-accent-text" />
                 <span className="truncate font-mono text-[11px]">{`Copy {{${item.envKey}}}`}</span>
               </button>
               {canReadValue && (
@@ -1124,7 +1124,7 @@ function BuildEnvTabInner({
               )}
               {isAdmin && onDeleteSharedEnv && (
                 <>
-                  <div className="my-1 h-px bg-hairline/70 dark:bg-gray-800" />
+                  <div className="my-1 h-px bg-line dark:bg-gray-800" />
                   <button
                     type="button"
                     onClick={() => {
@@ -1132,7 +1132,7 @@ function BuildEnvTabInner({
                       setCtxMenu(null)
                       void onDeleteSharedEnv(key)
                     }}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-error transition hover:bg-error/10"
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-status-err transition hover:bg-status-err/10"
                   >
                     <Trash2 size={13} className="shrink-0" />
                     <span>Xoá</span>
@@ -1157,7 +1157,7 @@ function BuildEnvTabInner({
                 }}
                 className={MENU_ITEM_CLS}
               >
-                <Copy size={13} className="shrink-0 text-primary" />
+                <Copy size={13} className="shrink-0 text-accent-text" />
                 <span className="truncate font-mono text-[11px]">{`Copy {{${entry.key}}}`}</span>
               </button>
               {copyVal && (
@@ -1187,7 +1187,7 @@ function BuildEnvTabInner({
               </button>
               {hasCustomOverride && entry.projectId && (
                 <>
-                  <div className="my-1 h-px bg-hairline/70 dark:bg-gray-800" />
+                  <div className="my-1 h-px bg-line dark:bg-gray-800" />
                   <button
                     type="button"
                     onClick={() => {
@@ -1202,7 +1202,7 @@ function BuildEnvTabInner({
                         if (ok) onRemovePathOverride(projectId)
                       })
                     }}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-error transition hover:bg-error/10"
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-status-err transition hover:bg-status-err/10"
                   >
                     <RotateCcw size={13} className="shrink-0" />
                     <span>Xoá override</span>
@@ -1226,7 +1226,7 @@ function BuildEnvTabInner({
                 }}
                 className={MENU_ITEM_CLS}
               >
-                <Copy size={13} className="shrink-0 text-primary" />
+                <Copy size={13} className="shrink-0 text-accent-text" />
                 <span className="truncate font-mono text-[11px]">{`Copy {{${key}}}`}</span>
               </button>
               <button
@@ -1268,7 +1268,7 @@ function BuildEnvTabInner({
                 <Pencil size={13} className="shrink-0 text-ink-muted" />
                 <span>Sửa</span>
               </button>
-              <div className="my-1 h-px bg-hairline/70 dark:bg-gray-800" />
+              <div className="my-1 h-px bg-line dark:bg-gray-800" />
               <button
                 type="button"
                 onClick={() => {
@@ -1284,7 +1284,7 @@ function BuildEnvTabInner({
                     onUpdateProfileEnvVars(next)
                   })
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-error transition hover:bg-error/10"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-status-err transition hover:bg-status-err/10"
               >
                 <Trash2 size={13} className="shrink-0" />
                 <span>Xoá</span>

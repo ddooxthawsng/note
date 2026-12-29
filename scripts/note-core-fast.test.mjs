@@ -152,6 +152,7 @@ test('extractHtmlPreview handles normal HTML and 250KB input under 15ms without 
   assert.equal(extractHtmlPreview(''), '')
   assert.equal(extractHtmlPreview('<p>Hello&nbsp;world</p><div>a < b</div>'), 'Hello world a')
   assert.equal(extractHtmlPreview('<p>Hello</p>a < b'), 'Hello a < b')
+  assert.equal(extractHtmlPreview('<p>a &amp;&amp; b &quot;ok&quot; &#39;hi&#39; &lt;tag&gt;</p>'), 'a && b "ok" \'hi\' <tag>')
 
   const chunk = '<p>Lorem ipsum dolor sit amet, <strong>consectetur</strong> adipiscing elit.&nbsp;</p>'
   const hugeHtml = chunk.repeat(Math.ceil(250_000 / chunk.length))

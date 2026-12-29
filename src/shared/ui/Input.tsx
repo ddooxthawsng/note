@@ -1,13 +1,19 @@
 import { forwardRef, type InputHTMLAttributes, type TextareaHTMLAttributes } from 'react'
 import { cn } from '@/shared/utils/cn'
 
-export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(
-  ({ className, type = 'text', ...props }, ref) => (
+export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
+  invalid?: boolean
+}
+
+export const Input = forwardRef<HTMLInputElement, InputProps>(
+  ({ className, type = 'text', invalid = false, ...props }, ref) => (
     <input
       ref={ref}
       type={type}
+      aria-invalid={invalid || undefined}
       className={cn(
-        'flex h-9 w-full rounded-lg border border-hairline bg-canvas px-3 py-1.5 text-sm text-ink outline-none transition placeholder:text-ink-muted-soft focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/15 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:bg-dark dark:text-gray-100 dark:placeholder:text-gray-500',
+        'flex h-9 w-full rounded-md border border-line bg-panel px-3 py-1.5 text-[13px] text-ink outline-none transition-colors duration-150 placeholder:text-ink-faint hover:border-line-strong focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20 disabled:cursor-not-allowed disabled:bg-subtle disabled:opacity-60',
+        invalid && 'border-status-err focus-visible:border-status-err focus-visible:ring-status-err/20',
         className,
       )}
       {...props}
@@ -16,17 +22,22 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
 )
 Input.displayName = 'Input'
 
-export const Textarea = forwardRef<
-  HTMLTextAreaElement,
-  TextareaHTMLAttributes<HTMLTextAreaElement>
->(({ className, ...props }, ref) => (
-  <textarea
-    ref={ref}
-    className={cn(
-      'flex min-h-[80px] w-full rounded-lg border border-hairline bg-canvas px-3 py-2 text-sm text-ink outline-none transition placeholder:text-ink-muted-soft focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/15 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:bg-dark dark:text-gray-100 dark:placeholder:text-gray-500',
-      className,
-    )}
-    {...props}
-  />
-))
+export interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
+  invalid?: boolean
+}
+
+export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
+  ({ className, invalid = false, ...props }, ref) => (
+    <textarea
+      ref={ref}
+      aria-invalid={invalid || undefined}
+      className={cn(
+        'flex min-h-[84px] w-full rounded-md border border-line bg-panel px-3 py-2 text-[13px] text-ink outline-none transition-colors duration-150 placeholder:text-ink-faint hover:border-line-strong focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20 disabled:cursor-not-allowed disabled:bg-subtle disabled:opacity-60',
+        invalid && 'border-status-err focus-visible:border-status-err focus-visible:ring-status-err/20',
+        className,
+      )}
+      {...props}
+    />
+  ),
+)
 Textarea.displayName = 'Textarea'

@@ -585,11 +585,11 @@ export default function AiSettingsTab() {
 
   return (
         <div className="space-y-6">
-          <section className="rounded-xl border border-hairline bg-canvas-card/85 backdrop-blur-md p-5 dark:border-gray-800 dark:bg-dark-elevated/85">
+          <section className="rounded-xl border border-line bg-panel p-5">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Sparkles size={19} className="text-primary" />
-                <h2 className="font-serif text-[19px] font-medium text-ink dark:text-gray-100">
+                <Sparkles size={19} className="text-accent-text" />
+                <h2 className="text-[19px] font-medium text-ink">
                   Nhà cung cấp AI &amp; Tải danh sách Model tự động
                 </h2>
               </div>
@@ -603,10 +603,10 @@ export default function AiSettingsTab() {
                 className={cn(
                   'mb-4 rounded-xl border px-4 py-2.5 text-xs',
                   aiQuota.status === 'blocked'
-                    ? 'border-error/50 bg-error/10 text-error'
+                    ? 'border-status-err/50 bg-status-err/10 text-status-err'
                     : aiQuota.status === 'warn'
                       ? 'border-amber-400/50 bg-amber-500/10 text-amber-600 dark:text-amber-300'
-                      : 'border-hairline bg-canvas/60 text-ink-muted dark:border-gray-800 dark:bg-dark/40',
+                      : 'border-line bg-ground text-ink-muted',
                 )}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 font-medium">
@@ -658,8 +658,8 @@ export default function AiSettingsTab() {
                           className={cn(
                             'group relative rounded-xl border p-3 text-left transition',
                             selected
-                              ? 'border-primary/60 bg-primary/5 ring-1 ring-primary/20'
-                              : 'border-hairline bg-canvas/70 hover:border-primary/35 dark:border-gray-800 dark:bg-dark/60',
+                              ? 'border-accent/60 bg-accent/5 ring-1 ring-accent/20'
+                              : 'border-line bg-ground hover:border-accent/35',
                           )}
                         >
                           <div className="flex items-start justify-between gap-1.5">
@@ -675,18 +675,18 @@ export default function AiSettingsTab() {
                                     providerTestRes
                                       ? providerTestRes.ok
                                         ? 'bg-emerald-500'
-                                        : 'bg-error'
+                                        : 'bg-status-err'
                                       : isConfigured
                                         ? 'bg-emerald-500'
                                         : 'bg-gray-300 dark:bg-gray-600',
                                   )}
                                 />
-                                <span className="truncate text-xs font-semibold text-ink dark:text-gray-100">
+                                <span className="truncate text-xs font-semibold text-ink">
                                   {info.title}
                                 </span>
                               </div>
                               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                                <span className="rounded-full border border-hairline bg-canvas-soft px-2 py-0.5 text-[10px] font-medium text-ink-muted dark:border-gray-700 dark:bg-dark-elevated">
+                                <span className="rounded-full border border-line bg-rail px-2 py-0.5 text-[10px] font-medium text-ink-muted">
                                   {info.badge}
                                 </span>
                                 {info.needsKey && hasSavedKey && (
@@ -698,7 +698,7 @@ export default function AiSettingsTab() {
                                   <span
                                     className={cn(
                                       'text-[10px] font-medium',
-                                      providerTestRes.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-error',
+                                      providerTestRes.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-status-err',
                                     )}
                                   >
                                     {providerTestRes.ok ? `${providerTestRes.latencyMs}ms` : 'Lỗi'}
@@ -714,10 +714,10 @@ export default function AiSettingsTab() {
                                   type="button"
                                   aria-label={`Tùy chọn nhà cung cấp ${info.title}`}
                                   onClick={(e) => e.stopPropagation()}
-                                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-ink-muted transition hover:bg-canvas-card hover:text-ink dark:hover:bg-dark-elevated"
+                                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-ink-muted transition hover:bg-panel hover:text-ink"
                                 >
                                   {isTestingProvider ? (
-                                    <Loader2 size={13} className="animate-spin text-primary" />
+                                    <Loader2 size={13} className="animate-spin text-accent-text" />
                                   ) : (
                                     <MoreHorizontal size={14} />
                                   )}
@@ -749,7 +749,7 @@ export default function AiSettingsTab() {
                                         )
                                       }}
                                     >
-                                      <Check size={13} className={selected ? 'text-primary' : 'text-ink-muted'} />
+                                      <Check size={13} className={selected ? 'text-accent-text' : 'text-ink-muted'} />
                                       <span>Đặt làm mặc định</span>
                                     </DropdownMenuItem>
                                     <DropdownMenuItem
@@ -785,7 +785,7 @@ export default function AiSettingsTab() {
                                       <>
                                         <DropdownMenuSeparator />
                                         <DropdownMenuItem
-                                          className="text-error data-[highlighted]:bg-error/10 data-[highlighted]:text-error"
+                                          className="text-status-err data-[highlighted]:bg-status-err/10 data-[highlighted]:text-status-err"
                                           onSelect={() => void handleClearProviderKey(info.id, info.title)}
                                         >
                                           <KeyRound size={13} />
@@ -805,7 +805,7 @@ export default function AiSettingsTab() {
                 </div>
 
                 {aiProvider !== 'cloudflare' && (
-                  <div className="rounded-xl border border-hairline bg-canvas/60 p-4 dark:border-gray-800 dark:bg-dark/40">
+                  <div className="rounded-xl border border-line bg-ground p-4">
                     <label className="mb-1.5 block text-xs font-medium text-ink-body">
                       API Key cho {activeProviderMeta.title} ({activeProviderMeta.freeNote})
                     </label>
@@ -821,13 +821,13 @@ export default function AiSettingsTab() {
                             ? 'Đã lưu key trên server (nhập mới để thay thế hoặc bấm Tải toàn bộ model)'
                             : `Dán ${activeProviderMeta.title} API Key tại đây...`
                         }
-                        className="flex-1 rounded-md border border-hairline bg-canvas px-3 py-2 text-sm outline-none focus:border-primary dark:border-gray-800 dark:bg-dark text-ink dark:text-gray-200"
+                        className="flex-1 rounded-md border border-line bg-ground px-3 py-2 text-sm outline-none focus:border-accent text-ink"
                       />
                       <button
                         type="button"
                         onClick={() => void handleLoadAllProviderModels()}
                         disabled={loadingModels}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-md border border-primary bg-primary/10 px-4 py-2 text-xs font-semibold text-primary transition hover:bg-primary hover:text-white disabled:opacity-50"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-md border border-accent bg-accent/10 px-4 py-2 text-xs font-semibold text-accent-text transition hover:bg-accent-hover hover:text-white disabled:opacity-50"
                       >
                         {loadingModels ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
                         <span>Tải toàn bộ model</span>
@@ -837,7 +837,7 @@ export default function AiSettingsTab() {
                 )}
 
                 {aiProvider === 'cloudflare' && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-hairline bg-canvas/60 px-4 py-2.5 text-xs dark:border-gray-800 dark:bg-dark/40">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-ground px-4 py-2.5 text-xs">
                     <span className="text-ink-muted">
                       Cloudflare Workers AI chạy miễn phí không cần API key.
                     </span>
@@ -845,7 +845,7 @@ export default function AiSettingsTab() {
                       type="button"
                       onClick={() => void handleLoadAllProviderModels()}
                       disabled={loadingModels}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-primary/40 px-3 py-1.5 font-medium text-primary hover:bg-primary/10"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-accent/40 px-3 py-1.5 font-medium text-accent-text hover:bg-accent/10"
                     >
                       {loadingModels ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
                       <span>Tải model Cloudflare</span>
@@ -854,9 +854,9 @@ export default function AiSettingsTab() {
                 )}
 
                 {loadedModels.length > 0 && (
-                  <div className="space-y-2.5 rounded-xl border border-hairline bg-canvas/50 p-4 dark:border-gray-800 dark:bg-dark/30">
+                  <div className="space-y-2.5 rounded-xl border border-line bg-ground p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-ink dark:text-gray-100">
+                      <span className="text-xs font-semibold text-ink">
                         Đã tải {filteredLoadedModels.length}/{loadedModels.length} model từ {aiProvider.toUpperCase()}
                       </span>
                       <div className="flex flex-wrap items-center gap-2">
@@ -864,7 +864,7 @@ export default function AiSettingsTab() {
                           value={modelSearch}
                           onChange={(e) => setModelSearch(e.target.value)}
                           placeholder="Tìm tên model..."
-                          className="rounded-lg border border-hairline bg-canvas px-2.5 py-1 text-xs outline-none focus:border-primary dark:border-gray-800 dark:bg-dark text-ink dark:text-gray-200"
+                          className="rounded-lg border border-line bg-ground px-2.5 py-1 text-xs outline-none focus:border-accent text-ink"
                         />
                         <button
                           type="button"
@@ -873,7 +873,7 @@ export default function AiSettingsTab() {
                             'rounded-lg border px-2.5 py-1 text-xs font-medium transition',
                             modelFreeOnly
                               ? 'border-emerald-500 bg-emerald-500/15 text-emerald-500'
-                              : 'border-hairline text-ink-muted dark:border-gray-700',
+                              : 'border-line text-ink-muted',
                           )}
                         >
                           Chỉ hiện Free
@@ -905,7 +905,7 @@ export default function AiSettingsTab() {
                                 onClick={() => {
                                   pingAbortRef.current = true
                                 }}
-                                className="inline-flex items-center gap-1 rounded-lg bg-error px-2.5 py-1 text-xs font-semibold text-white hover:opacity-90"
+                                className="inline-flex items-center gap-1 rounded-lg bg-status-err px-2.5 py-1 text-xs font-semibold text-white hover:opacity-90"
                               >
                                 <Square size={11} />
                                 <span>Dừng</span>
@@ -915,7 +915,7 @@ export default function AiSettingsTab() {
                                 type="button"
                                 disabled={quickPingRunning || filteredLoadedModels.length === 0}
                                 onClick={() => void handleQuickPingLoadedAndAdd()}
-                                className="inline-flex items-center gap-1 rounded-lg border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary transition hover:bg-primary/15 disabled:opacity-50"
+                                className="inline-flex items-center gap-1 rounded-lg border border-accent/40 bg-accent/10 px-2.5 py-1 text-xs font-semibold text-accent-text transition hover:bg-accent/15 disabled:opacity-50"
                                 title="Ping lần lượt model chưa bật và tự thêm + lưu model phản hồi OK vào Chat AI"
                               >
                                 <Zap size={12} />
@@ -928,9 +928,9 @@ export default function AiSettingsTab() {
                     </div>
 
                     {quickPingStats && quickPingTarget === 'loaded' && (
-                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/10 px-3 py-1.5 text-xs">
-                        <span className="flex items-center gap-1.5 font-medium text-ink dark:text-gray-100">
-                          {quickPingRunning && <Loader2 size={12} className="animate-spin text-primary" />}
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-accent/30 bg-accent/10 px-3 py-1.5 text-xs">
+                        <span className="flex items-center gap-1.5 font-medium text-ink">
+                          {quickPingRunning && <Loader2 size={12} className="animate-spin text-accent-text" />}
                           Đang ping {quickPingStats.done}/{quickPingStats.total} · ✓ OK: {quickPingStats.ok} (đã thêm +{quickPingStats.added}) · ✕ Lỗi: {quickPingStats.failed}
                         </span>
                       </div>
@@ -949,8 +949,8 @@ export default function AiSettingsTab() {
                             className={cn(
                               'flex flex-col justify-between rounded-xl border p-2.5 text-left transition',
                               aiModel === m.id
-                                ? 'border-primary bg-primary/15 shadow-xs'
-                                : 'border-hairline bg-canvas hover:border-primary/40 dark:border-gray-800 dark:bg-dark',
+                                ? 'border-accent bg-accent/15 shadow-xs'
+                                : 'border-line bg-ground hover:border-accent/40',
                             )}
                           >
                             <button
@@ -959,7 +959,7 @@ export default function AiSettingsTab() {
                               className="w-full text-left"
                             >
                               <div className="flex items-start justify-between gap-1.5">
-                                <span className="break-all font-mono text-[11px] font-semibold text-ink dark:text-gray-100">
+                                <span className="break-all font-mono text-[11px] font-semibold text-ink">
                                   {m.id}
                                 </span>
                                 {m.free && (
@@ -972,7 +972,7 @@ export default function AiSettingsTab() {
                                 {m.modalities.map((mod) => (
                                   <span
                                     key={mod}
-                                    className="rounded bg-canvas-soft px-1.5 py-0.5 text-[10px] font-medium text-ink-muted dark:bg-dark-elevated dark:text-gray-300"
+                                    className="rounded bg-rail px-1.5 py-0.5 text-[10px] font-medium text-ink-muted"
                                   >
                                     {MODALITY_LABELS[mod] ?? mod}
                                   </span>
@@ -981,13 +981,13 @@ export default function AiSettingsTab() {
                             </button>
 
                             {isAdmin && (
-                              <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 border-t border-hairline/70 pt-2 dark:border-gray-800">
+                              <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 border-t border-line pt-2">
                                 <div className="flex items-center gap-1.5">
                                   <button
                                     type="button"
                                     onClick={() => void handleTestSingleModel(m.provider, m.id)}
                                     disabled={isTesting}
-                                    className="inline-flex items-center gap-1 rounded-md border border-hairline px-2 py-0.5 text-[10px] font-medium text-ink-body hover:border-primary hover:text-primary disabled:opacity-50 dark:border-gray-700 dark:text-gray-300"
+                                    className="inline-flex items-center gap-1 rounded-md border border-line px-2 py-0.5 text-[10px] font-medium text-ink-body hover:border-accent hover:text-accent-text disabled:opacity-50"
                                     title="Kiểm tra nhanh kết nối model trước khi thêm"
                                   >
                                     {isTesting ? <Loader2 size={10} className="animate-spin" /> : <FlaskConical size={10} />}
@@ -1000,7 +1000,7 @@ export default function AiSettingsTab() {
                                         'max-w-[110px] truncate rounded px-1.5 py-0.5 text-[10px] font-semibold',
                                         testRes.ok
                                           ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                                          : 'bg-error/15 text-error',
+                                          : 'bg-status-err/15 text-status-err',
                                       )}
                                     >
                                       {testRes.ok ? `✓ ${testRes.latencyMs}ms` : `✕ ${testRes.error || 'Lỗi'}`}
@@ -1015,7 +1015,7 @@ export default function AiSettingsTab() {
                                     'inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition',
                                     inChat
                                       ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-400'
-                                      : 'border-hairline bg-canvas text-ink-body hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-300',
+                                      : 'border-line bg-ground text-ink-body hover:border-accent/40 hover:text-accent-text',
                                   )}
                                 >
                                   {inChat ? <Check size={10} /> : <Plus size={10} />}
@@ -1043,8 +1043,8 @@ export default function AiSettingsTab() {
                         className={cn(
                           'rounded-lg border px-2.5 py-1 text-xs font-mono transition',
                           aiModel === m
-                            ? 'border-primary/60 bg-primary/10 font-semibold text-primary'
-                            : 'border-hairline bg-canvas text-ink-body hover:border-primary/40 dark:border-gray-800 dark:bg-dark dark:text-gray-300',
+                            ? 'border-accent/60 bg-accent/10 font-semibold text-accent-text'
+                            : 'border-line bg-ground text-ink-body hover:border-accent/40',
                         )}
                       >
                         {m}
@@ -1057,7 +1057,7 @@ export default function AiSettingsTab() {
                       onChange={(e) => setAiModel(e.target.value)}
                       disabled={!isAdmin}
                       placeholder="Nhập model ID (VD: gemini-2.5-flash hoặc @cf/meta/llama-3.1-8b-instruct-fast)"
-                      className="min-w-0 flex-1 rounded-md border border-hairline bg-canvas px-3 py-2 font-mono text-xs outline-none focus:border-primary disabled:opacity-60 dark:border-gray-800 dark:bg-dark text-ink dark:text-gray-200"
+                      className="min-w-0 flex-1 rounded-md border border-line bg-ground px-3 py-2 font-mono text-xs outline-none focus:border-accent disabled:opacity-60 text-ink"
                     />
                     {isAdmin && (
                       <div className="flex flex-wrap items-center gap-2">
@@ -1065,7 +1065,7 @@ export default function AiSettingsTab() {
                           type="button"
                           onClick={() => void handleTestSingleModel(aiProvider, aiModel)}
                           disabled={!aiModel.trim() || testingModelKey === modelCompositeKey(aiProvider, aiModel)}
-                          className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-canvas px-3 py-2 text-xs font-medium text-ink-body transition hover:border-primary hover:text-primary disabled:opacity-50 dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                          className="inline-flex items-center gap-1.5 rounded-md border border-line bg-ground px-3 py-2 text-xs font-medium text-ink-body transition hover:border-accent hover:text-accent-text disabled:opacity-50"
                         >
                           {testingModelKey === modelCompositeKey(aiProvider, aiModel) ? (
                             <Loader2 size={13} className="animate-spin" />
@@ -1082,7 +1082,7 @@ export default function AiSettingsTab() {
                             'inline-flex items-center gap-1.5 rounded-md border px-3 py-2 text-xs font-medium transition disabled:opacity-50',
                             isModelEnabled(aiProvider, aiModel)
                               ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-400'
-                              : 'border-hairline bg-canvas text-ink-body hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200',
+                              : 'border-line bg-ground text-ink-body hover:border-accent/40 hover:text-accent-text',
                           )}
                         >
                           {isModelEnabled(aiProvider, aiModel) ? <Check size={13} /> : <Plus size={13} />}
@@ -1100,7 +1100,7 @@ export default function AiSettingsTab() {
                           'mt-2 rounded-lg border px-3 py-2 text-xs',
                           activeResult.ok
                             ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                            : 'border-error/40 bg-error/10 text-error',
+                            : 'border-status-err/40 bg-status-err/10 text-status-err',
                         )}
                       >
                         {activeResult.ok ? (
@@ -1119,10 +1119,10 @@ export default function AiSettingsTab() {
                 </div>
 
                 {/* Multi-provider enabled Chat AI models */}
-                <div className="rounded-xl border border-hairline bg-canvas/50 p-4 dark:border-gray-800 dark:bg-dark/30">
+                <div className="rounded-xl border border-line bg-ground p-4">
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <h4 className="text-xs font-semibold uppercase tracking-wider text-ink dark:text-gray-100">
+                      <h4 className="text-xs font-semibold uppercase tracking-wider text-ink">
                         Model hiển thị trong Chat AI (Đa nguồn)
                       </h4>
                       <p className="mt-0.5 text-[11px] text-ink-muted">
@@ -1138,7 +1138,7 @@ export default function AiSettingsTab() {
                               onClick={() => {
                                 pingAbortRef.current = true
                               }}
-                              className="inline-flex items-center gap-1 rounded-lg bg-error px-2.5 py-1 text-[11px] font-semibold text-white"
+                              className="inline-flex items-center gap-1 rounded-lg bg-status-err px-2.5 py-1 text-[11px] font-semibold text-white"
                             >
                               <Square size={11} />
                               <span>Dừng ping</span>
@@ -1148,7 +1148,7 @@ export default function AiSettingsTab() {
                               type="button"
                               disabled={quickPingRunning}
                               onClick={() => void handleQuickPingEnabled()}
-                              className="inline-flex items-center gap-1 rounded-lg border border-primary/40 bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary hover:bg-primary hover:text-white disabled:opacity-50"
+                              className="inline-flex items-center gap-1 rounded-lg border border-accent/40 bg-accent/10 px-2.5 py-1 text-[11px] font-semibold text-accent-text hover:bg-accent-hover hover:text-white disabled:opacity-50"
                             >
                               <Zap size={11} />
                               <span>Ping nhanh tất cả</span>
@@ -1159,7 +1159,7 @@ export default function AiSettingsTab() {
                               type="button"
                               disabled={quickPingRunning}
                               onClick={() => void handleRemoveFailedEnabled()}
-                              className="inline-flex items-center gap-1 rounded-lg border border-error/40 bg-error/10 px-2.5 py-1 text-[11px] font-semibold text-error hover:bg-error/20 disabled:opacity-50"
+                              className="inline-flex items-center gap-1 rounded-lg border border-status-err/40 bg-status-err/10 px-2.5 py-1 text-[11px] font-semibold text-status-err hover:bg-status-err/20 disabled:opacity-50"
                             >
                               <Trash2 size={11} />
                               <span>Gỡ {failedEnabledCount} model lỗi</span>
@@ -1167,14 +1167,14 @@ export default function AiSettingsTab() {
                           )}
                         </>
                       )}
-                      <span className="rounded-full bg-primary/15 px-2.5 py-0.5 text-[11px] font-semibold text-primary">
+                      <span className="rounded-full bg-accent/15 px-2.5 py-0.5 text-[11px] font-semibold text-accent-text">
                         {enabledModels.length} model đã bật
                       </span>
                     </div>
                   </div>
                   {quickPingStats && quickPingTarget === 'enabled' && (
-                    <div className="mb-2 flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-3 py-1.5 text-xs font-medium text-ink dark:text-gray-100">
-                      {quickPingRunning && <Loader2 size={12} className="animate-spin text-primary" />}
+                    <div className="mb-2 flex items-center gap-1.5 rounded-lg border border-accent/30 bg-accent/10 px-3 py-1.5 text-xs font-medium text-ink">
+                      {quickPingRunning && <Loader2 size={12} className="animate-spin text-accent-text" />}
                       <span>
                         Đang ping danh sách đã bật {quickPingStats.done}/{quickPingStats.total} · ✓ OK: {quickPingStats.ok} · ✕ Lỗi: {quickPingStats.failed}
                       </span>
@@ -1182,7 +1182,7 @@ export default function AiSettingsTab() {
                   )}
 
                   {enabledModels.length === 0 ? (
-                    <div className="rounded-lg border border-dashed border-hairline px-3 py-3 text-xs text-ink-muted dark:border-gray-700">
+                    <div className="rounded-lg border border-dashed border-line px-3 py-3 text-xs text-ink-muted">
                       Chưa chọn model riêng — Chat AI sẽ dùng danh sách Cloudflare mặc định + model mặc định đang chọn. Bấm <strong>+ Thêm Chat</strong> hoặc <strong>Hiện trong Chat</strong> ở trên để ghim model đa nguồn.
                     </div>
                   ) : (
@@ -1195,7 +1195,7 @@ export default function AiSettingsTab() {
                         return (
                           <div
                             key={key}
-                            className="flex items-center justify-between gap-2 rounded-lg border border-hairline bg-canvas px-3 py-2 dark:border-gray-800 dark:bg-dark"
+                            className="flex items-center justify-between gap-2 rounded-lg border border-line bg-ground px-3 py-2"
                           >
                             <div className="min-w-0 flex-1">
                               <div className="flex flex-wrap items-center gap-1.5">
@@ -1205,16 +1205,16 @@ export default function AiSettingsTab() {
                                     res
                                       ? res.ok
                                         ? 'bg-emerald-500'
-                                        : 'bg-error'
+                                        : 'bg-status-err'
                                       : isDefault
                                         ? 'bg-amber-500'
                                         : 'bg-gray-300 dark:bg-gray-600',
                                   )}
                                 />
-                                <span className="rounded border border-hairline bg-canvas-soft px-1.5 py-0.5 text-[10px] font-medium uppercase text-ink-muted dark:border-gray-700 dark:bg-dark-elevated">
+                                <span className="rounded border border-line bg-rail px-1.5 py-0.5 text-[10px] font-medium uppercase text-ink-muted">
                                   {em.provider}
                                 </span>
-                                <span className="break-all font-mono text-xs font-medium text-ink dark:text-gray-100">
+                                <span className="break-all font-mono text-xs font-medium text-ink">
                                   {em.id}
                                 </span>
                                 {em.free && (
@@ -1232,7 +1232,7 @@ export default function AiSettingsTab() {
                                     title={res.error || res.reply || ''}
                                     className={cn(
                                       'max-w-[200px] truncate text-[10px] font-medium',
-                                      res.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-error',
+                                      res.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-status-err',
                                     )}
                                   >
                                     {res.ok ? `${res.latencyMs}ms` : res.error || 'Lỗi'}
@@ -1247,10 +1247,10 @@ export default function AiSettingsTab() {
                                   <button
                                     type="button"
                                     aria-label={`Tùy chọn model ${em.id}`}
-                                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-hairline bg-canvas text-ink-muted transition hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:bg-dark dark:hover:text-gray-100"
+                                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-line bg-ground text-ink-muted transition hover:border-accent/40 hover:text-ink"
                                   >
                                     {isTesting ? (
-                                      <Loader2 size={13} className="animate-spin text-primary" />
+                                      <Loader2 size={13} className="animate-spin text-accent-text" />
                                     ) : (
                                       <MoreHorizontal size={14} />
                                     )}
@@ -1277,7 +1277,7 @@ export default function AiSettingsTab() {
                                   )}
                                   <DropdownMenuSeparator />
                                   <DropdownMenuItem
-                                    className="text-error data-[highlighted]:bg-error/10 data-[highlighted]:text-error"
+                                    className="text-status-err data-[highlighted]:bg-status-err/10 data-[highlighted]:text-status-err"
                                     onSelect={() => void handleRemoveEnabledModelWithConfirm(em)}
                                   >
                                     <Trash2 size={13} />
@@ -1299,7 +1299,7 @@ export default function AiSettingsTab() {
                       type="button"
                       onClick={() => void handleSaveAiConfig()}
                       disabled={savingAiConfig}
-                      className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-white transition hover:bg-primary-hover active:scale-95 disabled:opacity-60"
+                      className="inline-flex items-center gap-2 rounded-md bg-accent px-4 py-2 text-sm font-medium text-white transition hover:bg-accent-hover active:scale-95 disabled:opacity-60"
                     >
                       {savingAiConfig && <Loader2 size={14} className="animate-spin" />}
                       Lưu cấu hình AI &amp; API Keys
@@ -1311,8 +1311,8 @@ export default function AiSettingsTab() {
           </section>
 
           {/* Admin Chat AI Retention & Telegram Trash Policy */}
-          <section className="rounded-xl border border-hairline bg-canvas-card/85 backdrop-blur-md p-5 dark:border-gray-800 dark:bg-dark-elevated/85">
-            <h3 className="mb-1 font-serif text-[18px] font-medium text-ink dark:text-gray-100">
+          <section className="rounded-xl border border-line bg-panel p-5">
+            <h3 className="mb-1 text-[18px] font-medium text-ink">
               Tự động dọn Chat AI &amp; Thùng rác (Chỉ giữ Text · Backup Telegram)
             </h3>
             <p className="mb-4 text-xs text-ink-muted">
@@ -1335,8 +1335,8 @@ export default function AiSettingsTab() {
                       className={cn(
                         'rounded-lg border px-2.5 py-1.5 text-xs font-medium transition disabled:opacity-60',
                         aiRetention.autoDeleteHours === opt.value
-                          ? 'border-primary/60 bg-primary/10 font-semibold text-primary'
-                          : 'border-hairline bg-canvas text-ink-body hover:border-primary/40 dark:border-gray-800 dark:bg-dark dark:text-gray-300',
+                          ? 'border-accent/60 bg-accent/10 font-semibold text-accent-text'
+                          : 'border-line bg-ground text-ink-body hover:border-accent/40',
                       )}
                     >
                       {opt.label}
@@ -1361,8 +1361,8 @@ export default function AiSettingsTab() {
                       className={cn(
                         'rounded-lg border px-3 py-1.5 text-xs font-medium transition disabled:opacity-60',
                         aiRetention.trashRetentionDays === days
-                          ? 'border-primary/60 bg-primary/10 font-semibold text-primary'
-                          : 'border-hairline bg-canvas text-ink-body hover:border-primary/40 dark:border-gray-800 dark:bg-dark dark:text-gray-300',
+                          ? 'border-accent/60 bg-accent/10 font-semibold text-accent-text'
+                          : 'border-line bg-ground text-ink-body hover:border-accent/40',
                       )}
                     >
                       {days} ngày
@@ -1372,9 +1372,9 @@ export default function AiSettingsTab() {
               </div>
             </div>
 
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-hairline bg-canvas/60 px-4 py-3 dark:border-gray-800 dark:bg-dark/40">
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-ground px-4 py-3">
               <div>
-                <div className="text-xs font-semibold text-ink dark:text-gray-100">
+                <div className="text-xs font-semibold text-ink">
                   Lưu bản sao text sang Telegram khi vào Thùng rác
                 </div>
                 <div className="text-[11px] text-ink-muted">
@@ -1397,7 +1397,7 @@ export default function AiSettingsTab() {
                   type="button"
                   onClick={() => void handleSaveRetention()}
                   disabled={savingRetention}
-                  className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-white transition hover:bg-primary-hover disabled:opacity-60"
+                  className="inline-flex items-center gap-2 rounded-md bg-accent px-4 py-2 text-sm font-medium text-white transition hover:bg-accent-hover disabled:opacity-60"
                 >
                   {savingRetention && <Loader2 size={14} className="animate-spin" />}
                   Lưu chính sách dọn Chat AI
@@ -1407,8 +1407,8 @@ export default function AiSettingsTab() {
           </section>
 
           {/* Test AI prompt */}
-          <section className="rounded-xl border border-hairline bg-canvas-card/85 backdrop-blur-md p-5 dark:border-gray-800 dark:bg-dark-elevated/85">
-            <h3 className="mb-2 font-serif text-[17px] font-medium text-ink dark:text-gray-100">
+          <section className="rounded-xl border border-line bg-panel p-5">
+            <h3 className="mb-2 text-[17px] font-medium text-ink">
               Thử nghiệm AI trực tiếp
             </h3>
             <p className="mb-3 text-xs text-ink-muted">
@@ -1419,20 +1419,20 @@ export default function AiSettingsTab() {
                 value={testPrompt}
                 onChange={(e) => setTestPrompt(e.target.value)}
                 placeholder="Nhập prompt kiểm tra..."
-                className="flex-1 rounded-md border border-hairline bg-canvas px-3 py-2 text-sm outline-none focus:border-primary dark:border-gray-800 dark:bg-dark text-ink dark:text-gray-200"
+                className="flex-1 rounded-md border border-line bg-ground px-3 py-2 text-sm outline-none focus:border-accent text-ink"
               />
               <button
                 type="button"
                 onClick={() => void handleTestAi()}
                 disabled={testingAi || !canUseAi}
-                className="inline-flex items-center justify-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-white transition hover:bg-primary-hover active:scale-95 disabled:opacity-60"
+                className="inline-flex items-center justify-center gap-1.5 rounded-md bg-accent px-4 py-2 text-sm font-medium text-white transition hover:bg-accent-hover active:scale-95 disabled:opacity-60"
               >
                 {testingAi ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
                 Thử AI
               </button>
             </div>
             {testOutput && (
-              <div className="mt-3 whitespace-pre-wrap rounded-lg border border-hairline bg-canvas p-3 text-xs leading-relaxed text-ink dark:border-gray-800 dark:bg-dark dark:text-gray-200">
+              <div className="mt-3 whitespace-pre-wrap rounded-lg border border-line bg-ground p-3 text-xs leading-relaxed text-ink">
                 {testOutput}
               </div>
             )}
@@ -1468,7 +1468,7 @@ export default function AiSettingsTab() {
                       setProviderCtxMenu(null)
                       selectProvider(info.id)
                     }}
-                    className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                    className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
                   >
                     <Sparkles size={13} className="text-ink-muted" />
                     <span>Chọn &amp; cấu hình</span>
@@ -1480,14 +1480,14 @@ export default function AiSettingsTab() {
                       setProviderCtxMenu(null)
                       void handleLoadProviderModelsFor(info.id)
                     }}
-                    className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink disabled:opacity-50 dark:text-gray-200 dark:hover:bg-dark"
+                    className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink disabled:opacity-50"
                   >
                     <RefreshCw size={13} className="text-ink-muted" />
                     <span>Tải danh sách model</span>
                   </button>
                   {isAdmin && (
                     <>
-                      <div className="my-1 h-px bg-hairline/80 dark:bg-gray-800/80" />
+                      <div className="my-1 h-px bg-line dark:bg-gray-800/80" />
                       <button
                         type="button"
                         onClick={() => {
@@ -1497,7 +1497,7 @@ export default function AiSettingsTab() {
                           setAiModel(targetModel)
                           toast.success(`Đã chọn mặc định: ${info.title} (bấm Lưu để áp dụng)`)
                         }}
-                        className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                        className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
                       >
                         <Check size={13} className="text-ink-muted" />
                         <span>Đặt làm mặc định</span>
@@ -1509,7 +1509,7 @@ export default function AiSettingsTab() {
                           setProviderCtxMenu(null)
                           void handleTestSingleModel(info.id, targetModel)
                         }}
-                        className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink disabled:opacity-50 dark:text-gray-200 dark:hover:bg-dark"
+                        className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink disabled:opacity-50"
                       >
                         <FlaskConical size={13} className="text-ink-muted" />
                         <span>Test kết nối</span>
@@ -1525,7 +1525,7 @@ export default function AiSettingsTab() {
                             toggleEnabledModel(modelInfo)
                           }
                         }}
-                        className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                        className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
                       >
                         {targetEnabled ? (
                           <>
@@ -1541,14 +1541,14 @@ export default function AiSettingsTab() {
                       </button>
                       {info.needsKey && hasSavedKey && (
                         <>
-                          <div className="my-1 h-px bg-hairline/80 dark:bg-gray-800/80" />
+                          <div className="my-1 h-px bg-line dark:bg-gray-800/80" />
                           <button
                             type="button"
                             onClick={() => {
                               setProviderCtxMenu(null)
                               void handleClearProviderKey(info.id, info.title)
                             }}
-                            className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-error transition hover:bg-error/10"
+                            className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-status-err transition hover:bg-status-err/10"
                           >
                             <KeyRound size={13} />
                             <span>Xóa API Key...</span>

@@ -253,7 +253,7 @@ function PodApiTargetBarInner({
             <button
               type="button"
               onClick={onUpgradeAgent}
-              className="inline-flex items-center gap-1 rounded-lg bg-primary px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-primary-hover"
+              className="inline-flex items-center gap-1 rounded-lg bg-accent px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-accent-hover"
             >
               <Download size={11} /> Tải Agent v2.4.0
             </button>
@@ -262,7 +262,7 @@ function PodApiTargetBarInner({
             type="button"
             disabled={loadingPods || !transport || !sourceRef}
             onClick={() => void handleLoadPods()}
-            className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-canvas-card px-2.5 py-1 text-[11px] font-semibold text-ink hover:border-primary/50 disabled:opacity-50 dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+            className="inline-flex items-center gap-1 rounded-lg border border-line bg-panel px-2.5 py-1 text-[11px] font-semibold text-ink hover:border-accent/50 disabled:opacity-50"
           >
             {loadingPods ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}
             <span>Tải Pods</span>
@@ -271,7 +271,7 @@ function PodApiTargetBarInner({
             <button
               type="button"
               onClick={() => setExpanded(false)}
-              className="inline-flex items-center gap-1 rounded-lg border border-sky-500/35 bg-canvas-card px-2 py-1 text-[11px] font-semibold text-sky-700 hover:bg-sky-600 hover:text-white dark:bg-dark-elevated dark:text-sky-300"
+              className="inline-flex items-center gap-1 rounded-lg border border-sky-500/35 bg-panel px-2 py-1 text-[11px] font-semibold text-sky-700 hover:bg-sky-600 hover:text-white dark:text-sky-300"
             >
               Thu gọn ▴
             </button>
@@ -383,7 +383,7 @@ function PodApiTargetBarInner({
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
                   {selectionMode === 'workload' ? 'Service / Deployment (tự bắt Pod sống)' : 'Chọn đích danh Pod'}
                 </span>
-                <div className="inline-flex rounded border border-hairline bg-canvas p-0.5 text-[9px] font-semibold dark:border-gray-700 dark:bg-dark">
+                <div className="inline-flex rounded border border-line bg-ground p-0.5 text-[9px] font-semibold">
                   <button
                     type="button"
                     onClick={() => onChange({ ...value, selectionMode: 'workload', podName: '' })}
@@ -490,7 +490,7 @@ function PodApiTargetBarInner({
 
             {/* Tool preference + 1-click internal URL helper chips */}
             <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-canvas p-0.5 text-[10px] font-semibold dark:border-gray-700 dark:bg-dark">
+              <div className="inline-flex items-center gap-1 rounded-lg border border-line bg-ground p-0.5 text-[10px] font-semibold">
                 <button
                   type="button"
                   onClick={() => onChange({ ...value, preferTool: 'auto' })}
@@ -521,7 +521,7 @@ function PodApiTargetBarInner({
                 <button
                   type="button"
                   onClick={() => onInsertUrlHint('http://127.0.0.1:8080/')}
-                  className="rounded border border-sky-500/30 bg-canvas-card px-1.5 py-0.5 font-mono text-[10px] text-sky-700 hover:bg-sky-500 hover:text-white dark:bg-dark-elevated dark:text-sky-300"
+                  className="rounded border border-sky-500/30 bg-panel px-1.5 py-0.5 font-mono text-[10px] text-sky-700 hover:bg-sky-500 hover:text-white dark:text-sky-300"
                 >
                   127.0.0.1:8080
                 </button>
@@ -529,7 +529,7 @@ function PodApiTargetBarInner({
                   <button
                     type="button"
                     onClick={() => onInsertUrlHint(`http://${serviceShortName}:8080/`)}
-                    className="rounded border border-sky-500/30 bg-canvas-card px-1.5 py-0.5 font-mono text-[10px] text-sky-700 hover:bg-sky-500 hover:text-white dark:bg-dark-elevated dark:text-sky-300"
+                    className="rounded border border-sky-500/30 bg-panel px-1.5 py-0.5 font-mono text-[10px] text-sky-700 hover:bg-sky-500 hover:text-white dark:text-sky-300"
                   >
                     {`${serviceShortName}:8080`}
                   </button>
@@ -565,7 +565,7 @@ function PodApiTargetBarInner({
                 ? 'border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300'
                 : hasAlert
                   ? 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200'
-                  : 'border-hairline bg-canvas text-ink-body hover:border-sky-500/50 dark:border-gray-700/80 dark:bg-dark dark:text-gray-200',
+                  : 'border-line bg-ground text-ink-body hover:border-sky-500/50',
             )}
             title={
               activePod
@@ -579,7 +579,7 @@ function PodApiTargetBarInner({
                 {effectiveEnvId}
               </span>
             )}
-            <span className="max-w-[170px] truncate font-mono text-[11px] font-semibold text-ink dark:text-gray-100">
+            <span className="max-w-[170px] truncate font-mono text-[11px] font-semibold text-ink">
               {shortTarget || 'Chọn Pod'}
             </span>
             {loadingPods ? (
@@ -623,7 +623,7 @@ function PodApiTargetBarInner({
             {effectiveEnvId.toUpperCase()}
           </span>
           <span
-            className="truncate font-mono text-[11px] font-semibold text-ink dark:text-gray-100"
+            className="truncate font-mono text-[11px] font-semibold text-ink"
             title={`${effectiveNs || 'default'} · ${selectionMode === 'pod' ? value.podName : value.workload}`}
           >
             {effectiveNs || 'default'} · {selectionMode === 'pod' ? value.podName : value.workload}
@@ -661,7 +661,7 @@ function PodApiTargetBarInner({
             <button
               type="button"
               onClick={onUpgradeAgent}
-              className="inline-flex items-center gap-1 rounded-lg bg-primary px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-primary-hover"
+              className="inline-flex items-center gap-1 rounded-lg bg-accent px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-accent-hover"
             >
               <Download size={10} /> Agent v2.4.0
             </button>
@@ -670,7 +670,7 @@ function PodApiTargetBarInner({
             type="button"
             disabled={loadingPods || !transport || !sourceRef}
             onClick={() => void handleLoadPods()}
-            className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-hairline bg-canvas-card text-ink-muted hover:border-primary/50 hover:text-primary disabled:opacity-50 dark:border-gray-700 dark:bg-dark-elevated"
+            className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-line bg-panel text-ink-muted hover:border-accent/50 hover:text-accent-text disabled:opacity-50"
             title="Tải lại danh sách Pods"
             aria-label="Tải lại danh sách Pods"
           >
@@ -679,7 +679,7 @@ function PodApiTargetBarInner({
           <button
             type="button"
             onClick={() => setExpanded(true)}
-            className="inline-flex h-6 items-center gap-1 rounded-md border border-sky-500/35 bg-canvas-card px-2 text-[10px] font-semibold text-sky-700 hover:bg-sky-600 hover:text-white dark:bg-dark-elevated dark:text-sky-300"
+            className="inline-flex h-6 items-center gap-1 rounded-md border border-sky-500/35 bg-panel px-2 text-[10px] font-semibold text-sky-700 hover:bg-sky-600 hover:text-white dark:text-sky-300"
           >
             Đổi Pod ▾
           </button>

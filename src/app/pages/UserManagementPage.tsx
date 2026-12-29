@@ -226,8 +226,8 @@ export default function UserManagementPage() {
     <div className="flex h-full min-h-0 w-full flex-1 flex-col overflow-y-auto p-3 pb-24 sm:p-6 md:pb-8 animate-fade-in-up">
       <div className="mb-6 flex shrink-0 flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="flex items-center gap-2.5 text-3xl font-serif font-normal text-ink dark:text-gray-100 tracking-tight">
-            <Users size={28} className="text-primary" /> User Management
+          <h1 className="flex items-center gap-2.5 font-display text-3xl font-semibold tracking-normal text-ink">
+            <Users size={28} className="text-accent-text" /> User Management
           </h1>
           <p className="text-sm text-ink-muted">
             Phê duyệt tài khoản, đặt lại mật khẩu và phân quyền chi tiết từng chức năng cho người dùng.
@@ -236,17 +236,17 @@ export default function UserManagementPage() {
         <button
           type="button"
           onClick={() => void loadUsers(true)}
-          className="inline-flex items-center justify-center gap-2 rounded-md border border-hairline bg-canvas px-3 py-2 text-sm font-medium text-ink-body transition hover:bg-canvas-card dark:border-gray-800 dark:bg-dark-soft dark:text-gray-200 dark:hover:bg-dark-elevated"
+          className="inline-flex items-center justify-center gap-2 rounded-md border border-line bg-ground px-3 py-2 text-sm font-medium text-ink-body transition hover:bg-panel"
         >
           <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
           Refresh
         </button>
       </div>
 
-      <div className="flex-1 overflow-auto rounded-xl border border-hairline bg-canvas-card dark:border-gray-800 dark:bg-dark-elevated shadow-sm">
+      <div className="flex-1 overflow-auto rounded-xl border border-line bg-panel shadow-sm">
         {loading ? (
           <div className="flex h-64 items-center justify-center">
-            <Loader2 className="animate-spin text-primary" size={32} />
+            <Loader2 className="animate-spin text-accent-text" size={32} />
           </div>
         ) : users.length === 0 ? (
           <div className="flex h-64 flex-col items-center justify-center text-ink-muted">
@@ -255,10 +255,10 @@ export default function UserManagementPage() {
           </div>
         ) : (
           <div className="w-full overflow-x-auto">
-            <table className="w-full min-w-[780px] border-collapse text-left text-sm text-ink-body dark:text-gray-300">
+            <table className="w-full min-w-[780px] border-collapse text-left text-sm text-ink-body">
               <thead>
-                <tr className="border-b border-hairline bg-canvas-soft/50 dark:border-gray-800 dark:bg-dark/20 text-xs font-semibold uppercase tracking-wider text-ink-muted">
-                  <th className="sticky left-0 z-10 bg-canvas-soft px-4 py-4 sm:px-6 dark:bg-dark-soft">User</th>
+                <tr className="border-b border-line bg-rail text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                  <th className="sticky left-0 z-10 bg-rail px-4 py-4 sm:px-6">User</th>
                   <th className="px-4 sm:px-6 py-4">Email</th>
                   <th className="px-4 sm:px-6 py-4">Role</th>
                   <th className="px-4 sm:px-6 py-4">Status</th>
@@ -266,7 +266,7 @@ export default function UserManagementPage() {
                   <th className="px-4 sm:px-6 py-4 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-hairline dark:divide-gray-800">
+              <tbody className="divide-y divide-line ">
                 {users.map((u) => {
                   const isPrimaryAdmin = u.email?.toLowerCase() === PRIMARY_ADMIN_EMAIL
                   const resolved = resolveUserPermissions(u)
@@ -276,16 +276,16 @@ export default function UserManagementPage() {
 
                   return (
                     <Fragment key={u.uid}>
-                      <tr className="hover:bg-canvas-soft/30 dark:hover:bg-dark/10 transition-colors">
-                        <td className="sticky left-0 z-10 bg-canvas-card px-4 py-4 font-semibold text-ink sm:px-6 dark:bg-dark-elevated dark:text-gray-100">
+                      <tr className="hover:bg-rail transition-colors">
+                        <td className="sticky left-0 z-10 bg-panel px-4 py-4 font-semibold text-ink sm:px-6">
                           {u.displayName || 'Unnamed User'}
                           {isPrimaryAdmin && (
-                            <span className="ml-2 rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-semibold text-primary">
+                            <span className="ml-2 rounded-full bg-accent/15 px-2 py-0.5 text-[10px] font-semibold text-accent-text">
                               Root Admin
                             </span>
                           )}
                           {u.mustChangePassword && (
-                            <span className="ml-2 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+                            <span className="ml-2 inline-block whitespace-nowrap rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
                               Default PW
                             </span>
                           )}
@@ -295,12 +295,12 @@ export default function UserManagementPage() {
                           <button
                             disabled={isPrimaryAdmin}
                             onClick={() => void handleToggleRole(u.uid, u.role)}
-                            className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium border border-hairline transition hover:border-primary/50 hover:bg-primary/5 disabled:opacity-60 disabled:cursor-not-allowed dark:border-gray-800"
+                            className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium border border-line transition hover:border-accent/50 hover:bg-accent/5 disabled:opacity-60 disabled:cursor-not-allowed"
                           >
                             {u.role === 'admin' ? (
                               <>
-                                <Shield size={12} className="text-primary" />
-                                <span className="text-primary font-semibold">Admin</span>
+                                <Shield size={12} className="text-accent-text" />
+                                <span className="text-accent-text font-semibold">Admin</span>
                               </>
                             ) : (
                               <>
@@ -314,10 +314,10 @@ export default function UserManagementPage() {
                           <span
                             className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${
                               u.status === 'approved'
-                                ? 'bg-success/15 text-success'
+                                ? 'bg-status-ok/15 text-status-ok'
                                 : u.status === 'rejected'
-                                  ? 'bg-error/15 text-error'
-                                  : 'bg-primary/10 text-primary animate-pulse'
+                                  ? 'bg-status-err/15 text-status-err'
+                                  : 'bg-accent/10 text-accent-text animate-pulse'
                             }`}
                           >
                             {u.status}
@@ -325,7 +325,7 @@ export default function UserManagementPage() {
                         </td>
                         <td className="px-4 sm:px-6 py-4">
                           {u.role === 'admin' ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2.5 py-0.5 text-xs font-semibold text-primary">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-accent/15 px-2.5 py-0.5 text-xs font-semibold text-accent-text">
                               <Shield size={12} /> Toàn quyền ({FEATURE_PERMISSION_META.length}/{FEATURE_PERMISSION_META.length})
                             </span>
                           ) : (
@@ -339,7 +339,7 @@ export default function UserManagementPage() {
                                   'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold transition',
                                   resolved.storageUpload
                                     ? 'bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/25 dark:text-emerald-400'
-                                    : 'bg-canvas-soft text-ink-muted hover:bg-canvas-soft/80 dark:bg-dark dark:text-gray-400',
+                                    : 'bg-rail text-ink-muted hover:bg-rail',
                                 )}
                               >
                                 <UploadCloud size={12} />
@@ -354,7 +354,7 @@ export default function UserManagementPage() {
                                   'inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium transition',
                                   resolved.windowsSync
                                     ? 'bg-sky-500/15 text-sky-700 hover:bg-sky-500/25 dark:text-sky-400'
-                                    : 'bg-canvas-soft text-ink-muted/70 hover:text-ink-muted dark:bg-dark dark:text-gray-500',
+                                    : 'bg-rail text-ink-muted/70 hover:text-ink-muted dark:text-gray-500',
                                 )}
                               >
                                 WinSync
@@ -368,7 +368,7 @@ export default function UserManagementPage() {
                                   'inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium transition',
                                   resolved.ai
                                     ? 'bg-violet-500/15 text-violet-700 hover:bg-violet-500/25 dark:text-violet-400'
-                                    : 'bg-canvas-soft text-ink-muted/70 hover:text-ink-muted dark:bg-dark dark:text-gray-500',
+                                    : 'bg-rail text-ink-muted/70 hover:text-ink-muted dark:text-gray-500',
                                 )}
                               >
                                 AI
@@ -376,7 +376,7 @@ export default function UserManagementPage() {
                               <button
                                 type="button"
                                 onClick={() => setExpandedUid(isExpanded ? null : u.uid)}
-                                className="inline-flex items-center gap-1 rounded-full border border-hairline px-2 py-0.5 text-[11px] font-medium text-ink-body transition hover:border-primary/50 hover:text-primary dark:border-gray-800 dark:text-gray-300"
+                                className="inline-flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-[11px] font-medium text-ink-body transition hover:border-accent/50 hover:text-accent-text"
                               >
                                 {enabledCount}/{FEATURE_PERMISSION_META.length}
                                 {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
@@ -390,7 +390,7 @@ export default function UserManagementPage() {
                               <button
                                 onClick={() => void handleUpdateStatus(u.uid, 'approved')}
                                 title="Approve"
-                                className="rounded p-1.5 text-success hover:bg-success/10 transition active:scale-90"
+                                className="rounded p-1.5 text-status-ok hover:bg-status-ok/10 transition active:scale-90"
                               >
                                 <Check size={16} />
                               </button>
@@ -399,7 +399,7 @@ export default function UserManagementPage() {
                               <button
                                 onClick={() => void handleUpdateStatus(u.uid, 'rejected')}
                                 title="Reject"
-                                className="rounded p-1.5 text-error hover:bg-error/10 transition active:scale-90"
+                                className="rounded p-1.5 text-status-err hover:bg-status-err/10 transition active:scale-90"
                               >
                                 <X size={16} />
                               </button>
@@ -412,8 +412,8 @@ export default function UserManagementPage() {
                                 className={cn(
                                   'inline-flex items-center gap-1 rounded border px-2 py-1 text-xs font-medium transition',
                                   isExpanded
-                                    ? 'border-primary bg-primary/10 text-primary'
-                                    : 'border-hairline text-ink-body hover:border-primary/50 hover:text-primary dark:border-gray-800 dark:text-gray-300',
+                                    ? 'border-accent bg-accent/10 text-accent-text'
+                                    : 'border-line text-ink-body hover:border-accent/50 hover:text-accent-text',
                                 )}
                               >
                                 <SlidersHorizontal size={13} />
@@ -424,7 +424,7 @@ export default function UserManagementPage() {
                               <button
                                 onClick={() => void handleResetPassword(u.uid, u.email)}
                                 title="Reset password (random temporary password)"
-                                className="inline-flex items-center gap-1 rounded border border-hairline px-2 py-1 text-xs font-medium text-ink-body transition hover:border-amber-500/50 hover:bg-amber-500/10 hover:text-amber-600 dark:border-gray-800 dark:text-gray-300 dark:hover:text-amber-400"
+                                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border border-line px-2 py-1 text-xs font-medium text-ink-body transition hover:border-amber-500/50 hover:bg-amber-500/10 hover:text-amber-600 dark:hover:text-amber-400"
                               >
                                 <KeyRound size={13} />
                                 Reset PW
@@ -432,11 +432,11 @@ export default function UserManagementPage() {
                             )}
                             {!isPrimaryAdmin && (
                               <>
-                                <span className="h-4 w-px bg-hairline dark:bg-gray-800" />
+                                <span className="h-4 w-px bg-line dark:bg-gray-800" />
                                 <button
                                   onClick={() => void handleDeleteUser(u.uid, u.email)}
                                   title="Delete Profile"
-                                  className="rounded p-1.5 text-ink-muted hover:bg-error/10 hover:text-error transition active:scale-90"
+                                  className="rounded p-1.5 text-ink-muted hover:bg-status-err/10 hover:text-status-err transition active:scale-90"
                                 >
                                   <Trash2 size={16} />
                                 </button>
@@ -447,13 +447,13 @@ export default function UserManagementPage() {
                       </tr>
 
                       {u.role !== 'admin' && isExpanded && (
-                        <tr className="bg-canvas-soft/45 dark:bg-dark/35">
+                        <tr className="bg-rail">
                           <td colSpan={6} className="px-4 sm:px-6 py-4">
                             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                              <div className="text-xs font-semibold text-ink dark:text-gray-200">
+                              <div className="text-xs font-semibold text-ink">
                                 Phân quyền chi tiết cho {u.displayName || u.email}
                                 {isSaving && (
-                                  <span className="ml-2 inline-flex items-center gap-1 text-primary">
+                                  <span className="ml-2 inline-flex items-center gap-1 text-accent-text">
                                     <Loader2 size={12} className="animate-spin" /> Đang lưu...
                                   </span>
                                 )}
@@ -483,7 +483,7 @@ export default function UserManagementPage() {
                                       `Đã chuyển ${u.displayName || u.email || u.uid} sang chế độ Chỉ xem`,
                                     )
                                   }
-                                  className="rounded-md border border-hairline bg-canvas px-2.5 py-1 text-xs font-medium text-ink-body transition hover:bg-canvas-card disabled:opacity-50 dark:border-gray-800 dark:bg-dark-elevated dark:text-gray-300"
+                                  className="rounded-md border border-line bg-ground px-2.5 py-1 text-xs font-medium text-ink-body transition hover:bg-panel disabled:opacity-50"
                                 >
                                   Chỉ xem
                                 </button>
@@ -499,12 +499,12 @@ export default function UserManagementPage() {
                                       'flex items-start justify-between gap-2 rounded-lg border p-2.5 text-left transition',
                                       isSaving && 'opacity-60',
                                       enabled
-                                        ? 'border-primary/40 bg-primary/5 dark:bg-primary/10'
-                                        : 'border-hairline bg-canvas/70 opacity-75 hover:opacity-100 dark:border-gray-800 dark:bg-dark-elevated/60',
+                                        ? 'border-accent/40 bg-accent/5'
+                                        : 'border-line bg-ground opacity-75 hover:opacity-100',
                                     )}
                                   >
                                     <div className="min-w-0">
-                                      <div className="text-xs font-semibold text-ink dark:text-gray-100">
+                                      <div className="text-xs font-semibold text-ink">
                                         {item.label}
                                       </div>
                                       <div className="mt-0.5 text-[11px] leading-snug text-ink-muted">

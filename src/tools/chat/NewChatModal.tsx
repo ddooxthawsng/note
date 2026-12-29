@@ -100,10 +100,10 @@ export default function NewChatModal({
       }}
     >
       <DialogContent size="md" hideCloseButton className="max-h-[85dvh]">
-        <div className="flex items-center justify-between border-b border-hairline px-5 py-3.5 dark:border-gray-800">
+        <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
           <div className="flex items-center gap-2">
-            <MessageSquarePlus size={18} className="text-primary" />
-            <DialogTitle className="font-serif text-xl font-normal text-ink dark:text-gray-100">
+            <MessageSquarePlus size={18} className="text-accent-text" />
+            <DialogTitle className="text-xl font-normal text-ink">
               {allowGroup ? 'New Chat' : 'Nhắn tin 1-1'}
             </DialogTitle>
           </div>
@@ -111,7 +111,7 @@ export default function NewChatModal({
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="rounded-lg p-1.5 text-ink-muted transition hover:bg-canvas-card hover:text-ink dark:hover:bg-dark"
+            className="rounded-lg p-1.5 text-ink-muted transition hover:bg-panel hover:text-ink"
           >
             <X size={18} />
           </button>
@@ -119,7 +119,7 @@ export default function NewChatModal({
 
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col gap-3 p-4">
           {allowGroup && (
-            <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-hairline bg-canvas-card/60 p-1 dark:border-gray-800 dark:bg-dark">
+            <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-line bg-panel p-1">
               <button
                 type="button"
                 onClick={() => {
@@ -132,8 +132,8 @@ export default function NewChatModal({
                 className={cn(
                   'rounded-lg py-1.5 text-xs font-medium transition',
                   effectiveMode === 'dm'
-                    ? 'bg-primary text-white shadow-sm'
-                    : 'text-ink-muted hover:text-ink dark:text-gray-400',
+                    ? 'bg-accent text-white shadow-sm'
+                    : 'text-ink-muted hover:text-ink',
                 )}
               >
                 Direct Message (1-1)
@@ -144,8 +144,8 @@ export default function NewChatModal({
                 className={cn(
                   'inline-flex items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-medium transition',
                   effectiveMode === 'group'
-                    ? 'bg-primary text-white shadow-sm'
-                    : 'text-ink-muted hover:text-ink dark:text-gray-400',
+                    ? 'bg-accent text-white shadow-sm'
+                    : 'text-ink-muted hover:text-ink',
                 )}
               >
                 <Users size={13} />
@@ -167,7 +167,7 @@ export default function NewChatModal({
               value={groupName}
               onChange={(e) => setGroupName(e.target.value)}
               placeholder="Tên nhóm (VD: Design Team, Dev Ops...)"
-              className="w-full rounded-xl border border-hairline bg-canvas-card/50 px-3 py-2 text-sm text-ink outline-none transition focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+              className="w-full rounded-xl border border-line bg-panel px-3 py-2 text-sm text-ink outline-none transition focus:border-accent"
             />
           )}
 
@@ -181,7 +181,7 @@ export default function NewChatModal({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Tìm thành viên đã duyệt..."
-              className="w-full rounded-xl border border-hairline bg-canvas-card/50 py-2 pl-8 pr-3 text-sm text-ink outline-none transition focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+              className="w-full rounded-xl border border-line bg-panel py-2 pl-8 pr-3 text-sm text-ink outline-none transition focus:border-accent"
             />
           </div>
 
@@ -201,12 +201,12 @@ export default function NewChatModal({
                     className={cn(
                       'flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left transition',
                       selected
-                        ? 'border-primary bg-primary/10'
-                        : 'border-hairline/70 bg-canvas/60 hover:border-primary/40 dark:border-gray-800 dark:bg-dark/60',
+                        ? 'border-accent bg-accent/10'
+                        : 'border-line bg-ground hover:border-accent/40',
                     )}
                   >
                     <div className="min-w-0">
-                      <div className="truncate text-sm font-medium text-ink dark:text-gray-100">
+                      <div className="truncate text-sm font-medium text-ink">
                         {member.displayName}
                       </div>
                       <div className="truncate text-xs text-ink-muted">{member.email}</div>
@@ -215,8 +215,8 @@ export default function NewChatModal({
                       className={cn(
                         'flex h-5 w-5 shrink-0 items-center justify-center rounded-full border',
                         selected
-                          ? 'border-primary bg-primary text-white'
-                          : 'border-hairline dark:border-gray-700',
+                          ? 'border-accent bg-accent text-white'
+                          : 'border-line',
                       )}
                     >
                       {selected && <Check size={12} />}
@@ -227,18 +227,18 @@ export default function NewChatModal({
             )}
           </div>
 
-          <div className="flex items-center justify-end gap-2 border-t border-hairline pt-3 dark:border-gray-800">
+          <div className="flex items-center justify-end gap-2 border-t border-line pt-3">
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl border border-hairline px-3.5 py-2 text-xs font-medium text-ink-body transition hover:bg-canvas-card dark:border-gray-700 dark:text-gray-300"
+              className="rounded-xl border border-line px-3.5 py-2 text-xs font-medium text-ink-body transition hover:bg-panel"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={creating || selectedUids.size === 0}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-medium text-white shadow-sm transition hover:bg-primary-hover disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-medium text-white shadow-sm transition hover:bg-accent-hover disabled:opacity-50"
             >
               {creating && <Loader2 size={13} className="animate-spin" />}
               <span>Start Chat</span>

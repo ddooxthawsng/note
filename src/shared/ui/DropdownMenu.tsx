@@ -23,7 +23,7 @@ export const DropdownMenuContent = forwardRef<
       sideOffset={sideOffset}
       collisionPadding={collisionPadding}
       className={cn(
-        'z-[70] max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-[180px] overflow-y-auto rounded-xl border border-hairline bg-canvas/95 p-1.5 text-ink shadow-xl backdrop-blur-xl outline-none animate-fade-in dark:border-gray-800 dark:bg-dark-elevated/95 dark:text-gray-100',
+        'z-[70] max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-[180px] overflow-y-auto rounded-lg border border-line bg-panel p-1 text-ink shadow-popover outline-none animate-pop-in',
         className,
       )}
       {...props}
@@ -39,7 +39,7 @@ export const DropdownMenuItem = forwardRef<
   <RadixDropdownMenu.Item
     ref={ref}
     className={cn(
-      'relative flex cursor-pointer select-none items-center gap-2 rounded-lg px-2.5 py-2 text-xs sm:text-sm font-medium text-ink-body outline-none transition hover:bg-canvas-card hover:text-ink data-[highlighted]:bg-canvas-card data-[highlighted]:text-ink data-[disabled]:pointer-events-none data-[disabled]:opacity-50 dark:text-gray-200 dark:hover:bg-dark dark:data-[highlighted]:bg-dark',
+      'relative flex cursor-pointer select-none items-center gap-2 rounded-md px-2.5 py-1.5 text-[13px] font-medium text-ink-body outline-none transition-colors duration-100 hover:bg-subtle hover:text-ink data-[highlighted]:bg-subtle data-[highlighted]:text-ink data-[disabled]:pointer-events-none data-[disabled]:opacity-45',
       inset && 'pl-8',
       className,
     )}
@@ -56,14 +56,14 @@ export const DropdownMenuCheckboxItem = forwardRef<
     ref={ref}
     checked={checked}
     className={cn(
-      'relative flex cursor-pointer select-none items-center rounded-lg py-1.5 pl-8 pr-2.5 text-xs sm:text-sm font-medium text-ink-body outline-none transition data-[highlighted]:bg-canvas-card data-[highlighted]:text-ink data-[disabled]:pointer-events-none data-[disabled]:opacity-50 dark:text-gray-200 dark:data-[highlighted]:bg-dark',
+      'relative flex cursor-pointer select-none items-center rounded-md py-1.5 pl-8 pr-2.5 text-[13px] font-medium text-ink-body outline-none transition-colors duration-100 data-[highlighted]:bg-subtle data-[highlighted]:text-ink data-[disabled]:pointer-events-none data-[disabled]:opacity-45',
       className,
     )}
     {...props}
   >
     <span className="absolute left-2 flex h-4 w-4 items-center justify-center">
       <RadixDropdownMenu.ItemIndicator>
-        <Check size={14} className="text-primary" />
+        <Check size={14} className="text-accent-text" />
       </RadixDropdownMenu.ItemIndicator>
     </span>
     {children}
@@ -78,7 +78,7 @@ export const DropdownMenuLabel = forwardRef<
   <RadixDropdownMenu.Label
     ref={ref}
     className={cn(
-      'px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-ink-muted',
+      'px-2.5 py-1 text-[11px] font-semibold text-ink-muted',
       className,
     )}
     {...props}
@@ -92,7 +92,7 @@ export const DropdownMenuSeparator = forwardRef<
 >(({ className, ...props }, ref) => (
   <RadixDropdownMenu.Separator
     ref={ref}
-    className={cn('my-1 h-px bg-hairline/80 dark:bg-gray-800/80', className)}
+    className={cn('my-1 h-px bg-line', className)}
     {...props}
   />
 ))
@@ -105,7 +105,7 @@ export const DropdownMenuSubTrigger = forwardRef<
   <RadixDropdownMenu.SubTrigger
     ref={ref}
     className={cn(
-      'flex cursor-pointer select-none items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs sm:text-sm font-medium text-ink-body outline-none transition data-[highlighted]:bg-canvas-card data-[state=open]:bg-canvas-card dark:text-gray-200 dark:data-[highlighted]:bg-dark dark:data-[state=open]:bg-dark',
+      'flex cursor-pointer select-none items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-[13px] font-medium text-ink-body outline-none transition-colors duration-100 data-[highlighted]:bg-subtle data-[highlighted]:text-ink data-[state=open]:bg-subtle',
       className,
     )}
     {...props}
@@ -126,7 +126,7 @@ export const DropdownMenuSubContent = forwardRef<
       sideOffset={sideOffset}
       collisionPadding={collisionPadding}
       className={cn(
-        'z-[70] min-w-[170px] overflow-hidden rounded-xl border border-hairline bg-canvas/95 p-1 text-ink shadow-xl backdrop-blur-xl outline-none animate-fade-in dark:border-gray-800 dark:bg-dark-elevated/95 dark:text-gray-100',
+        'z-[70] min-w-[170px] overflow-hidden rounded-lg border border-line bg-panel p-1 text-ink shadow-popover outline-none animate-pop-in',
         className,
       )}
       {...props}

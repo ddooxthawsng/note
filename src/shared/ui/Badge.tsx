@@ -3,20 +3,17 @@ import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '@/shared/utils/cn'
 
 export const badgeVariants = cva(
-  'inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold leading-4 transition',
+  'inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] font-medium leading-4 tabular-nums transition-colors',
   {
     variants: {
       variant: {
-        default:
-          'border-hairline bg-canvas-soft text-ink-muted dark:border-gray-700 dark:bg-dark-soft dark:text-gray-300',
-        primary: 'border-primary/30 bg-primary/10 text-primary',
-        success:
-          'border-emerald-500/30 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
-        warning:
-          'border-amber-500/30 bg-amber-500/15 text-amber-700 dark:text-amber-300',
-        danger: 'border-error/30 bg-error/15 text-error',
-        outline:
-          'border-hairline bg-transparent text-ink-body dark:border-gray-700 dark:text-gray-300',
+        default: 'border-line bg-subtle text-ink-muted',
+        primary: 'border-accent/25 bg-accent-soft text-accent-text',
+        success: 'border-status-ok/25 bg-status-ok-soft text-status-ok',
+        warning: 'border-status-warn/25 bg-status-warn-soft text-status-warn',
+        danger: 'border-status-err/25 bg-status-err-soft text-status-err',
+        info: 'border-status-info/25 bg-status-info-soft text-status-info',
+        outline: 'border-line bg-transparent text-ink-body',
       },
     },
     defaultVariants: {

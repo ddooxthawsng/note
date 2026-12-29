@@ -143,8 +143,8 @@ export default function CollaboratorPicker({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-start gap-2 rounded-xl border border-primary/20 bg-primary/5 px-3 py-2 text-[11px] text-ink-body dark:text-gray-300">
-        <Info size={14} className="mt-0.5 shrink-0 text-primary" />
+      <div className="flex items-start gap-2 rounded-xl border border-accent/20 bg-accent/5 px-3 py-2 text-[11px] text-ink-body">
+        <Info size={14} className="mt-0.5 shrink-0 text-accent-text" />
         <span>
           Người được chia sẻ (kể cả quyền <strong>Chỉnh sửa</strong>) chỉ có thể xem hoặc sửa nội dung, không thể xoá bản ghi hay thay đổi quyền chia sẻ.
         </span>
@@ -156,15 +156,15 @@ export default function CollaboratorPicker({
             <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
               Quyền mặc định khi thêm
             </span>
-            <div className="inline-flex rounded-lg border border-hairline bg-canvas-soft p-0.5 dark:border-gray-800 dark:bg-dark">
+            <div className="inline-flex rounded-lg border border-line bg-rail p-0.5">
               <button
                 type="button"
                 onClick={() => setDefaultRole('view')}
                 className={cn(
                   'inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition',
                   defaultRole === 'view'
-                    ? 'bg-primary text-white shadow-sm'
-                    : 'text-ink-muted hover:text-ink dark:hover:text-gray-200',
+                    ? 'bg-accent text-white shadow-sm'
+                    : 'text-ink-muted hover:text-ink',
                 )}
               >
                 <Eye size={12} /> Chỉ xem
@@ -175,8 +175,8 @@ export default function CollaboratorPicker({
                 className={cn(
                   'inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition',
                   defaultRole === 'edit'
-                    ? 'bg-primary text-white shadow-sm'
-                    : 'text-ink-muted hover:text-ink dark:hover:text-gray-200',
+                    ? 'bg-accent text-white shadow-sm'
+                    : 'text-ink-muted hover:text-ink',
                 )}
               >
                 <Edit3 size={12} /> Chỉnh sửa
@@ -190,12 +190,12 @@ export default function CollaboratorPicker({
               value={manualEmail}
               onChange={(e) => setManualEmail(e.target.value)}
               placeholder="Nhập Gmail hoặc chọn bên dưới..."
-              className="min-w-0 flex-1 rounded-lg border border-hairline bg-canvas px-3 py-2 text-xs outline-none focus:border-primary dark:border-gray-800 dark:bg-dark dark:text-gray-200"
+              className="min-w-0 flex-1 rounded-lg border border-line bg-ground px-3 py-2 text-xs outline-none focus:border-accent"
             />
             <button
               type="submit"
               disabled={busy}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-primary-hover disabled:opacity-50"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-accent px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-accent-hover disabled:opacity-50"
             >
               <UserPlus size={14} /> Thêm
             </button>
@@ -205,10 +205,10 @@ export default function CollaboratorPicker({
 
       {/* Approved users directory */}
       {canEdit && (
-        <div className="rounded-xl border border-hairline bg-canvas-soft/60 p-3 dark:border-gray-800 dark:bg-dark/40">
+        <div className="rounded-xl border border-line bg-rail p-3">
           <div className="mb-2 flex items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-              <Users size={12} className="text-primary" /> Tài khoản đã duyệt ({selectableUsers.length})
+              <Users size={12} className="text-accent-text" /> Tài khoản đã duyệt ({selectableUsers.length})
             </span>
           </div>
           <div className="relative mb-2">
@@ -217,7 +217,7 @@ export default function CollaboratorPicker({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Tìm tên hoặc email..."
-              className="w-full rounded-lg border border-hairline bg-canvas py-1.5 pl-7 pr-2.5 text-xs outline-none focus:border-primary dark:border-gray-800 dark:bg-dark dark:text-gray-200"
+              className="w-full rounded-lg border border-line bg-ground py-1.5 pl-7 pr-2.5 text-xs outline-none focus:border-accent"
             />
           </div>
           <div className="max-h-44 space-y-1.5 overflow-y-auto pr-0.5">
@@ -235,14 +235,14 @@ export default function CollaboratorPicker({
                     className={cn(
                       'flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-xs transition',
                       selected
-                        ? 'border-primary/50 bg-primary/10 text-ink dark:text-gray-100'
-                        : 'border-transparent bg-canvas/80 text-ink-body hover:border-hairline dark:bg-dark-elevated/80 dark:text-gray-300',
+                        ? 'border-accent/50 bg-accent/10 text-ink'
+                        : 'border-transparent bg-ground text-ink-body hover:border-line',
                     )}
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
                         <span className="truncate font-semibold">{u.displayName}</span>
-                        {u.role === 'admin' && <Shield size={11} className="shrink-0 text-primary" />}
+                        {u.role === 'admin' && <Shield size={11} className="shrink-0 text-accent-text" />}
                       </div>
                       <p className="truncate font-mono text-[11px] text-ink-muted">{u.email}</p>
                     </div>
@@ -259,7 +259,7 @@ export default function CollaboratorPicker({
                           'inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-semibold transition',
                           role === 'edit'
                             ? 'border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400'
-                            : 'border-primary/30 bg-canvas text-primary dark:bg-dark',
+                            : 'border-accent/30 bg-ground text-accent-text',
                         )}
                       >
                         {role === 'edit' ? <Edit3 size={10} /> : <Eye size={10} />}
@@ -270,8 +270,8 @@ export default function CollaboratorPicker({
                       className={cn(
                         'flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition',
                         selected
-                          ? 'border-primary bg-primary text-white'
-                          : 'border-hairline bg-canvas dark:border-gray-700 dark:bg-dark',
+                          ? 'border-accent bg-accent text-white'
+                          : 'border-line bg-ground',
                       )}
                     >
                       {selected && <Check size={12} />}
@@ -297,11 +297,11 @@ export default function CollaboratorPicker({
               return (
                 <div
                   key={email}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-hairline bg-canvas-soft/60 px-3 py-2 dark:border-gray-800 dark:bg-dark/40"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-rail px-3 py-2"
                 >
                   <div className="min-w-0 flex-1">
                     {userInfo?.displayName && (
-                      <p className="truncate text-xs font-semibold text-ink dark:text-gray-100">
+                      <p className="truncate text-xs font-semibold text-ink">
                         {userInfo.displayName}
                       </p>
                     )}
@@ -310,7 +310,7 @@ export default function CollaboratorPicker({
 
                   <div className="flex items-center gap-1.5">
                     {canEdit ? (
-                      <div className="inline-flex rounded-lg border border-hairline bg-canvas p-0.5 dark:border-gray-800 dark:bg-dark">
+                      <div className="inline-flex rounded-lg border border-line bg-ground p-0.5">
                         <button
                           type="button"
                           disabled={busy}
@@ -318,8 +318,8 @@ export default function CollaboratorPicker({
                           className={cn(
                             'inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition',
                             role === 'view'
-                              ? 'bg-primary text-white shadow-sm'
-                              : 'text-ink-muted hover:text-ink dark:hover:text-gray-200',
+                              ? 'bg-accent text-white shadow-sm'
+                              : 'text-ink-muted hover:text-ink',
                           )}
                         >
                           <Eye size={11} /> Xem
@@ -332,7 +332,7 @@ export default function CollaboratorPicker({
                             'inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition',
                             role === 'edit'
                               ? 'bg-amber-500 text-white shadow-sm'
-                              : 'text-ink-muted hover:text-ink dark:hover:text-gray-200',
+                              : 'text-ink-muted hover:text-ink',
                           )}
                         >
                           <Edit3 size={11} /> Sửa
@@ -344,7 +344,7 @@ export default function CollaboratorPicker({
                           'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold',
                           role === 'edit'
                             ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
-                            : 'bg-primary/10 text-primary',
+                            : 'bg-accent/10 text-accent-text',
                         )}
                       >
                         {role === 'edit' ? <Edit3 size={11} /> : <Eye size={11} />}
@@ -357,7 +357,7 @@ export default function CollaboratorPicker({
                         type="button"
                         disabled={busy}
                         onClick={() => void handleToggleUser(email)}
-                        className="rounded-md p-1 text-ink-muted transition hover:bg-error/10 hover:text-error"
+                        className="rounded-md p-1 text-ink-muted transition hover:bg-status-err/10 hover:text-status-err"
                         title="Thu hồi quyền"
                         aria-label={`Thu hồi quyền của ${email}`}
                       >

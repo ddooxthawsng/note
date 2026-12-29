@@ -1,58 +1,51 @@
-import { Suspense, lazy, useEffect, useState } from 'react'
+import { Suspense, useEffect, useRef } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
-import { Loader2 } from 'lucide-react'
-import Navbar, { MobileBottomNav } from './Navbar'
+import AppSidebarRail from './AppSidebarRail'
+import TopCommandBar from './TopCommandBar'
+import CommandPalette from './CommandPalette'
+import MobileBottomBar from './MobileBottomBar'
 import WorkspaceNavConfigModal from '@/app/navigation/WorkspaceNavConfigModal'
-import { SeasonalCornerSilhouette } from '@/shared/components/SeasonalDecor'
-import SeasonalThemeModal from '@/shared/components/SeasonalThemeModal'
+import { RouteStage } from '@/shared/motion'
+import { Skeleton } from '@/shared/ui'
 import { useAuth } from '@/shared/hooks/useAuth'
 import { connectRealtimeEvents } from '@/shared/lib/realtimeEvents'
 import { bootstrapWorkspace, subscribeToSharedGeminiConfig } from '@/shared/services/authService'
-import { useUiStore } from '@/shared/store/uiStore'
 import { useWorkspaceNavStore } from '@/shared/store/workspaceNavStore'
 
-const ThreeBackground = lazy(() => import('@/shared/components/ThreeBackground'))
-const SeasonalEffects = lazy(() => import('@/shared/components/SeasonalEffects'))
+function getRouteGroupKey(pathname: string): string {
+  if (pathname === '/') return '/'
+  const parts = pathname.split('/').filter(Boolean)
+  if (parts[0] === 'tools' && parts[1]) return `/tools/${parts[1]}`
+  if (parts[0] === 'admin' && parts[1]) return `/admin/${parts[1]}`
+  return `/${parts[0] ?? ''}`
+}
+
+function RouteSkeleton() {
+  return (
+    <div className="flex flex-1 flex-col gap-4 p-4 sm:p-6">
+      <div className="flex items-center justify-between gap-4">
+        <Skeleton className="h-7 w-44" />
+        <Skeleton className="h-8 w-24" />
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <Skeleton className="h-24 rounded-xl" />
+        <Skeleton className="h-24 rounded-xl" />
+        <Skeleton className="h-24 rounded-xl" />
+      </div>
+      <Skeleton className="h-48 rounded-xl" />
+    </div>
+  )
+}
 
 export default function AppLayout() {
   const { user } = useAuth()
   const location = useLocation()
   const uid = user?.uid
-  const isDashboard = location.pathname === '/'
-  const [showBg, setShowBg] = useState(false)
-  const [allowThreeBg] = useState(() => {
-    if (typeof window === 'undefined') return false
-    const cores = navigator.hardwareConcurrency || 4
-    return window.innerWidth >= 768 && cores > 4
-  })
+  const routeGroupKey = getRouteGroupKey(location.pathname)
+  const hasMountedRouteRef = useRef(false)
 
   useEffect(() => {
-    if (!isDashboard) return
-    if (typeof window === 'undefined') return
-    const win = window as Window & {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number
-      cancelIdleCallback?: (id: number) => void
-    }
-    if (typeof win.requestIdleCallback === 'function') {
-      const id = win.requestIdleCallback(() => setShowBg(true), { timeout: 2000 })
-      return () => win.cancelIdleCallback?.(id)
-    }
-    const timer = window.setTimeout(() => setShowBg(true), 1200)
-    return () => window.clearTimeout(timer)
-  }, [isDashboard])
-
-  useEffect(() => {
-    const refresh = () => useUiStore.getState().refreshSeasonalTheme()
-    refresh()
-    const onVisibility = () => {
-      if (!document.hidden) refresh()
-    }
-    document.addEventListener('visibilitychange', onVisibility)
-    const timer = window.setInterval(refresh, 60 * 60 * 1000)
-    return () => {
-      document.removeEventListener('visibilitychange', onVisibility)
-      window.clearInterval(timer)
-    }
+    hasMountedRouteRef.current = true
   }, [])
 
   useEffect(() => {
@@ -81,32 +74,25 @@ export default function AppLayout() {
   }, [uid])
 
   return (
-    <div className="relative flex h-[100dvh] w-full max-w-[100vw] flex-col overflow-x-hidden">
-      {showBg && isDashboard && (
-        <Suspense fallback={null}>
-          {allowThreeBg && <ThreeBackground />}
-          <SeasonalEffects />
-        </Suspense>
-      )}
-      {isDashboard && <SeasonalCornerSilhouette />}
-      <div className="relative z-10 flex min-h-0 flex-1 flex-col">
-        <Navbar />
+    <div className="relative z-10 flex h-[100dvh] w-full max-w-[100vw] overflow-hidden bg-ground text-ink-body">
+      <AppSidebarRail />
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <TopCommandBar />
         <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <Suspense
-            fallback={
-              <div className="flex flex-1 items-center justify-center p-8 text-sm text-ink-muted">
-                <Loader2 size={20} className="mr-2 animate-spin text-primary" />
-                <span>Đang tải...</span>
-              </div>
-            }
+          <RouteStage
+            key={routeGroupKey}
+            skipInitialAnimation={!hasMountedRouteRef.current}
+            className="flex min-h-0 flex-1 flex-col overflow-hidden"
           >
-            <Outlet />
-          </Suspense>
+            <Suspense fallback={<RouteSkeleton />}>
+              <Outlet />
+            </Suspense>
+          </RouteStage>
         </main>
-        <MobileBottomNav />
+        <MobileBottomBar />
       </div>
+      <CommandPalette />
       <WorkspaceNavConfigModal />
-      <SeasonalThemeModal />
     </div>
   )
 }

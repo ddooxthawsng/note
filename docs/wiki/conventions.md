@@ -37,6 +37,8 @@ updated: 2026-12-29
 - **Profiles & Conflicts:** Classify every skill as `core`, `stack-specific` (with `stack` tag), or `optional-style`, keep `summary <= 100` chars, globally unique `triggers`, and reciprocal `conflictsWith` arrays.
 - **Verify:** Run `node scripts/sync-static-skills.mjs`, `node --test scripts/skills-vault.test.mjs`, `node public/skills/_scripts/route-skill.mjs --list-scripts`, and `npm.cmd run build` after any update.
 
-## Frontend UI Core Library (`src/shared/ui/`)
-- All overlays, modals, drawers, dropdowns, popovers, context menus, selects, switches, tabs, and tooltips **must** use `@/shared/ui` (Radix UI + `class-variance-authority`) and follow the z-index layer ladder (`z-20` toolbars < `z-30` Navbar < `z-40` FAB < `z-[60]` Dialog/Sheet < `z-[70]` Dropdown/Popover/Select < `z-[80]` Tooltip < `z-[90]` AlertDialog). See [[rules-ui-core]] and `AGENTS.md` §4.
-- Guardrail test: `node --test scripts/ui-core-convention.test.mjs`.
+## Frontend Design System (`src/shared/ui/` + `src/shared/motion/`)
+- Follow **Swiss Precision** (`PRODUCT.md`, `DESIGN.md`, [[design-system]]): OKLCH semantic tokens (`ground`, `rail`, `panel`, `subtle`, `line`, `ink`, `accent`, `status`), `Plus Jakarta Sans` + `JetBrains Mono`, flat 1px borders, no seasonal themes, no `ThreeBackground`, no `glass-card-pro`, no decorative blur/loops.
+- All overlays, modals, drawers, dropdowns, popovers, context menus, selects, switches, tabs, and tooltips **must** use `@/shared/ui` (Radix UI + `class-variance-authority`) and follow the z-index layer ladder (`z-20` toolbars < `z-30` Shell Rail/TopBar < `z-40` FAB < `z-[60]` Dialog/Sheet/CommandPalette < `z-[70]` Dropdown/Popover/Select < `z-[80]` Tooltip < `z-[90]` AlertDialog).
+- Motion uses `@/shared/motion` (`MotionProvider`, `RouteStage`, `PresencePanel`, `SharedIndicator`, `StateCrossfade`) with `prefers-reduced-motion` preserved.
+- Guardrail test: `node --test scripts/design-system-guard.test.mjs`.

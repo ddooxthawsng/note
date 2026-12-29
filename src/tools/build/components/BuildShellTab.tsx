@@ -203,7 +203,7 @@ const METHOD_BADGE: Record<string, string> = {
   PUT: 'bg-amber-500/15 text-amber-800 dark:text-amber-200',
   PATCH: 'bg-purple-500/15 text-purple-700 dark:text-purple-300',
   DELETE: 'bg-red-500/15 text-red-700 dark:text-red-300',
-  HEAD: 'bg-gray-500/15 text-gray-700 dark:text-gray-300',
+  HEAD: 'bg-subtle text-ink-muted',
 }
 
 const DEFAULT_GROUP_SUGGESTIONS = [
@@ -2079,7 +2079,7 @@ function BuildShellTabInner({
           disabled={saving || !draftCommand.trim()}
           onClick={() => void handleSave(true)}
           className={cn(
-            'inline-flex items-center justify-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 font-semibold text-primary hover:bg-primary hover:text-white disabled:opacity-45',
+            'inline-flex items-center justify-center gap-1.5 rounded-lg border border-accent/40 bg-accent/10 font-semibold text-accent-text hover:bg-accent-hover hover:text-white disabled:opacity-45',
             compact ? 'h-8 px-2.5 text-[11px]' : 'min-h-[40px] flex-1 px-3 text-xs sm:h-9 sm:min-h-0 sm:flex-none',
           )}
           title="Lưu bản sao vào ngăn Cá nhân (Ctrl+S)"
@@ -2094,7 +2094,7 @@ function BuildShellTabInner({
               type="button"
               disabled={saving || !draftCommand.trim()}
               onClick={() => void handleSave(true)}
-              className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-hairline bg-canvas px-3 text-xs font-semibold text-ink-body hover:border-primary/40 hover:text-primary disabled:opacity-45 sm:h-9 sm:min-h-0 dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+              className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-line bg-ground px-3 text-xs font-semibold text-ink-body hover:border-accent/40 hover:text-accent-text disabled:opacity-45 sm:h-9 sm:min-h-0"
             >
               <Copy size={13} />
               <span>Lưu thành mới</span>
@@ -2105,7 +2105,7 @@ function BuildShellTabInner({
             disabled={saving || !draftCommand.trim()}
             onClick={() => void handleSave(false)}
             className={cn(
-              'inline-flex items-center justify-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 font-semibold text-primary hover:bg-primary hover:text-white disabled:opacity-45',
+              'inline-flex items-center justify-center gap-1.5 rounded-lg border border-accent/40 bg-accent/10 font-semibold text-accent-text hover:bg-accent-hover hover:text-white disabled:opacity-45',
               compact ? 'h-8 px-2.5 text-[11px]' : 'min-h-[40px] flex-1 px-3 text-xs sm:h-9 sm:min-h-0 sm:flex-none',
             )}
             title="Lưu (Ctrl+S)"
@@ -2249,19 +2249,19 @@ function BuildShellTabInner({
     >
       {/* Execution Bar (Mode + Target PC + Env shortcut) */}
       {!hideExecutionBar && (
-        <section className="shrink-0 rounded-2xl border border-hairline/80 bg-canvas-card/90 p-3 shadow-sm dark:border-gray-800 dark:bg-dark-elevated/90">
+        <section className="shrink-0 rounded-2xl border border-line bg-panel p-3 shadow-sm">
         <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex min-w-0 flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
             {mode === 'all' ? (
-              <div className="grid grid-cols-2 rounded-xl border border-hairline bg-canvas p-0.5 sm:inline-flex dark:border-gray-700 dark:bg-dark">
+              <div className="grid grid-cols-2 rounded-xl border border-line bg-ground p-0.5 sm:inline-flex">
                 <button
                   type="button"
                   onClick={() => switchEditorMode('curl')}
                   className={cn(
                     'inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition sm:min-h-0',
                     draftKind === 'curl'
-                      ? 'bg-primary text-white shadow-sm'
-                      : 'text-ink-muted hover:text-ink dark:hover:text-gray-200',
+                      ? 'bg-accent text-white shadow-sm'
+                      : 'text-ink-muted hover:text-ink',
                   )}
                 >
                   <Globe size={14} />
@@ -2273,8 +2273,8 @@ function BuildShellTabInner({
                   className={cn(
                     'inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition sm:min-h-0',
                     draftKind === 'shell'
-                      ? 'bg-primary text-white shadow-sm'
-                      : 'text-ink-muted hover:text-ink dark:hover:text-gray-200',
+                      ? 'bg-accent text-white shadow-sm'
+                      : 'text-ink-muted hover:text-ink',
                   )}
                 >
                   <TerminalIcon size={14} />
@@ -2288,8 +2288,8 @@ function BuildShellTabInner({
               </span>
             ) : (
               <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-hairline bg-canvas px-3 py-1.5 text-xs font-semibold text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-100">
-                  <TerminalIcon size={14} className="text-primary" />
+                <span className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-line bg-ground px-3 py-1.5 text-xs font-semibold text-ink">
+                  <TerminalIcon size={14} className="text-accent-text" />
                   <span>Kho Lệnh Terminal (Shell)</span>
                 </span>
                 {onOpenPodApiTool && (
@@ -2346,10 +2346,10 @@ function BuildShellTabInner({
             <button
               type="button"
               onClick={onGoToEnvTab}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-hairline bg-canvas px-3 text-xs font-semibold text-ink-body transition hover:border-primary/50 hover:text-primary sm:h-9 sm:min-h-0 dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-line bg-ground px-3 text-xs font-semibold text-ink-body transition hover:border-accent/50 hover:text-accent-text sm:h-9 sm:min-h-0"
               title="Mở tab Env để quản lý biến {{...}}"
             >
-              <Variable size={13} className="text-primary" />
+              <Variable size={13} className="text-accent-text" />
               <span>Env ({varCounts.all})</span>
             </button>
           </div>
@@ -2358,15 +2358,15 @@ function BuildShellTabInner({
       )}
 
       {/* Mobile Pane Switcher (< lg) */}
-      <div className="grid grid-cols-2 gap-1 rounded-xl border border-hairline bg-canvas-card p-1 lg:hidden dark:border-gray-800 dark:bg-dark-elevated">
+      <div className="grid grid-cols-2 gap-1 rounded-xl border border-line bg-panel p-1 lg:hidden">
         <button
           type="button"
           onClick={() => setMobilePane('library')}
           className={cn(
             'inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition',
             mobilePane === 'library'
-              ? 'bg-primary text-white shadow-sm'
-              : 'text-ink-muted hover:text-ink dark:hover:text-gray-200',
+              ? 'bg-accent text-white shadow-sm'
+              : 'text-ink-muted hover:text-ink',
           )}
         >
           <span>Kho lệnh ({visibleCommands.length})</span>
@@ -2377,8 +2377,8 @@ function BuildShellTabInner({
           className={cn(
             'inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition',
             mobilePane === 'editor'
-              ? 'bg-primary text-white shadow-sm'
-              : 'text-ink-muted hover:text-ink dark:hover:text-gray-200',
+              ? 'bg-accent text-white shadow-sm'
+              : 'text-ink-muted hover:text-ink',
           )}
         >
           <span>Soạn &amp; Chạy</span>
@@ -2406,7 +2406,7 @@ function BuildShellTabInner({
         <aside
           style={mode === 'api-only' ? ({ '--pod-sidebar-w': `${sidebarWidth}px` } as CSSProperties) : undefined}
           className={cn(
-            'min-w-0 flex-col gap-2 rounded-2xl border border-hairline/80 bg-canvas-card/90 p-2.5 shadow-sm dark:border-gray-800 dark:bg-dark-elevated/90',
+            'min-w-0 flex-col gap-2 rounded-2xl border border-line bg-panel p-2.5 shadow-sm',
             mode === 'api-only'
               ? 'lg:h-full lg:min-h-0 lg:w-[var(--pod-sidebar-w)] lg:shrink-0'
               : 'p-3 lg:col-span-4 xl:col-span-3',
@@ -2414,7 +2414,7 @@ function BuildShellTabInner({
           )}
         >
           <div className="flex items-center justify-between gap-2">
-            <div className="inline-flex min-w-0 rounded-lg border border-hairline bg-canvas p-0.5 dark:border-gray-700/80 dark:bg-dark">
+            <div className="inline-flex min-w-0 rounded-lg border border-line bg-ground p-0.5">
               <button
                 type="button"
                 onClick={() => {
@@ -2424,7 +2424,7 @@ function BuildShellTabInner({
                 className={cn(
                   'inline-flex min-h-[34px] items-center gap-1 rounded-md px-2 text-[11px] font-semibold transition sm:min-h-0 sm:py-1',
                   scopeFilter === 'personal'
-                    ? 'bg-canvas-card text-ink shadow-sm ring-1 ring-hairline/70 dark:bg-dark-elevated dark:text-gray-100 dark:ring-gray-700'
+                    ? 'bg-panel text-ink shadow-sm ring-1 ring-line'
                     : 'text-ink-muted hover:text-ink',
                 )}
               >
@@ -2439,7 +2439,7 @@ function BuildShellTabInner({
                 className={cn(
                   'inline-flex min-h-[34px] items-center gap-1 rounded-md px-2 text-[11px] font-semibold transition sm:min-h-0 sm:py-1',
                   scopeFilter === 'shared'
-                    ? 'bg-canvas-card text-ink shadow-sm ring-1 ring-hairline/70 dark:bg-dark-elevated dark:text-gray-100 dark:ring-gray-700'
+                    ? 'bg-panel text-ink shadow-sm ring-1 ring-line'
                     : 'text-ink-muted hover:text-ink',
                 )}
               >
@@ -2449,7 +2449,7 @@ function BuildShellTabInner({
             <button
               type="button"
               onClick={() => handleNewDraft()}
-              className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border border-hairline bg-canvas px-2.5 text-[11px] font-semibold text-ink transition hover:border-primary/50 hover:text-primary sm:h-8 sm:min-h-0 dark:border-gray-700/80 dark:bg-dark dark:text-gray-100"
+              className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border border-line bg-ground px-2.5 text-[11px] font-semibold text-ink transition hover:border-accent/50 hover:text-accent-text sm:h-8 sm:min-h-0"
               title="Tạo lệnh API mới"
             >
               <Plus size={12} /> Mới
@@ -2457,12 +2457,12 @@ function BuildShellTabInner({
           </div>
 
           {mode === 'api-only' && controlledEnvFilter === undefined && (sitCount > 0 || uatCount > 0) && (
-            <div className="grid grid-cols-3 gap-1 rounded-xl border border-hairline bg-canvas p-0.5 dark:border-gray-700 dark:bg-dark">
+            <div className="grid grid-cols-3 gap-1 rounded-xl border border-line bg-ground p-0.5">
               {(
                 [
                   { id: 'sit', label: `SIT (${sitCount})`, activeClass: 'bg-emerald-600 text-white shadow-sm' },
                   { id: 'uat', label: `UAT (${uatCount})`, activeClass: 'bg-purple-600 text-white shadow-sm' },
-                  { id: 'ALL', label: `Tất cả (${scopeCommands.length})`, activeClass: 'bg-primary text-white shadow-sm' },
+                  { id: 'ALL', label: `Tất cả (${scopeCommands.length})`, activeClass: 'bg-accent text-white shadow-sm' },
                 ] as const
               ).map((opt) => (
                 <button
@@ -2476,7 +2476,7 @@ function BuildShellTabInner({
                     'inline-flex min-h-[30px] items-center justify-center rounded-lg px-2 text-[10px] font-bold transition',
                     envFilter === opt.id
                       ? opt.activeClass
-                      : 'text-ink-muted hover:text-ink dark:hover:text-gray-200',
+                      : 'text-ink-muted hover:text-ink',
                   )}
                 >
                   {opt.label}
@@ -2487,14 +2487,14 @@ function BuildShellTabInner({
 
           {mode === 'api-only' ? (
             <div className="flex items-center gap-1.5">
-              <div className="flex min-w-0 flex-1 items-center gap-1.5 rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 dark:border-gray-700/80 dark:bg-dark">
+              <div className="flex min-w-0 flex-1 items-center gap-1.5 rounded-lg border border-line bg-ground px-2.5 py-1.5">
                 <Search size={13} className="shrink-0 text-ink-muted" />
                 <input
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Tìm tên, lệnh, nhóm..."
-                  className="min-w-0 flex-1 bg-transparent text-xs outline-none dark:text-gray-100"
+                  className="min-w-0 flex-1 bg-transparent text-xs outline-none"
                 />
                 {search && (
                   <button
@@ -2513,10 +2513,10 @@ function BuildShellTabInner({
                   <button
                     type="button"
                     className={cn(
-                      'relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border bg-canvas text-ink-muted transition hover:border-primary/50 hover:text-primary dark:border-gray-700/80 dark:bg-dark',
+                      'relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border bg-ground text-ink-muted transition hover:border-accent/50 hover:text-accent-text',
                       tokenFilter !== 'ALL' || treeMode === 'caller'
                         ? 'border-amber-500/50 text-amber-600 dark:text-amber-300'
-                        : 'border-hairline',
+                        : 'border-line',
                     )}
                     title="Bộ lọc cây & Token liên kết"
                     aria-label="Bộ lọc cây & Token liên kết"
@@ -2532,7 +2532,7 @@ function BuildShellTabInner({
                     <span className="block text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
                       Nhóm cây thư mục
                     </span>
-                    <div className="grid grid-cols-2 rounded-lg border border-hairline bg-canvas p-0.5 text-[11px] dark:border-gray-700 dark:bg-dark">
+                    <div className="grid grid-cols-2 rounded-lg border border-line bg-ground p-0.5 text-[11px]">
                       {(
                         [
                           { id: 'source', label: 'Theo Source' },
@@ -2554,7 +2554,7 @@ function BuildShellTabInner({
                           className={cn(
                             'rounded-md px-2 py-1 font-semibold transition',
                             treeMode === opt.id
-                              ? 'bg-canvas-card text-ink shadow-sm ring-1 ring-hairline/70 dark:bg-dark-elevated dark:text-gray-100 dark:ring-gray-700'
+                              ? 'bg-panel text-ink shadow-sm ring-1 ring-line'
                               : 'text-ink-muted hover:text-ink',
                           )}
                         >
@@ -2586,7 +2586,7 @@ function BuildShellTabInner({
                         setTreeMode('source')
                         setGroupFilter('ALL')
                       }}
-                      className="inline-flex h-7 w-full items-center justify-center rounded-lg border border-hairline bg-canvas text-[11px] font-semibold text-ink-muted hover:border-primary/50 hover:text-primary dark:border-gray-700 dark:bg-dark"
+                      className="inline-flex h-7 w-full items-center justify-center rounded-lg border border-line bg-ground text-[11px] font-semibold text-ink-muted hover:border-accent/50 hover:text-accent-text"
                     >
                       Đặt lại bộ lọc
                     </button>
@@ -2599,7 +2599,7 @@ function BuildShellTabInner({
                 onClick={() =>
                   setTreeExpandCtrl((prev) => ({ epoch: prev.epoch + 1, open: !prev.open }))
                 }
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink-muted transition hover:border-primary/50 hover:text-primary dark:border-gray-700/80 dark:bg-dark"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-ground text-ink-muted transition hover:border-accent/50 hover:text-accent-text"
                 title={treeExpandCtrl.open ? 'Thu gọn tất cả folder' : 'Mở hết tất cả folder'}
                 aria-label={treeExpandCtrl.open ? 'Thu gọn tất cả folder' : 'Mở hết tất cả folder'}
               >
@@ -2608,14 +2608,14 @@ function BuildShellTabInner({
             </div>
           ) : (
             <>
-              <div className="flex items-center gap-1.5 rounded-lg border border-hairline bg-canvas px-2.5 py-2 sm:py-1.5 dark:border-gray-700 dark:bg-dark">
+              <div className="flex items-center gap-1.5 rounded-lg border border-line bg-ground px-2.5 py-2 sm:py-1.5">
                 <Search size={13} className="shrink-0 text-ink-muted" />
                 <input
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Tìm tên, lệnh, nhóm..."
-                  className="min-w-0 flex-1 bg-transparent text-xs outline-none dark:text-gray-100"
+                  className="min-w-0 flex-1 bg-transparent text-xs outline-none"
                 />
               </div>
               {availableGroups.length > 0 &&
@@ -2642,8 +2642,8 @@ function BuildShellTabInner({
                       className={cn(
                         'rounded-md px-2 py-0.5 text-[10px] font-semibold transition',
                         groupFilter === 'ALL'
-                          ? 'bg-primary text-white'
-                          : 'bg-canvas text-ink-muted hover:text-ink dark:bg-dark',
+                          ? 'bg-accent text-white'
+                          : 'bg-ground text-ink-muted hover:text-ink',
                       )}
                     >
                       Tất cả
@@ -2656,8 +2656,8 @@ function BuildShellTabInner({
                         className={cn(
                           'rounded-md px-2 py-0.5 text-[10px] font-semibold uppercase transition',
                           groupFilter === g
-                            ? 'bg-primary text-white'
-                            : 'bg-canvas text-ink-muted hover:text-ink dark:bg-dark',
+                            ? 'bg-accent text-white'
+                            : 'bg-ground text-ink-muted hover:text-ink',
                         )}
                       >
                         {g}
@@ -2699,19 +2699,19 @@ function BuildShellTabInner({
             )}
           >
             {scopeCommands.length === 0 && !search.trim() ? (
-              <div className="space-y-3 rounded-xl border border-dashed border-hairline bg-canvas/60 p-3.5 dark:border-gray-700 dark:bg-dark/40">
+              <div className="space-y-3 rounded-xl border border-dashed border-line bg-ground p-3.5">
                 <div className="space-y-1 text-xs text-ink-muted">
-                  <p className="font-semibold text-ink dark:text-gray-100">
+                  <p className="font-semibold text-ink">
                     Ngăn {scopeFilter === 'shared' ? 'Dùng chung' : 'Cá nhân'} chưa có lệnh nào
                   </p>
                   <p className="text-[11px] leading-relaxed">
                     1. Chọn chế độ <strong>Test API</strong> hoặc <strong>Lệnh Shell</strong><br />
-                    2. Dán lệnh &amp; chèn biến <code className="rounded bg-primary/10 px-1 text-primary">{'{{BIẾN}}'}</code><br />
+                    2. Dán lệnh &amp; chèn biến <code className="rounded bg-accent/10 px-1 text-accent-text">{'{{BIẾN}}'}</code><br />
                     3. Bấm <strong>Chạy trên PC</strong> hoặc <strong>Lưu lệnh</strong>
                   </p>
                 </div>
-                <div className="space-y-1.5 border-t border-hairline/70 pt-2.5 dark:border-gray-700">
-                  <p className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-primary">
+                <div className="space-y-1.5 border-t border-line pt-2.5">
+                  <p className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-accent-text">
                     <Sparkles size={11} /> Mẫu dùng thử 1-click
                   </p>
                   <div className="grid grid-cols-1 gap-1.5">
@@ -2720,7 +2720,7 @@ function BuildShellTabInner({
                         key={tpl.label}
                         type="button"
                         onClick={() => handleApplyTemplate(tpl)}
-                        className="flex min-h-[38px] items-center justify-between gap-2 rounded-lg border border-hairline bg-canvas-card px-2.5 py-1.5 text-left text-[11px] font-semibold text-ink transition hover:border-primary/50 hover:text-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+                        className="flex min-h-[38px] items-center justify-between gap-2 rounded-lg border border-line bg-panel px-2.5 py-1.5 text-left text-[11px] font-semibold text-ink transition hover:border-accent/50 hover:text-accent-text"
                       >
                         <span className="truncate">{tpl.label}</span>
                         <span
@@ -2728,7 +2728,7 @@ function BuildShellTabInner({
                             'shrink-0 rounded px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase',
                             tpl.kind === 'curl'
                               ? METHOD_BADGE[extractCurlMethod(tpl.command)] || METHOD_BADGE.GET
-                              : 'bg-gray-500/15 text-gray-700 dark:text-gray-300',
+                              : 'bg-subtle text-ink-muted',
                           )}
                         >
                           {tpl.kind === 'curl' ? extractCurlMethod(tpl.command) : 'SH'}
@@ -2739,7 +2739,7 @@ function BuildShellTabInner({
                 </div>
               </div>
             ) : filteredList.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-hairline p-5 text-center text-xs text-ink-muted dark:border-gray-700">
+              <p className="rounded-xl border border-dashed border-line p-5 text-center text-xs text-ink-muted">
                 Không tìm thấy lệnh phù hợp bộ lọc.
               </p>
             ) : mode === 'api-only' ? (
@@ -2803,8 +2803,8 @@ function BuildShellTabInner({
                     className={cn(
                       'group/card flex cursor-pointer flex-col gap-1 rounded-xl border p-2.5 transition',
                       isSelected
-                        ? 'border-primary bg-primary/5 dark:bg-primary/10'
-                        : 'border-hairline bg-canvas hover:border-primary/40 dark:border-gray-800 dark:bg-dark',
+                        ? 'border-accent bg-accent/5'
+                        : 'border-line bg-ground hover:border-accent/40',
                     )}
                   >
                     <div className="flex items-start justify-between gap-1.5">
@@ -2814,14 +2814,14 @@ function BuildShellTabInner({
                             'mt-0.5 shrink-0 rounded px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase',
                             cmd.kind === 'curl'
                               ? METHOD_BADGE[method] || METHOD_BADGE.GET
-                              : 'bg-gray-500/15 text-gray-700 dark:text-gray-300',
+                              : 'bg-subtle text-ink-muted',
                           )}
                         >
                           {method}
                         </span>
                         <span
                           className={cn(
-                            'min-w-0 flex-1 break-words text-[12.5px] font-semibold leading-snug text-ink dark:text-gray-100',
+                            'min-w-0 flex-1 break-words text-[12.5px] font-semibold leading-snug text-ink',
                             !isSelected && 'line-clamp-2',
                           )}
                           title={cmd.name}
@@ -2852,7 +2852,7 @@ function BuildShellTabInner({
                           </span>
                         )}
                         {groupFilter === 'ALL' && (
-                          <span className="shrink-0 rounded bg-canvas-card px-1 py-0 font-semibold text-ink-muted dark:bg-dark-elevated">
+                          <span className="shrink-0 rounded bg-panel px-1 py-0 font-semibold text-ink-muted">
                             {cmd.groupTag}
                           </span>
                         )}
@@ -2899,7 +2899,7 @@ function BuildShellTabInner({
                               e.stopPropagation()
                               handleDuplicateCommand(cmd)
                             }}
-                            className="inline-flex h-5 w-5 items-center justify-center rounded text-ink-muted hover:bg-primary/10 hover:text-primary"
+                            className="inline-flex h-5 w-5 items-center justify-center rounded text-ink-muted hover:bg-accent/10 hover:text-accent-text"
                             title="Nhân bản vào Cá nhân"
                           >
                             <Copy size={11} />
@@ -2913,8 +2913,8 @@ function BuildShellTabInner({
                                   void handleTogglePin(cmd)
                                 }}
                                 className={cn(
-                                  'inline-flex h-5 w-5 items-center justify-center rounded hover:text-primary',
-                                  cmd.isPinned ? 'text-primary' : 'text-ink-muted',
+                                  'inline-flex h-5 w-5 items-center justify-center rounded hover:text-accent-text',
+                                  cmd.isPinned ? 'text-accent-text' : 'text-ink-muted',
                                 )}
                                 title="Ghim"
                               >
@@ -2926,7 +2926,7 @@ function BuildShellTabInner({
                                   e.stopPropagation()
                                   void handleDelete(cmd)
                                 }}
-                                className="inline-flex h-5 w-5 items-center justify-center rounded text-ink-muted hover:text-error"
+                                className="inline-flex h-5 w-5 items-center justify-center rounded text-ink-muted hover:text-status-err"
                                 title="Xoá"
                               >
                                 <Trash2 size={11} />
@@ -2947,9 +2947,9 @@ function BuildShellTabInner({
           <div
             onPointerDown={handleStartSidebarResize}
             title="Kéo để thay đổi độ rộng danh sách API"
-            className="hidden w-2.5 shrink-0 cursor-col-resize items-center justify-center transition hover:bg-primary/10 active:bg-primary/20 lg:flex"
+            className="hidden w-2.5 shrink-0 cursor-col-resize items-center justify-center transition hover:bg-accent/10 active:bg-accent/20 lg:flex"
           >
-            <div className="h-12 w-0.5 rounded-full bg-hairline dark:bg-gray-700" />
+            <div className="h-12 w-0.5 rounded-full bg-line dark:bg-gray-700" />
           </div>
         )}
 
@@ -2967,7 +2967,7 @@ function BuildShellTabInner({
         >
           <div
             className={cn(
-              'rounded-2xl border border-hairline/80 bg-canvas-card/90 shadow-sm dark:border-gray-800 dark:bg-dark-elevated/90',
+              'rounded-2xl border border-line bg-panel shadow-sm',
               isSideBySide
                 ? 'flex min-w-0 flex-1 flex-col overflow-hidden lg:h-full lg:min-h-0'
                 : 'space-y-3 p-3.5 sm:p-4',
@@ -2975,7 +2975,7 @@ function BuildShellTabInner({
           >
             {/* Top Bar: in api-only mode, clean Title + Metadata Popover + Save + More menu */}
             {mode === 'api-only' ? (
-              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-hairline/70 px-3 py-2 dark:border-gray-800">
+              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line px-3 py-2">
                 <div className="flex min-w-0 flex-1 items-center gap-2">
                   <input
                     type="text"
@@ -2983,14 +2983,14 @@ function BuildShellTabInner({
                     onChange={(e) => setDraftName(e.target.value)}
                     placeholder="Tên lệnh API (vd: [SIT] Lấy thông tin...)"
                     aria-label="Tên lệnh API"
-                    className="min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1.5 py-1 text-[13px] font-semibold text-ink outline-none transition hover:border-hairline focus:border-primary/60 focus:bg-canvas dark:text-gray-100 dark:hover:border-gray-700 dark:focus:bg-dark"
+                    className="min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1.5 py-1 text-[13px] font-semibold text-ink outline-none transition hover:border-line focus:border-accent/60 focus:bg-ground"
                   />
 
                   <Popover open={metaPopoverOpen} onOpenChange={setMetaPopoverOpen} modal={false}>
                     <PopoverTrigger asChild>
                       <button
                         type="button"
-                        className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-hairline bg-canvas px-2 text-[10.5px] font-medium text-ink-muted transition hover:border-primary/50 hover:text-ink dark:border-gray-700/80 dark:bg-dark dark:hover:text-gray-100"
+                        className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-line bg-ground px-2 text-[10.5px] font-medium text-ink-muted transition hover:border-accent/50 hover:text-ink"
                         title="Sửa Nhóm / Tag & Ngăn lưu"
                       >
                         <span className="max-w-[90px] truncate font-mono font-semibold uppercase">
@@ -3012,7 +3012,7 @@ function BuildShellTabInner({
                           value={draftGroup}
                           onChange={(e) => setDraftGroup(e.target.value.toUpperCase())}
                           placeholder="API, K8S..."
-                          className="h-8 rounded-lg border border-hairline bg-canvas px-2.5 text-xs uppercase outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                          className="h-8 rounded-lg border border-line bg-ground px-2.5 text-xs uppercase outline-none focus:border-accent"
                         />
                         <datalist id="shell-group-suggestions">
                           {groupSuggestions.map((g) => (
@@ -3038,10 +3038,10 @@ function BuildShellTabInner({
                         />
                       </div>
 
-                      <div className="space-y-1 border-t border-hairline/70 pt-2 text-[10px] text-ink-muted dark:border-gray-800">
+                      <div className="space-y-1 border-t border-line pt-2 text-[10px] text-ink-muted">
                         <p>
-                          Phím tắt: <code className="rounded bg-canvas px-1 dark:bg-dark">Ctrl+Enter</code> chạy ·{' '}
-                          <code className="rounded bg-canvas px-1 dark:bg-dark">Ctrl+S</code> lưu
+                          Phím tắt: <code className="rounded bg-ground px-1">Ctrl+Enter</code> chạy ·{' '}
+                          <code className="rounded bg-ground px-1">Ctrl+S</code> lưu
                         </p>
                         {selectedCmd && (
                           <p className="truncate font-mono" title={selectedCmd.id}>
@@ -3080,15 +3080,15 @@ function BuildShellTabInner({
                     className={cn(
                       'inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold transition disabled:opacity-45',
                       isDirty
-                        ? 'border-primary/50 bg-primary/10 text-primary hover:bg-primary hover:text-white'
-                        : 'border-hairline bg-canvas text-ink-body hover:border-primary/40 hover:text-primary dark:border-gray-700/80 dark:bg-dark dark:text-gray-200',
+                        ? 'border-accent/50 bg-accent/10 text-accent-text hover:bg-accent-hover hover:text-white'
+                        : 'border-line bg-ground text-ink-body hover:border-accent/40 hover:text-accent-text',
                     )}
                     title={selectedCmd && !canModifySelected ? 'Lưu bản sao vào Cá nhân (Ctrl+S)' : 'Lưu thay đổi (Ctrl+S)'}
                   >
                     {saving ? (
                       <Loader2 size={12} className="animate-spin" />
                     ) : isDirty ? (
-                      <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+                      <span className="h-1.5 w-1.5 rounded-full bg-accent" />
                     ) : (
                       <Save size={12} />
                     )}
@@ -3105,7 +3105,7 @@ function BuildShellTabInner({
                     <DropdownMenuTrigger asChild>
                       <button
                         type="button"
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink-muted transition hover:border-primary/50 hover:text-ink dark:border-gray-700/80 dark:bg-dark dark:hover:text-gray-100"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-ground text-ink-muted transition hover:border-accent/50 hover:text-ink"
                         title="Thêm thao tác"
                         aria-label="Thêm thao tác"
                       >
@@ -3167,9 +3167,9 @@ function BuildShellTabInner({
                 </div>
               </div>
             ) : (
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline/60 pb-2 dark:border-gray-800">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2">
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <span className="text-xs font-semibold text-ink dark:text-gray-100">
+                  <span className="text-xs font-semibold text-ink">
                     {selectedCmd ? `Đang sửa: ${selectedCmd.name}` : 'Tạo lệnh mới'}
                   </span>
                   {selectedCmd && !canModifySelected && (
@@ -3182,7 +3182,7 @@ function BuildShellTabInner({
                   <button
                     type="button"
                     onClick={() => handleNewDraft()}
-                    className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-canvas px-2.5 py-1 text-[11px] font-semibold text-ink-muted hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark"
+                    className="inline-flex items-center gap-1 rounded-lg border border-line bg-ground px-2.5 py-1 text-[11px] font-semibold text-ink-muted hover:border-accent/40 hover:text-accent-text"
                   >
                     <Plus size={12} /> Lệnh mới
                   </button>
@@ -3208,7 +3208,7 @@ function BuildShellTabInner({
                         ? 'VD: Login SIT, Lấy thông tin user...'
                         : 'VD: Kiểm tra pod SIT, Git status...'
                     }
-                    className="min-h-[38px] rounded-lg border border-hairline bg-canvas px-3 py-1.5 text-xs font-semibold outline-none focus:border-primary sm:min-h-0 dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                    className="min-h-[38px] rounded-lg border border-line bg-ground px-3 py-1.5 text-xs font-semibold outline-none focus:border-accent sm:min-h-0"
                   />
                 </label>
 
@@ -3222,7 +3222,7 @@ function BuildShellTabInner({
                     value={draftGroup}
                     onChange={(e) => setDraftGroup(e.target.value.toUpperCase())}
                     placeholder="API, K8S..."
-                    className="min-h-[38px] rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 text-xs uppercase outline-none focus:border-primary sm:min-h-0 dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                    className="min-h-[38px] rounded-lg border border-line bg-ground px-2.5 py-1.5 text-xs uppercase outline-none focus:border-accent sm:min-h-0"
                   />
                   <datalist id="shell-group-suggestions">
                     {groupSuggestions.map((g) => (
@@ -3406,7 +3406,7 @@ function BuildShellTabInner({
                         <button
                           type="button"
                           onClick={() => setRequestTab('curl')}
-                          className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-hairline bg-canvas px-2 text-[11px] font-medium text-ink-body transition hover:border-emerald-500/50 dark:border-gray-700/80 dark:bg-dark dark:text-gray-200"
+                          className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-line bg-ground px-2 text-[11px] font-medium text-ink-body transition hover:border-emerald-500/50"
                           title="Đang chạy trực tiếp từ PC Agent — bấm để xem thư mục chạy"
                         >
                           <Monitor size={12} className="shrink-0 text-emerald-500" />
@@ -3427,7 +3427,7 @@ function BuildShellTabInner({
                               'inline-flex h-7 max-w-[260px] items-center gap-1.5 rounded-lg border px-2 text-[11px] font-medium transition',
                               selectedTokenPreset && !selectedTokenPreset.hasSecret
                                 ? 'border-amber-500/45 bg-amber-500/10 text-amber-800 dark:text-amber-200'
-                                : 'border-hairline bg-canvas text-ink-body hover:border-amber-500/50 dark:border-gray-700/80 dark:bg-dark dark:text-gray-200',
+                                : 'border-line bg-ground text-ink-body hover:border-amber-500/50',
                             )}
                             title={
                               selectedTokenPreset
@@ -3497,7 +3497,7 @@ function BuildShellTabInner({
 
                           {selectedTokenPreset ? (
                             <>
-                              <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-hairline/70 bg-canvas-card px-2.5 py-1.5 text-[10.5px] dark:border-gray-800 dark:bg-dark">
+                              <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-line bg-panel px-2.5 py-1.5 text-[10.5px]">
                                 <span className="truncate font-mono text-ink-muted">
                                   {cachedTokenInfo ? (
                                     <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
@@ -3521,7 +3521,7 @@ function BuildShellTabInner({
                                       setTokenCacheVersion((n) => n + 1)
                                       toast.success('Đã xoá cache token.')
                                     }}
-                                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold text-ink-muted hover:bg-canvas hover:text-primary dark:hover:bg-dark-elevated"
+                                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold text-ink-muted hover:bg-ground hover:text-accent-text"
                                     title="Xoá cache token"
                                   >
                                     <RefreshCw size={10} /> Làm mới
@@ -3545,7 +3545,7 @@ function BuildShellTabInner({
                                       config: selectedTokenPreset.config,
                                     })
                                   }}
-                                  className="inline-flex h-7 items-center justify-center gap-1 rounded-lg border border-hairline bg-canvas text-[11px] font-semibold text-ink-body hover:border-sky-500/50 hover:text-sky-600 disabled:opacity-45 dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                                  className="inline-flex h-7 items-center justify-center gap-1 rounded-lg border border-line bg-ground text-[11px] font-semibold text-ink-body hover:border-sky-500/50 hover:text-sky-600 disabled:opacity-45"
                                 >
                                   {testingToken ? (
                                     <Loader2 size={11} className="animate-spin" />
@@ -3561,7 +3561,7 @@ function BuildShellTabInner({
                                       setAuthQuickPopoverOpen(false)
                                       handleFilterByPresetId(selectedTokenPreset.id)
                                     }}
-                                    className="inline-flex h-7 items-center justify-center gap-1 rounded-lg border border-hairline bg-canvas text-[11px] font-semibold text-ink-body hover:border-primary/50 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                                    className="inline-flex h-7 items-center justify-center gap-1 rounded-lg border border-line bg-ground text-[11px] font-semibold text-ink-body hover:border-accent/50 hover:text-accent-text"
                                   >
                                     <Link2 size={11} />
                                     <span>
@@ -3575,14 +3575,14 @@ function BuildShellTabInner({
                                       setAuthQuickPopoverOpen(false)
                                       setRequestTab('auth')
                                     }}
-                                    className="inline-flex h-7 items-center justify-center gap-1 rounded-lg border border-hairline bg-canvas text-[11px] font-semibold text-ink-body hover:border-primary/50 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                                    className="inline-flex h-7 items-center justify-center gap-1 rounded-lg border border-line bg-ground text-[11px] font-semibold text-ink-body hover:border-accent/50 hover:text-accent-text"
                                   >
                                     <span>Mở tab Auth</span>
                                   </button>
                                 )}
                               </div>
 
-                              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline/70 pt-2 text-[11px] dark:border-gray-800">
+                              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2 text-[11px]">
                                 {matchedTokenEndpointCommand &&
                                   matchedTokenEndpointCommand.id !== selectedCmd?.id && (
                                     <button
@@ -3611,7 +3611,7 @@ function BuildShellTabInner({
                                               : '',
                                       })
                                     }}
-                                    className="ml-auto inline-flex items-center gap-1 font-medium text-ink-muted hover:text-primary"
+                                    className="ml-auto inline-flex items-center gap-1 font-medium text-ink-muted hover:text-accent-text"
                                   >
                                     <Settings2 size={11} /> Cấu hình Authen →
                                   </button>
@@ -3632,7 +3632,7 @@ function BuildShellTabInner({
                                       void handleSelectAndPersistTokenPreset(p.id)
                                       setAuthQuickPopoverOpen(false)
                                     }}
-                                    className="rounded-md border border-hairline bg-canvas px-2 py-0.5 text-[10px] font-semibold text-ink hover:border-amber-500/60 hover:text-amber-700 dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                                    className="rounded-md border border-line bg-ground px-2 py-0.5 text-[10px] font-semibold text-ink hover:border-amber-500/60 hover:text-amber-700"
                                   >
                                     + {formatShortTokenPresetLabel(p)}
                                   </button>
@@ -3709,7 +3709,7 @@ function BuildShellTabInner({
                     placeholder={
                       'Dán cURL từ DevTools / Postman hoặc gõ vào đây:\ncurl -X POST "{{API_URL}}/auth/login" \\\n  -H "Content-Type: application/json" \\\n  -d \'{"user":"demo"}\''
                     }
-                    className="w-full rounded-xl border border-hairline bg-[#0d1117] p-3 font-mono text-xs leading-relaxed text-gray-100 placeholder:text-gray-500 outline-none focus:border-primary dark:border-gray-700"
+                    className="w-full rounded-xl border border-line bg-[#0d1117] p-3 font-mono text-xs leading-relaxed text-gray-100 placeholder:text-gray-500 outline-none focus:border-accent"
                   />
                 }
                 extraOptionsSlot={
@@ -3719,7 +3719,7 @@ function BuildShellTabInner({
                         <button
                           type="button"
                           onClick={() => setShowApiCwd((v) => !v)}
-                          className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-muted hover:text-ink dark:hover:text-gray-200"
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-muted hover:text-ink"
                         >
                           {showApiCwd ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
                           <FolderOpen size={12} />
@@ -3746,7 +3746,7 @@ function BuildShellTabInner({
                     )}
 
                     {varMetaList.length > 0 && (
-                      <div className="rounded-xl border border-hairline/70 bg-canvas/50 dark:border-gray-800 dark:bg-dark/40">
+                      <div className="rounded-xl border border-line bg-ground">
                         <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5">
                           <button
                             type="button"
@@ -3757,10 +3757,10 @@ function BuildShellTabInner({
                                 return next
                               })
                             }}
-                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-ink-muted hover:text-ink dark:hover:text-gray-200"
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-ink-muted hover:text-ink"
                           >
                             {varsExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                            <Variable size={12} className="text-primary" />
+                            <Variable size={12} className="text-accent-text" />
                             <span>
                               Chèn biến {'{{...}}'} ({filteredVars.length}
                               {filteredVars.length !== varMetaList.length ? `/${varMetaList.length}` : ''})
@@ -3771,7 +3771,7 @@ function BuildShellTabInner({
                               <button
                                 type="button"
                                 onClick={() => setShowAllEnvVars((v) => !v)}
-                                className="text-[10px] font-medium text-ink-muted hover:text-primary"
+                                className="text-[10px] font-medium text-ink-muted hover:text-accent-text"
                               >
                                 {showAllEnvVars ? `Chỉ ${activeEnvForVars.toUpperCase()}` : 'Hiện cả SIT+UAT'}
                               </button>
@@ -3779,7 +3779,7 @@ function BuildShellTabInner({
                             <button
                               type="button"
                               onClick={onGoToEnvTab}
-                              className="text-[10px] font-semibold text-primary hover:underline"
+                              className="text-[10px] font-semibold text-accent-text hover:underline"
                             >
                               Quản lý Env →
                             </button>
@@ -3787,7 +3787,7 @@ function BuildShellTabInner({
                         </div>
 
                         {varsExpanded && (
-                          <div className="space-y-1.5 border-t border-hairline/60 px-2.5 pb-2.5 pt-2 dark:border-gray-800">
+                          <div className="space-y-1.5 border-t border-line px-2.5 pb-2.5 pt-2">
                             {varCounts.template > 0 || varCounts.path > 0 ? (
                               <div className="flex flex-wrap items-center gap-1">
                                 {(
@@ -3805,8 +3805,8 @@ function BuildShellTabInner({
                                     className={cn(
                                       'rounded-md px-2 py-0.5 text-[10px] font-semibold transition',
                                       varTab === t.id
-                                        ? 'bg-primary text-white'
-                                        : 'text-ink-muted hover:bg-canvas-card hover:text-ink dark:hover:bg-dark-elevated',
+                                        ? 'bg-accent text-white'
+                                        : 'text-ink-muted hover:bg-panel hover:text-ink',
                                     )}
                                   >
                                     {t.label}
@@ -3837,7 +3837,7 @@ function BuildShellTabInner({
                                           ? 'bg-emerald-500/15 text-emerald-700 hover:bg-emerald-600 hover:text-white dark:text-emerald-300'
                                           : meta.source === 'template'
                                             ? 'bg-sky-500/15 text-sky-700 hover:bg-sky-600 hover:text-white dark:text-sky-300'
-                                            : 'bg-primary/10 text-primary hover:bg-primary hover:text-white',
+                                            : 'bg-accent/10 text-accent-text hover:bg-accent-hover hover:text-white',
                                     )}
                                   >
                                     {`{{${meta.key}}}`}
@@ -3856,7 +3856,7 @@ function BuildShellTabInner({
                           <button
                             type="button"
                             onClick={() => setShowPreview((v) => !v)}
-                            className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-muted hover:text-ink dark:hover:text-gray-200"
+                            className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-muted hover:text-ink"
                           >
                             {showPreview ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
                             <Eye size={12} />
@@ -3865,7 +3865,7 @@ function BuildShellTabInner({
 
                           {showPreview && (
                             <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
-                              <div className="inline-flex rounded-md border border-hairline bg-canvas p-0.5 dark:border-gray-700 dark:bg-dark">
+                              <div className="inline-flex rounded-md border border-line bg-ground p-0.5">
                                 {(['curl', 'wget'] as const).map((fmt) => (
                                   <button
                                     key={fmt}
@@ -3874,7 +3874,7 @@ function BuildShellTabInner({
                                     className={cn(
                                       'rounded px-1.5 py-0.5 font-mono font-semibold transition',
                                       previewHttpFmt === fmt
-                                        ? 'bg-primary text-white'
+                                        ? 'bg-accent text-white'
                                         : 'text-ink-muted hover:text-ink',
                                     )}
                                   >
@@ -3885,7 +3885,7 @@ function BuildShellTabInner({
                               <button
                                 type="button"
                                 onClick={() => setRevealPreviewValues((v) => !v)}
-                                className="inline-flex items-center gap-1 rounded-md border border-hairline bg-canvas px-1.5 py-0.5 font-semibold text-ink-muted hover:text-ink dark:border-gray-700 dark:bg-dark"
+                                className="inline-flex items-center gap-1 rounded-md border border-line bg-ground px-1.5 py-0.5 font-semibold text-ink-muted hover:text-ink"
                               >
                                 {revealPreviewValues ? <EyeOff size={10} /> : <Eye size={10} />}
                                 <span>{revealPreviewValues ? 'Ẩn Secret' : 'Hiện đủ'}</span>
@@ -3894,7 +3894,7 @@ function BuildShellTabInner({
                           )}
                         </div>
                         {showPreview && (
-                          <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-xl border border-hairline bg-[#0d1117] p-2.5 font-mono text-[11px] text-emerald-300 dark:border-gray-700">
+                          <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-xl border border-line bg-[#0d1117] p-2.5 font-mono text-[11px] text-emerald-300">
                             {externalPreviewInfo?.text || resolvedPreview.previewCommand}
                           </pre>
                         )}
@@ -3908,7 +3908,7 @@ function BuildShellTabInner({
                 {mode !== 'api-only' ? (
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
-                      <div className="inline-flex rounded-lg border border-hairline bg-canvas p-0.5 dark:border-gray-700 dark:bg-dark">
+                      <div className="inline-flex rounded-lg border border-line bg-ground p-0.5">
                         <button
                           type="button"
                           onClick={() => setTargetMode('pc')}
@@ -3931,13 +3931,13 @@ function BuildShellTabInner({
                         </button>
                       </div>
 
-                      <div className="inline-flex rounded-lg border border-hairline bg-canvas p-0.5 dark:border-gray-700 dark:bg-dark">
+                      <div className="inline-flex rounded-lg border border-line bg-ground p-0.5">
                         <button
                           type="button"
                           onClick={() => setCurlInputMode('form')}
                           className={cn(
                             'rounded-md px-2.5 py-1 text-[11px] font-semibold transition',
-                            curlInputMode === 'form' ? 'bg-primary text-white' : 'text-ink-muted hover:text-ink',
+                            curlInputMode === 'form' ? 'bg-accent text-white' : 'text-ink-muted hover:text-ink',
                           )}
                         >
                           Key-Value
@@ -3947,7 +3947,7 @@ function BuildShellTabInner({
                           onClick={() => setCurlInputMode('raw')}
                           className={cn(
                             'rounded-md px-2.5 py-1 text-[11px] font-semibold transition',
-                            curlInputMode === 'raw' ? 'bg-primary text-white' : 'text-ink-muted hover:text-ink',
+                            curlInputMode === 'raw' ? 'bg-accent text-white' : 'text-ink-muted hover:text-ink',
                           )}
                         >
                           cURL gốc
@@ -3957,7 +3957,7 @@ function BuildShellTabInner({
 
                     {curlSummary && (
                       <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
-                        <div className="flex min-w-0 max-w-full items-center gap-1.5 rounded-lg bg-canvas px-2.5 py-1 dark:bg-dark">
+                        <div className="flex min-w-0 max-w-full items-center gap-1.5 rounded-lg bg-ground px-2.5 py-1">
                           <span
                             className={cn(
                               'shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-bold',
@@ -3974,7 +3974,7 @@ function BuildShellTabInner({
                           type="button"
                           disabled={!draftCommand.trim() || copyingExternalFmt !== null}
                           onClick={() => void handleCopyExternalCommand('curl')}
-                          className="inline-flex h-7 items-center gap-1 rounded-lg border border-hairline bg-canvas px-2 text-[10px] font-semibold text-ink-body hover:border-emerald-500/50 hover:text-emerald-700 disabled:opacity-45 dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                          className="inline-flex h-7 items-center gap-1 rounded-lg border border-line bg-ground px-2 text-[10px] font-semibold text-ink-body hover:border-emerald-500/50 hover:text-emerald-700 disabled:opacity-45"
                           title="Copy cURL đầy đủ (đã thay biến, param & Token)"
                         >
                           {copiedExternalFmt === 'curl' ? (
@@ -3988,7 +3988,7 @@ function BuildShellTabInner({
                           type="button"
                           disabled={!draftCommand.trim() || copyingExternalFmt !== null}
                           onClick={() => void handleCopyExternalCommand('wget')}
-                          className="inline-flex h-7 items-center gap-1 rounded-lg border border-hairline bg-canvas px-2 text-[10px] font-semibold text-ink-body hover:border-sky-500/50 hover:text-sky-700 disabled:opacity-45 dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                          className="inline-flex h-7 items-center gap-1 rounded-lg border border-line bg-ground px-2 text-[10px] font-semibold text-ink-body hover:border-sky-500/50 hover:text-sky-700 disabled:opacity-45"
                           title="Copy wget đầy đủ (đã thay biến, param & Token)"
                         >
                           {copiedExternalFmt === 'wget' ? (
@@ -4003,7 +4003,7 @@ function BuildShellTabInner({
                   </div>
                 ) : (
                   curlSummary && (
-                    <div className="flex min-w-0 max-w-full items-center gap-1.5 rounded-lg border border-hairline/70 bg-canvas px-2.5 py-1 dark:border-gray-800 dark:bg-dark">
+                    <div className="flex min-w-0 max-w-full items-center gap-1.5 rounded-lg border border-line bg-ground px-2.5 py-1">
                       <span
                         className={cn(
                           'shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-bold',
@@ -4086,7 +4086,7 @@ function BuildShellTabInner({
                             setCurlInputMode('form')
                             useUserPrefsStore.getState().patchPrefs('podApi', { curlInputMode: 'form' })
                           }}
-                          className="inline-flex items-center gap-1 rounded-md border border-primary/35 bg-primary/10 px-2 py-0.5 text-[10.5px] font-semibold text-primary hover:bg-primary hover:text-white"
+                          className="inline-flex items-center gap-1 rounded-md border border-accent/35 bg-accent/10 px-2 py-0.5 text-[10.5px] font-semibold text-accent-text hover:bg-accent-hover hover:text-white"
                         >
                           <Sparkles size={11} /> Mở dạng Bảng Key-Value (sửa nhanh Param) →
                         </button>
@@ -4100,7 +4100,7 @@ function BuildShellTabInner({
                       placeholder={
                         'Ví dụ (hiện đang trống — dán cURL từ DevTools / Postman hoặc gõ vào đây):\ncurl -X POST "{{API_URL}}/auth/login" \\\n  -H "Content-Type: application/json" \\\n  -d \'{"user":"demo"}\''
                       }
-                      className="w-full rounded-xl border border-hairline bg-[#0d1117] p-3 font-mono text-xs leading-relaxed text-gray-100 placeholder:text-gray-500 outline-none focus:border-primary dark:border-gray-700"
+                      className="w-full rounded-xl border border-line bg-[#0d1117] p-3 font-mono text-xs leading-relaxed text-gray-100 placeholder:text-gray-500 outline-none focus:border-accent"
                     />
                   </div>
                 ) : (
@@ -4123,7 +4123,7 @@ function BuildShellTabInner({
                     <button
                       type="button"
                       onClick={() => setShowApiCwd((v) => !v)}
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-muted hover:text-ink dark:hover:text-gray-200"
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-muted hover:text-ink"
                     >
                       {showApiCwd ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
                       <FolderOpen size={12} />
@@ -4184,14 +4184,14 @@ function BuildShellTabInner({
                   placeholder={
                     'Ví dụ (hiện đang trống — nhập lệnh terminal):\nkubectl get pods -n sit\n# hoặc: git status -sb'
                   }
-                  className="w-full rounded-xl border border-hairline bg-[#0d1117] p-3 font-mono text-xs leading-relaxed text-gray-100 placeholder:text-gray-500 outline-none focus:border-primary dark:border-gray-700"
+                  className="w-full rounded-xl border border-line bg-[#0d1117] p-3 font-mono text-xs leading-relaxed text-gray-100 placeholder:text-gray-500 outline-none focus:border-accent"
                 />
               </div>
             )}
 
             {/* Unified Variable Bar (outside api-only mode; in api-only it lives inside the cURL & Tuỳ chọn tab) */}
             {mode !== 'api-only' && varMetaList.length > 0 && (
-              <div className="rounded-xl border border-hairline/70 bg-canvas/50 dark:border-gray-800 dark:bg-dark/40">
+              <div className="rounded-xl border border-line bg-ground">
                 <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5">
                   <button
                     type="button"
@@ -4202,10 +4202,10 @@ function BuildShellTabInner({
                         return next
                       })
                     }}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-ink-muted hover:text-ink dark:hover:text-gray-200"
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-ink-muted hover:text-ink"
                   >
                     {varsExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                    <Variable size={12} className="text-primary" />
+                    <Variable size={12} className="text-accent-text" />
                     <span>
                       Chèn biến {'{{...}}'} ({filteredVars.length}
                       {filteredVars.length !== varMetaList.length ? `/${varMetaList.length}` : ''})
@@ -4215,7 +4215,7 @@ function BuildShellTabInner({
                     <button
                       type="button"
                       onClick={onGoToEnvTab}
-                      className="text-[10px] font-semibold text-primary hover:underline"
+                      className="text-[10px] font-semibold text-accent-text hover:underline"
                     >
                       Quản lý Env →
                     </button>
@@ -4223,7 +4223,7 @@ function BuildShellTabInner({
                 </div>
 
                 {varsExpanded && (
-                  <div className="space-y-1.5 border-t border-hairline/60 px-2.5 pb-2.5 pt-2 dark:border-gray-800">
+                  <div className="space-y-1.5 border-t border-line px-2.5 pb-2.5 pt-2">
                     {varCounts.template > 0 || varCounts.path > 0 ? (
                       <div className="flex flex-wrap items-center gap-1">
                         {(
@@ -4241,8 +4241,8 @@ function BuildShellTabInner({
                             className={cn(
                               'rounded-md px-2 py-0.5 text-[10px] font-semibold transition',
                               varTab === t.id
-                                ? 'bg-primary text-white'
-                                : 'text-ink-muted hover:bg-canvas-card hover:text-ink dark:hover:bg-dark-elevated',
+                                ? 'bg-accent text-white'
+                                : 'text-ink-muted hover:bg-panel hover:text-ink',
                             )}
                           >
                             {t.label}
@@ -4273,7 +4273,7 @@ function BuildShellTabInner({
                                   ? 'bg-emerald-500/15 text-emerald-700 hover:bg-emerald-600 hover:text-white dark:text-emerald-300'
                                   : meta.source === 'template'
                                     ? 'bg-sky-500/15 text-sky-700 hover:bg-sky-600 hover:text-white dark:text-sky-300'
-                                    : 'bg-primary/10 text-primary hover:bg-primary hover:text-white',
+                                    : 'bg-accent/10 text-accent-text hover:bg-accent-hover hover:text-white',
                             )}
                           >
                             {`{{${meta.key}}}`}
@@ -4315,7 +4315,7 @@ function BuildShellTabInner({
                   <button
                     type="button"
                     onClick={() => setShowPreview((v) => !v)}
-                    className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-muted hover:text-ink dark:hover:text-gray-200"
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-muted hover:text-ink"
                   >
                     {showPreview ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
                     <Eye size={12} />
@@ -4324,7 +4324,7 @@ function BuildShellTabInner({
 
                   {showPreview && draftKind === 'curl' && (
                     <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
-                      <div className="inline-flex rounded-md border border-hairline bg-canvas p-0.5 dark:border-gray-700 dark:bg-dark">
+                      <div className="inline-flex rounded-md border border-line bg-ground p-0.5">
                         {(['curl', 'wget'] as const).map((fmt) => (
                           <button
                             key={fmt}
@@ -4333,7 +4333,7 @@ function BuildShellTabInner({
                             className={cn(
                               'rounded px-1.5 py-0.5 font-mono font-semibold transition',
                               previewHttpFmt === fmt
-                                ? 'bg-primary text-white'
+                                ? 'bg-accent text-white'
                                 : 'text-ink-muted hover:text-ink',
                             )}
                           >
@@ -4344,7 +4344,7 @@ function BuildShellTabInner({
                       <button
                         type="button"
                         onClick={() => setRevealPreviewValues((v) => !v)}
-                        className="inline-flex items-center gap-1 rounded-md border border-hairline bg-canvas px-1.5 py-0.5 font-semibold text-ink-muted hover:text-ink dark:border-gray-700 dark:bg-dark"
+                        className="inline-flex items-center gap-1 rounded-md border border-line bg-ground px-1.5 py-0.5 font-semibold text-ink-muted hover:text-ink"
                       >
                         {revealPreviewValues ? <EyeOff size={10} /> : <Eye size={10} />}
                         <span>{revealPreviewValues ? 'Ẩn Secret' : 'Hiện đủ value'}</span>
@@ -4369,7 +4369,7 @@ function BuildShellTabInner({
                   )}
                 </div>
                 {showPreview && (
-                  <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-xl border border-hairline bg-[#0d1117] p-2.5 font-mono text-[11px] text-emerald-300 dark:border-gray-700">
+                  <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-xl border border-line bg-[#0d1117] p-2.5 font-mono text-[11px] text-emerald-300">
                     {draftKind === 'curl'
                       ? externalPreviewInfo?.text || resolvedPreview.previewCommand
                       : normalizeMultilineForExec(resolvedPreview.previewCommand)}
@@ -4380,10 +4380,10 @@ function BuildShellTabInner({
 
             {/* Action buttons (kept at bottom in shell/all mode; already in header/URL bar for api-only) */}
             {mode !== 'api-only' && (
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline/60 pt-2.5 dark:border-gray-800">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2.5">
                 <span className="hidden text-[10px] text-ink-muted sm:inline">
-                  Phím tắt: <code className="rounded bg-canvas px-1 dark:bg-dark">Ctrl+Enter</code> chạy ·{' '}
-                  <code className="rounded bg-canvas px-1 dark:bg-dark">Ctrl+S</code> lưu
+                  Phím tắt: <code className="rounded bg-ground px-1">Ctrl+Enter</code> chạy ·{' '}
+                  <code className="rounded bg-ground px-1">Ctrl+S</code> lưu
                 </span>
                 {renderActionButtons(false)}
               </div>
@@ -4589,15 +4589,15 @@ function BuildShellTabInner({
                               </div>
                             )}
                             {(lastPodLabel || lastMachineName) && (
-                              <div className="space-y-1 border-t border-hairline/70 pt-2 text-[11px] text-ink-muted dark:border-gray-800">
+                              <div className="space-y-1 border-t border-line pt-2 text-[11px] text-ink-muted">
                                 {lastPodLabel && (
                                   <p className="truncate font-mono">
-                                    Pod: <span className="text-ink dark:text-gray-200">{lastPodLabel}</span>
+                                    Pod: <span className="text-ink">{lastPodLabel}</span>
                                   </p>
                                 )}
                                 {lastMachineName && (
                                   <p className="truncate">
-                                    Máy: <span className="text-ink dark:text-gray-200">{lastMachineName}</span>
+                                    Máy: <span className="text-ink">{lastMachineName}</span>
                                   </p>
                                 )}
                               </div>
@@ -4723,11 +4723,11 @@ function BuildShellTabInner({
                           className={cn(
                             'flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-[11px] transition',
                             selectedHistoryIdx === idx
-                              ? 'border-primary bg-primary/15 text-white'
-                              : 'border-gray-800 bg-[#161b22] text-gray-300 hover:border-primary/50',
+                              ? 'border-accent bg-accent/15 text-white'
+                              : 'border-gray-800 bg-[#161b22] text-gray-300 hover:border-accent/50',
                           )}
                         >
-                          <span className="shrink-0 font-mono font-bold text-primary">{entry.status}</span>
+                          <span className="shrink-0 font-mono font-bold text-accent-text">{entry.status}</span>
                           <span className="min-w-0 flex-1 truncate text-gray-400">
                             {entry.machineName || entry.ranBy}
                           </span>
@@ -4845,7 +4845,7 @@ function BuildShellTabInner({
                       loadCommandIntoEditor(cmd)
                       void handleExecute(cmd)
                     }}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink disabled:opacity-45 dark:text-gray-200 dark:hover:bg-dark"
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink disabled:opacity-45"
                   >
                     <Play size={13} className="text-emerald-500" />
                     <span>Chạy ngay</span>
@@ -4857,7 +4857,7 @@ function BuildShellTabInner({
                         setCardCtxMenu(null)
                         void handleRenameCommand(cmd)
                       }}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
                     >
                       <Edit3 size={13} className="text-ink-muted" />
                       <span>Đổi tên...</span>
@@ -4869,7 +4869,7 @@ function BuildShellTabInner({
                       setCardCtxMenu(null)
                       handleDuplicateCommand(cmd)
                     }}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
                   >
                     <Copy size={13} className="text-ink-muted" />
                     <span>Nhân bản vào Cá nhân</span>
@@ -4881,15 +4881,15 @@ function BuildShellTabInner({
                         setCardCtxMenu(null)
                         void handleTogglePin(cmd)
                       }}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
                     >
-                      <Pin size={13} className={cmd.isPinned ? 'text-primary' : 'text-ink-muted'} />
+                      <Pin size={13} className={cmd.isPinned ? 'text-accent-text' : 'text-ink-muted'} />
                       <span>{cmd.isPinned ? 'Bỏ ghim' : 'Ghim lên đầu'}</span>
                     </button>
                   )}
                   {canEdit && (
                     <>
-                      <div className="my-1 h-px bg-hairline/80 dark:bg-gray-800" />
+                      <div className="my-1 h-px bg-line dark:bg-gray-800" />
                       <button
                         type="button"
                         onClick={() => {
@@ -4936,7 +4936,7 @@ function BuildShellTabInner({
                     .writeText(text)
                     .then(() => toast.success('Đã copy kết quả!'))
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
               >
                 <Copy size={13} className="text-ink-muted" />
                 <span>Copy kết quả</span>
@@ -4947,12 +4947,12 @@ function BuildShellTabInner({
                   setRawCtxMenu(null)
                   setWrapOutput((v) => !v)
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
               >
                 <WrapText size={13} className="text-ink-muted" />
                 <span>{wrapOutput ? 'Tắt tự xuống dòng' : 'Bật tự xuống dòng'}</span>
               </button>
-              <div className="my-1 h-px bg-hairline/80 dark:bg-gray-800" />
+              <div className="my-1 h-px bg-line dark:bg-gray-800" />
               <button
                 type="button"
                 onClick={() => {
@@ -4969,7 +4969,7 @@ function BuildShellTabInner({
 
           {/* Last 10 Runs History (below response in stacked mode; tab inside response in side-by-side mode) */}
           {!isSideBySide && selectedCmd && selectedCmd.history.length > 0 && (
-            <div className="rounded-xl border border-hairline/80 bg-canvas-card/85 p-3 dark:border-gray-800 dark:bg-dark-elevated/85">
+            <div className="rounded-xl border border-line bg-panel p-3">
               <h4 className="mb-2 inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
                 <Clock size={12} /> Lịch sử gần nhất ({selectedCmd.history.length}/10)
               </h4>
@@ -4982,11 +4982,11 @@ function BuildShellTabInner({
                     className={cn(
                       'flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-[11px] transition',
                       selectedHistoryIdx === idx
-                        ? 'border-primary bg-primary/10 dark:bg-primary/15'
-                        : 'border-hairline/60 bg-canvas hover:border-primary/40 dark:border-gray-800 dark:bg-dark',
+                        ? 'border-accent bg-accent/10'
+                        : 'border-line bg-ground hover:border-accent/40',
                     )}
                   >
-                    <span className="shrink-0 font-mono font-semibold text-primary">{entry.status}</span>
+                    <span className="shrink-0 font-mono font-semibold text-accent-text">{entry.status}</span>
                     <span className="min-w-0 flex-1 truncate text-ink-muted">
                       {entry.machineName || entry.ranBy}
                     </span>

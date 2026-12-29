@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { CheckCircle2, Copy, Download, RefreshCw, ShieldCheck, Smartphone, Sparkles } from 'lucide-react'
+import { CheckCircle2, Copy, Download, RefreshCw, ShieldCheck, Sparkles } from 'lucide-react'
 import toast from 'react-hot-toast'
+import { FaroMark } from '@/shared/components/FaroLogo'
 
 export const APP_APK_VERSION = '2.3.0'
 const APK_URL = 'https://github.com/ddooxthawsng/note/releases/latest/download/Tool-debug.apk'
@@ -90,15 +91,15 @@ export default function DownloadAppPage() {
   return (
     <div className="w-full flex-1 overflow-y-auto p-4 sm:p-6 lg:px-8 animate-fade-in-up">
       <div className="flex w-full flex-col gap-6">
-        <section className="rounded-2xl border border-hairline/80 bg-canvas-card/85 p-6 sm:p-8 backdrop-blur-xl shadow-lg dark:border-gray-800/80 dark:bg-dark-elevated/85">
+        <section className="rounded-2xl border border-line bg-panel p-6 sm:p-8 shadow-lg">
           <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-4">
-              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-tr from-primary to-accent-teal text-white shadow-md">
-                <Smartphone size={28} />
+              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-line bg-rail">
+                <FaroMark size={48} />
               </div>
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-semibold text-primary">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-accent/10 px-2.5 py-0.5 text-[11px] font-semibold text-accent-text">
                     <Sparkles size={11} /> Android APK (100% Rust · Tauri v2) · v{APP_APK_VERSION}
                   </span>
                   {release && (
@@ -106,7 +107,7 @@ export default function DownloadAppPage() {
                       className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                         hasNewer
                           ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                          : 'bg-canvas-soft text-ink-muted dark:bg-dark'
+                          : 'bg-rail text-ink-muted'
                       }`}
                     >
                       {hasNewer ? `Có bản mới ${release.tagName}` : `Release ${release.tagName}`}
@@ -114,8 +115,8 @@ export default function DownloadAppPage() {
                     </span>
                   )}
                 </div>
-                <h1 className="mt-1.5 text-2xl sm:text-3xl font-serif font-normal text-ink dark:text-gray-100">
-                  Tool Mobile App
+                <h1 className="mt-1.5 font-display text-2xl sm:text-3xl font-semibold tracking-normal text-ink">
+                  FARO Mobile App
                 </h1>
                 <p className="mt-1 text-sm text-ink-muted">
                   Shell Android viết hoàn toàn bằng Rust + Tauri v2, đồng bộ đầy đủ toàn bộ tính năng web mới nhất (PC bật tự hiện Online theo Account, tự attach log build đang chạy, Bottom-Sheet Terminal, Tự đẩy K8s idempotent, Shell/API curl, AI Path, Notes, Chat &amp; Kho lưu trữ).
@@ -135,7 +136,7 @@ export default function DownloadAppPage() {
                 target="_blank"
                 rel="noopener noreferrer"
                 download="Tool-debug.apk"
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white shadow-md transition hover:bg-primary-hover active:scale-95"
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-accent px-5 py-3 text-sm font-semibold text-white shadow-md transition hover:bg-accent-hover active:scale-95"
               >
                 <Download size={18} />
                 {hasNewer ? `Tải bản mới ${release?.tagName}` : 'Tải APK cho Android'}
@@ -144,7 +145,7 @@ export default function DownloadAppPage() {
                 <button
                   type="button"
                   onClick={() => void handleCopyLink()}
-                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-hairline bg-canvas/80 px-4 py-2 text-xs font-semibold text-ink-body transition hover:border-primary hover:text-primary dark:border-gray-800 dark:bg-dark/80 dark:text-gray-300"
+                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-line bg-ground px-4 py-2 text-xs font-semibold text-ink-body transition hover:border-accent hover:text-accent-text"
                 >
                   <Copy size={14} />
                   Copy link tải
@@ -153,7 +154,7 @@ export default function DownloadAppPage() {
                   type="button"
                   disabled={checking}
                   onClick={() => void checkLatestRelease(true)}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-hairline bg-canvas/80 px-3 py-2 text-xs font-semibold text-ink-body transition hover:border-primary hover:text-primary disabled:opacity-50 dark:border-gray-800 dark:bg-dark/80 dark:text-gray-300"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-line bg-ground px-3 py-2 text-xs font-semibold text-ink-body transition hover:border-accent hover:text-accent-text disabled:opacity-50"
                   title="Kiểm tra bản APK mới trên GitHub Releases"
                 >
                   <RefreshCw size={13} className={checking ? 'animate-spin' : ''} />
@@ -165,11 +166,11 @@ export default function DownloadAppPage() {
         </section>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <section className="rounded-2xl border border-hairline/80 bg-canvas-card/80 p-5 backdrop-blur-xl dark:border-gray-800/80 dark:bg-dark-elevated/80">
-            <h2 className="mb-3 flex items-center gap-2 font-serif text-lg font-medium text-ink dark:text-gray-100">
-              <CheckCircle2 size={18} className="text-success" /> Tính năng nổi bật (v{APP_APK_VERSION})
+          <section className="rounded-2xl border border-line bg-panel p-5">
+            <h2 className="mb-3 flex items-center gap-2 text-lg font-medium text-ink">
+              <CheckCircle2 size={18} className="text-status-ok" /> Tính năng nổi bật (v{APP_APK_VERSION})
             </h2>
-            <ul className="space-y-2 text-sm text-ink-body dark:text-gray-300">
+            <ul className="space-y-2 text-sm text-ink-body">
               <li>• PC bật là tự kết nối Cloud Relay &amp; hiện <strong>Online</strong> theo đúng Account — đồng bộ 2 chiều workspaceRoot / pathOverrides</li>
               <li>• Mở lại app điện thoại tự attach log build đang chạy (<code>list_runs</code>), thanh trạng thái nổi ở đáy + Terminal Bottom-Sheet &amp; nút Dừng 1 chạm</li>
               <li>• Đổi PC Online / Offline ngay trên đầu trang, trong Quick Command và Shell/API (curl) — hỗ trợ retry từng bước combo &amp; AI tự tìm Workspace Path</li>
@@ -177,12 +178,12 @@ export default function DownloadAppPage() {
             </ul>
           </section>
 
-          <section className="rounded-2xl border border-hairline/80 bg-canvas-card/80 p-5 backdrop-blur-xl dark:border-gray-800/80 dark:bg-dark-elevated/80">
-            <h2 className="mb-3 flex items-center gap-2 font-serif text-lg font-medium text-ink dark:text-gray-100">
-              <ShieldCheck size={18} className="text-primary" /> Hướng dẫn cài đặt
+          <section className="rounded-2xl border border-line bg-panel p-5">
+            <h2 className="mb-3 flex items-center gap-2 text-lg font-medium text-ink">
+              <ShieldCheck size={18} className="text-accent-text" /> Hướng dẫn cài đặt
             </h2>
-            <ol className="space-y-2 text-sm text-ink-body dark:text-gray-300">
-              <li>1. Bấm <strong>Tải APK cho Android</strong> để tải file <code className="rounded bg-canvas-soft px-1.5 py-0.5 text-xs dark:bg-dark">Tool-debug.apk</code>.</li>
+            <ol className="space-y-2 text-sm text-ink-body">
+              <li>1. Bấm <strong>Tải APK cho Android</strong> để tải file <code className="rounded bg-rail px-1.5 py-0.5 text-xs">Tool-debug.apk</code>.</li>
               <li>2. Mở file APK vừa tải trên điện thoại Android.</li>
               <li>3. Nếu được hỏi, bật quyền <strong>Cho phép cài đặt từ nguồn này</strong>.</li>
               <li>4. Đăng nhập bằng Email/Mật khẩu đã được Admin cấp duyệt.</li>

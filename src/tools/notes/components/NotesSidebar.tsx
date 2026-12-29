@@ -234,9 +234,9 @@ export default function NotesSidebar({
       <div key={folder.id}>
         <div
           className={cn(
-            'group flex items-center rounded-md text-sm text-ink-body transition hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark-elevated',
-            dragOverFolderId === folder.id && 'border border-dashed border-primary bg-primary/5 animate-pulse',
-            folderDropTargetId === folder.id && 'border-2 border-dashed border-primary bg-primary/5',
+            'group flex items-center rounded-md text-sm text-ink-body transition hover:bg-panel',
+            dragOverFolderId === folder.id && 'border border-dashed border-accent bg-accent/5 animate-pulse',
+            folderDropTargetId === folder.id && 'border-2 border-dashed border-accent bg-accent/5',
             folderReorderEnabled && isFolderOwner && 'cursor-grab',
           )}
           style={{ paddingLeft: `${depth * 14}px` }}
@@ -292,10 +292,10 @@ export default function NotesSidebar({
             onClick={() => onCloseMobile?.()}
             className={({ isActive }) => cn(
               'flex min-w-0 flex-1 items-center gap-2 rounded px-1 py-1.5',
-              isActive && 'bg-primary/10 font-semibold text-primary dark:bg-primary/20 dark:text-primary',
+              isActive && 'bg-accent/10 font-semibold text-accent-text',
             )}
           >
-            <Folder size={16} className={cn('shrink-0 text-ink-muted', dragOverFolderId === folder.id && 'text-primary')} />
+            <Folder size={16} className={cn('shrink-0 text-ink-muted', dragOverFolderId === folder.id && 'text-accent-text')} />
             <span className="truncate">{folder.name}</span>
             {isSharedFolder && (
               <span
@@ -308,11 +308,11 @@ export default function NotesSidebar({
                 }
                 className="shrink-0"
               >
-                <Users size={12} className="text-primary" aria-label="Shared folder" />
+                <Users size={12} className="text-accent-text" aria-label="Shared folder" />
               </span>
             )}
           </NavLink>
-          <span className="rounded-full bg-canvas-soft px-1.5 py-0.5 text-xs font-medium text-ink-muted dark:bg-dark-elevated">
+          <span className="rounded-full bg-rail px-1.5 py-0.5 text-xs font-medium text-ink-muted">
             {folderNoteCounts.get(folder.id) ?? 0}
           </span>
           <button
@@ -321,9 +321,9 @@ export default function NotesSidebar({
             aria-label={`Share folder ${folder.name}`}
             title={isFolderOwner ? 'Chia sẻ thư mục' : 'Xem thông tin chia sẻ'}
             className={cn(
-              'rounded p-1 transition hover:text-primary',
+              'rounded p-1 transition hover:text-accent-text',
               (folder.sharedWith?.length ?? 0) > 0
-                ? 'text-primary opacity-100'
+                ? 'text-accent-text opacity-100'
                 : 'text-ink-muted opacity-100 md:opacity-0 md:group-hover:opacity-100',
             )}
           >
@@ -336,7 +336,7 @@ export default function NotesSidebar({
                 onClick={() => handleNewFolder(folder.id)}
                 aria-label={`Add subfolder to ${folder.name}`}
                 title="Add subfolder"
-                className="rounded p-1 text-ink-muted opacity-70 transition hover:text-primary hover:opacity-100"
+                className="rounded p-1 text-ink-muted opacity-70 transition hover:text-accent-text hover:opacity-100"
               >
                 <Plus size={12} />
               </button>
@@ -344,7 +344,7 @@ export default function NotesSidebar({
                 type="button"
                 onClick={(e) => handleDeleteFolder(e, folder.id, folder.name)}
                 aria-label="Delete folder"
-                className="rounded p-1 text-ink-muted opacity-100 transition hover:text-error md:opacity-0 md:group-hover:opacity-100"
+                className="rounded p-1 text-ink-muted opacity-100 transition hover:text-status-err md:opacity-0 md:group-hover:opacity-100"
               >
                 <Trash2 size={12} />
               </button>
@@ -367,7 +367,7 @@ export default function NotesSidebar({
               type="button"
               onClick={() => onCloseMobile?.()}
               aria-label="Close menu"
-              className="ml-auto rounded-md p-1.5 text-ink-muted transition hover:bg-canvas-card hover:text-ink dark:hover:bg-dark-elevated dark:hover:text-gray-100"
+              className="ml-auto rounded-md p-1.5 text-ink-muted transition hover:bg-panel hover:text-ink"
             >
               <X size={18} />
             </button>
@@ -376,7 +376,7 @@ export default function NotesSidebar({
               type="button"
               onClick={onToggleCollapsed}
               aria-label={collapsed ? 'Expand menu' : 'Collapse menu'}
-              className="ml-auto rounded-md p-1.5 text-ink-muted transition hover:bg-canvas-card hover:text-ink dark:hover:bg-dark-elevated dark:hover:text-gray-100"
+              className="ml-auto rounded-md p-1.5 text-ink-muted transition hover:bg-panel hover:text-ink"
             >
               {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
             </button>
@@ -388,7 +388,7 @@ export default function NotesSidebar({
             onCloseMobile?.()
             void handleNewNote()
           }}
-          className="mb-4 flex items-center justify-center gap-2 rounded-md bg-primary py-2 text-sm font-medium text-white transition hover:bg-primary-hover active:scale-95"
+          className="mb-4 flex items-center justify-center gap-2 rounded-md bg-accent py-2 text-sm font-medium text-white transition hover:bg-accent-hover active:scale-95"
           title="New Note"
         >
           <Plus size={16} /> {showExpanded && 'New Note'}
@@ -408,9 +408,9 @@ export default function NotesSidebar({
               onClick={() => onCloseMobile?.()}
               className={({ isActive }) =>
                 cn(
-                  'flex items-center gap-3 rounded-md px-3 py-2 text-sm text-ink-body transition hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark-elevated',
+                  'flex items-center gap-3 rounded-md px-3 py-2 text-sm text-ink-body transition hover:bg-panel',
                   !showExpanded && 'lg:justify-center lg:px-2',
-                  isActive && 'bg-primary/10 font-semibold text-primary dark:bg-primary/20 dark:text-primary',
+                  isActive && 'bg-accent/10 font-semibold text-accent-text',
                 )
               }
               title={label}
@@ -433,8 +433,8 @@ export default function NotesSidebar({
                   aria-pressed={folderReorderEnabled}
                   title={folderReorderEnabled ? 'Finish reordering folders' : 'Reorder folders'}
                   className={cn(
-                    'rounded p-0.5 transition hover:bg-canvas-card hover:text-ink dark:hover:bg-dark-elevated dark:hover:text-gray-100',
-                    folderReorderEnabled && 'bg-primary/15 text-primary',
+                    'rounded p-0.5 transition hover:bg-panel hover:text-ink',
+                    folderReorderEnabled && 'bg-accent/15 text-accent-text',
                   )}
                 >
                   <ArrowDownUp size={14} />
@@ -443,7 +443,7 @@ export default function NotesSidebar({
                   type="button"
                   onClick={() => handleNewFolder()}
                   aria-label="Add folder"
-                  className="rounded p-0.5 hover:bg-canvas-card hover:text-ink dark:hover:bg-dark-elevated dark:hover:text-gray-100"
+                  className="rounded p-0.5 hover:bg-panel hover:text-ink"
                 >
                   <Plus size={14} />
                 </button>
@@ -466,7 +466,7 @@ export default function NotesSidebar({
     <>
       <aside
         className={cn(
-          'hidden lg:flex shrink-0 flex-col border-r border-hairline bg-canvas/95 p-3 backdrop-blur-xl transition-all duration-200 dark:border-gray-800 dark:bg-dark-soft/95',
+          'hidden lg:flex shrink-0 flex-col border-r border-line bg-rail p-3 transition-all duration-200',
           collapsed ? 'w-16' : 'w-72',
         )}
       >
@@ -482,7 +482,7 @@ export default function NotesSidebar({
         <SheetContent
           side="left"
           hideCloseButton
-          className="flex w-72 flex-col bg-canvas/95 p-3 backdrop-blur-xl lg:hidden dark:bg-dark-soft/95"
+          className="flex w-72 flex-col bg-rail p-3 lg:hidden"
         >
           <SheetTitle className="sr-only">Notes menu</SheetTitle>
           {renderSidebarContent(true)}

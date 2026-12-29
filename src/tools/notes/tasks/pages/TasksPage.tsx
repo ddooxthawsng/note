@@ -29,9 +29,9 @@ import { cn } from '@/shared/utils/cn'
 import CustomSelect from '@/shared/components/CustomSelect'
 
 const PRIORITY_STYLES: Record<TaskPriority, { label: string; badge: string }> = {
-  high: { label: 'High', badge: 'bg-error/15 text-error border-error/30' },
-  medium: { label: 'Medium', badge: 'bg-warning/15 text-warning border-warning/30' },
-  low: { label: 'Low', badge: 'bg-primary/10 text-primary border-primary/25' },
+  high: { label: 'High', badge: 'bg-status-err/15 text-status-err border-status-err/30' },
+  medium: { label: 'Medium', badge: 'bg-status-warn/15 text-status-warn border-status-warn/30' },
+  low: { label: 'Low', badge: 'bg-accent/10 text-accent-text border-accent/25' },
 }
 
 export default function TasksPage() {
@@ -233,7 +233,7 @@ export default function TasksPage() {
 
     if (isOverdue) {
       return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-error text-white px-2.5 py-0.5 text-[11px] font-semibold animate-pulse shadow-sm">
+        <span className="inline-flex items-center gap-1 rounded-full bg-status-err text-white px-2.5 py-0.5 text-[11px] font-semibold animate-pulse shadow-sm">
           <Calendar size={11} />
           Overdue: {label}
         </span>
@@ -242,7 +242,7 @@ export default function TasksPage() {
 
     if (isDateToday(date) && !isCompleted) {
       return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-warning/20 text-warning px-2.5 py-0.5 text-[11px] font-semibold border border-warning/30">
+        <span className="inline-flex items-center gap-1 rounded-full bg-status-warn/20 text-status-warn px-2.5 py-0.5 text-[11px] font-semibold border border-status-warn/30">
           <Calendar size={11} />
           Today: {label}
         </span>
@@ -253,7 +253,7 @@ export default function TasksPage() {
       <span
         className={cn(
           'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium',
-          isCompleted ? 'bg-canvas-soft text-ink-muted dark:bg-dark' : 'bg-primary/10 text-primary',
+          isCompleted ? 'bg-rail text-ink-muted' : 'bg-accent/10 text-accent-text',
         )}
       >
         <Calendar size={11} />
@@ -266,17 +266,17 @@ export default function TasksPage() {
     <div className="flex-1 overflow-y-auto p-4 pb-24 sm:p-6 md:pb-8 animate-fade-in-up">
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-5">
         {/* Header + Stats */}
-        <div className="rounded-2xl border border-hairline/80 bg-canvas-card/80 p-4 sm:p-5 backdrop-blur-xl shadow-sm dark:border-gray-800/80 dark:bg-dark-elevated/80">
+        <div className="rounded-2xl border border-line bg-panel p-4 sm:p-5 shadow-sm">
           <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
             <div>
-              <h1 className="text-2xl sm:text-3xl font-serif font-normal text-ink dark:text-gray-100">Tasks</h1>
+              <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-ink">Tasks</h1>
               <p className="text-sm text-ink-muted">
                 {stats.active} active · {stats.completed} completed
                 {stats.overdue > 0 ? ` · ${stats.overdue} overdue` : ''}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex gap-1 rounded-xl border border-hairline bg-canvas/80 p-1 dark:border-gray-800 dark:bg-dark/80">
+              <div className="flex gap-1 rounded-xl border border-line bg-ground p-1">
                 {(['all', 'active', 'completed'] as TaskFilter[]).map((f) => (
                   <button
                     key={f}
@@ -287,8 +287,8 @@ export default function TasksPage() {
                     className={cn(
                       'rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all capitalize',
                       filter === f
-                        ? 'bg-primary text-white shadow-sm'
-                        : 'text-ink-muted hover:text-ink dark:hover:text-gray-100',
+                        ? 'bg-accent text-white shadow-sm'
+                        : 'text-ink-muted hover:text-ink',
                     )}
                   >
                     {f}
@@ -299,7 +299,7 @@ export default function TasksPage() {
                 <button
                   type="button"
                   onClick={() => void handleClearCompleted()}
-                  className="rounded-xl border border-hairline bg-canvas/80 px-3 py-2 text-xs font-semibold text-ink-muted transition hover:border-error/40 hover:text-error dark:border-gray-800 dark:bg-dark/80"
+                  className="rounded-xl border border-line bg-ground px-3 py-2 text-xs font-semibold text-ink-muted transition hover:border-status-err/40 hover:text-status-err"
                 >
                   Clear completed ({stats.completed})
                 </button>
@@ -311,11 +311,11 @@ export default function TasksPage() {
           <div className="mt-4">
             <div className="mb-1 flex items-center justify-between text-xs text-ink-muted">
               <span>Completion progress</span>
-              <span className="font-semibold text-ink dark:text-gray-200">{stats.pct}%</span>
+              <span className="font-semibold text-ink">{stats.pct}%</span>
             </div>
-            <div className="h-2 w-full overflow-hidden rounded-full bg-canvas-soft dark:bg-dark">
+            <div className="h-2 w-full overflow-hidden rounded-full bg-rail">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-primary to-accent-teal transition-all duration-500"
+                className="h-full rounded-full bg-accent transition-all duration-500"
                 style={{ width: `${stats.pct}%` }}
               />
             </div>
@@ -327,15 +327,15 @@ export default function TasksPage() {
           <button
             type="button"
             onClick={() => setShowAiBuilder(!showAiBuilder)}
-            className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:text-primary-hover transition-colors"
+            className="inline-flex items-center gap-1.5 text-sm font-semibold text-accent-text hover:text-accent-text-hover transition-colors"
           >
             <Sparkles size={16} />
             {showAiBuilder ? 'Hide AI Task Builder' : 'Try AI Task Builder (Natural Language)'}
           </button>
 
           {showAiBuilder && (
-            <div className="mt-3 rounded-2xl border border-dashed border-primary/40 bg-primary/5 p-4 backdrop-blur-md shadow-sm animate-slide-down">
-              <h3 className="mb-2 flex items-center gap-1.5 text-sm font-bold text-primary">
+            <div className="mt-3 rounded-2xl border border-dashed border-accent/40 bg-accent/5 p-4 shadow-sm animate-slide-down">
+              <h3 className="mb-2 flex items-center gap-1.5 text-sm font-bold text-accent-text">
                 <Sparkles size={15} /> AI Task Builder
               </h3>
               <p className="mb-3 text-xs text-ink-muted">
@@ -348,7 +348,7 @@ export default function TasksPage() {
                     onChange={(e) => setAiPrompt(e.target.value)}
                     placeholder="Tell AI what tasks you want to create..."
                     rows={3}
-                    className="w-full rounded-xl border border-hairline bg-canvas px-4 py-2.5 text-sm outline-none focus:border-primary dark:border-gray-800 dark:bg-dark"
+                    className="w-full rounded-xl border border-line bg-ground px-4 py-2.5 text-sm outline-none focus:border-accent"
                   />
                 </div>
                 <div className="flex justify-end">
@@ -356,7 +356,7 @@ export default function TasksPage() {
                     type="button"
                     onClick={handleAiGenerate}
                     disabled={aiGenerating || !aiPrompt.trim()}
-                    className="flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-primary-hover active:scale-95 disabled:opacity-50"
+                    className="flex items-center gap-2 rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-accent-hover active:scale-95 disabled:opacity-50"
                   >
                     {aiGenerating ? <Loader2 size={16} className="animate-spin" /> : <Wand2 size={16} />}
                     {aiGenerating ? 'Parsing & Creating...' : 'Generate Tasks'}
@@ -370,7 +370,7 @@ export default function TasksPage() {
         {/* Add Task Form */}
         <form
           onSubmit={handleCreate}
-          className="flex flex-col gap-2.5 rounded-2xl border border-hairline/80 bg-canvas-card/85 p-3.5 backdrop-blur-xl shadow-sm dark:border-gray-800/80 dark:bg-dark-elevated/85 md:flex-row md:items-center"
+          className="flex flex-col gap-2.5 rounded-2xl border border-line bg-panel p-3.5 shadow-sm md:flex-row md:items-center"
         >
           <div className="relative flex-1">
             <input
@@ -378,7 +378,7 @@ export default function TasksPage() {
               placeholder="What needs to be done?"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              className="w-full rounded-xl border border-hairline bg-canvas px-4 py-2.5 text-sm outline-none focus:border-primary dark:border-gray-800 dark:bg-dark dark:text-gray-100"
+              className="w-full rounded-xl border border-line bg-ground px-4 py-2.5 text-sm outline-none focus:border-accent"
             />
           </div>
 
@@ -398,12 +398,12 @@ export default function TasksPage() {
               type="datetime-local"
               value={dueDate}
               onChange={(e) => setDueDate(e.target.value)}
-              className="rounded-xl border border-hairline bg-canvas px-3 py-2 text-sm outline-none focus:border-primary dark:border-gray-800 dark:bg-dark dark:text-gray-200"
+              className="rounded-xl border border-line bg-ground px-3 py-2 text-sm outline-none focus:border-accent"
             />
             <button
               type="submit"
               disabled={adding || !title.trim()}
-              className="flex items-center justify-center gap-1.5 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-primary-hover active:scale-95 disabled:opacity-50"
+              className="flex items-center justify-center gap-1.5 rounded-xl bg-accent px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-accent-hover active:scale-95 disabled:opacity-50"
             >
               {adding ? <Loader2 size={16} className="animate-spin" /> : <Plus size={16} />}
               Add
@@ -419,7 +419,7 @@ export default function TasksPage() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search tasks..."
-              className="w-full rounded-xl border border-hairline bg-canvas/80 py-2 pl-9 pr-3 text-sm outline-none focus:border-primary dark:border-gray-800 dark:bg-dark-elevated/80"
+              className="w-full rounded-xl border border-line bg-ground py-2 pl-9 pr-3 text-sm outline-none focus:border-accent"
             />
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
@@ -431,8 +431,8 @@ export default function TasksPage() {
                 className={cn(
                   'rounded-lg border px-2.5 py-1 text-xs font-semibold capitalize transition',
                   priorityFilter === p
-                    ? 'border-primary bg-primary/15 text-primary'
-                    : 'border-hairline bg-canvas/70 text-ink-muted hover:text-ink dark:border-gray-800 dark:bg-dark-elevated/70',
+                    ? 'border-accent bg-accent/15 text-accent-text'
+                    : 'border-line bg-ground text-ink-muted hover:text-ink',
                 )}
               >
                 {p === 'all' ? 'All priorities' : p}
@@ -444,13 +444,13 @@ export default function TasksPage() {
         {/* Task List */}
         {loading ? (
           <div className="flex flex-col items-center justify-center py-12 text-ink-muted">
-            <Loader2 className="mb-2 animate-spin text-primary" size={28} />
+            <Loader2 className="mb-2 animate-spin text-accent-text" size={28} />
             Loading tasks...
           </div>
         ) : visibleTasks.length === 0 ? (
-          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-hairline bg-canvas-card/50 py-16 text-center text-ink-muted backdrop-blur-sm dark:border-gray-800 dark:bg-dark-elevated/50">
+          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-line bg-panel py-16 text-center text-ink-muted">
             <ListTodo size={44} className="mb-3 text-ink-muted/30" />
-            <h3 className="font-semibold text-ink dark:text-gray-200">No tasks found</h3>
+            <h3 className="font-semibold text-ink">No tasks found</h3>
             <p className="mt-1 text-sm">Create a task above or let AI generate a checklist for you.</p>
           </div>
         ) : (
@@ -462,7 +462,7 @@ export default function TasksPage() {
                 <div
                   key={task.id}
                   className={cn(
-                    'group flex flex-col gap-3 rounded-2xl border border-hairline/80 bg-canvas-card/85 p-3.5 backdrop-blur-xl transition-all duration-200 hover:border-primary/40 hover:shadow-md dark:border-gray-800/80 dark:bg-dark-elevated/85 sm:flex-row sm:items-center sm:justify-between',
+                    'group flex flex-col gap-3 rounded-2xl border border-line bg-panel p-3.5 transition-all duration-200 hover:border-accent/40 hover:shadow-md sm:flex-row sm:items-center sm:justify-between',
                     task.isCompleted && 'opacity-65',
                   )}
                 >
@@ -471,7 +471,7 @@ export default function TasksPage() {
                       <input
                         value={editTitle}
                         onChange={(e) => setEditTitle(e.target.value)}
-                        className="min-w-[180px] flex-1 rounded-lg border border-primary bg-canvas px-3 py-1.5 text-sm outline-none dark:bg-dark"
+                        className="min-w-[180px] flex-1 rounded-lg border border-accent bg-ground px-3 py-1.5 text-sm outline-none"
                         autoFocus
                       />
                       <CustomSelect
@@ -489,12 +489,12 @@ export default function TasksPage() {
                         type="datetime-local"
                         value={editDueDate}
                         onChange={(e) => setEditDueDate(e.target.value)}
-                        className="rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 text-xs dark:border-gray-800 dark:bg-dark"
+                        className="rounded-lg border border-line bg-ground px-2.5 py-1.5 text-xs"
                       />
                       <button
                         type="button"
                         onClick={() => void saveEdit(task.id)}
-                        className="rounded-lg bg-primary p-2 text-white hover:bg-primary-hover"
+                        className="rounded-lg bg-accent p-2 text-white hover:bg-accent-hover"
                         title="Save"
                       >
                         <Check size={15} />
@@ -502,7 +502,7 @@ export default function TasksPage() {
                       <button
                         type="button"
                         onClick={() => setEditingId(null)}
-                        className="rounded-lg border border-hairline p-2 text-ink-muted hover:text-ink dark:border-gray-800"
+                        className="rounded-lg border border-line p-2 text-ink-muted hover:text-ink"
                         title="Cancel"
                       >
                         <X size={15} />
@@ -513,11 +513,11 @@ export default function TasksPage() {
                       <div className="flex min-w-0 flex-1 items-start gap-3">
                         <button
                           onClick={() => handleToggle(task.id, task.isCompleted)}
-                          className="mt-0.5 shrink-0 text-ink-muted transition hover:text-primary active:scale-90"
+                          className="mt-0.5 shrink-0 text-ink-muted transition hover:text-accent-text active:scale-90"
                           aria-label={task.isCompleted ? 'Mark incomplete' : 'Mark complete'}
                         >
                           {task.isCompleted ? (
-                            <CheckCircle2 size={21} className="text-success" />
+                            <CheckCircle2 size={21} className="text-status-ok" />
                           ) : (
                             <Circle size={21} />
                           )}
@@ -527,7 +527,7 @@ export default function TasksPage() {
                             <p
                               className={cn(
                                 'break-words text-sm font-medium transition-all',
-                                task.isCompleted ? 'line-through text-ink-muted' : 'text-ink dark:text-gray-100',
+                                task.isCompleted ? 'line-through text-ink-muted' : 'text-ink',
                               )}
                             >
                               {task.title}
@@ -547,7 +547,7 @@ export default function TasksPage() {
                           type="button"
                           onClick={() => void handleCopyTask(task.title)}
                           title="Copy task text"
-                          className="rounded-lg p-1.5 text-ink-muted hover:bg-canvas-soft hover:text-primary dark:hover:bg-dark"
+                          className="rounded-lg p-1.5 text-ink-muted hover:bg-rail hover:text-accent-text"
                         >
                           <Copy size={15} />
                         </button>
@@ -555,7 +555,7 @@ export default function TasksPage() {
                           type="button"
                           onClick={() => startEdit(task)}
                           title="Edit task"
-                          className="rounded-lg p-1.5 text-ink-muted hover:bg-canvas-soft hover:text-primary dark:hover:bg-dark"
+                          className="rounded-lg p-1.5 text-ink-muted hover:bg-rail hover:text-accent-text"
                         >
                           <Edit3 size={15} />
                         </button>
@@ -563,7 +563,7 @@ export default function TasksPage() {
                           type="button"
                           onClick={() => handleDelete(task)}
                           title="Delete task"
-                          className="rounded-lg p-1.5 text-ink-muted hover:bg-error/10 hover:text-error"
+                          className="rounded-lg p-1.5 text-ink-muted hover:bg-status-err/10 hover:text-status-err"
                         >
                           <Trash2 size={15} />
                         </button>

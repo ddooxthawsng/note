@@ -626,7 +626,7 @@ export default function PodApiToolPage() {
   return (
     <div className="flex w-full min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 py-2 sm:px-3 lg:h-full lg:overflow-hidden">
       {/* Single Compact 1-Line Top Header Bar */}
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-hairline/80 bg-canvas-card/90 px-3 py-1.5 shadow-sm backdrop-blur-xl dark:border-gray-800 dark:bg-dark-elevated/90">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-panel px-3 py-1.5 shadow-sm">
         <div
           className="flex min-w-0 flex-wrap items-center gap-2.5"
           title="Gọi HTTP/cURL trực tiếp trong Pod K8s (HTTP-only an toàn), tự lấy IAM S2S Token & xem JSON Tree."
@@ -635,20 +635,20 @@ export default function PodApiToolPage() {
             <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-sky-500/10 text-sky-600 dark:text-sky-400">
               <Globe size={15} />
             </div>
-            <h1 className="font-serif text-base font-semibold leading-none text-ink dark:text-gray-100">
+            <h1 className="text-base font-semibold leading-none text-ink">
               Pod API
             </h1>
           </div>
 
-          <div className="inline-flex rounded-lg border border-hairline bg-canvas p-0.5 dark:border-gray-700/80 dark:bg-dark">
+          <div className="inline-flex rounded-lg border border-line bg-ground p-0.5">
             <button
               type="button"
               onClick={() => setActiveTab('call')}
               className={cn(
                 'inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11.5px] font-semibold transition',
                 activeTab === 'call'
-                  ? 'bg-canvas-card text-ink shadow-sm ring-1 ring-hairline/80 dark:bg-dark-elevated dark:text-gray-100 dark:ring-gray-700'
-                  : 'text-ink-muted hover:text-ink dark:hover:text-gray-200',
+                  ? 'bg-panel text-ink shadow-sm ring-1 ring-line dark:ring-gray-700'
+                  : 'text-ink-muted hover:text-ink',
               )}
             >
               <Globe size={12} className="text-sky-500" />
@@ -661,8 +661,8 @@ export default function PodApiToolPage() {
               className={cn(
                 'inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11.5px] font-semibold transition',
                 activeTab === 'auth'
-                  ? 'bg-canvas-card text-ink shadow-sm ring-1 ring-hairline/80 dark:bg-dark-elevated dark:text-gray-100 dark:ring-gray-700'
-                  : 'text-ink-muted hover:text-ink dark:hover:text-gray-200',
+                  ? 'bg-panel text-ink shadow-sm ring-1 ring-line dark:ring-gray-700'
+                  : 'text-ink-muted hover:text-ink',
               )}
             >
               <KeyRound size={12} className="text-amber-500" />
@@ -675,8 +675,8 @@ export default function PodApiToolPage() {
               className={cn(
                 'inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11.5px] font-semibold transition',
                 activeTab === 'env'
-                  ? 'bg-canvas-card text-ink shadow-sm ring-1 ring-hairline/80 dark:bg-dark-elevated dark:text-gray-100 dark:ring-gray-700'
-                  : 'text-ink-muted hover:text-ink dark:hover:text-gray-200',
+                  ? 'bg-panel text-ink shadow-sm ring-1 ring-line dark:ring-gray-700'
+                  : 'text-ink-muted hover:text-ink',
               )}
             >
               <Variable size={12} className="text-emerald-500" />
@@ -689,7 +689,7 @@ export default function PodApiToolPage() {
         <div className="flex flex-wrap items-center gap-1.5">
           {/* Global Environment Switcher (calm neutral pill + 6px dot) */}
           <div
-            className="inline-flex h-8 items-center rounded-lg border border-hairline bg-canvas p-0.5 text-[11px] font-semibold dark:border-gray-700/80 dark:bg-dark"
+            className="inline-flex h-8 items-center rounded-lg border border-line bg-ground p-0.5 text-[11px] font-semibold"
             title="Chuyển môi trường SIT / UAT đồng bộ cho cả Gọi API Pod, Authen và biến {{TEN_BIEN}}"
           >
             {(
@@ -706,8 +706,8 @@ export default function PodApiToolPage() {
                 className={cn(
                   'inline-flex h-full items-center gap-1.5 rounded-md px-2 transition',
                   activeEnv === opt.id
-                    ? 'bg-canvas-card text-ink shadow-sm ring-1 ring-hairline/70 dark:bg-dark-elevated dark:text-gray-100 dark:ring-gray-700'
-                    : 'text-ink-muted hover:text-ink dark:hover:text-gray-200',
+                    ? 'bg-panel text-ink shadow-sm ring-1 ring-line dark:ring-gray-700'
+                    : 'text-ink-muted hover:text-ink',
                 )}
               >
                 {opt.dot && <span className={cn('h-1.5 w-1.5 rounded-full', opt.dot)} />}
@@ -722,9 +722,9 @@ export default function PodApiToolPage() {
               <button
                 type="button"
                 className={cn(
-                  'inline-flex h-8 max-w-[300px] items-center gap-1.5 rounded-lg border bg-canvas px-2.5 text-[11px] font-medium text-ink-body transition hover:border-primary/50 dark:bg-dark dark:text-gray-200',
+                  'inline-flex h-8 max-w-[300px] items-center gap-1.5 rounded-lg border bg-ground px-2.5 text-[11px] font-medium text-ink-body transition hover:border-accent/50',
                   hasActiveTarget
-                    ? 'border-hairline dark:border-gray-700/80'
+                    ? 'border-line'
                     : 'border-amber-500/45 text-amber-800 dark:text-amber-200',
                 )}
                 title="Chọn máy tính (Agent) thực thi & cấu hình K8s"
@@ -772,7 +772,7 @@ export default function PodApiToolPage() {
                     {hasActiveTarget ? 'Online' : 'Offline'}
                   </span>
                 </div>
-                <p className="truncate text-xs text-ink dark:text-gray-100">{targetLabel}</p>
+                <p className="truncate text-xs text-ink">{targetLabel}</p>
                 <button
                   type="button"
                   disabled={checkingAgent}
@@ -780,7 +780,7 @@ export default function PodApiToolPage() {
                     setStatusPopoverOpen(false)
                     handleHeaderAgentClick()
                   }}
-                  className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-hairline bg-canvas-card px-2.5 text-xs font-semibold text-ink transition hover:border-primary/50 hover:text-primary disabled:opacity-50 dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                  className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-line bg-panel px-2.5 text-xs font-semibold text-ink transition hover:border-accent/50 hover:text-accent-text disabled:opacity-50"
                 >
                   {checkingAgent ? (
                     <Loader2 size={12} className="animate-spin" />
@@ -803,7 +803,7 @@ export default function PodApiToolPage() {
                     setStatusPopoverOpen(false)
                     navigate('/settings?tab=agent')
                   }}
-                  className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-muted transition hover:text-primary"
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-muted transition hover:text-accent-text"
                 >
                   <Settings2 size={11} />
                   <span>Cài đặt Local Agent →</span>
@@ -811,7 +811,7 @@ export default function PodApiToolPage() {
               </div>
 
               {templateOptions.length > 0 && (
-                <div className="space-y-1.5 border-t border-hairline/70 pt-2.5 dark:border-gray-800">
+                <div className="space-y-1.5 border-t border-line pt-2.5">
                   <span className="block text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
                     Cấu hình K8s
                   </span>
@@ -829,7 +829,7 @@ export default function PodApiToolPage() {
                       setStatusPopoverOpen(false)
                       navigate('/tools/build')
                     }}
-                    className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-muted transition hover:text-primary"
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-muted transition hover:text-accent-text"
                   >
                     <Settings2 size={11} />
                     <span>Cấu hình K8s (Build Tool) →</span>
@@ -843,7 +843,7 @@ export default function PodApiToolPage() {
             type="button"
             disabled={refreshing}
             onClick={() => void refreshBootstrap(false)}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink-muted transition hover:border-primary/50 hover:text-primary disabled:opacity-50 dark:border-gray-700/80 dark:bg-dark"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-ground text-ink-muted transition hover:border-accent/50 hover:text-accent-text disabled:opacity-50"
             title="Làm mới danh sách API & Token Preset"
             aria-label="Làm mới danh sách API & Token Preset"
           >
@@ -854,8 +854,8 @@ export default function PodApiToolPage() {
 
       {/* Main 2-Tab Workspace (Gọi API Pod | Cấu hình Authen) */}
       {loading && cloudShellCommands.length === 0 ? (
-        <div className="flex min-h-0 flex-1 items-center justify-center rounded-2xl border border-hairline bg-canvas-card/70 p-12 text-sm text-ink-muted dark:border-gray-800 dark:bg-dark-elevated/70">
-          <Loader2 size={20} className="mr-2 animate-spin text-primary" />
+        <div className="flex min-h-0 flex-1 items-center justify-center rounded-2xl border border-line bg-panel p-12 text-sm text-ink-muted">
+          <Loader2 size={20} className="mr-2 animate-spin text-accent-text" />
           Đang tải kho Pod API...
         </div>
       ) : user ? (
@@ -863,7 +863,7 @@ export default function PodApiToolPage() {
           <Suspense
             fallback={
               <div className="flex flex-1 items-center justify-center p-10 text-xs text-ink-muted">
-                <Loader2 size={18} className="mr-2 animate-spin text-primary" />
+                <Loader2 size={18} className="mr-2 animate-spin text-accent-text" />
                 Đang tải giao diện {activeTab === 'auth' ? 'Cấu hình Authen' : 'Pod API'}...
               </div>
             }
@@ -993,7 +993,7 @@ export default function PodApiToolPage() {
         <DialogContent size="md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <Monitor size={16} className="text-primary" />
+              <Monitor size={16} className="text-accent-text" />
               Chọn máy tính (Agent) thực thi
             </DialogTitle>
             <DialogDescription>
@@ -1002,9 +1002,9 @@ export default function PodApiToolPage() {
           </DialogHeader>
           <div className="space-y-2.5 pt-1">
             {!isMobileMode && (
-              <div className="flex items-center justify-between gap-2 rounded-xl border border-hairline bg-canvas p-3 dark:border-gray-700 dark:bg-dark">
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-line bg-ground p-3">
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold text-ink dark:text-gray-100">
+                  <p className="text-xs font-semibold text-ink">
                     Máy này ({effectiveProfile.name})
                   </p>
                   <p className="text-[11px] text-ink-muted">
@@ -1028,7 +1028,7 @@ export default function PodApiToolPage() {
                     'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold text-white',
                     !selectedRemoteProfileId && agentHealth
                       ? 'bg-emerald-600'
-                      : 'bg-primary hover:bg-primary-hover',
+                      : 'bg-accent hover:bg-accent-hover',
                   )}
                 >
                   {checkingAgent ? (
@@ -1054,7 +1054,7 @@ export default function PodApiToolPage() {
                 PC Online qua Cloud Relay ({onlineAgents.length})
               </p>
               {onlineAgents.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-hairline p-4 text-center text-xs text-ink-muted dark:border-gray-700">
+                <p className="rounded-xl border border-dashed border-line p-4 text-center text-xs text-ink-muted">
                   Chưa có PC nào bật Build Agent Online trên Cloud.
                 </p>
               ) : (
@@ -1073,11 +1073,11 @@ export default function PodApiToolPage() {
                         'flex w-full items-center justify-between gap-2 rounded-xl border p-3 text-left transition',
                         selected
                           ? 'border-emerald-500/60 bg-emerald-500/10'
-                          : 'border-hairline bg-canvas hover:border-primary/50 dark:border-gray-700 dark:bg-dark',
+                          : 'border-line bg-ground hover:border-accent/50',
                       )}
                     >
                       <div className="min-w-0">
-                        <p className="flex items-center gap-1.5 text-xs font-semibold text-ink dark:text-gray-100">
+                        <p className="flex items-center gap-1.5 text-xs font-semibold text-ink">
                           <span className="h-2 w-2 rounded-full bg-emerald-500" />
                           <span className="truncate">{agent.machineName}</span>
                         </p>

@@ -44,10 +44,10 @@ export default function BuildSetupDrawer({
         side="right"
         responsiveBottom
         hideCloseButton
-        className="bg-canvas-card dark:bg-dark-elevated"
+        className="bg-panel"
       >
-        <div className="flex shrink-0 items-center justify-between border-b border-hairline px-4 py-3 dark:border-gray-800">
-          <SheetTitle className="inline-flex items-center gap-2 text-sm font-semibold text-ink dark:text-gray-100">
+        <div className="flex shrink-0 items-center justify-between border-b border-line px-4 py-3">
+          <SheetTitle className="inline-flex items-center gap-2 text-sm font-semibold text-ink">
             <ShieldCheck size={16} className="text-amber-500" />
             Lệnh chuẩn bị / Setup ({setupItems.length})
           </SheetTitle>
@@ -55,7 +55,7 @@ export default function BuildSetupDrawer({
             type="button"
             onClick={onClose}
             aria-label="Đóng"
-            className="rounded-lg p-1 text-ink-muted hover:bg-canvas-soft hover:text-ink dark:hover:bg-dark"
+            className="rounded-lg p-1 text-ink-muted hover:bg-rail hover:text-ink"
           >
             <X size={16} />
           </button>
@@ -77,21 +77,21 @@ export default function BuildSetupDrawer({
             return (
               <div
                 key={item.id}
-                className="space-y-2 rounded-xl border border-hairline bg-canvas p-3 dark:border-gray-800 dark:bg-dark"
+                className="space-y-2 rounded-xl border border-line bg-ground p-3"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <p className="truncate text-xs font-semibold text-ink dark:text-gray-100">
+                  <p className="truncate text-xs font-semibold text-ink">
                     {item.name}
                   </p>
                   <button
                     type="button"
                     onClick={() => onCopyText(rawText, item.name)}
-                    className="inline-flex items-center gap-1 rounded border border-hairline px-2 py-0.5 text-[10px] font-medium text-ink-muted hover:text-primary dark:border-gray-700"
+                    className="inline-flex items-center gap-1 rounded border border-line px-2 py-0.5 text-[10px] font-medium text-ink-muted hover:text-accent-text"
                   >
                     <Copy size={10} /> Copy
                   </button>
                 </div>
-                <pre className="max-h-32 overflow-auto rounded bg-canvas-soft p-2 font-mono text-[10px] text-ink-body dark:bg-dark-elevated dark:text-gray-300">
+                <pre className="max-h-32 overflow-auto rounded bg-rail p-2 font-mono text-[10px] text-ink-body">
                   {item.maskSecrets ? maskSecretCommand(rawText) : rawText}
                 </pre>
                 <button

@@ -1225,7 +1225,7 @@ function EditorModalSession({ noteId }: { noteId: string }) {
       <DialogContent
         size="5xl"
         hideCloseButton
-        overlayClassName="bg-black/45 backdrop-blur-[3px]"
+        overlayClassName="bg-black/45 -[3px]"
         className={cn(
           'flex h-[100dvh] max-h-[100dvh] w-full max-w-none flex-col rounded-none border pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] transition-all shadow-2xl sm:h-[88dvh] sm:max-h-[88dvh] sm:w-[calc(100%-2rem)] sm:max-w-5xl sm:rounded-2xl sm:pt-0 sm:pb-0',
           color === 'red' ? 'bg-[#fdf2f0] border-[#fad2cf] dark:bg-[#291615] dark:border-[#5f2e2a]' :
@@ -1233,17 +1233,17 @@ function EditorModalSession({ noteId }: { noteId: string }) {
           color === 'teal' ? 'bg-[#f0faf2] border-[#ceead6] dark:bg-[#15291a] dark:border-[#2c4e38]' :
           color === 'blue' ? 'bg-[#f0f4fa] border-[#d2e3fc] dark:bg-[#151f29] dark:border-[#293d56]' :
           color === 'purple' ? 'bg-[#faf0ff] border-[#ebd4fc] dark:bg-[#211529] dark:border-[#422d56]' :
-          'bg-canvas border-hairline dark:bg-dark dark:border-gray-800',
+          'bg-ground border-line',
         )}
       >
         <DialogTitle className="sr-only">{title || 'Note editor'}</DialogTitle>
         
         {/* Modal Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-3 py-3 sm:px-6 sm:py-4 dark:border-gray-800">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-3 py-3 sm:px-6 sm:py-4">
           <div className="flex items-center gap-2">
             <button
               onClick={handleClose}
-              className="rounded-md p-1.5 text-ink-muted hover:bg-canvas-card hover:text-ink dark:hover:bg-dark-elevated dark:hover:text-gray-100 transition-colors"
+              className="rounded-md p-1.5 text-ink-muted hover:bg-panel hover:text-ink transition-colors"
               aria-label="Close modal"
             >
               <X size={18} />
@@ -1254,7 +1254,7 @@ function EditorModalSession({ noteId }: { noteId: string }) {
                   'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold',
                   canEdit
                     ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
-                    : 'bg-primary/10 text-primary',
+                    : 'bg-accent/10 text-accent-text',
                 )}
               >
                 {canEdit ? <Edit3 size={11} /> : <Eye size={11} />}
@@ -1262,25 +1262,25 @@ function EditorModalSession({ noteId }: { noteId: string }) {
               </span>
             )}
             {note?.lastEditedBy && (
-              <span className="hidden md:inline-flex items-center rounded-full bg-canvas-soft px-2.5 py-0.5 text-[11px] text-ink-muted dark:bg-dark-elevated">
+              <span className="hidden md:inline-flex items-center rounded-full bg-rail px-2.5 py-0.5 text-[11px] text-ink-muted">
                 Edited by {note.lastEditedBy}
               </span>
             )}
             {livePeers.length > 0 && (
               <div className="flex items-center gap-1" title={livePeers.map((p) => `${p.displayName}${p.email ? ` (${p.email})` : ''}`).join(', ')}>
-                <span className="h-1.5 w-1.5 rounded-full bg-success animate-pulse" />
+                <span className="h-1.5 w-1.5 rounded-full bg-status-ok animate-pulse" />
                 <div className="flex -space-x-1.5">
                   {livePeers.slice(0, 4).map((peer) => (
                     <span
                       key={peer.userId}
                       title={`${peer.displayName}${peer.email ? ` (${peer.email})` : ''}`}
-                      className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-canvas bg-primary/15 text-[10px] font-semibold text-primary dark:border-dark"
+                      className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-line bg-accent/15 text-[10px] font-semibold text-accent-text dark:border-dark"
                     >
                       {peerInitials(peer.displayName)}
                     </span>
                   ))}
                   {livePeers.length > 4 && (
-                    <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-canvas bg-canvas-card text-[10px] font-semibold text-ink-muted dark:border-dark dark:bg-dark-elevated">
+                    <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-line bg-panel text-[10px] font-semibold text-ink-muted dark:border-dark">
                       +{livePeers.length - 4}
                     </span>
                   )}
@@ -1295,7 +1295,7 @@ function EditorModalSession({ noteId }: { noteId: string }) {
               </span>
             )}
             {remoteSyncLabel && editingPeers.length === 0 && (
-              <span className="hidden sm:inline-flex items-center rounded-full bg-success/15 px-2.5 py-0.5 text-[11px] font-medium text-success">
+              <span className="hidden sm:inline-flex items-center rounded-full bg-status-ok/15 px-2.5 py-0.5 text-[11px] font-medium text-status-ok">
                 {remoteSyncLabel}
               </span>
             )}
@@ -1323,7 +1323,7 @@ function EditorModalSession({ noteId }: { noteId: string }) {
                   className="min-w-[120px]"
                 />
               ) : (
-                <span className="rounded-md border border-hairline bg-canvas-soft px-2.5 py-1 text-xs font-medium text-ink-muted dark:border-gray-800 dark:bg-dark-elevated">
+                <span className="rounded-md border border-line bg-rail px-2.5 py-1 text-xs font-medium text-ink-muted">
                   {folders.find((f) => f.id === folderId)?.name || 'Shared'}
                 </span>
               )}
@@ -1337,14 +1337,14 @@ function EditorModalSession({ noteId }: { noteId: string }) {
                 className={cn(
                   "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-all duration-200 active:scale-95 select-none",
                   isDirty
-                    ? "bg-primary text-white hover:bg-primary-hover shadow-sm"
-                    : "bg-canvas-card text-ink-muted/50 dark:bg-dark-elevated dark:text-gray-500 cursor-not-allowed"
+                    ? "bg-accent text-white hover:bg-accent-hover shadow-sm"
+                    : "bg-panel text-ink-muted/50 dark:text-gray-500 cursor-not-allowed"
                 )}
               >
                 {saveState === 'saving' ? (
                   <Loader2 size={15} className="animate-spin" />
                 ) : saveState === 'saved' && !isDirty ? (
-                  <Check size={15} className="text-success" />
+                  <Check size={15} className="text-status-ok" />
                 ) : (
                   <Save size={15} className={cn(isDirty && "animate-pulse")} />
                 )}
@@ -1370,8 +1370,8 @@ function EditorModalSession({ noteId }: { noteId: string }) {
               className={cn(
                 "rounded-md p-2 transition-colors",
                 historyOpen
-                  ? "bg-primary/10 text-primary"
-                  : "text-ink-muted hover:bg-canvas-card hover:text-primary dark:hover:bg-dark-elevated",
+                  ? "bg-accent/10 text-accent-text"
+                  : "text-ink-muted hover:bg-panel hover:text-accent-text",
               )}
             >
               <History size={18} />
@@ -1382,7 +1382,7 @@ function EditorModalSession({ noteId }: { noteId: string }) {
               <button
                 onClick={handleConvertToTasks}
                 title="Convert note to tasks"
-                className="rounded-md p-2 text-ink-muted transition-colors hover:bg-canvas-card hover:text-primary dark:hover:bg-dark-elevated"
+                className="rounded-md p-2 text-ink-muted transition-colors hover:bg-panel hover:text-accent-text"
               >
                 <ListChecks size={18} />
               </button>
@@ -1398,8 +1398,8 @@ function EditorModalSession({ noteId }: { noteId: string }) {
               className={cn(
                 "inline-flex items-center gap-1 rounded-md p-2 text-xs font-medium transition-colors animate-fade-in",
                 isShared || sharedWith.length > 0
-                  ? "text-success bg-success/15 hover:bg-success/20"
-                  : "text-ink-muted hover:bg-canvas-card dark:hover:bg-dark-elevated"
+                  ? "text-status-ok bg-status-ok/15 hover:bg-status-ok/20"
+                  : "text-ink-muted hover:bg-panel"
               )}
             >
               <Share2 size={18} />
@@ -1411,7 +1411,7 @@ function EditorModalSession({ noteId }: { noteId: string }) {
               <button
                 onClick={handleDelete}
                 aria-label="Delete note"
-                className="rounded-md p-2 text-ink-muted hover:bg-canvas-card hover:text-error dark:hover:bg-dark-elevated transition-colors"
+                className="rounded-md p-2 text-ink-muted hover:bg-panel hover:text-status-err transition-colors"
               >
                 <Trash2 size={18} />
               </button>
@@ -1436,8 +1436,8 @@ function EditorModalSession({ noteId }: { noteId: string }) {
                 className={cn(
                   "flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition",
                   isShared
-                    ? "bg-success/15 text-success hover:bg-success/20"
-                    : "border border-hairline bg-canvas text-ink-body hover:border-primary hover:text-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-300"
+                    ? "bg-status-ok/15 text-status-ok hover:bg-status-ok/20"
+                    : "border border-line bg-ground text-ink-body hover:border-accent hover:text-accent-text"
                 )}
               >
                 <Link2 size={14} />
@@ -1457,17 +1457,17 @@ function EditorModalSession({ noteId }: { noteId: string }) {
 
         <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
           <DialogContent size="4xl" hideCloseButton className="h-[85dvh] max-h-[85dvh]">
-            <div className="flex items-center justify-between border-b border-hairline px-5 py-3.5 dark:border-gray-800">
+            <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
               <div className="flex items-center gap-2">
-                <History size={18} className="text-primary" />
-                <DialogTitle className="font-serif text-lg font-medium text-ink dark:text-gray-100">
+                <History size={18} className="text-accent-text" />
+                <DialogTitle className="text-lg font-medium text-ink">
                   Lịch sử phiên bản ({history.length}/30)
                 </DialogTitle>
               </div>
               <button
                 type="button"
                 onClick={() => setHistoryOpen(false)}
-                className="rounded-md p-1.5 text-ink-muted hover:bg-canvas-card dark:hover:bg-dark"
+                className="rounded-md p-1.5 text-ink-muted hover:bg-panel"
               >
                 <X size={18} />
               </button>
@@ -1475,7 +1475,7 @@ function EditorModalSession({ noteId }: { noteId: string }) {
 
               <div className="flex min-h-0 flex-1 flex-col md:flex-row">
                 {/* Version list */}
-                <div className="max-h-56 w-full overflow-y-auto border-b border-hairline bg-canvas-soft/60 p-2.5 dark:border-gray-800 dark:bg-dark/40 md:max-h-none md:w-72 md:border-b-0 md:border-r">
+                <div className="max-h-56 w-full overflow-y-auto border-b border-line bg-rail p-2.5 md:max-h-none md:w-72 md:border-b-0 md:border-r">
                   <div className="space-y-1.5">
                     {history.map((item, index) => {
                       const active = selectedHistoryIdx === index
@@ -1487,19 +1487,19 @@ function EditorModalSession({ noteId }: { noteId: string }) {
                           className={cn(
                             'w-full rounded-lg border p-2.5 text-left transition',
                             active
-                              ? 'border-primary bg-primary/10 dark:bg-primary/15'
-                              : 'border-hairline bg-canvas hover:border-primary/40 dark:border-gray-800 dark:bg-dark-elevated',
+                              ? 'border-accent bg-accent/10'
+                              : 'border-line bg-ground hover:border-accent/40',
                           )}
                         >
                           <div className="mb-1 flex items-center justify-between gap-2">
-                            <span className="rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-bold text-primary">
+                            <span className="rounded bg-accent/15 px-1.5 py-0.5 text-[10px] font-bold text-accent-text">
                               v{history.length - index}
                             </span>
                             <span className="text-[11px] text-ink-muted">
                               {new Date(item.savedAt).toLocaleString()}
                             </span>
                           </div>
-                          <p className="truncate text-xs font-semibold text-ink dark:text-gray-100">
+                          <p className="truncate text-xs font-semibold text-ink">
                             {item.title || 'Untitled Note'}
                           </p>
                           <p className="mt-0.5 text-[11px] text-ink-muted">
@@ -1515,9 +1515,9 @@ function EditorModalSession({ noteId }: { noteId: string }) {
                 <div className="flex min-h-0 flex-1 flex-col p-4 sm:p-6">
                   {history[selectedHistoryIdx] ? (
                     <>
-                      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-3 dark:border-gray-800">
+                      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
                         <div className="min-w-0">
-                          <h4 className="truncate font-serif text-xl font-medium text-ink dark:text-gray-100">
+                          <h4 className="truncate text-xl font-medium text-ink">
                             {history[selectedHistoryIdx].title || 'Untitled Note'}
                           </h4>
                           <p className="text-xs text-ink-muted">
@@ -1528,14 +1528,14 @@ function EditorModalSession({ noteId }: { noteId: string }) {
                           <button
                             type="button"
                             onClick={() => handleRestoreHistory(history[selectedHistoryIdx])}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-primary-hover active:scale-95"
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-accent-hover active:scale-95"
                           >
                             <RotateCcw size={14} /> Khôi phục phiên bản này
                           </button>
                         )}
                       </div>
                       <div
-                        className="prose dark:prose-invert max-w-none flex-1 overflow-y-auto rounded-xl border border-hairline bg-canvas-soft/40 p-4 text-sm dark:border-gray-800 dark:bg-dark/30"
+                        className="prose dark:prose-invert max-w-none flex-1 overflow-y-auto rounded-xl border border-line bg-rail p-4 text-sm"
                         dangerouslySetInnerHTML={{
                           __html: sanitizeRichHtml(history[selectedHistoryIdx].content || '<p class="italic text-ink-muted">Trống</p>'),
                         }}
@@ -1551,7 +1551,7 @@ function EditorModalSession({ noteId }: { noteId: string }) {
         <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-8 sm:py-6">
           {loadingNote ? (
             <div className="flex h-full items-center justify-center">
-              <Loader2 className="animate-spin text-primary" />
+              <Loader2 className="animate-spin text-accent-text" />
             </div>
           ) : (
             <div className="flex flex-col h-full">
@@ -1589,7 +1589,7 @@ function EditorModalSession({ noteId }: { noteId: string }) {
                           setShowConflictPreview(false)
                           toast.success('Đã tải bản mới nhất')
                         }}
-                        className="rounded-lg border border-amber-500/50 bg-canvas px-3 py-1 text-xs font-semibold text-ink hover:bg-canvas-card dark:bg-dark dark:text-gray-100"
+                        className="rounded-lg border border-amber-500/50 bg-ground px-3 py-1 text-xs font-semibold text-ink hover:bg-panel"
                       >
                         Tải bản mới nhất
                       </button>
@@ -1597,7 +1597,7 @@ function EditorModalSession({ noteId }: { noteId: string }) {
                         <button
                           type="button"
                           onClick={() => void handleResolveKeepBoth()}
-                          className="rounded-lg border border-primary/50 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary hover:bg-primary/20"
+                          className="rounded-lg border border-accent/50 bg-accent/10 px-3 py-1 text-xs font-semibold text-accent-text hover:bg-accent/20"
                         >
                           Gộp giữ cả 2
                         </button>
@@ -1612,7 +1612,7 @@ function EditorModalSession({ noteId }: { noteId: string }) {
                     </div>
                   </div>
                   {showConflictPreview && (
-                    <div className="mt-3 rounded-lg border border-amber-500/30 bg-canvas/80 p-3 dark:bg-dark/60">
+                    <div className="mt-3 rounded-lg border border-amber-500/30 bg-ground p-3">
                       <div className="mb-1 text-xs font-semibold text-ink-muted">
                         Bản mới trên server: {conflictNote.title || 'Untitled Note'}
                       </div>
@@ -1637,10 +1637,10 @@ function EditorModalSession({ noteId }: { noteId: string }) {
                   markDirty('title')
                 }}
                 placeholder="Untitled Note"
-                className="mb-1 w-full bg-transparent font-serif text-3xl font-normal text-ink dark:text-gray-100 outline-none placeholder:text-gray-300 dark:placeholder:text-gray-700"
+                className="mb-1 w-full bg-transparent text-3xl font-semibold tracking-tight text-ink outline-none placeholder:text-ink-faint"
               />
 
-              <div className="mb-4 flex items-center justify-between border-b border-hairline/45 pb-2 dark:border-gray-800">
+              <div className="mb-4 flex items-center justify-between border-b border-line pb-2">
                 <div className="text-xs text-ink-muted font-medium">
                   {attachmentProgress || `${wordCount} words`}
                 </div>
@@ -1656,8 +1656,8 @@ function EditorModalSession({ noteId }: { noteId: string }) {
                         markDirty()
                       }}
                       className={cn(
-                        "h-4 w-4 rounded-full border border-hairline transition hover:scale-110",
-                        color === null ? "ring-2 ring-primary ring-offset-2 dark:ring-offset-dark" : ""
+                        "h-4 w-4 rounded-full border border-line transition hover:scale-110",
+                        color === null ? "ring-2 ring-accent ring-offset-2 dark:ring-offset-dark" : ""
                       )}
                       style={{ backgroundColor: '#efe9de' }}
                       title="Mặc định"
@@ -1679,8 +1679,8 @@ function EditorModalSession({ noteId }: { noteId: string }) {
                             markDirty()
                           }}
                           className={cn(
-                            "h-4 w-4 rounded-full border border-hairline transition hover:scale-110",
-                            color === colorKey ? "ring-2 ring-primary ring-offset-2 dark:ring-offset-dark" : ""
+                            "h-4 w-4 rounded-full border border-line transition hover:scale-110",
+                            color === colorKey ? "ring-2 ring-accent ring-offset-2 dark:ring-offset-dark" : ""
                           )}
                           style={{ backgroundColor: bgColors[colorKey] }}
                           title={colorKey}
@@ -1714,7 +1714,7 @@ function EditorModalSession({ noteId }: { noteId: string }) {
                           ? 'Đính kèm tài liệu lên Cloudflare'
                           : 'Bạn chưa được Admin cấp quyền upload tài liệu.'
                       }
-                      className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-canvas-soft px-2.5 py-1 text-xs font-medium text-ink-body transition hover:border-primary/50 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-800 dark:bg-dark-elevated dark:text-gray-300"
+                      className="inline-flex items-center gap-1.5 rounded-md border border-line bg-rail px-2.5 py-1 text-xs font-medium text-ink-body transition hover:border-accent/50 hover:text-accent-text disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {attachmentBusy ? <Loader2 size={13} className="animate-spin" /> : <Paperclip size={13} />}
                       <span>Đính kèm tài liệu</span>

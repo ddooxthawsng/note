@@ -315,10 +315,10 @@ function serializeDraftForDirty(d: TokenPresetDraft): string {
 }
 
 const CALM_TAB_LIST_CLS =
-  'w-full justify-start gap-4 rounded-none border-0 border-b border-hairline/70 bg-transparent px-3.5 py-0 dark:border-gray-800 dark:bg-transparent'
+  'w-full justify-start gap-4 rounded-none border-0 border-b border-line bg-transparent px-3.5 py-0 dark:bg-transparent'
 
 const CALM_TAB_TRIGGER_CLS =
-  'rounded-none border-b-2 border-transparent bg-transparent px-0.5 py-2.5 text-xs font-semibold text-ink-muted shadow-none transition hover:text-ink data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-ink data-[state=active]:shadow-none dark:hover:text-gray-200 dark:data-[state=active]:text-gray-100'
+  'rounded-none border-b-2 border-transparent bg-transparent px-0.5 py-2.5 text-xs font-semibold text-ink-muted shadow-none transition hover:text-ink data-[state=active]:border-accent data-[state=active]:bg-transparent data-[state=active]:text-ink data-[state=active]:shadow-none dark:data-[state=active]:text-gray-100'
 
 interface PresetContextMenuState {
   preset: CloudApiTokenPreset
@@ -1299,7 +1299,7 @@ function PodAuthConfigTabInner({
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2 lg:h-full lg:overflow-hidden">
       {/* Mobile Pane Switcher */}
-      <div className="flex shrink-0 items-center gap-1 rounded-xl border border-hairline bg-canvas-card/90 p-1 lg:hidden dark:border-gray-800 dark:bg-dark-elevated/90">
+      <div className="flex shrink-0 items-center gap-1 rounded-xl border border-line bg-panel p-1 lg:hidden">
         {(
           [
             { id: 'list', label: `Danh sách (${filteredPresets.length})` },
@@ -1314,7 +1314,7 @@ function PodAuthConfigTabInner({
             className={cn(
               'flex-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold transition',
               mobilePane === tab.id
-                ? 'bg-canvas text-ink shadow-sm ring-1 ring-hairline/80 dark:bg-dark dark:text-gray-100 dark:ring-gray-700'
+                ? 'bg-ground text-ink shadow-sm ring-1 ring-line dark:ring-gray-700'
                 : 'text-ink-muted hover:text-ink',
             )}
           >
@@ -1328,13 +1328,13 @@ function PodAuthConfigTabInner({
         {/* Column 1: Preset Sidebar */}
         <aside
           className={cn(
-            'min-h-0 flex-col gap-2 rounded-2xl border border-hairline/80 bg-canvas-card/90 p-2.5 shadow-sm backdrop-blur-xl lg:flex lg:w-[320px] lg:shrink-0 xl:w-[345px] dark:border-gray-800 dark:bg-dark-elevated/90',
+            'min-h-0 flex-col gap-2 rounded-2xl border border-line bg-panel p-2.5 shadow-sm lg:flex lg:w-[320px] lg:shrink-0 xl:w-[345px]',
             mobilePane === 'list' ? 'flex flex-1 lg:flex-none' : 'hidden lg:flex',
           )}
         >
           {/* Compact 2-row header */}
           <div className="flex shrink-0 items-center justify-between gap-2">
-            <div className="inline-flex rounded-lg border border-hairline bg-canvas p-0.5 text-[11px] dark:border-gray-700/80 dark:bg-dark">
+            <div className="inline-flex rounded-lg border border-line bg-ground p-0.5 text-[11px]">
               {(
                 [
                   { id: 'personal', label: 'Cá nhân', count: personalCount },
@@ -1351,8 +1351,8 @@ function PodAuthConfigTabInner({
                     className={cn(
                       'inline-flex h-7 items-center gap-1 rounded-md px-2.5 font-semibold transition',
                       active
-                        ? 'bg-canvas-card text-ink shadow-sm ring-1 ring-hairline/80 dark:bg-dark-elevated dark:text-gray-100 dark:ring-gray-700'
-                        : 'text-ink-muted hover:text-ink dark:hover:text-gray-200',
+                        ? 'bg-panel text-ink shadow-sm ring-1 ring-line dark:ring-gray-700'
+                        : 'text-ink-muted hover:text-ink',
                     )}
                   >
                     <span>{t.label}</span>
@@ -1365,7 +1365,7 @@ function PodAuthConfigTabInner({
             <button
               type="button"
               onClick={() => startCreateNew()}
-              className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-hairline bg-canvas px-2.5 text-[11px] font-semibold text-ink transition hover:border-primary/50 hover:text-primary dark:border-gray-700/80 dark:bg-dark dark:text-gray-100"
+              className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-line bg-ground px-2.5 text-[11px] font-semibold text-ink transition hover:border-accent/50 hover:text-accent-text"
             >
               <Plus size={13} /> Mới
             </button>
@@ -1382,7 +1382,7 @@ function PodAuthConfigTabInner({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Tìm tên, App gửi, App nhận..."
-                className="h-8 w-full rounded-lg border border-hairline bg-canvas pl-8 pr-7 text-xs outline-none focus:border-primary dark:border-gray-700/80 dark:bg-dark dark:text-gray-100"
+                className="h-8 w-full rounded-lg border border-line bg-ground pl-8 pr-7 text-xs outline-none focus:border-accent"
               />
               {search && (
                 <button
@@ -1402,17 +1402,17 @@ function PodAuthConfigTabInner({
                 <button
                   type="button"
                   className={cn(
-                    'relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border bg-canvas text-ink-muted transition hover:border-primary/50 hover:text-ink dark:bg-dark',
+                    'relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border bg-ground text-ink-muted transition hover:border-accent/50 hover:text-ink',
                     activeFilterCount > 0
-                      ? 'border-primary/50 text-primary dark:border-primary/50'
-                      : 'border-hairline dark:border-gray-700/80',
+                      ? 'border-accent/50 text-accent-text'
+                      : 'border-line',
                   )}
                   title="Lọc theo môi trường, phạm vi & Secret"
                   aria-label="Bộ lọc Preset"
                 >
                   <Filter size={13} />
                   {activeFilterCount > 0 && (
-                    <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-primary" />
+                    <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-accent" />
                   )}
                 </button>
               </PopoverTrigger>
@@ -1421,7 +1421,7 @@ function PodAuthConfigTabInner({
                   <span className="block text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
                     Phạm vi
                   </span>
-                  <div className="grid grid-cols-3 gap-1 rounded-lg border border-hairline bg-canvas p-0.5 text-[10.5px] dark:border-gray-700 dark:bg-dark">
+                  <div className="grid grid-cols-3 gap-1 rounded-lg border border-line bg-ground p-0.5 text-[10.5px]">
                     {(
                       [
                         { id: 'ALL', label: 'Tất cả' },
@@ -1436,7 +1436,7 @@ function PodAuthConfigTabInner({
                         className={cn(
                           'rounded-md py-1 font-semibold transition',
                           scopeFilter === opt.id
-                            ? 'bg-canvas-card text-ink shadow-sm ring-1 ring-hairline/80 dark:bg-dark-elevated dark:text-gray-100'
+                            ? 'bg-panel text-ink shadow-sm ring-1 ring-line'
                             : 'text-ink-muted hover:text-ink',
                         )}
                       >
@@ -1450,7 +1450,7 @@ function PodAuthConfigTabInner({
                   <span className="block text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
                     Môi trường
                   </span>
-                  <div className="grid grid-cols-3 gap-1 rounded-lg border border-hairline bg-canvas p-0.5 text-[10.5px] dark:border-gray-700 dark:bg-dark">
+                  <div className="grid grid-cols-3 gap-1 rounded-lg border border-line bg-ground p-0.5 text-[10.5px]">
                     {(
                       [
                         { id: 'ALL', label: 'Tất cả', dot: '' },
@@ -1468,7 +1468,7 @@ function PodAuthConfigTabInner({
                         className={cn(
                           'inline-flex items-center justify-center gap-1 rounded-md py-1 font-semibold transition',
                           envFilter === opt.id
-                            ? 'bg-canvas-card text-ink shadow-sm ring-1 ring-hairline/80 dark:bg-dark-elevated dark:text-gray-100'
+                            ? 'bg-panel text-ink shadow-sm ring-1 ring-line'
                             : 'text-ink-muted hover:text-ink',
                         )}
                       >
@@ -1483,7 +1483,7 @@ function PodAuthConfigTabInner({
                   <span className="block text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
                     Trạng thái Secret
                   </span>
-                  <div className="grid grid-cols-3 gap-1 rounded-lg border border-hairline bg-canvas p-0.5 text-[10.5px] dark:border-gray-700 dark:bg-dark">
+                  <div className="grid grid-cols-3 gap-1 rounded-lg border border-line bg-ground p-0.5 text-[10.5px]">
                     {(
                       [
                         { id: 'ALL', label: 'Tất cả' },
@@ -1498,7 +1498,7 @@ function PodAuthConfigTabInner({
                         className={cn(
                           'rounded-md py-1 font-semibold transition',
                           secretFilter === opt.id
-                            ? 'bg-canvas-card text-ink shadow-sm ring-1 ring-hairline/80 dark:bg-dark-elevated dark:text-gray-100'
+                            ? 'bg-panel text-ink shadow-sm ring-1 ring-line'
                             : 'text-ink-muted hover:text-ink',
                         )}
                       >
@@ -1516,7 +1516,7 @@ function PodAuthConfigTabInner({
                       setSecretFilter('ALL')
                       if (controlledEnv === undefined) setEnvFilter('ALL')
                     }}
-                    className="w-full rounded-lg border border-hairline bg-canvas py-1.5 text-[11px] font-semibold text-ink-muted hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark"
+                    className="w-full rounded-lg border border-line bg-ground py-1.5 text-[11px] font-semibold text-ink-muted hover:border-accent/40 hover:text-accent-text"
                   >
                     Đặt lại bộ lọc
                   </button>
@@ -1529,7 +1529,7 @@ function PodAuthConfigTabInner({
               onClick={() =>
                 setAuthExpandCtrl((prev) => ({ epoch: prev.epoch + 1, open: !prev.open }))
               }
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink-muted hover:border-primary/50 hover:text-ink dark:border-gray-700/80 dark:bg-dark"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-ground text-ink-muted hover:border-accent/50 hover:text-ink"
               title={authExpandCtrl.open ? 'Thu gọn tất cả folder' : 'Mở hết tất cả folder'}
               aria-label={authExpandCtrl.open ? 'Thu gọn tất cả folder' : 'Mở hết tất cả folder'}
             >
@@ -1539,7 +1539,7 @@ function PodAuthConfigTabInner({
 
           <div className="min-h-0 flex-1 space-y-1 overflow-y-auto pr-0.5">
             {filteredPresets.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-hairline p-6 text-center text-xs text-ink-muted dark:border-gray-700">
+              <div className="rounded-xl border border-dashed border-line p-6 text-center text-xs text-ink-muted">
                 Không có cấu hình Authen phù hợp.
               </div>
             ) : (
@@ -1552,7 +1552,7 @@ function PodAuthConfigTabInner({
                       onClick={() =>
                         setOpenAuthFolders((prev) => ({ ...prev, [node.id]: !isOpen }))
                       }
-                      className="flex w-full items-center justify-between gap-1.5 rounded-lg border border-transparent px-1.5 py-1.5 text-left transition hover:border-hairline hover:bg-canvas dark:hover:border-gray-800 dark:hover:bg-dark"
+                      className="flex w-full items-center justify-between gap-1.5 rounded-lg border border-transparent px-1.5 py-1.5 text-left transition hover:border-line hover:bg-ground"
                     >
                       <span className="flex min-w-0 flex-1 items-center gap-1.5">
                         {isOpen ? (
@@ -1565,18 +1565,18 @@ function PodAuthConfigTabInner({
                         ) : (
                           <Folder size={14} className="shrink-0 text-ink-muted" />
                         )}
-                        <span className="shrink-0 font-mono text-[11.5px] font-semibold text-ink dark:text-gray-100">
+                        <span className="shrink-0 font-mono text-[11.5px] font-semibold text-ink">
                           {node.label}
                         </span>
                         <span className="truncate text-[10px] text-ink-muted">{node.subtitle}</span>
                       </span>
-                      <span className="shrink-0 rounded-full bg-canvas px-1.5 py-0 font-mono text-[10px] font-medium text-ink-muted dark:bg-dark">
+                      <span className="shrink-0 rounded-full bg-ground px-1.5 py-0 font-mono text-[10px] font-medium text-ink-muted">
                         {node.presets.length}
                       </span>
                     </button>
 
                     {isOpen && (
-                      <div className="ml-3 space-y-1 border-l border-hairline/70 pl-1.5 dark:border-gray-800">
+                      <div className="ml-3 space-y-1 border-l border-line pl-1.5">
                         {node.presets.map((preset) => {
                           const env = detectPresetEnv(preset)
                           const linkedCount = linkedCommandsByPresetId.get(preset.id)?.length ?? 0
@@ -1606,19 +1606,19 @@ function PodAuthConfigTabInner({
                                 })
                               }}
                               className={cn(
-                                'group/card flex w-full cursor-pointer flex-col gap-1 rounded-lg border px-2.5 py-2 text-left transition outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
+                                'group/card flex w-full cursor-pointer flex-col gap-1 rounded-lg border px-2.5 py-2 text-left transition outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
                                 isSelected
-                                  ? 'border-primary/50 bg-primary/10 shadow-sm dark:border-primary/50 dark:bg-primary/15'
-                                  : 'border-hairline/60 bg-canvas/70 hover:border-hairline hover:bg-canvas dark:border-gray-800 dark:bg-dark/60 dark:hover:border-gray-700',
+                                  ? 'border-accent/50 bg-accent/10 shadow-sm'
+                                  : 'border-line bg-ground hover:border-line hover:bg-ground',
                               )}
                             >
                               <div className="flex items-start justify-between gap-1.5">
-                                <span className="line-clamp-2 min-w-0 flex-1 text-[11.5px] font-semibold leading-snug text-ink dark:text-gray-100">
+                                <span className="line-clamp-2 min-w-0 flex-1 text-[11.5px] font-semibold leading-snug text-ink">
                                   {preset.name.replace(/^\[(SIT|UAT)\]\s*/i, '')}
                                 </span>
                                 <div className="flex shrink-0 items-center gap-0.5">
                                   {env && envFilter === 'ALL' && (
-                                    <span className="mr-0.5 inline-flex items-center gap-1 rounded border border-hairline bg-canvas-card px-1 py-0 font-mono text-[8.5px] font-semibold uppercase text-ink-muted dark:border-gray-700 dark:bg-dark-elevated">
+                                    <span className="mr-0.5 inline-flex items-center gap-1 rounded border border-line bg-panel px-1 py-0 font-mono text-[8.5px] font-semibold uppercase text-ink-muted">
                                       <span
                                         className={cn(
                                           'h-1.5 w-1.5 rounded-full',
@@ -1636,7 +1636,7 @@ function PodAuthConfigTabInner({
                                       void handleTestGetToken(preset)
                                     }}
                                     className={cn(
-                                      'inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-muted transition hover:bg-canvas-card hover:text-primary disabled:opacity-45 dark:hover:bg-dark-elevated',
+                                      'inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-muted transition hover:bg-panel hover:text-accent-text disabled:opacity-45',
                                       isSelected
                                         ? 'opacity-100'
                                         : 'opacity-100 lg:opacity-0 lg:group-hover/card:opacity-100 lg:focus-visible:opacity-100',
@@ -1659,7 +1659,7 @@ function PodAuthConfigTabInner({
                                       })
                                     }}
                                     className={cn(
-                                      'inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-muted transition hover:bg-canvas-card hover:text-ink dark:hover:bg-dark-elevated',
+                                      'inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-muted transition hover:bg-panel hover:text-ink',
                                       isSelected
                                         ? 'opacity-100'
                                         : 'opacity-100 lg:opacity-0 lg:group-hover/card:opacity-100 lg:focus-visible:opacity-100',
@@ -1676,7 +1676,7 @@ function PodAuthConfigTabInner({
                                   {preset.senderApp || '?'} → {preset.receiverApp || '?'}
                                 </span>
                                 <div className="flex shrink-0 items-center gap-1.5">
-                                  <span className="rounded bg-canvas-card px-1 py-0 text-[9px] text-ink-muted dark:bg-dark-elevated">
+                                  <span className="rounded bg-panel px-1 py-0 text-[9px] text-ink-muted">
                                     {placementLabel}
                                   </span>
                                   <span
@@ -1708,22 +1708,22 @@ function PodAuthConfigTabInner({
         {/* Column 2: Tabbed Calm Editor */}
         <section
           className={cn(
-            'min-h-0 min-w-0 flex-1 flex-col rounded-2xl border border-hairline/80 bg-canvas-card/90 shadow-sm backdrop-blur-xl lg:flex lg:overflow-hidden dark:border-gray-800 dark:bg-dark-elevated/90',
+            'min-h-0 min-w-0 flex-1 flex-col rounded-2xl border border-line bg-panel shadow-sm lg:flex lg:overflow-hidden',
             mobilePane === 'editor' ? 'flex' : 'hidden lg:flex',
           )}
         >
           {/* Calm Top Action Bar: 1 primary CTA + neutral Save + overflow DropdownMenu */}
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-hairline/70 px-3.5 py-2.5 dark:border-gray-800">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line px-3.5 py-2.5">
             <div className="flex min-w-0 items-center gap-2">
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink-muted dark:border-gray-700/80 dark:bg-dark">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-line bg-ground text-ink-muted">
                 <KeyRound size={13} />
               </div>
               <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                <h2 className="truncate text-sm font-semibold text-ink dark:text-gray-100">
+                <h2 className="truncate text-sm font-semibold text-ink">
                   {creating ? 'Tạo cấu hình Authen mới' : draft.name || 'Cấu hình Authen'}
                 </h2>
                 {!creating && selectedPreset && !canModifySelected && (
-                  <span className="rounded-full border border-hairline bg-canvas px-2 py-0.5 text-[10px] font-medium text-ink-muted dark:border-gray-700 dark:bg-dark">
+                  <span className="rounded-full border border-line bg-ground px-2 py-0.5 text-[10px] font-medium text-ink-muted">
                     Chỉ xem
                   </span>
                 )}
@@ -1742,7 +1742,7 @@ function PodAuthConfigTabInner({
                 type="button"
                 disabled={testing || !draft.config.url.trim()}
                 onClick={() => void handleTestGetToken()}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-[11.5px] font-semibold text-white shadow-sm transition hover:bg-primary-hover disabled:opacity-45"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-accent px-3 text-[11.5px] font-semibold text-white shadow-sm transition hover:bg-accent-hover disabled:opacity-45"
               >
                 {testing ? <Loader2 size={12} className="animate-spin" /> : <Zap size={12} />}
                 <span>Test lấy Token</span>
@@ -1757,8 +1757,8 @@ function PodAuthConfigTabInner({
                   className={cn(
                     'inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[11.5px] font-semibold transition disabled:opacity-45',
                     isDirty || creating
-                      ? 'border-primary/50 bg-primary/10 text-primary hover:bg-primary/15'
-                      : 'border-hairline bg-canvas text-ink-body hover:border-primary/40 hover:text-ink dark:border-gray-700/80 dark:bg-dark dark:text-gray-200',
+                      ? 'border-accent/50 bg-accent/10 text-accent-text hover:bg-accent/15'
+                      : 'border-line bg-ground text-ink-body hover:border-accent/40 hover:text-ink',
                   )}
                 >
                   {saving ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />}
@@ -1769,7 +1769,7 @@ function PodAuthConfigTabInner({
                   type="button"
                   disabled={saving}
                   onClick={() => void handleSave(true)}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-canvas px-2.5 text-[11.5px] font-semibold text-ink-body transition hover:border-primary/40 hover:text-primary disabled:opacity-45 dark:border-gray-700/80 dark:bg-dark dark:text-gray-200"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-ground px-2.5 text-[11.5px] font-semibold text-ink-body transition hover:border-accent/40 hover:text-accent-text disabled:opacity-45"
                 >
                   <Copy size={12} /> <span>Lưu bản sao</span>
                 </button>
@@ -1780,7 +1780,7 @@ function PodAuthConfigTabInner({
                 <DropdownMenuTrigger asChild>
                   <button
                     type="button"
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink-muted transition hover:border-primary/40 hover:text-ink dark:border-gray-700/80 dark:bg-dark dark:hover:text-gray-100"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-ground text-ink-muted transition hover:border-accent/40 hover:text-ink"
                     title="Thao tác khác"
                     aria-label="Thao tác khác"
                   >
@@ -1891,7 +1891,7 @@ function PodAuthConfigTabInner({
                     value={draft.name}
                     onChange={(e) => setDraft((prev) => ({ ...prev, name: e.target.value }))}
                     placeholder="VD: [SIT] QLKSGTC → QLDTXDCB Đầu tư XDCB"
-                    className="min-h-[36px] rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 text-xs font-semibold outline-none focus:border-primary disabled:opacity-60 dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                    className="min-h-[36px] rounded-lg border border-line bg-ground px-2.5 py-1.5 text-xs font-semibold outline-none focus:border-accent disabled:opacity-60"
                   />
                 </label>
 
@@ -1932,8 +1932,8 @@ function PodAuthConfigTabInner({
                         className={cn(
                           'flex flex-col items-start rounded-lg border px-2.5 py-2 text-left transition disabled:opacity-60',
                           active
-                            ? 'border-primary/55 bg-primary/10 text-ink dark:text-gray-100'
-                            : 'border-hairline bg-canvas text-ink-body hover:border-hairline hover:bg-canvas-soft dark:border-gray-700/80 dark:bg-dark dark:text-gray-200',
+                            ? 'border-accent/55 bg-accent/10 text-ink'
+                            : 'border-line bg-ground text-ink-body hover:border-line hover:bg-rail',
                         )}
                       >
                         <span className="text-[11px] font-semibold">{tpl.label}</span>
@@ -1955,7 +1955,7 @@ function PodAuthConfigTabInner({
                     value={draft.senderApp}
                     onChange={(e) => setDraft((prev) => ({ ...prev, senderApp: e.target.value }))}
                     placeholder="VD: APP_012"
-                    className="min-h-[36px] rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 font-mono text-xs outline-none focus:border-primary disabled:opacity-60 dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                    className="min-h-[36px] rounded-lg border border-line bg-ground px-2.5 py-1.5 font-mono text-xs outline-none focus:border-accent disabled:opacity-60"
                   />
                 </label>
 
@@ -1969,7 +1969,7 @@ function PodAuthConfigTabInner({
                     value={draft.receiverApp}
                     onChange={(e) => setDraft((prev) => ({ ...prev, receiverApp: e.target.value }))}
                     placeholder="VD: GSGDCK, APP_011"
-                    className="min-h-[36px] rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 font-mono text-xs outline-none focus:border-primary disabled:opacity-60 dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                    className="min-h-[36px] rounded-lg border border-line bg-ground px-2.5 py-1.5 font-mono text-xs outline-none focus:border-accent disabled:opacity-60"
                   />
                 </label>
 
@@ -1984,12 +1984,12 @@ function PodAuthConfigTabInner({
                       value={draft.secret}
                       onChange={(e) => setDraft((prev) => ({ ...prev, secret: e.target.value }))}
                       placeholder={selectedPreset?.hasSecret ? '•••••• (đã lưu)' : 'Nhập client secret'}
-                      className="min-h-[36px] min-w-0 flex-1 rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 font-mono text-xs outline-none focus:border-primary disabled:opacity-60 dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                      className="min-h-[36px] min-w-0 flex-1 rounded-lg border border-line bg-ground px-2.5 py-1.5 font-mono text-xs outline-none focus:border-accent disabled:opacity-60"
                     />
                     <button
                       type="button"
                       onClick={() => setShowSecret((v) => !v)}
-                      className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink-muted hover:text-ink dark:border-gray-700 dark:bg-dark"
+                      className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-ground text-ink-muted hover:text-ink"
                       title={showSecret ? 'Ẩn Secret' : 'Hiện Secret'}
                       aria-label={showSecret ? 'Ẩn Secret' : 'Hiện Secret'}
                     >
@@ -1999,12 +1999,12 @@ function PodAuthConfigTabInner({
                 </label>
               </div>
 
-              <div className="rounded-lg border border-hairline/70 bg-canvas/70 px-3 py-2 text-[11px] text-ink-muted dark:border-gray-800 dark:bg-dark/60">
+              <div className="rounded-lg border border-line bg-ground px-3 py-2 text-[11px] text-ink-muted">
                 Biến tự động trong Headers / Body:{' '}
-                <code className="font-mono text-primary">{'{{APP_SEND}}'}</code>,{' '}
-                <code className="font-mono text-primary">{'{{APP_RECV}}'}</code>,{' '}
-                <code className="font-mono text-primary">{'{{APP_SECRET}}'}</code>,{' '}
-                <code className="font-mono text-primary">{'{{BASIC_AUTH}}'}</code> (Base64 của{' '}
+                <code className="font-mono text-accent-text">{'{{APP_SEND}}'}</code>,{' '}
+                <code className="font-mono text-accent-text">{'{{APP_RECV}}'}</code>,{' '}
+                <code className="font-mono text-accent-text">{'{{APP_SECRET}}'}</code>,{' '}
+                <code className="font-mono text-accent-text">{'{{BASIC_AUTH}}'}</code> (Base64 của{' '}
                 <code className="font-mono">APP_SEND:APP_SECRET</code>).
               </div>
             </TabsContent>
@@ -2015,7 +2015,7 @@ function PodAuthConfigTabInner({
               className="mt-0 min-h-0 flex-1 space-y-3 overflow-y-auto p-3.5"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="inline-flex rounded-lg border border-hairline bg-canvas p-0.5 text-[11px] dark:border-gray-700/80 dark:bg-dark">
+                <div className="inline-flex rounded-lg border border-line bg-ground p-0.5 text-[11px]">
                   <button
                     type="button"
                     disabled={!canModifySelected}
@@ -2028,7 +2028,7 @@ function PodAuthConfigTabInner({
                     className={cn(
                       'inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 font-semibold transition',
                       draft.config.executeTarget !== 'pc'
-                        ? 'bg-canvas-card text-ink shadow-sm ring-1 ring-hairline/80 dark:bg-dark-elevated dark:text-gray-100 dark:ring-gray-700'
+                        ? 'bg-panel text-ink shadow-sm ring-1 ring-line dark:ring-gray-700'
                         : 'text-ink-muted hover:text-ink',
                     )}
                   >
@@ -2046,7 +2046,7 @@ function PodAuthConfigTabInner({
                     className={cn(
                       'inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 font-semibold transition',
                       draft.config.executeTarget === 'pc'
-                        ? 'bg-canvas-card text-ink shadow-sm ring-1 ring-hairline/80 dark:bg-dark-elevated dark:text-gray-100 dark:ring-gray-700'
+                        ? 'bg-panel text-ink shadow-sm ring-1 ring-line dark:ring-gray-700'
                         : 'text-ink-muted hover:text-ink',
                     )}
                   >
@@ -2110,7 +2110,7 @@ function PodAuthConfigTabInner({
                       }))
                     }
                     placeholder="http://iam-be.cdt-qtht.svc.cluster.local:3012/iam-be/oauth2/token"
-                    className="min-h-[34px] min-w-0 flex-1 rounded-lg border border-hairline bg-canvas px-2.5 py-1 font-mono text-xs outline-none focus:border-primary disabled:opacity-60 dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                    className="min-h-[34px] min-w-0 flex-1 rounded-lg border border-line bg-ground px-2.5 py-1 font-mono text-xs outline-none focus:border-accent disabled:opacity-60"
                   />
                 </div>
 
@@ -2128,7 +2128,7 @@ function PodAuthConfigTabInner({
                             config: { ...prev.config, url: urlTpl },
                           }))
                         }
-                        className="rounded border border-hairline bg-canvas px-1.5 py-0.5 font-mono text-ink-body hover:border-primary/50 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-300"
+                        className="rounded border border-line bg-ground px-1.5 py-0.5 font-mono text-ink-body hover:border-accent/50 hover:text-accent-text"
                       >
                         {urlTpl}
                       </button>
@@ -2155,7 +2155,7 @@ function PodAuthConfigTabInner({
                           },
                         }))
                       }
-                      className="text-[10.5px] font-semibold text-primary hover:underline"
+                      className="text-[10.5px] font-semibold text-accent-text hover:underline"
                     >
                       + Thêm Header
                     </button>
@@ -2176,7 +2176,7 @@ function PodAuthConfigTabInner({
                         }))
                       }}
                       placeholder="Authorization"
-                      className="rounded-lg border border-hairline bg-canvas px-2 py-1 font-mono text-[11px] outline-none focus:border-primary sm:col-span-4 dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                      className="rounded-lg border border-line bg-ground px-2 py-1 font-mono text-[11px] outline-none focus:border-accent sm:col-span-4"
                     />
                     <div className="flex items-center gap-1 sm:col-span-8">
                       <input
@@ -2192,7 +2192,7 @@ function PodAuthConfigTabInner({
                           }))
                         }}
                         placeholder="Basic {{BASIC_AUTH}}"
-                        className="min-w-0 flex-1 rounded-lg border border-hairline bg-canvas px-2 py-1 font-mono text-[11px] outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                        className="min-w-0 flex-1 rounded-lg border border-line bg-ground px-2 py-1 font-mono text-[11px] outline-none focus:border-accent"
                       />
                       {canModifySelected && (
                         <button
@@ -2204,7 +2204,7 @@ function PodAuthConfigTabInner({
                               config: { ...prev.config, headers: next },
                             }))
                           }}
-                          className="rounded p-1 text-ink-muted hover:text-error"
+                          className="rounded p-1 text-ink-muted hover:text-status-err"
                           title="Xoá header"
                           aria-label="Xoá header"
                         >
@@ -2217,13 +2217,13 @@ function PodAuthConfigTabInner({
               </div>
 
               {draft.config.method !== 'GET' && (
-                <div className="space-y-1.5 rounded-lg border border-hairline/75 bg-canvas/70 p-2.5 dark:border-gray-800 dark:bg-dark/60">
+                <div className="space-y-1.5 rounded-lg border border-line bg-ground p-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <div className="flex items-center gap-2">
                       <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
                         Body Params
                       </span>
-                      <div className="inline-flex rounded-md border border-hairline bg-canvas-card p-0.5 text-[9.5px] dark:border-gray-700 dark:bg-dark-elevated">
+                      <div className="inline-flex rounded-md border border-line bg-panel p-0.5 text-[9.5px]">
                         {(['kv', 'raw'] as const).map((m) => (
                           <button
                             key={m}
@@ -2253,7 +2253,7 @@ function PodAuthConfigTabInner({
                             className={cn(
                               'rounded px-1.5 py-0.5 font-semibold transition',
                               bodyEditMode === m
-                                ? 'bg-canvas text-ink shadow-sm ring-1 ring-hairline/70 dark:bg-dark dark:text-gray-100'
+                                ? 'bg-ground text-ink shadow-sm ring-1 ring-line'
                                 : 'text-ink-muted hover:text-ink',
                             )}
                           >
@@ -2271,7 +2271,7 @@ function PodAuthConfigTabInner({
                             { id: makeParamRowId(), key: '', value: '', enabled: true },
                           ])
                         }
-                        className="text-[10.5px] font-semibold text-primary hover:underline"
+                        className="text-[10.5px] font-semibold text-accent-text hover:underline"
                       >
                         + Thêm Param
                       </button>
@@ -2301,7 +2301,7 @@ function PodAuthConfigTabInner({
                                     ),
                                   )
                                 }
-                                className="h-3.5 w-3.5 shrink-0 cursor-pointer accent-primary"
+                                className="h-3.5 w-3.5 shrink-0 cursor-pointer accent-accent"
                               />
                               <input
                                 type="text"
@@ -2316,7 +2316,7 @@ function PodAuthConfigTabInner({
                                 }
                                 placeholder="Key (vd: audience)"
                                 className={cn(
-                                  'min-w-0 flex-1 rounded-lg border border-hairline bg-canvas-card px-2 py-1 font-mono text-[11px] outline-none focus:border-primary disabled:opacity-60 dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100',
+                                  'min-w-0 flex-1 rounded-lg border border-line bg-panel px-2 py-1 font-mono text-[11px] outline-none focus:border-accent disabled:opacity-60',
                                   !row.enabled && 'opacity-50 line-through',
                                 )}
                               />
@@ -2335,7 +2335,7 @@ function PodAuthConfigTabInner({
                                 }
                                 placeholder="Value (vd: {{APP_RECV}})"
                                 className={cn(
-                                  'min-w-0 flex-1 rounded-lg border border-hairline bg-canvas-card px-2 py-1 font-mono text-[11px] outline-none focus:border-primary disabled:opacity-60 dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100',
+                                  'min-w-0 flex-1 rounded-lg border border-line bg-panel px-2 py-1 font-mono text-[11px] outline-none focus:border-accent disabled:opacity-60',
                                   !row.enabled && 'opacity-50',
                                 )}
                               />
@@ -2345,7 +2345,7 @@ function PodAuthConfigTabInner({
                                   onClick={() =>
                                     commitBodyKvRows(bodyKvRows.filter((r) => r.id !== row.id))
                                   }
-                                  className="rounded p-1 text-ink-muted hover:text-error"
+                                  className="rounded p-1 text-ink-muted hover:text-status-err"
                                   title="Xoá param"
                                   aria-label="Xoá param"
                                 >
@@ -2371,7 +2371,7 @@ function PodAuthConfigTabInner({
                         }))
                       }}
                       placeholder="grant_type=client_credentials&audience={{APP_RECV}}"
-                      className="w-full rounded-lg border border-hairline bg-[#0d1117] p-2 font-mono text-[11px] text-gray-100 outline-none focus:border-primary dark:border-gray-700"
+                      className="w-full rounded-lg border border-line bg-[#0d1117] p-2 font-mono text-[11px] text-gray-100 outline-none focus:border-accent"
                     />
                   )}
                 </div>
@@ -2403,7 +2403,7 @@ function PodAuthConfigTabInner({
                         <ShieldCheck size={11} className="text-emerald-500" />
                         Xem trước lệnh
                       </span>
-                      <div className="inline-flex rounded-md border border-hairline bg-canvas p-0.5 dark:border-gray-700 dark:bg-dark">
+                      <div className="inline-flex rounded-md border border-line bg-ground p-0.5">
                         {(['curl', 'wget'] as const).map((fmt) => (
                           <button
                             key={fmt}
@@ -2412,7 +2412,7 @@ function PodAuthConfigTabInner({
                             className={cn(
                               'rounded px-1.5 py-0.5 font-mono font-semibold transition',
                               previewFormat === fmt
-                                ? 'bg-canvas-card text-ink shadow-sm ring-1 ring-hairline/70 dark:bg-dark-elevated dark:text-gray-100'
+                                ? 'bg-panel text-ink shadow-sm ring-1 ring-line'
                                 : 'text-ink-muted hover:text-ink',
                             )}
                           >
@@ -2423,7 +2423,7 @@ function PodAuthConfigTabInner({
                       <button
                         type="button"
                         onClick={() => setRevealPreviewSecret((v) => !v)}
-                        className="inline-flex items-center gap-1 rounded-md border border-hairline bg-canvas px-1.5 py-0.5 font-semibold text-ink-muted hover:text-ink dark:border-gray-700 dark:bg-dark"
+                        className="inline-flex items-center gap-1 rounded-md border border-line bg-ground px-1.5 py-0.5 font-semibold text-ink-muted hover:text-ink"
                       >
                         {revealPreviewSecret ? <EyeOff size={10} /> : <Eye size={10} />}
                         <span>{revealPreviewSecret ? 'Ẩn Secret' : 'Hiện đủ'}</span>
@@ -2441,7 +2441,7 @@ function PodAuthConfigTabInner({
                           `${previewFormat === 'wget' ? 'wget' : 'cURL'} lấy Token (đủ value)`,
                         )
                       }
-                      className="inline-flex items-center gap-1 rounded border border-hairline bg-canvas px-2 py-0.5 font-semibold text-ink-body hover:border-primary/40 hover:text-primary disabled:opacity-40 dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                      className="inline-flex items-center gap-1 rounded border border-line bg-ground px-2 py-0.5 font-semibold text-ink-body hover:border-accent/40 hover:text-accent-text disabled:opacity-40"
                     >
                       {copiedKey === 'preview-cmd' ? (
                         <Check size={10} className="text-emerald-500" />
@@ -2471,7 +2471,7 @@ function PodAuthConfigTabInner({
               value="token"
               className="mt-0 min-h-0 flex-1 space-y-3 overflow-y-auto p-3.5"
             >
-              <div className="space-y-2.5 rounded-xl border border-hairline/75 bg-canvas/70 p-3 dark:border-gray-800 dark:bg-dark/60">
+              <div className="space-y-2.5 rounded-xl border border-line bg-ground p-3">
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
                   <label className="flex flex-col gap-1 sm:col-span-5">
                     <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
@@ -2488,7 +2488,7 @@ function PodAuthConfigTabInner({
                         }))
                       }
                       placeholder="access_token"
-                      className="min-h-[34px] rounded-lg border border-hairline bg-canvas-card px-2.5 py-1 font-mono text-xs outline-none focus:border-primary disabled:opacity-60 dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+                      className="min-h-[34px] rounded-lg border border-line bg-panel px-2.5 py-1 font-mono text-xs outline-none focus:border-accent disabled:opacity-60"
                     />
                   </label>
 
@@ -2507,7 +2507,7 @@ function PodAuthConfigTabInner({
                         }))
                       }
                       placeholder="Authorization"
-                      className="min-h-[34px] rounded-lg border border-hairline bg-canvas-card px-2.5 py-1 font-mono text-xs outline-none focus:border-primary disabled:opacity-60 dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+                      className="min-h-[34px] rounded-lg border border-line bg-panel px-2.5 py-1 font-mono text-xs outline-none focus:border-accent disabled:opacity-60"
                     />
                   </label>
 
@@ -2526,7 +2526,7 @@ function PodAuthConfigTabInner({
                         }))
                       }
                       placeholder="Bearer "
-                      className="min-h-[34px] rounded-lg border border-hairline bg-canvas-card px-2.5 py-1 font-mono text-xs outline-none focus:border-primary disabled:opacity-60 dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+                      className="min-h-[34px] rounded-lg border border-line bg-panel px-2.5 py-1 font-mono text-xs outline-none focus:border-accent disabled:opacity-60"
                     />
                   </label>
                 </div>
@@ -2539,9 +2539,9 @@ function PodAuthConfigTabInner({
 
                 {/* Compact JWT preview snapshot when test already succeeded */}
                 {extractedToken && (
-                  <div className="space-y-1.5 rounded-lg border border-hairline bg-canvas-card p-2.5 text-[11px] dark:border-gray-700 dark:bg-dark-elevated">
+                  <div className="space-y-1.5 rounded-lg border border-line bg-panel p-2.5 text-[11px]">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 font-semibold text-ink dark:text-gray-100">
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
                         <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                         Token mới nhất ({extractedPath || 'auto'})
                       </span>
@@ -2551,7 +2551,7 @@ function PodAuthConfigTabInner({
                           setResultTab(decodedJwt.isJwt ? 'jwt' : 'body')
                           setMobilePane('result')
                         }}
-                        className="text-[10.5px] font-semibold text-primary hover:underline"
+                        className="text-[10.5px] font-semibold text-accent-text hover:underline"
                       >
                         Xem đầy đủ ở cột Kết quả →
                       </button>
@@ -2563,13 +2563,13 @@ function PodAuthConfigTabInner({
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[10px] text-ink-muted">
                         <span>
                           sub/client:{' '}
-                          <strong className="text-ink dark:text-gray-100">
+                          <strong className="text-ink">
                             {decodedJwt.summary.clientId || decodedJwt.summary.subject || '—'}
                           </strong>
                         </span>
                         <span>
                           aud:{' '}
-                          <strong className="text-ink dark:text-gray-100">
+                          <strong className="text-ink">
                             {decodedJwt.summary.audiences.join(', ') || '—'}
                           </strong>
                         </span>
@@ -2588,10 +2588,10 @@ function PodAuthConfigTabInner({
               {!creating && selectedPreset ? (
                 <div
                   ref={linkedSectionRef}
-                  className="space-y-2.5 rounded-xl border border-hairline/75 bg-canvas/70 p-3 dark:border-gray-800 dark:bg-dark/60"
+                  className="space-y-2.5 rounded-xl border border-line bg-ground p-3"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-ink dark:text-gray-100">
+                    <span className="text-xs font-semibold text-ink">
                       API đang dùng cấu hình này ({linkedApisForSelected.length})
                     </span>
                     {linkedApisForSelected.length > 3 && (
@@ -2605,7 +2605,7 @@ function PodAuthConfigTabInner({
                           value={linkedApiFilter}
                           onChange={(e) => setLinkedApiFilter(e.target.value)}
                           placeholder="Lọc API liên kết..."
-                          className="h-7 w-full rounded-md border border-hairline bg-canvas-card pl-6 pr-6 text-[11px] outline-none focus:border-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+                          className="h-7 w-full rounded-md border border-line bg-panel pl-6 pr-6 text-[11px] outline-none focus:border-accent"
                         />
                         {linkedApiFilter && (
                           <button
@@ -2639,7 +2639,7 @@ function PodAuthConfigTabInner({
                         type="button"
                         disabled={!attachApiId || linkingApi}
                         onClick={() => void handleAttachApi()}
-                        className="inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg border border-hairline bg-canvas-card px-3 text-[11px] font-semibold text-ink hover:border-primary/50 hover:text-primary disabled:opacity-45 dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+                        className="inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg border border-line bg-panel px-3 text-[11px] font-semibold text-ink hover:border-accent/50 hover:text-accent-text disabled:opacity-45"
                       >
                         {linkingApi ? <Loader2 size={12} className="animate-spin" /> : <Link2 size={12} />}
                         <span>Gắn API</span>
@@ -2648,11 +2648,11 @@ function PodAuthConfigTabInner({
                   )}
 
                   {linkedApisForSelected.length === 0 ? (
-                    <p className="rounded-lg border border-dashed border-hairline px-3 py-3 text-center text-[11px] text-ink-muted dark:border-gray-700">
+                    <p className="rounded-lg border border-dashed border-line px-3 py-3 text-center text-[11px] text-ink-muted">
                       Chưa có API nào gắn cấu hình Authen này.
                     </p>
                   ) : visibleLinkedApis.length === 0 ? (
-                    <p className="rounded-lg border border-dashed border-hairline px-3 py-3 text-center text-[11px] text-ink-muted dark:border-gray-700">
+                    <p className="rounded-lg border border-dashed border-line px-3 py-3 text-center text-[11px] text-ink-muted">
                       Không có API liên kết khớp từ khoá &ldquo;{linkedApiFilter}&rdquo;.
                     </p>
                   ) : (
@@ -2667,7 +2667,7 @@ function PodAuthConfigTabInner({
                         return (
                           <div
                             key={cmd.id}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-hairline/75 bg-canvas-card px-2.5 py-2 dark:border-gray-800 dark:bg-dark-elevated"
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-panel px-2.5 py-2"
                           >
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-1.5">
@@ -2679,7 +2679,7 @@ function PodAuthConfigTabInner({
                                 >
                                   {method}
                                 </span>
-                                <span className="truncate text-xs font-semibold text-ink dark:text-gray-100">
+                                <span className="truncate text-xs font-semibold text-ink">
                                   {cmd.name}
                                 </span>
                               </div>
@@ -2693,7 +2693,7 @@ function PodAuthConfigTabInner({
                               <button
                                 type="button"
                                 onClick={() => onOpenApiInCallTab(cmd.id)}
-                                className="inline-flex h-7 items-center gap-1 rounded-md border border-hairline bg-canvas px-2 text-[10.5px] font-semibold text-ink-body hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                                className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-ground px-2 text-[10.5px] font-semibold text-ink-body hover:border-accent/40 hover:text-accent-text"
                                 title="Mở API này bên tab Gọi API Pod"
                               >
                                 <Play size={10} />
@@ -2705,7 +2705,7 @@ function PodAuthConfigTabInner({
                                   type="button"
                                   disabled={linkingApi}
                                   onClick={() => void handleDetachApi(cmd)}
-                                  className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-hairline text-ink-muted hover:border-error/50 hover:text-error dark:border-gray-700"
+                                  className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-line text-ink-muted hover:border-status-err/50 hover:text-status-err"
                                   title="Gỡ liên kết Authen khỏi API này"
                                   aria-label="Gỡ liên kết Authen"
                                 >
@@ -2720,7 +2720,7 @@ function PodAuthConfigTabInner({
                   )}
                 </div>
               ) : (
-                <p className="rounded-xl border border-dashed border-hairline px-3 py-4 text-center text-xs text-ink-muted dark:border-gray-700">
+                <p className="rounded-xl border border-dashed border-line px-3 py-4 text-center text-xs text-ink-muted">
                   Lưu cấu hình Authen trước để gắn các API sử dụng chung.
                 </p>
               )}
@@ -3020,9 +3020,9 @@ function PodAuthConfigTabInner({
                 setPresetCtxMenu(null)
                 void handleTestGetToken(target)
               }}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink disabled:opacity-45 dark:text-gray-200 dark:hover:bg-dark"
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink disabled:opacity-45"
             >
-              <Zap size={13} className="text-primary" />
+              <Zap size={13} className="text-accent-text" />
               <span>Test lấy Token</span>
             </button>
             <button
@@ -3032,7 +3032,7 @@ function PodAuthConfigTabInner({
                 setPresetCtxMenu(null)
                 handleDuplicatePreset(target)
               }}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
             >
               <Copy size={13} className="text-ink-muted" />
               <span>Nhân bản vào Cá nhân</span>
@@ -3045,13 +3045,13 @@ function PodAuthConfigTabInner({
                   setPresetCtxMenu(null)
                   openLinkedApisForPreset(target)
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
               >
                 <Link2 size={13} className="text-sky-500" />
                 <span>Lọc API liên kết ({ctxMenuLinkedCount})</span>
               </button>
             )}
-            <div className="my-1 h-px bg-hairline/80 dark:bg-gray-800" />
+            <div className="my-1 h-px bg-line dark:bg-gray-800" />
             {ctxMenuCanModify ? (
               <button
                 type="button"

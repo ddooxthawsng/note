@@ -34,7 +34,7 @@ updated: 2026-12-07
 
 ## 4. Wiki Map
 - [[conventions]] — Naming, layering, code style, security & testing guardrails, and Ponytail boundaries.
-- [[rules-ui-core]] — Mandatory Frontend UI Core library (`radix-ui` + `cva` in `src/shared/ui/`), z-index ladder & no-raw-HTML rules.
+- [[design-system]] — Swiss Precision design system (`PRODUCT.md`, `DESIGN.md`), OKLCH tokens, `radix-ui` + `cva` (`src/shared/ui/`), `motion/react` (`src/shared/motion/`), z-index ladder & guardrails.
 - [[architecture]] — Current & target 100% Cloudflare topology, core modules, and data flows.
 - [[adr-log]] — Architectural decisions (`ADR-001`..`ADR-004`) and rationale.
 - [[runbook]] — Build, Wrangler deploy, migration commands, reusable scripts, and known gotchas.

@@ -29,10 +29,10 @@ export default function ManageCustomSkillsModal({
       }}
     >
       <DialogContent size="2xl" hideCloseButton className="max-h-[85vh]">
-        <div className="flex items-center justify-between border-b border-hairline px-5 py-3.5 dark:border-gray-800">
+        <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
           <div className="flex items-center gap-2">
-            <Wrench size={17} className="text-primary" />
-            <DialogTitle className="font-serif text-xl font-normal text-ink dark:text-gray-100">
+            <Wrench size={17} className="text-accent-text" />
+            <DialogTitle className="text-xl font-normal text-ink">
               Quản lý Skill tùy chỉnh ({customSkills.length})
             </DialogTitle>
           </div>
@@ -41,7 +41,7 @@ export default function ManageCustomSkillsModal({
               <button
                 type="button"
                 onClick={onRestoreSeeded}
-                className="rounded-lg border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary transition hover:bg-primary/20"
+                className="rounded-lg border border-accent/40 bg-accent/10 px-2.5 py-1 text-xs font-medium text-accent-text transition hover:bg-accent/20"
               >
                 Khôi phục mẫu
               </button>
@@ -50,7 +50,7 @@ export default function ManageCustomSkillsModal({
               type="button"
               aria-label="Đóng"
               onClick={onClose}
-              className="rounded-lg p-1.5 text-ink-muted transition hover:bg-canvas-card hover:text-ink dark:hover:bg-dark"
+              className="rounded-lg p-1.5 text-ink-muted transition hover:bg-panel hover:text-ink"
             >
               <X size={18} />
             </button>
@@ -65,17 +65,17 @@ export default function ManageCustomSkillsModal({
             customSkills.map((skill) => (
               <div
                 key={skill.id}
-                className="flex items-start justify-between gap-3 rounded-xl border border-hairline/80 bg-canvas-soft/70 p-3 dark:border-gray-800 dark:bg-dark/60"
+                className="flex items-start justify-between gap-3 rounded-xl border border-line bg-rail p-3"
               >
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-sm font-semibold text-ink dark:text-gray-100">
+                    <span className="text-sm font-semibold text-ink">
                       {skill.name}
                     </span>
-                    <code className="rounded bg-canvas-strong px-1.5 py-0.5 font-mono text-[10px] text-ink-body dark:bg-dark-elevated dark:text-gray-300">
+                    <code className="rounded bg-active px-1.5 py-0.5 font-mono text-[10px] text-ink-body">
                       {skill.slug}
                     </code>
-                    <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">
+                    <span className="rounded-full bg-accent/10 px-2 py-0.5 text-[10px] font-medium text-accent-text">
                       {skill.category}
                     </span>
                   </div>
@@ -88,7 +88,7 @@ export default function ManageCustomSkillsModal({
                     type="button"
                     title="Sửa skill"
                     onClick={() => onEdit(skill)}
-                    className="rounded-lg p-1.5 text-ink-muted transition hover:bg-canvas-card hover:text-ink dark:hover:bg-dark-elevated"
+                    className="rounded-lg p-1.5 text-ink-muted transition hover:bg-panel hover:text-ink"
                   >
                     <Edit3 size={14} />
                   </button>
@@ -96,7 +96,7 @@ export default function ManageCustomSkillsModal({
                     type="button"
                     title="Xóa skill"
                     onClick={() => onDelete(skill)}
-                    className="rounded-lg p-1.5 text-ink-muted transition hover:bg-red-500/10 hover:text-error"
+                    className="rounded-lg p-1.5 text-ink-muted transition hover:bg-red-500/10 hover:text-status-err"
                   >
                     <Trash2 size={14} />
                   </button>

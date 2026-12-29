@@ -193,42 +193,42 @@ export default function LocalAgentTab({
   return (
     <section className="space-y-5">
       {/* Hero: 1-Click Open & Auto-Connect */}
-      <div className="rounded-2xl border border-hairline/80 bg-canvas-card/90 p-5 shadow-sm dark:border-gray-800/80 dark:bg-dark-elevated/90">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="space-y-1.5">
+      <div className="overflow-hidden rounded-2xl border border-line bg-panel p-5 shadow-sm">
+        <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+          <div className="min-w-0 flex-1 space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-canvas px-2.5 py-0.5 text-[11px] font-medium text-ink-body dark:border-gray-700 dark:bg-dark dark:text-gray-300">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-ground px-2.5 py-0.5 text-[11px] font-medium text-ink-body">
                 <span className="h-1.5 w-1.5 rounded-full bg-sky-500" />
                 <Zap size={11} className="text-ink-muted" />
                 Không cần copy-paste Token
               </span>
               {agentHealth && (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-canvas px-2.5 py-0.5 text-[11px] font-medium text-ink dark:bg-dark dark:text-gray-100">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-ground px-2.5 py-0.5 text-[11px] font-medium text-ink">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                   {agentHealth.hostname} ({agentHealth.platform}) · {agentHealth.defaultShell}
                 </span>
               )}
               {cloudOnline && (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-canvas px-2.5 py-0.5 text-[11px] font-medium text-ink dark:bg-dark dark:text-gray-100">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-ground px-2.5 py-0.5 text-[11px] font-medium text-ink">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                   Cloud Online
                 </span>
               )}
             </div>
-            <h2 className="font-sans text-lg font-semibold text-ink dark:text-gray-100">
+            <h2 className="font-sans text-lg font-semibold text-ink">
               Mở Terminal Local chỉ với 1 click
             </h2>
             <p className="max-w-2xl text-xs leading-relaxed text-ink-muted">
-              Dán <strong>1 lệnh cài nhanh</strong> vào PowerShell (tải thẳng từ web, không cần tải file <code className="rounded border border-hairline bg-canvas px-1 font-mono text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200">.bat</code>) hoặc tải file <code className="rounded border border-hairline bg-canvas px-1 font-mono text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200">.bat</code> sạch (chạy <code className="rounded border border-hairline bg-canvas px-1 font-mono text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200">node ... --install</code>, không dùng <code className="rounded border border-hairline bg-canvas px-1 font-mono text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200">.vbs</code>/PowerShell Bypass) để đăng ký giao thức <code className="rounded border border-hairline bg-canvas px-1 font-mono text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200">toolnote-agent://</code> và tự chạy ẩn cùng Windows. Khi PC đã kết nối, hệ thống <strong>tự động ghép nối Cloud</strong> để điện thoại đăng nhập cùng account thao tác ngay.
+              Dán <strong>1 lệnh cài nhanh</strong> vào PowerShell (tải thẳng từ web, không cần tải file <code className="rounded border border-line bg-ground px-1 font-mono text-ink">.bat</code>) hoặc tải file <code className="rounded border border-line bg-ground px-1 font-mono text-ink">.bat</code> sạch (chạy <code className="rounded border border-line bg-ground px-1 font-mono text-ink">node ... --install</code>, không dùng <code className="rounded border border-line bg-ground px-1 font-mono text-ink">.vbs</code>/PowerShell Bypass) để đăng ký giao thức <code className="rounded border border-line bg-ground px-1 font-mono text-ink">toolnote-agent://</code> và tự chạy ẩn cùng Windows. Khi PC đã kết nối, hệ thống <strong>tự động ghép nối Cloud</strong> để điện thoại đăng nhập cùng account thao tác ngay.
             </p>
-            <div className="flex max-w-2xl items-center gap-2 rounded-xl border border-hairline bg-canvas px-2.5 py-1.5 dark:border-gray-700 dark:bg-dark">
-              <code className="min-w-0 flex-1 truncate font-mono text-[11px] text-ink dark:text-gray-200">
+            <div className="flex max-w-2xl items-center gap-2 rounded-xl border border-line bg-ground px-2.5 py-1.5">
+              <code className="min-w-0 flex-1 truncate font-mono text-[11px] text-ink">
                 {buildWindowsInstallCommand()}
               </code>
               <button
                 type="button"
                 onClick={() => void handleCopyWindowsInstallCommand()}
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-hairline bg-canvas-card px-2 py-1 text-[11px] font-medium text-ink-body transition hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-200"
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-line bg-panel px-2 py-1 text-[11px] font-medium text-ink-body transition hover:border-accent/40 hover:text-ink"
                 title="Copy lệnh cài PowerShell"
               >
                 <Copy size={11} className="text-ink-muted" />
@@ -236,7 +236,7 @@ export default function LocalAgentTab({
               </button>
             </div>
             {agentHealth && !/^([2-9]|\d{2,})\./.test((agentHealth.version || '').trim()) && (
-              <p className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-canvas px-2.5 py-1.5 text-xs text-ink-body dark:bg-dark dark:text-gray-200">
+              <p className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-ground px-2.5 py-1.5 text-xs text-ink-body">
                 <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" />
                 <span>
                   Agent hiện tại là <strong>v{agentHealth.version || '?'}</strong> (cũ). Hãy chạy lại <strong>Copy lệnh cài nhanh</strong> hoặc <strong>Cài Windows (.bat)</strong> / <strong>macOS-Linux (.sh)</strong> để lên <strong>v2.5.0</strong> và bật điều khiển từ điện thoại.
@@ -244,23 +244,23 @@ export default function LocalAgentTab({
               </p>
             )}
             {agentHealth?.cloudError && (
-              <p className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-canvas px-2.5 py-1.5 text-xs text-ink-body dark:bg-dark dark:text-gray-200">
+              <p className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-ground px-2.5 py-1.5 text-xs text-ink-body">
                 <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" />
                 <span>Cloud Relay: {agentHealth.cloudError}</span>
               </p>
             )}
             {agentError && !agentHealth && (
-              <p className="text-xs font-medium text-error">{agentError}</p>
+              <p className="text-xs font-medium text-status-err">{agentError}</p>
             )}
           </div>
 
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 xl:max-w-[460px] xl:justify-end">
             {/* Single Primary CTA */}
             <button
               type="button"
               disabled={openingAgent || checkingAgent}
               onClick={onOpenLocalAgent}
-              className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-primary-hover active:scale-95 disabled:opacity-55"
+              className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl bg-accent px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-accent-hover active:scale-95 disabled:opacity-55"
             >
               {openingAgent || checkingAgent ? (
                 <Loader2 size={15} className="animate-spin" />
@@ -289,8 +289,8 @@ export default function LocalAgentTab({
                   }
                 }}
                 className={cn(
-                  'inline-flex items-center gap-1.5 rounded-xl border bg-canvas px-3 py-2.5 text-xs font-medium text-ink transition hover:border-primary/40 disabled:opacity-50 dark:bg-dark dark:text-gray-100',
-                  cloudOnline ? 'border-emerald-500/40' : 'border-hairline dark:border-gray-700',
+                  'inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border bg-ground px-3 py-2.5 text-xs font-medium text-ink transition hover:border-accent/40 disabled:opacity-50',
+                  cloudOnline ? 'border-emerald-500/40' : 'border-line',
                 )}
                 title="Ghép nối PC này lên Cloud Relay v2.0 để điều khiển Build từ Android"
               >
@@ -312,7 +312,7 @@ export default function LocalAgentTab({
             <button
               type="button"
               onClick={() => void handleCopyWindowsInstallCommand()}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-hairline bg-canvas px-3 py-2.5 text-xs font-medium text-ink-body transition hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200 dark:hover:text-gray-100"
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-line bg-ground px-3 py-2.5 text-xs font-medium text-ink-body transition hover:border-accent/40 hover:text-ink"
               title="Copy 1 lệnh sạch để dán vào PowerShell hoặc CMD (tránh Windows Defender báo nhầm)"
             >
               <Copy size={13} className="text-ink-muted" />
@@ -323,7 +323,7 @@ export default function LocalAgentTab({
               type="button"
               disabled={installingOs !== null}
               onClick={() => void handleDownloadInstaller('win')}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-hairline bg-canvas px-3 py-2.5 text-xs font-medium text-ink-body transition hover:border-primary/40 hover:text-ink disabled:opacity-50 dark:border-gray-700 dark:bg-dark dark:text-gray-200 dark:hover:text-gray-100"
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-line bg-ground px-3 py-2.5 text-xs font-medium text-ink-body transition hover:border-accent/40 hover:text-ink disabled:opacity-50"
             >
               {installingOs === 'win' ? (
                 <Loader2 size={13} className="animate-spin text-ink-muted" />
@@ -339,7 +339,7 @@ export default function LocalAgentTab({
                   type="button"
                   aria-label="Thêm tiện ích Agent"
                   title="Tải bản khác, copy lệnh & ngắt kết nối"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-hairline bg-canvas text-ink-muted transition hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:bg-dark dark:hover:text-gray-100"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-line bg-ground text-ink-muted transition hover:border-accent/40 hover:text-ink"
                 >
                   <MoreHorizontal size={15} />
                 </button>
@@ -384,7 +384,7 @@ export default function LocalAgentTab({
                     {(agentHealth || agentEnabled) && (
                       <DropdownMenuItem
                         onSelect={onDisconnectAgent}
-                        className="text-error data-[highlighted]:text-error"
+                        className="text-status-err data-[highlighted]:text-status-err"
                       >
                         <Power size={13} />
                         <span>Tắt kết nối</span>
@@ -399,14 +399,14 @@ export default function LocalAgentTab({
       </div>
 
       {/* Multi-Machine Profile Manager */}
-      <div className="rounded-2xl border border-hairline/80 bg-canvas-card/85 p-5 dark:border-gray-800/80 dark:bg-dark-elevated/85">
+      <div className="rounded-2xl border border-line bg-panel p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="font-sans text-base font-semibold text-ink dark:text-gray-100">
+            <h2 className="font-sans text-base font-semibold text-ink">
               Profiles máy / Đường dẫn ({profiles.length})
             </h2>
             <p className="text-xs text-ink-muted">
-              Mỗi máy/workspace giữ riêng <code className="rounded border border-hairline bg-canvas px-1 font-mono text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200">workspaceRoot</code>, đường dẫn từng service và shell. Xuất JSON tự lược bỏ Token.
+              Mỗi máy/workspace giữ riêng <code className="rounded border border-line bg-ground px-1 font-mono text-ink">workspaceRoot</code>, đường dẫn từng service và shell. Xuất JSON tự lược bỏ Token.
             </p>
           </div>
           <div className="flex items-center gap-1.5">
@@ -427,7 +427,7 @@ export default function LocalAgentTab({
                 setCreatingProfile(true)
                 setNewProfileName('')
               }}
-              className="inline-flex h-8 items-center gap-1 rounded-lg border border-hairline bg-canvas px-2.5 text-xs font-medium text-ink transition hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-line bg-ground px-2.5 text-xs font-medium text-ink transition hover:border-accent/40 hover:text-accent-text"
             >
               <Plus size={13} /> Thêm profile
             </button>
@@ -437,7 +437,7 @@ export default function LocalAgentTab({
                   type="button"
                   aria-label="Nhập / Xuất JSON profile"
                   title="Nhập / Xuất JSON profile"
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink-muted transition hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:bg-dark dark:hover:text-gray-100"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-ground text-ink-muted transition hover:border-accent/40 hover:text-ink"
                 >
                   <MoreHorizontal size={14} />
                 </button>
@@ -459,7 +459,7 @@ export default function LocalAgentTab({
         {creatingProfile && (
           <form
             onSubmit={handleSubmitCreate}
-            className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-hairline bg-canvas p-3 dark:border-gray-700 dark:bg-dark"
+            className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-ground p-3"
           >
             <input
               type="text"
@@ -467,27 +467,27 @@ export default function LocalAgentTab({
               value={newProfileName}
               onChange={(e) => setNewProfileName(e.target.value)}
               placeholder="Tên profile mới (vd: Máy nhà, Linux Server)"
-              className="min-w-[200px] flex-1 rounded-lg border border-hairline bg-canvas-card px-2.5 py-1.5 text-xs text-ink outline-none focus:border-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+              className="min-w-[200px] flex-1 rounded-lg border border-line bg-panel px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent"
             />
-            <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-ink-body dark:text-gray-300">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-ink-body">
               <input
                 type="checkbox"
                 checked={cloneCurrent}
                 onChange={(e) => setCloneCurrent(e.target.checked)}
-                className="rounded border-hairline text-primary focus:ring-primary"
+                className="rounded border-line text-accent-text focus:ring-accent"
               />
               Nhân bản từ &quot;{activeProfile.name}&quot;
             </label>
             <button
               type="submit"
-              className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-hover"
+              className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white hover:bg-accent-hover"
             >
               Tạo
             </button>
             <button
               type="button"
               onClick={() => setCreatingProfile(false)}
-              className="rounded-lg border border-hairline bg-canvas-card px-2.5 py-1.5 text-xs text-ink-muted hover:text-ink dark:border-gray-700 dark:bg-dark-elevated"
+              className="rounded-lg border border-line bg-panel px-2.5 py-1.5 text-xs text-ink-muted hover:text-ink"
             >
               Huỷ
             </button>
@@ -504,10 +504,10 @@ export default function LocalAgentTab({
               <div
                 key={p.id}
                 className={cn(
-                  'flex flex-col gap-2 rounded-xl border bg-canvas p-3.5 transition dark:bg-dark',
+                  'flex flex-col gap-2 rounded-xl border bg-ground p-3.5 transition',
                   isActive
                     ? 'border-emerald-500/45 shadow-sm'
-                    : 'border-hairline dark:border-gray-800',
+                    : 'border-line',
                 )}
               >
                 <div className="min-w-0">
@@ -527,11 +527,11 @@ export default function LocalAgentTab({
                         onKeyDown={(e) => {
                           if (e.key === 'Escape') setRenamingId(null)
                         }}
-                        className="min-w-0 flex-1 rounded-md border border-primary/50 bg-canvas-card px-1.5 py-0.5 text-xs font-semibold text-ink outline-none dark:bg-dark-elevated dark:text-gray-100"
+                        className="min-w-0 flex-1 rounded-md border border-accent/50 bg-panel px-1.5 py-0.5 text-xs font-semibold text-ink outline-none"
                       />
                       <button
                         type="submit"
-                        className="rounded-md bg-primary px-2 py-0.5 text-[10px] font-semibold text-white"
+                        className="rounded-md bg-accent px-2 py-0.5 text-[10px] font-semibold text-white"
                       >
                         OK
                       </button>
@@ -539,9 +539,9 @@ export default function LocalAgentTab({
                   ) : (
                     <div className="flex flex-wrap items-center justify-between gap-1.5">
                       <div className="flex min-w-0 items-center gap-1.5">
-                        <span className="truncate text-sm font-semibold text-ink dark:text-gray-100">{p.name}</span>
+                        <span className="truncate text-sm font-semibold text-ink">{p.name}</span>
                         {isActive && (
-                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/35 bg-canvas-card px-1.5 py-0.5 text-[10px] font-medium text-ink dark:bg-dark-elevated dark:text-gray-200">
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/35 bg-panel px-1.5 py-0.5 text-[10px] font-medium text-ink">
                             <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                             Đang dùng
                           </span>
@@ -552,7 +552,7 @@ export default function LocalAgentTab({
                           <button
                             type="button"
                             aria-label={`Tác vụ profile ${p.name}`}
-                            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-hairline bg-canvas-card text-ink-muted transition hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:bg-dark-elevated dark:hover:text-gray-100"
+                            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-line bg-panel text-ink-muted transition hover:border-accent/40 hover:text-ink"
                           >
                             <MoreHorizontal size={13} />
                           </button>
@@ -575,7 +575,7 @@ export default function LocalAgentTab({
                           <DropdownMenuItem
                             disabled={profiles.length <= 1}
                             onSelect={() => onDeleteProfile(p)}
-                            className="text-error data-[highlighted]:text-error"
+                            className="text-status-err data-[highlighted]:text-status-err"
                           >
                             <Trash2 size={12} />
                             <span>Xoá</span>
@@ -593,20 +593,20 @@ export default function LocalAgentTab({
 
                 <div className="space-y-1 text-[11px] text-ink-muted">
                   <p className="truncate font-mono" title={eff.workspaceRoot}>
-                    Root: <span className="text-ink dark:text-gray-200">{eff.workspaceRoot || '(chưa đặt)'}</span>
+                    Root: <span className="text-ink">{eff.workspaceRoot || '(chưa đặt)'}</span>
                   </p>
                   <p>
-                    Shell: <code className="font-mono text-ink dark:text-gray-200">{p.shell}</code> · {overrideCount} override · Tối đa {p.maxConcurrentRuns} terminal
+                    Shell: <code className="font-mono text-ink">{p.shell}</code> · {overrideCount} override · Tối đa {p.maxConcurrentRuns} terminal
                     {boundConfigsCount > 0 && ` · ${boundConfigsCount} cấu hình`}
                   </p>
                 </div>
 
                 {!isActive && (
-                  <div className="mt-auto border-t border-hairline/50 pt-2 dark:border-gray-800">
+                  <div className="mt-auto border-t border-line pt-2">
                     <button
                       type="button"
                       onClick={() => onSelectProfile(p.id)}
-                      className="rounded-lg border border-hairline bg-canvas-card px-2.5 py-1 text-[11px] font-medium text-ink transition hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-200"
+                      className="rounded-lg border border-line bg-panel px-2.5 py-1 text-[11px] font-medium text-ink transition hover:border-accent/40 hover:text-accent-text"
                     >
                       Chọn profile này
                     </button>
@@ -619,7 +619,7 @@ export default function LocalAgentTab({
       </div>
 
       {/* Shell & Quick Preferences */}
-      <div className="grid gap-4 rounded-2xl border border-hairline/80 bg-canvas-card/85 p-5 sm:grid-cols-2 dark:border-gray-800/80 dark:bg-dark-elevated/85">
+      <div className="grid gap-4 rounded-2xl border border-line bg-panel p-5 sm:grid-cols-2">
         <div>
           <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
             Shell thực thi ({activeProfile.name})
@@ -668,25 +668,25 @@ export default function LocalAgentTab({
             </span>
           </div>
         </div>
-        <label className="flex cursor-pointer items-center gap-2 text-xs text-ink-body sm:col-span-2 dark:text-gray-300">
+        <label className="flex cursor-pointer items-center gap-2 text-xs text-ink-body sm:col-span-2">
           <input
             type="checkbox"
             checked={activeProfile.buildkitPlain}
             onChange={(e) => onUpdateActiveProfile({ buildkitPlain: e.target.checked })}
-            className="rounded border-hairline text-primary focus:ring-primary"
+            className="rounded border-line text-accent-text focus:ring-accent"
           />
           <span>
-            Bật <code className="rounded border border-hairline bg-canvas px-1 font-mono text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200">BUILDKIT_PROGRESS=plain</code> để log Docker BuildKit hiển thị rõ từng bước
+            Bật <code className="rounded border border-line bg-ground px-1 font-mono text-ink">BUILDKIT_PROGRESS=plain</code> để log Docker BuildKit hiển thị rõ từng bước
           </span>
         </label>
       </div>
 
       {/* Collapsible Advanced Settings (Manual URL / Token / CLI) */}
-      <div className="overflow-hidden rounded-2xl border border-hairline/80 bg-canvas-card/75 dark:border-gray-800/80 dark:bg-dark-elevated/75">
+      <div className="overflow-hidden rounded-2xl border border-line bg-panel">
         <button
           type="button"
           onClick={() => setAdvancedOpen((v) => !v)}
-          className="flex w-full items-center justify-between px-5 py-3.5 text-left transition hover:bg-canvas-soft/50 dark:hover:bg-dark/40"
+          className="flex w-full items-center justify-between px-5 py-3.5 text-left transition hover:bg-rail"
         >
           <span className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
             Cấu hình nâng cao (Port / Token thủ công / Chạy tay CLI)
@@ -695,7 +695,7 @@ export default function LocalAgentTab({
         </button>
 
         {advancedOpen && (
-          <div className="space-y-4 border-t border-hairline p-5 dark:border-gray-800">
+          <div className="space-y-4 border-t border-line p-5">
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
@@ -705,7 +705,7 @@ export default function LocalAgentTab({
                   type="text"
                   value={activeProfile.agentUrl}
                   onChange={(e) => onUpdateActiveProfile({ agentUrl: e.target.value })}
-                  className="w-full rounded-xl border border-hairline bg-canvas px-3 py-2 font-mono text-xs text-ink outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                  className="w-full rounded-xl border border-line bg-ground px-3 py-2 font-mono text-xs text-ink outline-none focus:border-accent"
                 />
               </div>
               <div>
@@ -713,18 +713,18 @@ export default function LocalAgentTab({
                   Pairing Token (tự điền khi auto-pair)
                 </label>
                 <div className="flex items-center gap-1.5">
-                  <div className="flex min-w-0 flex-1 items-center rounded-xl border border-hairline bg-canvas px-2.5 focus-within:border-primary dark:border-gray-700 dark:bg-dark">
+                  <div className="flex min-w-0 flex-1 items-center rounded-xl border border-line bg-ground px-2.5 focus-within:border-accent">
                     <input
                       type={showToken ? 'text' : 'password'}
                       value={activeProfile.token}
                       onChange={(e) => onUpdateActiveProfile({ token: e.target.value.trim() })}
                       placeholder="Tự động điền khi kết nối..."
-                      className="min-w-0 flex-1 bg-transparent py-2 font-mono text-xs text-ink outline-none dark:text-gray-100"
+                      className="min-w-0 flex-1 bg-transparent py-2 font-mono text-xs text-ink outline-none"
                     />
                     <button
                       type="button"
                       onClick={() => setShowToken((v) => !v)}
-                      className="p-1 text-ink-muted hover:text-ink dark:hover:text-gray-200"
+                      className="p-1 text-ink-muted hover:text-ink"
                     >
                       {showToken ? <EyeOff size={14} /> : <Eye size={14} />}
                     </button>
@@ -742,7 +742,7 @@ export default function LocalAgentTab({
                         toast.error('Không đọc được clipboard')
                       }
                     }}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-hairline bg-canvas px-3 py-2 text-xs font-medium text-ink-body hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-line bg-ground px-3 py-2 text-xs font-medium text-ink-body hover:border-accent/40 hover:text-ink"
                   >
                     <ClipboardPaste size={13} /> Dán
                   </button>
@@ -755,7 +755,7 @@ export default function LocalAgentTab({
                 type="button"
                 disabled={checkingAgent}
                 onClick={onProbeAgent}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-hairline bg-canvas px-3.5 py-2 text-xs font-medium text-ink transition hover:border-primary/40 hover:text-primary disabled:opacity-50 dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-ground px-3.5 py-2 text-xs font-medium text-ink transition hover:border-accent/40 hover:text-accent-text disabled:opacity-50"
               >
                 {checkingAgent ? <Loader2 size={13} className="animate-spin" /> : <Wifi size={13} className="text-ink-muted" />}
                 <span>Kiểm tra kết nối</span>
@@ -764,7 +764,7 @@ export default function LocalAgentTab({
                 <DropdownMenuTrigger asChild>
                   <button
                     type="button"
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-hairline bg-canvas px-3 py-2 text-xs font-medium text-ink-body transition hover:border-primary/40 hover:text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-ground px-3 py-2 text-xs font-medium text-ink-body transition hover:border-accent/40 hover:text-ink"
                   >
                     <Download size={13} className="text-ink-muted" />
                     <span>Tải &amp; CLI</span>
@@ -786,7 +786,7 @@ export default function LocalAgentTab({
               </DropdownMenu>
             </div>
             <p className="text-[11px] text-ink-muted">
-              Domain riêng ngoài Cloudflare Pages / Firebase: thêm cờ <code className="rounded border border-hairline bg-canvas px-1 font-mono text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200">--origin https://domain</code>. Muốn tắt auto-pair: thêm <code className="rounded border border-hairline bg-canvas px-1 font-mono text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-200">--strict-pair</code>.
+              Domain riêng ngoài Cloudflare Pages / Firebase: thêm cờ <code className="rounded border border-line bg-ground px-1 font-mono text-ink">--origin https://domain</code>. Muốn tắt auto-pair: thêm <code className="rounded border border-line bg-ground px-1 font-mono text-ink">--strict-pair</code>.
             </p>
           </div>
         )}

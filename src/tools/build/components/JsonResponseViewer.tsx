@@ -325,7 +325,7 @@ function JsonTreeNode({
               <button
                 type="button"
                 onClick={() => setNestedExpanded((v) => !v)}
-                className="ml-1.5 inline-flex items-center gap-0.5 rounded bg-primary/20 px-1.5 py-0 font-sans text-[9px] font-semibold text-primary hover:bg-primary hover:text-white"
+                className="ml-1.5 inline-flex items-center gap-0.5 rounded bg-accent/20 px-1.5 py-0 font-sans text-[9px] font-semibold text-accent-text hover:bg-accent-hover hover:text-white"
               >
                 <Sparkles size={9} />
                 {nestedExpanded ? 'Ẩn JSON lồng' : 'Bung JSON lồng'}
@@ -335,7 +335,7 @@ function JsonTreeNode({
           </span>
         </div>
         {nested.ok && nestedExpanded && (
-          <div className="ml-5 mt-0.5 rounded-lg border border-primary/25 bg-primary/5 py-1 pl-2">
+          <div className="ml-5 mt-0.5 rounded-lg border border-accent/25 bg-accent/5 py-1 pl-2">
             <JsonTreeNode
               value={nested.value}
               path={`${path}(json)`}
@@ -622,7 +622,7 @@ function JsonResponseViewerInner({
               <button
                 type="button"
                 onClick={() => copyText(pretty, 'JSON')}
-                className="inline-flex h-6 items-center gap-1 rounded border border-gray-700 bg-[#0d1117] px-2 text-[10px] font-medium text-gray-300 hover:border-primary hover:text-white"
+                className="inline-flex h-6 items-center gap-1 rounded border border-gray-700 bg-[#0d1117] px-2 text-[10px] font-medium text-gray-300 hover:border-accent hover:text-white"
               >
                 <Copy size={11} /> Copy
               </button>
@@ -639,7 +639,7 @@ function JsonResponseViewerInner({
                 onClick={() => setViewMode('tree')}
                 className={cn(
                   'rounded px-2 py-0.5 text-[10px] font-semibold transition',
-                  viewMode === 'tree' ? 'bg-primary text-white' : 'text-gray-400 hover:text-gray-200',
+                  viewMode === 'tree' ? 'bg-accent text-white' : 'text-gray-400 hover:text-gray-200',
                 )}
               >
                 Cây JSON
@@ -649,7 +649,7 @@ function JsonResponseViewerInner({
                 onClick={() => setViewMode('pretty')}
                 className={cn(
                   'rounded px-2 py-0.5 text-[10px] font-semibold transition',
-                  viewMode === 'pretty' ? 'bg-primary text-white' : 'text-gray-400 hover:text-gray-200',
+                  viewMode === 'pretty' ? 'bg-accent text-white' : 'text-gray-400 hover:text-gray-200',
                 )}
               >
                 Pretty màu
@@ -704,7 +704,7 @@ function JsonResponseViewerInner({
               <button
                 type="button"
                 onClick={() => copyText(pretty, 'JSON')}
-                className="inline-flex items-center gap-1 rounded border border-gray-700 bg-[#0d1117] px-2 py-0.5 text-[10px] font-medium text-gray-300 hover:border-primary hover:text-white"
+                className="inline-flex items-center gap-1 rounded border border-gray-700 bg-[#0d1117] px-2 py-0.5 text-[10px] font-medium text-gray-300 hover:border-accent hover:text-white"
               >
                 <Copy size={11} /> Copy JSON
               </button>
@@ -784,7 +784,7 @@ function JsonResponseViewerInner({
                 setCtxMenu(null)
                 copyText(text, 'giá trị')
               }}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
             >
               <Copy size={13} className="text-ink-muted" />
               <span>Copy giá trị</span>
@@ -797,7 +797,7 @@ function JsonResponseViewerInner({
                   setCtxMenu(null)
                   copyText(p, `path ${p}`)
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
               >
                 <Copy size={13} className="text-sky-500" />
                 <span className="truncate">Copy đường dẫn (Path)</span>
@@ -815,7 +815,7 @@ function JsonResponseViewerInner({
                   setCtxMenu(null)
                   copyText(`${keyStr}: ${valStr}`, '"key": value')
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
               >
                 <Copy size={13} className="text-ink-muted" />
                 <span>Copy &quot;key&quot;: value</span>
@@ -827,14 +827,14 @@ function JsonResponseViewerInner({
                 setCtxMenu(null)
                 copyText(pretty, 'toàn bộ JSON')
               }}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
             >
               <Copy size={13} className="text-emerald-500" />
               <span>Copy toàn bộ JSON</span>
             </button>
             {ctxMenu.isObj && ctxMenu.onToggleExpand && (
               <>
-                <div className="my-1 h-px bg-hairline/80 dark:bg-gray-800" />
+                <div className="my-1 h-px bg-line dark:bg-gray-800" />
                 <button
                   type="button"
                   onClick={() => {
@@ -842,7 +842,7 @@ function JsonResponseViewerInner({
                     setCtxMenu(null)
                     toggle?.()
                   }}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
                 >
                   {ctxMenu.isExpanded ? (
                     <ChevronsDownUp size={13} className="text-ink-muted" />

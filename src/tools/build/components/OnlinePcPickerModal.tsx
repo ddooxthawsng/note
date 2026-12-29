@@ -55,12 +55,12 @@ export default function OnlinePcPickerModal({
       <DialogContent
         size="md"
         hideCloseButton
-        className="bg-canvas-card dark:bg-dark-elevated"
+        className="bg-panel"
       >
-        <div className="flex items-center justify-between border-b border-hairline px-4 py-3 dark:border-gray-800">
+        <div className="flex items-center justify-between border-b border-line px-4 py-3">
           <div className="flex items-center gap-2">
             <Wifi size={16} className="text-emerald-500" />
-            <DialogTitle className="font-sans text-sm font-semibold text-ink dark:text-gray-100">{title}</DialogTitle>
+            <DialogTitle className="font-sans text-sm font-semibold text-ink">{title}</DialogTitle>
           </div>
           <div className="flex items-center gap-1">
             {onRefresh && (
@@ -68,7 +68,7 @@ export default function OnlinePcPickerModal({
                 type="button"
                 disabled={refreshing}
                 onClick={onRefresh}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-muted hover:bg-canvas-soft hover:text-primary disabled:opacity-50 dark:hover:bg-dark"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-muted hover:bg-rail hover:text-accent-text disabled:opacity-50"
                 title="Làm mới danh sách PC Online"
                 aria-label="Làm mới danh sách PC Online"
               >
@@ -78,7 +78,7 @@ export default function OnlinePcPickerModal({
             <button
               type="button"
               onClick={onClose}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-muted hover:bg-canvas-soft hover:text-ink dark:hover:bg-dark"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-muted hover:bg-rail hover:text-ink"
               aria-label="Đóng"
             >
               <X size={16} />
@@ -97,16 +97,16 @@ export default function OnlinePcPickerModal({
               className={cn(
                 'flex w-full items-center justify-between gap-3 rounded-xl border p-3 text-left transition',
                 !selectedProfileId
-                  ? 'border-primary bg-primary/10'
-                  : 'border-hairline bg-canvas hover:border-primary/50 dark:border-gray-800 dark:bg-dark',
+                  ? 'border-accent bg-accent/10'
+                  : 'border-line bg-ground hover:border-accent/50',
               )}
             >
               <div className="flex min-w-0 items-center gap-2.5">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-primary">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent/15 text-accent-text">
                   <Terminal size={17} />
                 </div>
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-ink dark:text-gray-100">
+                  <p className="truncate text-sm font-semibold text-ink">
                     Máy này (Local Agent)
                   </p>
                   <p className="text-[11px] text-ink-muted">127.0.0.1:17420</p>
@@ -123,9 +123,9 @@ export default function OnlinePcPickerModal({
               PC đang Online ({onlineAgents.length})
             </p>
             {onlineAgents.length === 0 ? (
-              <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-hairline px-4 py-6 text-center dark:border-gray-700">
+              <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-line px-4 py-6 text-center">
                 <WifiOff size={22} className="text-ink-muted" />
-                <p className="text-sm font-semibold text-ink dark:text-gray-100">
+                <p className="text-sm font-semibold text-ink">
                   Chưa có PC nào đang Online
                 </p>
                 <p className="text-xs leading-relaxed text-ink-muted">
@@ -149,7 +149,7 @@ export default function OnlinePcPickerModal({
                       'flex min-h-[56px] w-full items-center justify-between gap-3 rounded-xl border p-3 text-left transition active:scale-[0.99]',
                       active
                         ? 'border-emerald-500 bg-emerald-500/10'
-                        : 'border-hairline bg-canvas hover:border-emerald-500/50 dark:border-gray-800 dark:bg-dark',
+                        : 'border-line bg-ground hover:border-emerald-500/50',
                     )}
                   >
                     <div className="flex min-w-0 items-center gap-2.5">
@@ -157,7 +157,7 @@ export default function OnlinePcPickerModal({
                         <Monitor size={17} />
                       </div>
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-ink dark:text-gray-100">
+                        <p className="truncate text-sm font-semibold text-ink">
                           {displayName}
                         </p>
                         <p className="truncate font-mono text-[11px] text-ink-muted">
@@ -193,14 +193,14 @@ export default function OnlinePcPickerModal({
               {offlineProfiles.map((prof) => (
                 <div
                   key={prof.id}
-                  className="flex items-center justify-between gap-3 rounded-xl border border-hairline/70 bg-canvas-soft/60 px-3 py-2.5 opacity-75 dark:border-gray-800 dark:bg-dark/60"
+                  className="flex items-center justify-between gap-3 rounded-xl border border-line bg-rail px-3 py-2.5 opacity-75"
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
                     <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gray-500/10 text-ink-muted">
                       <Monitor size={15} />
                     </div>
                     <div className="min-w-0">
-                      <p className="truncate text-xs font-semibold text-ink-body dark:text-gray-300">
+                      <p className="truncate text-xs font-semibold text-ink-body">
                         {prof.name}
                       </p>
                       <p className="truncate font-mono text-[10px] text-ink-muted">

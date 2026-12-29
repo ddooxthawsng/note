@@ -468,7 +468,7 @@ function StructuredHttpParamsEditorInner({
               setRowCtxMenu(null)
               handleToggleRowEnabled(section, rowId)
             }}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
           >
             <ToggleLeft size={13} className="text-ink-muted" />
             <span>{rowCtxMenu.enabled ? 'Tắt dòng này' : 'Bật dòng này'}</span>
@@ -480,7 +480,7 @@ function StructuredHttpParamsEditorInner({
               setRowCtxMenu(null)
               handleDuplicateRow(section, rowId)
             }}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
           >
             <CopyPlus size={13} className="text-ink-muted" />
             <span>Nhân bản dòng</span>
@@ -497,14 +497,14 @@ function StructuredHttpParamsEditorInner({
                 .then(() => toast.success(`Đã copy "${text}"`))
                 .catch(() => toast.error('Không copy được'))
             }}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
           >
             <Copy size={13} className="text-ink-muted" />
             <span>
               Copy &quot;{rowCtxMenu.section === 'header' ? 'key: value' : 'key=value'}&quot;
             </span>
           </button>
-          <div className="my-1 h-px bg-hairline/80 dark:bg-gray-800" />
+          <div className="my-1 h-px bg-line dark:bg-gray-800" />
           <button
             type="button"
             onClick={() => {
@@ -568,14 +568,14 @@ function StructuredHttpParamsEditorInner({
                 ],
               }))
             }
-            className="inline-flex h-6 items-center gap-1 rounded-md border border-hairline bg-canvas px-2 text-[10.5px] font-semibold text-ink-body transition hover:border-primary/50 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+            className="inline-flex h-6 items-center gap-1 rounded-md border border-line bg-ground px-2 text-[10.5px] font-semibold text-ink-body transition hover:border-accent/50 hover:text-accent-text"
           >
             <Plus size={11} /> Thêm Param
           </button>
         </div>
       )}
       {snap.queryRows.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-hairline/80 px-3 py-3 text-center text-[11px] text-ink-muted dark:border-gray-800">
+        <p className="rounded-lg border border-dashed border-line px-3 py-3 text-center text-[11px] text-ink-muted">
           Chưa có query param — bấm <strong>+ Thêm Param</strong> để thêm <code className="font-mono">?key=value</code>.
         </p>
       ) : (
@@ -607,7 +607,7 @@ function StructuredHttpParamsEditorInner({
                     onChange={(e) => updateRow({ key: e.target.value })}
                     placeholder="Key (vd: year)"
                     className={cn(
-                      'min-w-0 flex-1 rounded-lg border border-hairline bg-canvas-card px-2 py-1 font-mono text-[11.5px] outline-none focus:border-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100',
+                      'min-w-0 flex-1 rounded-lg border border-line bg-panel px-2 py-1 font-mono text-[11.5px] outline-none focus:border-accent',
                       !row.enabled && 'opacity-50 line-through',
                     )}
                   />
@@ -620,14 +620,14 @@ function StructuredHttpParamsEditorInner({
                     onChange={(e) => updateRow({ value: e.target.value })}
                     placeholder="Value (vd: 2026, {{VAR}})"
                     className={cn(
-                      'min-w-0 flex-1 rounded-lg border border-hairline bg-canvas-card px-2 py-1 font-mono text-[11.5px] outline-none focus:border-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100',
+                      'min-w-0 flex-1 rounded-lg border border-line bg-panel px-2 py-1 font-mono text-[11.5px] outline-none focus:border-accent',
                       !row.enabled && 'opacity-50',
                     )}
                   />
                   <button
                     type="button"
                     onClick={() => handleDeleteRow('query', row.id)}
-                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-error/10 hover:text-error"
+                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-status-err/10 hover:text-status-err"
                     title="Xoá param"
                   >
                     <Trash2 size={12} />
@@ -658,7 +658,7 @@ function StructuredHttpParamsEditorInner({
                 basicPassword: '',
               }))
             }
-            className="text-[10.5px] font-semibold text-ink-muted hover:text-error"
+            className="text-[10.5px] font-semibold text-ink-muted hover:text-status-err"
           >
             Xoá -u
           </button>
@@ -672,7 +672,7 @@ function StructuredHttpParamsEditorInner({
             }
             onChange={(e) => commit((prev) => ({ ...prev, basicUsername: e.target.value }))}
             placeholder="Username / App gửi (vd: APP_012)"
-            className="rounded-lg border border-hairline bg-canvas-card px-2.5 py-1.5 font-mono text-[11.5px] outline-none focus:border-amber-500 sm:col-span-5 dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+            className="rounded-lg border border-line bg-panel px-2.5 py-1.5 font-mono text-[11.5px] outline-none focus:border-amber-500 sm:col-span-5"
           />
           <div className="flex items-center gap-1 sm:col-span-7">
             <input
@@ -683,12 +683,12 @@ function StructuredHttpParamsEditorInner({
               }
               onChange={(e) => commit((prev) => ({ ...prev, basicPassword: e.target.value }))}
               placeholder="Password / Client Secret"
-              className="min-w-0 flex-1 rounded-lg border border-hairline bg-canvas-card px-2.5 py-1.5 font-mono text-[11.5px] outline-none focus:border-amber-500 dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+              className="min-w-0 flex-1 rounded-lg border border-line bg-panel px-2.5 py-1.5 font-mono text-[11.5px] outline-none focus:border-amber-500"
             />
             <button
               type="button"
               onClick={() => setShowBasicSecret((v) => !v)}
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-hairline bg-canvas-card text-ink-muted hover:text-ink dark:border-gray-700 dark:bg-dark-elevated"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-panel text-ink-muted hover:text-ink"
               title={showBasicSecret ? 'Ẩn Secret' : 'Hiện Secret'}
             >
               {showBasicSecret ? <EyeOff size={13} /> : <Eye size={13} />}
@@ -712,7 +712,7 @@ function StructuredHttpParamsEditorInner({
               {activeBodyCount}
             </span>
           )}
-          <div className="inline-flex rounded-lg border border-hairline bg-canvas p-0.5 text-[10.5px] dark:border-gray-700 dark:bg-dark">
+          <div className="inline-flex rounded-lg border border-line bg-ground p-0.5 text-[10.5px]">
             {(
               [
                 { id: 'none', label: 'Không' },
@@ -728,7 +728,7 @@ function StructuredHttpParamsEditorInner({
                 className={cn(
                   'rounded-md px-2 py-0.5 font-semibold transition',
                   snap.bodyMode === m.id
-                    ? 'bg-canvas-card text-ink shadow-sm ring-1 ring-hairline/70 dark:bg-dark-elevated dark:text-gray-100 dark:ring-gray-700'
+                    ? 'bg-panel text-ink shadow-sm ring-1 ring-line dark:ring-gray-700'
                     : 'text-ink-muted hover:text-ink',
                 )}
               >
@@ -750,7 +750,7 @@ function StructuredHttpParamsEditorInner({
                 ],
               }))
             }
-            className="inline-flex h-6 items-center gap-1 rounded-md border border-hairline bg-canvas px-2 text-[10.5px] font-semibold text-ink-body hover:border-primary/50 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+            className="inline-flex h-6 items-center gap-1 rounded-md border border-line bg-ground px-2 text-[10.5px] font-semibold text-ink-body hover:border-accent/50 hover:text-accent-text"
           >
             <Plus size={11} /> Thêm Body Param
           </button>
@@ -767,7 +767,7 @@ function StructuredHttpParamsEditorInner({
                 ],
               }))
             }
-            className="inline-flex h-6 items-center gap-1 rounded-md border border-hairline bg-canvas px-2 text-[10.5px] font-semibold text-ink-body hover:border-primary/50 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+            className="inline-flex h-6 items-center gap-1 rounded-md border border-line bg-ground px-2 text-[10.5px] font-semibold text-ink-body hover:border-accent/50 hover:text-accent-text"
           >
             <Plus size={11} /> Thêm trường JSON
           </button>
@@ -788,7 +788,7 @@ function StructuredHttpParamsEditorInner({
                   jsonBodyRows: parsed.rows,
                 }))
               }}
-              className="rounded-md border border-hairline bg-canvas px-2 py-0.5 text-[10px] font-semibold text-ink-body hover:border-primary/50 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+              className="rounded-md border border-line bg-ground px-2 py-0.5 text-[10px] font-semibold text-ink-body hover:border-accent/50 hover:text-accent-text"
             >
               → JSON KV
             </button>
@@ -807,7 +807,7 @@ function StructuredHttpParamsEditorInner({
                   toast.error('Body không phải JSON hợp lệ.')
                 }
               }}
-              className="rounded-md border border-hairline bg-canvas px-2 py-0.5 text-[10px] font-semibold text-ink-muted hover:text-primary dark:border-gray-700 dark:bg-dark"
+              className="rounded-md border border-line bg-ground px-2 py-0.5 text-[10px] font-semibold text-ink-muted hover:text-accent-text"
             >
               Format JSON
             </button>
@@ -849,7 +849,7 @@ function StructuredHttpParamsEditorInner({
                     onChange={(e) => updateRow({ key: e.target.value })}
                     placeholder="Key (vd: grant_type, audience)"
                     className={cn(
-                      'min-w-0 flex-1 rounded-lg border border-hairline bg-canvas-card px-2 py-1 font-mono text-[11.5px] outline-none focus:border-sky-500 dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100',
+                      'min-w-0 flex-1 rounded-lg border border-line bg-panel px-2 py-1 font-mono text-[11.5px] outline-none focus:border-sky-500',
                       !row.enabled && 'opacity-50 line-through',
                     )}
                   />
@@ -862,14 +862,14 @@ function StructuredHttpParamsEditorInner({
                     onChange={(e) => updateRow({ value: e.target.value })}
                     placeholder="Value (vd: client_credentials, GDTCK)"
                     className={cn(
-                      'min-w-0 flex-1 rounded-lg border border-hairline bg-canvas-card px-2 py-1 font-mono text-[11.5px] outline-none focus:border-sky-500 dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100',
+                      'min-w-0 flex-1 rounded-lg border border-line bg-panel px-2 py-1 font-mono text-[11.5px] outline-none focus:border-sky-500',
                       !row.enabled && 'opacity-50',
                     )}
                   />
                   <button
                     type="button"
                     onClick={() => handleDeleteRow('form', row.id)}
-                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-error/10 hover:text-error"
+                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-status-err/10 hover:text-status-err"
                     title="Xoá body param"
                   >
                     <Trash2 size={12} />
@@ -909,7 +909,7 @@ function StructuredHttpParamsEditorInner({
                     onChange={(e) => updateRow({ key: e.target.value })}
                     placeholder="Field key"
                     className={cn(
-                      'min-w-0 flex-1 rounded-lg border border-hairline bg-canvas-card px-2 py-1 font-mono text-[11.5px] outline-none focus:border-sky-500 dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100',
+                      'min-w-0 flex-1 rounded-lg border border-line bg-panel px-2 py-1 font-mono text-[11.5px] outline-none focus:border-sky-500',
                       !row.enabled && 'opacity-50 line-through',
                     )}
                   />
@@ -953,7 +953,7 @@ function StructuredHttpParamsEditorInner({
                       />
                     </div>
                   ) : row.valueType === 'null' ? (
-                    <span className="flex-1 rounded-lg border border-dashed border-hairline bg-canvas px-2 py-1 font-mono text-[11px] italic text-ink-muted dark:border-gray-700 dark:bg-dark">
+                    <span className="flex-1 rounded-lg border border-dashed border-line bg-ground px-2 py-1 font-mono text-[11px] italic text-ink-muted">
                       null
                     </span>
                   ) : (
@@ -970,7 +970,7 @@ function StructuredHttpParamsEditorInner({
                             : 'Giá trị'
                       }
                       className={cn(
-                        'min-w-0 flex-1 rounded-lg border border-hairline bg-canvas-card px-2 py-1 font-mono text-[11.5px] outline-none focus:border-sky-500 dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100',
+                        'min-w-0 flex-1 rounded-lg border border-line bg-panel px-2 py-1 font-mono text-[11.5px] outline-none focus:border-sky-500',
                         !row.enabled && 'opacity-50',
                       )}
                     />
@@ -978,7 +978,7 @@ function StructuredHttpParamsEditorInner({
                   <button
                     type="button"
                     onClick={() => handleDeleteRow('json', row.id)}
-                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-error/10 hover:text-error"
+                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-status-err/10 hover:text-status-err"
                     title="Xoá trường JSON"
                   >
                     <Trash2 size={12} />
@@ -999,7 +999,7 @@ function StructuredHttpParamsEditorInner({
           }
           onChange={(e) => commit((prev) => ({ ...prev, rawBodyText: e.target.value }))}
           placeholder='{"key": "value"}'
-          className="w-full rounded-lg border border-hairline bg-[#0d1117] p-2.5 font-mono text-xs text-gray-100 placeholder:text-gray-500 outline-none focus:border-primary dark:border-gray-700"
+          className="w-full rounded-lg border border-line bg-[#0d1117] p-2.5 font-mono text-xs text-gray-100 placeholder:text-gray-500 outline-none focus:border-accent"
         />
       )}
     </div>
@@ -1007,7 +1007,7 @@ function StructuredHttpParamsEditorInner({
 
   const renderHeaderRowsContent = () =>
     snap.headerRows.length === 0 ? (
-      <p className="rounded-lg border border-dashed border-hairline/80 px-3 py-3 text-center text-[11px] text-ink-muted dark:border-gray-800">
+      <p className="rounded-lg border border-dashed border-line px-3 py-3 text-center text-[11px] text-ink-muted">
         Chưa có header tuỳ chỉnh nào.
       </p>
     ) : (
@@ -1029,7 +1029,7 @@ function StructuredHttpParamsEditorInner({
                   type="checkbox"
                   checked={row.enabled}
                   onChange={(e) => updateRow({ enabled: e.target.checked })}
-                  className="h-3.5 w-3.5 shrink-0 cursor-pointer accent-primary"
+                  className="h-3.5 w-3.5 shrink-0 cursor-pointer accent-accent"
                 />
                 <input
                   type="text"
@@ -1038,7 +1038,7 @@ function StructuredHttpParamsEditorInner({
                   onChange={(e) => updateRow({ key: e.target.value })}
                   placeholder="Header Key"
                   className={cn(
-                    'min-w-0 flex-1 rounded-lg border border-hairline bg-canvas-card px-2 py-1 font-mono text-[11.5px] outline-none focus:border-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100',
+                    'min-w-0 flex-1 rounded-lg border border-line bg-panel px-2 py-1 font-mono text-[11.5px] outline-none focus:border-accent',
                     !row.enabled && 'opacity-50 line-through',
                   )}
                 />
@@ -1051,14 +1051,14 @@ function StructuredHttpParamsEditorInner({
                   onChange={(e) => updateRow({ value: e.target.value })}
                   placeholder="Header Value"
                   className={cn(
-                    'min-w-0 flex-1 rounded-lg border border-hairline bg-canvas-card px-2 py-1 font-mono text-[11.5px] outline-none focus:border-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100',
+                    'min-w-0 flex-1 rounded-lg border border-line bg-panel px-2 py-1 font-mono text-[11.5px] outline-none focus:border-accent',
                     !row.enabled && 'opacity-50',
                   )}
                 />
                 <button
                   type="button"
                   onClick={() => handleDeleteRow('header', row.id)}
-                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-error/10 hover:text-error"
+                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-status-err/10 hover:text-status-err"
                   title="Xoá header"
                 >
                   <Trash2 size={12} />
@@ -1075,14 +1075,14 @@ function StructuredHttpParamsEditorInner({
       (m) => ({ value: m, label: m }),
     )
     const tabTriggerCls =
-      'relative h-9 rounded-none border-b-2 border-transparent bg-transparent px-2.5 py-0 text-[11.5px] font-semibold text-ink-muted shadow-none transition hover:text-ink data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-ink data-[state=active]:shadow-none dark:hover:text-gray-200 dark:data-[state=active]:text-white'
+      'relative h-9 rounded-none border-b-2 border-transparent bg-transparent px-2.5 py-0 text-[11.5px] font-semibold text-ink-muted shadow-none transition hover:text-ink data-[state=active]:border-accent data-[state=active]:bg-transparent data-[state=active]:text-ink data-[state=active]:shadow-none dark:data-[state=active]:text-white'
 
     return (
       <div className="flex min-h-0 flex-1 flex-col gap-2.5">
         {/* Hero URL Bar (Postman-style) */}
         <div className="flex flex-col gap-1.5 sm:flex-row sm:items-stretch">
-          <div className="flex min-w-0 flex-1 items-center overflow-hidden rounded-xl border border-hairline bg-canvas focus-within:border-primary/70 dark:border-gray-700 dark:bg-dark">
-            <div className="w-[88px] shrink-0 border-r border-hairline/80 dark:border-gray-700/80">
+          <div className="flex min-w-0 flex-1 items-center overflow-hidden rounded-xl border border-line bg-ground focus-within:border-accent/70">
+            <div className="w-[88px] shrink-0 border-r border-line">
               <CustomSelect
                 size="sm"
                 ariaLabel="HTTP Method"
@@ -1098,13 +1098,13 @@ function StructuredHttpParamsEditorInner({
               onFocus={(e) => trackFocus(e.currentTarget, handleBaseUrlChange)}
               onChange={(e) => handleBaseUrlChange(e.target.value)}
               placeholder="http://service:8080/api/endpoint hoặc dán cURL trực tiếp..."
-              className="h-9 min-w-0 flex-1 bg-transparent px-2.5 font-mono text-xs text-ink outline-none placeholder:text-ink-muted/70 dark:text-gray-100"
+              className="h-9 min-w-0 flex-1 bg-transparent px-2.5 font-mono text-xs text-ink outline-none placeholder:text-ink-muted/70"
             />
             {!hidePasteButton && (
               <button
                 type="button"
                 onClick={() => void handlePasteRawCurl()}
-                className="mr-1 inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-hairline bg-canvas-card px-2 text-[10.5px] font-semibold text-ink-body transition hover:border-primary/50 hover:text-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-200"
+                className="mr-1 inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-line bg-panel px-2 text-[10.5px] font-semibold text-ink-body transition hover:border-accent/50 hover:text-accent-text"
                 title="Dán nhanh lệnh cURL/wget từ clipboard"
               >
                 <ClipboardPaste size={12} />
@@ -1124,7 +1124,7 @@ function StructuredHttpParamsEditorInner({
           onValueChange={(v) => setCurrentTab(v as StructuredRequestTab)}
           className="flex min-h-0 flex-1 flex-col"
         >
-          <TabsList className="h-9 w-full justify-start gap-0.5 rounded-none border-0 border-b border-hairline/80 bg-transparent p-0 dark:border-gray-800 dark:bg-transparent">
+          <TabsList className="h-9 w-full justify-start gap-0.5 rounded-none border-0 border-b border-line bg-transparent p-0 dark:bg-transparent">
             <TabsTrigger value="params" className={tabTriggerCls}>
               <span>Params</span>
               {activeQueryCount > 0 && (
@@ -1142,7 +1142,7 @@ function StructuredHttpParamsEditorInner({
             <TabsTrigger value="headers" className={tabTriggerCls}>
               <span>Headers</span>
               {activeHeaderCount > 0 && (
-                <span className="rounded bg-canvas px-1.5 py-0 font-mono text-[10px] font-bold text-ink-muted ring-1 ring-hairline dark:bg-dark dark:ring-gray-700">
+                <span className="rounded bg-ground px-1.5 py-0 font-mono text-[10px] font-bold text-ink-muted ring-1 ring-line dark:ring-gray-700">
                   {activeHeaderCount}
                 </span>
               )}
@@ -1186,12 +1186,12 @@ function StructuredHttpParamsEditorInner({
                 {snap.basicAuthEnabled ? (
                   renderBasicAuthCard()
                 ) : (
-                  <div className="flex items-center justify-between gap-2 rounded-xl border border-dashed border-hairline/80 px-3 py-2 text-[11px] text-ink-muted dark:border-gray-800">
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-dashed border-line px-3 py-2 text-[11px] text-ink-muted">
                     <span>Cần xác thực HTTP Basic Auth (<code className="font-mono">-u user:secret</code>)?</span>
                     <button
                       type="button"
                       onClick={() => commit((prev) => ({ ...prev, basicAuthEnabled: true }))}
-                      className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-hairline bg-canvas px-2 text-[10.5px] font-semibold text-ink-body transition hover:border-amber-500/50 hover:text-amber-700 dark:border-gray-700 dark:bg-dark dark:text-gray-200 dark:hover:text-amber-300"
+                      className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-line bg-ground px-2 text-[10.5px] font-semibold text-ink-body transition hover:border-amber-500/50 hover:text-amber-700 dark:hover:text-amber-300"
                     >
                       <KeyRound size={11} /> Bật Basic Auth
                     </button>
@@ -1213,7 +1213,7 @@ function StructuredHttpParamsEditorInner({
                         ],
                       }))
                     }
-                    className="inline-flex h-6 items-center gap-1 rounded-md border border-hairline bg-canvas px-2 text-[10.5px] font-semibold text-ink-body transition hover:border-primary/50 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                    className="inline-flex h-6 items-center gap-1 rounded-md border border-line bg-ground px-2 text-[10.5px] font-semibold text-ink-body transition hover:border-accent/50 hover:text-accent-text"
                   >
                     <Plus size={11} /> Thêm Header
                   </button>
@@ -1229,7 +1229,7 @@ function StructuredHttpParamsEditorInner({
 
           <TabsContent value="curl" className="mt-2.5 space-y-2.5">
             {rawCurlSlot}
-            <div className="flex flex-wrap items-center gap-4 rounded-xl border border-hairline/70 bg-canvas/50 px-3 py-2 text-[11px] text-ink-muted dark:border-gray-800 dark:bg-dark/40">
+            <div className="flex flex-wrap items-center gap-4 rounded-xl border border-line bg-ground px-3 py-2 text-[11px] text-ink-muted">
               <div className="flex items-center gap-1.5">
                 <Switch
                   id="kv-tab-insecure-switch"
@@ -1287,12 +1287,12 @@ function StructuredHttpParamsEditorInner({
           onFocus={(e) => trackFocus(e.currentTarget, handleBaseUrlChange)}
           onChange={(e) => handleBaseUrlChange(e.target.value)}
           placeholder="http://service:8080/api/endpoint hoặc {{QLDTXDCB_K8S_URL_SIT}}/path"
-          className="min-h-[34px] min-w-0 flex-1 rounded-lg border border-hairline bg-canvas px-2.5 py-1 font-mono text-xs outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+          className="min-h-[34px] min-w-0 flex-1 rounded-lg border border-line bg-ground px-2.5 py-1 font-mono text-xs outline-none focus:border-accent"
         />
         <button
           type="button"
           onClick={() => void handlePasteRawCurl()}
-          className="inline-flex h-[34px] shrink-0 items-center justify-center gap-1 rounded-lg border border-hairline bg-canvas px-2.5 text-[11px] font-semibold text-ink-body transition hover:border-primary/50 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+          className="inline-flex h-[34px] shrink-0 items-center justify-center gap-1 rounded-lg border border-line bg-ground px-2.5 text-[11px] font-semibold text-ink-body transition hover:border-accent/50 hover:text-accent-text"
           title="Dán nhanh lệnh cURL/wget hoặc URL có ?param=value từ clipboard để tự tách Key-Value"
         >
           <ClipboardPaste size={12} />
@@ -1301,7 +1301,7 @@ function StructuredHttpParamsEditorInner({
       </div>
 
       {/* Section A: Query Params (?key=value) */}
-      <div className="space-y-1.5 rounded-xl border border-hairline/80 bg-canvas/60 p-2.5 dark:border-gray-800 dark:bg-dark/50">
+      <div className="space-y-1.5 rounded-xl border border-line bg-ground p-2.5">
         <div className="flex flex-wrap items-center justify-between gap-1.5">
           <div className="flex items-center gap-1.5">
             <span className="text-[10.5px] font-semibold uppercase tracking-wider text-ink-muted">
@@ -1333,7 +1333,7 @@ function StructuredHttpParamsEditorInner({
                   ],
                 }))
               }
-              className="inline-flex h-6 items-center gap-1 rounded-md bg-primary/15 px-2 text-[10.5px] font-semibold text-primary hover:bg-primary hover:text-white"
+              className="inline-flex h-6 items-center gap-1 rounded-md bg-accent/15 px-2 text-[10.5px] font-semibold text-accent-text hover:bg-accent-hover hover:text-white"
             >
               <Plus size={11} /> Thêm Param
             </button>
@@ -1346,17 +1346,17 @@ function StructuredHttpParamsEditorInner({
       {renderBasicAuthCard()}
 
       {/* Section C: Body Params (None | Form Key-Value | JSON Key-Value | Raw) */}
-      <div className="space-y-1.5 rounded-xl border border-hairline/80 bg-canvas/60 p-2.5 dark:border-gray-800 dark:bg-dark/50">
+      <div className="space-y-1.5 rounded-xl border border-line bg-ground p-2.5">
         {renderBodyEditorContent(false)}
       </div>
 
       {/* Section D: Headers (collapsible) */}
-      <div className="rounded-xl border border-hairline/80 bg-canvas/60 dark:border-gray-800 dark:bg-dark/50">
+      <div className="rounded-xl border border-line bg-ground">
         <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
           <button
             type="button"
             onClick={() => setHeadersExpanded((v) => !v)}
-            className="inline-flex items-center gap-1 text-[10.5px] font-semibold uppercase tracking-wider text-ink-muted hover:text-ink dark:hover:text-gray-200"
+            className="inline-flex items-center gap-1 text-[10.5px] font-semibold uppercase tracking-wider text-ink-muted hover:text-ink"
           >
             {headersExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
             <span>Headers ({activeHeaderCount})</span>
@@ -1373,14 +1373,14 @@ function StructuredHttpParamsEditorInner({
                 ],
               }))
             }}
-            className="inline-flex h-6 items-center gap-1 rounded-md bg-primary/10 px-2 text-[10px] font-semibold text-primary hover:bg-primary hover:text-white"
+            className="inline-flex h-6 items-center gap-1 rounded-md bg-accent/10 px-2 text-[10px] font-semibold text-accent-text hover:bg-accent-hover hover:text-white"
           >
             <Plus size={11} /> Thêm Header
           </button>
         </div>
 
         {headersExpanded && (
-          <div className="space-y-1 border-t border-hairline/60 p-2.5 dark:border-gray-800">
+          <div className="space-y-1 border-t border-line p-2.5">
             {renderHeaderRowsContent()}
           </div>
         )}
@@ -1413,7 +1413,7 @@ function StructuredHttpParamsEditorInner({
         <button
           type="button"
           onClick={onSwitchToRawMode}
-          className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-primary hover:underline"
+          className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-accent-text hover:underline"
         >
           <Code2 size={11} /> Xem / sửa cURL gốc →
         </button>

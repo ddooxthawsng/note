@@ -54,7 +54,36 @@ updated: 2026-12-14
 - **Consequences:** Root `manifest.json` stays under `1 KB` (`846 B`), startup context is minimal, zero Desktop app lock-in, and project-specific rules remain authoritative inside `docs/wiki/`.
 
 ## ADR-007: Standardize Frontend UI Core on Radix UI + CVA (`src/shared/ui/`)
+- **Status:** Superseded in part by **ADR-008** (2026-12-29) — `radix-ui` headless core retained, styling & shell replaced by Swiss Precision.
+- **Context:** Raw hand-rolled HTML overlays (`fixed inset-0`, non-portaled `absolute top-full` dropdowns inside `z-30` headers, native `<select>`, `document.createElement('dialog')`, manual `role="switch"`) caused stacking-context clipping, inconsistent focus/Escape handling, and duplicated positioning code.
+- **Decision:** Adopt **`radix-ui` + `class-variance-authority`** wrapped in `src/shared/ui/`. Enforce strict portaling + standardized z-index ladder (`z-20` -> `z-30` -> `z-40` -> `z-[60]` -> `z-[70]` -> `z-[80]` -> `z-[90]`).
+
+## ADR-008: Swiss Precision UI & Motion Overhaul (`impeccable` v4.13.22 + `taste-skill` v2.6)
 - **Status:** Accepted (2026-12-29)
-- **Context:** Raw hand-rolled HTML overlays (`fixed inset-0`, non-portaled `absolute top-full` dropdowns inside `z-30` + `backdrop-blur-xl` headers, native `<select>`, `document.createElement('dialog')`, manual `role="switch"`) caused stacking-context clipping (Navbar dropdown hidden behind `NotesToolLayout` toolbar), inconsistent focus/Escape handling, and duplicated positioning code.
-- **Decision:** Adopt **`radix-ui` + `class-variance-authority`** wrapped in `src/shared/ui/` styled with existing `tool-note` Tailwind tokens. Enforce strict portaling + standardized z-index ladder (`z-20` -> `z-30` -> `z-40` -> `z-[60]` -> `z-[70]` -> `z-[80]` -> `z-[90]`), migrate all existing overlays/modals/drawers/menus/selects/switches, codify rules in `AGENTS.md` §4 & `[[rules-ui-core]]`, and block regressions via `scripts/ui-core-convention.test.mjs`.
-- **Consequences:** Eliminates stacking-context bugs system-wide, provides accessible keyboard/focus behavior for free, and guarantees future agent/developer edits never revert to raw HTML overlays.
+- **Context:** Legacy warm-cream theme, 11 seasonal themes/effects, `ThreeBackground` WebGL canvas, `glass-card-pro` spotlight/tilt, `Cormorant Garamond` serif headings, decorative loops, and cramped top `Navbar.tsx` (1,007 lines) degraded scanability and violated Operate-mode craft guidelines.
+- **Decision:**
+  - Delete all seasonal theme layers, `ThreeBackground` (uninstall `three`), `glass-card-pro`, `Cormorant Garamond`, `Navbar.tsx`, `rules-ui-core.md`, and `ui-core-convention.test.mjs`.
+  - Author `PRODUCT.md`, `DESIGN.md`, and `[[design-system]]` grounded in **Swiss Precision** OKLCH semantic tokens (`ground`, `rail`, `panel`, `subtle`, `active`, `line`, `ink`, `accent`, `status` with LCH channel variables for Tailwind v3 `<alpha-value>` modifiers), `Plus Jakarta Sans` + `JetBrains Mono` (`tabular-nums`), and flat `1px` borders.
+  - Replace top `Navbar.tsx` with collapsible `AppSidebarRail` (`228px ↔ 56px`, `[` / `Ctrl+B`), `TopCommandBar` (`44px`), global `CommandPalette` (`Ctrl+K`), and `MobileBottomBar` (`Sheet`).
+  - Add `src/shared/motion/` powered by `motion/react` v15.0.3 (`<LazyMotion features={domAnimation} strict>` + `<MotionConfig reducedMotion="user">`) with shared-element `layoutId="nav-active-indicator"` active rail bar.
+  - Enforce zero legacy tokens, zero `font-serif`, zero `backdrop-blur` outside `src/shared/ui/` overlay scrims, and all Radix portal invariants globally via `scripts/design-system-guard.test.mjs`.
+- **Consequences:** Lighter CSS (`111.61 kB` / `19.11 kB gzip`), zero Three.js bundle, `motion-vendor` (`85.28 kB` / `32.37 kB gzip`), automatic Light/Dark switching via CSS variables with minimal `dark:*` classes, and full keyboard/reduced-motion accessibility.
+
+## ADR-009: Castagneto Nocturne Theme Upgrade & 15-Screen Audit Fixes
+- **Status:** Accepted (2026-12-29)
+- **Context:** Following the Swiss Precision foundation overhaul, the user requested a warmer, higher-character palette inspired by *Villa Castagneto* (Impeccable showcase) alongside fixing 8 P0/P1 defects found in the live 15-screen authenticated audit.
+- **Decision:**
+  - Upgrade OKLCH tokens to **Castagneto Nocturne**: *Midnight Sea* Dark (`#081326` navy ground, `#f3ead8` Moonlight Ivory ink, `#e04a2b` Burnt Vermilion accent, `#d8b46c` Antique Brass micro-accent) and *Daylight Coastal Villa* Light (`#f6f1e7` Warm Limestone ground, deep maritime navy ink, Burnt Vermilion accent, Burnished Brass micro-accent).
+  - Add **`Oswald`** (`font-display`) strictly for main page `h1` hero titles & Auth title (Title Case), keeping `Plus Jakarta Sans` for UI and `JetBrains Mono` (`tabular-nums`) for code/data.
+  - Shape `Button` `variant="primary"` text CTAs as pills (`rounded-full`) while keeping `icon`/`icon-sm` and non-primary variants `rounded-md`.
+  - Fix all 8 live-audit defects across Build Tool split grid, Permissions matrix scroll/headers, Local Agent hero button wrap, Sidebar Rail duplicate `Ctrl+K`/active highlight, Notes HTML entity preview/placeholder, Users `Reset PW` wrap, Skills endpoint label truncation, and Chat duplicate `quick_drop` room disambiguation.
+- **Consequences:** Stronger coastal-editorial brand character while preserving Operate-mode legibility, CSP compliance (no inline scripts/`onload=`), and strict automated guardrails (`scripts/design-system-guard.test.mjs`).
+
+## ADR-010: FARO Brand Identity, Motion Token Upgrade & Interactive Sidebar Rail
+- **Status:** Accepted (2026-12-29)
+- **Context:** User requested renaming the product to **FARO** with a matching lighthouse icon, upgrading motion & animation strictly following `motion-animation-upgrade-guide.md`, and adding direct Edit/Drag-and-Drop/Right-Click Pin/Inline Settings directly inside the left sidebar rail.
+- **Decision:**
+  - Rebrand all user-facing brand marks, HTML title, PWA manifest, Tauri `productName`/window title, Auth shell, Share page, and Download page to **FARO** with a synchronized geometric Lighthouse SVG (`public/faro.svg`, mirrored to `public/tool.svg` for backward cache compatibility, and inline `<FaroMark />` / `<FaroWordmark />` in `src/shared/components/FaroLogo.tsx`). Keep backend routes, Cloudflare Worker URLs, `localStorage` keys, `toolnote-agent://` protocol, Tauri `identifier`, and GitHub APK URL unchanged.
+  - Centralize CSS motion tokens (`--motion-duration-*`, `--motion-ease-*`) in `src/index.css` with `@media (prefers-reduced-motion: reduce)` overrides; align `src/shared/motion/{tokens,primitives,index}.ts` to GPU-only, critically damped editorial curves; add `skipInitialAnimation` on `RouteStage` for 0ms LCP delay; eliminate `width` transition thrashing on `AppSidebarRail` and `SignupPage` strength bar; add `.animate-pop-in` for non-centered overlays and static `.faro-beacon-wash` on Dashboard/Auth.
+  - Upgrade `AppSidebarRail.tsx` with inline **Edit Mode** (`Pencil` ↔ `Xong` pill), inline quick settings (`Hiện Dashboard`, `Thẻ gọn Dashboard`, `+ Nhóm`, `Nâng cao`, `Mặc định`), full HTML5 Drag-and-Drop reordering for pinned items, groups, and tools, hidden-item restore section, always-on right-click `FloatingPopover` context menu (`Ghim`/`Bỏ ghim`, `Chuyển sang nhóm`, `Ẩn`, `Chỉnh sửa`, `Cài đặt nâng cao`), and interruptible `nav-hover-indicator` glide.
+- **Consequences:** Unified coastal **FARO** identity, 60fps GPU-only token-driven motion with full reduced-motion compliance, and zero-friction sidebar customization right in place.

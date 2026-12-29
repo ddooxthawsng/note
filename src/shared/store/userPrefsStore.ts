@@ -50,11 +50,11 @@ function collectInitialLocalMigration(uid: string, allowUnscopedUi: boolean): Us
 
   if (allowUnscopedUi) {
     const theme = window.localStorage.getItem('theme')
-    const seasonal = safeReadJson<Record<string, unknown>>('seasonal_theme_config_v2')
-    if (theme === 'light' || theme === 'dark' || seasonal) {
+    const sidebarRaw = window.localStorage.getItem('ui_sidebar_collapsed')
+    if (theme === 'light' || theme === 'dark' || sidebarRaw === 'true' || sidebarRaw === 'false') {
       migrated.ui = {
         ...(theme === 'light' || theme === 'dark' ? { theme } : {}),
-        ...(seasonal ? { seasonal } : {}),
+        ...(sidebarRaw === 'true' || sidebarRaw === 'false' ? { sidebarCollapsed: sidebarRaw === 'true' } : {}),
       }
     }
     const viewMode = window.localStorage.getItem('notes_view_mode')

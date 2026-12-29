@@ -19,7 +19,7 @@ export interface SelectTriggerProps
 const TRIGGER_SIZE_CLASS = {
   xs: 'h-7 px-2 text-[11px]',
   sm: 'h-8 px-2.5 text-xs',
-  md: 'h-9 px-3 text-sm',
+  md: 'h-9 px-3 text-[13px]',
 } as const
 
 export const SelectTrigger = forwardRef<
@@ -29,7 +29,7 @@ export const SelectTrigger = forwardRef<
   <RadixSelect.Trigger
     ref={ref}
     className={cn(
-      'inline-flex items-center justify-between gap-2 rounded-lg border border-hairline bg-canvas text-left font-medium text-ink outline-none transition hover:border-primary/60 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/15 disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-ink-muted-soft dark:border-gray-700 dark:bg-dark dark:text-gray-200',
+      'inline-flex items-center justify-between gap-2 rounded-md border border-line bg-panel text-left font-medium text-ink outline-none transition-colors duration-150 hover:border-line-strong focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20 disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-ink-faint',
       TRIGGER_SIZE_CLASS[size],
       className,
     )}
@@ -37,7 +37,7 @@ export const SelectTrigger = forwardRef<
   >
     <span className="min-w-0 truncate">{children}</span>
     <RadixSelect.Icon asChild>
-      <ChevronDown size={size === 'md' ? 15 : 13} className="shrink-0 text-ink-muted" />
+      <ChevronDown size={size === 'md' ? 14 : 13} className="shrink-0 text-ink-muted" />
     </RadixSelect.Icon>
   </RadixSelect.Trigger>
 ))
@@ -54,7 +54,7 @@ export const SelectContent = forwardRef<
       sideOffset={sideOffset}
       collisionPadding={8}
       className={cn(
-        'z-[70] max-h-[var(--radix-select-content-available-height)] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-xl border border-hairline bg-canvas/95 text-ink shadow-xl backdrop-blur-xl animate-fade-in dark:border-gray-800 dark:bg-dark-elevated/95 dark:text-gray-100',
+        'z-[70] max-h-[var(--radix-select-content-available-height)] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-lg border border-line bg-panel text-ink shadow-popover animate-pop-in',
         className,
       )}
       {...props}
@@ -71,10 +71,7 @@ export const SelectLabel = forwardRef<
 >(({ className, ...props }, ref) => (
   <RadixSelect.Label
     ref={ref}
-    className={cn(
-      'px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-ink-muted',
-      className,
-    )}
+    className={cn('px-2.5 py-1 text-[11px] font-semibold text-ink-muted', className)}
     {...props}
   />
 ))
@@ -87,7 +84,7 @@ export const SelectItem = forwardRef<
   <RadixSelect.Item
     ref={ref}
     className={cn(
-      'relative flex cursor-pointer select-none items-center justify-between gap-2 rounded-lg py-1.5 pl-2.5 pr-7 text-xs font-medium text-ink-body outline-none transition data-[highlighted]:bg-canvas-card data-[highlighted]:text-ink data-[state=checked]:bg-primary data-[state=checked]:text-white data-[disabled]:pointer-events-none data-[disabled]:opacity-45 dark:text-gray-200 dark:data-[highlighted]:bg-dark',
+      'relative flex cursor-pointer select-none items-center justify-between gap-2 rounded-md py-1.5 pl-2.5 pr-7 text-xs font-medium text-ink-body outline-none transition-colors duration-100 data-[highlighted]:bg-subtle data-[highlighted]:text-ink data-[state=checked]:bg-accent-soft data-[state=checked]:text-accent-text data-[disabled]:pointer-events-none data-[disabled]:opacity-45',
       className,
     )}
     {...props}
@@ -108,7 +105,7 @@ export const SelectSeparator = forwardRef<
 >(({ className, ...props }, ref) => (
   <RadixSelect.Separator
     ref={ref}
-    className={cn('my-1 h-px bg-hairline/80 dark:bg-gray-800/80', className)}
+    className={cn('my-1 h-px bg-line', className)}
     {...props}
   />
 ))

@@ -16,7 +16,7 @@ export const TooltipContent = forwardRef<
       sideOffset={sideOffset}
       collisionPadding={collisionPadding}
       className={cn(
-        'z-[80] max-w-xs rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 text-xs font-medium text-ink shadow-lg animate-fade-in dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100',
+        'z-[80] max-w-xs rounded-md bg-ink px-2.5 py-1.5 text-xs font-medium text-ground shadow-popover animate-pop-in',
         className,
       )}
       {...props}

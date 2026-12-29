@@ -94,7 +94,7 @@ export default function NotesList({
           <div
             key={i}
             className={cn(
-              'animate-pulse rounded-xl border border-hairline bg-canvas-card/60 dark:border-gray-800 dark:bg-dark-elevated/50',
+              'animate-pulse rounded-xl border border-line bg-panel',
               viewMode === 'title' ? 'h-14' : 'h-40',
             )}
           />
@@ -107,7 +107,7 @@ export default function NotesList({
     return (
       <div className="flex flex-col items-center justify-center py-24 text-center text-ink-muted">
         <FileText size={48} className="mb-3 opacity-50 text-ink-muted" />
-        <p className="text-lg font-medium text-ink dark:text-gray-100">No notes yet</p>
+        <p className="text-lg font-medium text-ink">No notes yet</p>
         <p className="text-sm">{emptyHint ?? 'Click "New Note" to create your first note.'}</p>
       </div>
     )
@@ -210,11 +210,11 @@ export default function NotesList({
           onDrop={(e) => handleSectionDrop(e, true)}
           className={cn(
             'flow-root rounded-xl p-2 transition-all duration-200 border border-transparent min-h-[60px]',
-            dragOverSection === 'pinned' && 'border-dashed border-primary bg-primary/5 scale-[1.005]',
+            dragOverSection === 'pinned' && 'border-dashed border-accent bg-accent/5 scale-[1.005]',
           )}
         >
           <div className="mb-3 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-ink-muted">
-            <Pin size={13} className="text-primary fill-primary/10" />
+            <Pin size={13} className="text-accent-text fill-accent/10" />
             <span>Pinned</span>
           </div>
 
@@ -235,7 +235,7 @@ export default function NotesList({
           onDrop={(e) => handleSectionDrop(e, false)}
           className={cn(
             'flow-root rounded-xl p-2 transition-all duration-200 border border-transparent min-h-[250px]',
-            dragOverSection === 'others' && 'border-dashed border-primary bg-primary/5 scale-[1.005]',
+            dragOverSection === 'others' && 'border-dashed border-accent bg-accent/5 scale-[1.005]',
           )}
         >
           {visiblePinnedNotes.length > 0 && (
@@ -249,7 +249,7 @@ export default function NotesList({
               {visibleOtherNotes.map(renderNote)}
             </div>
           ) : pinnedNotes.length > 0 ? (
-            <div className="flex min-h-[100px] items-center justify-center rounded-xl border border-dashed border-hairline text-xs font-medium text-ink-muted/80 dark:border-gray-800">
+            <div className="flex min-h-[100px] items-center justify-center rounded-xl border border-dashed border-line text-xs font-medium text-ink-muted/80">
               Drag here to unpin notes
             </div>
           ) : null}
@@ -257,7 +257,7 @@ export default function NotesList({
       )}
 
       {/* Progressive Lazy Load Footer & Sentinel */}
-      <div className="flex flex-col items-center gap-2 pt-1 pb-4">
+      <div className="flex flex-col items-center gap-2 pt-1 pb-20 lg:pb-6">
         <p className="text-xs text-ink-muted">
           Hiển thị {renderedCount} / {allOrderedCount} ghi chú
         </p>
@@ -267,7 +267,7 @@ export default function NotesList({
             <button
               type="button"
               onClick={() => setVisibleCount((c) => c + BATCH_SIZE)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-canvas-card px-3.5 py-1.5 text-xs font-medium text-ink-body transition hover:border-primary/50 hover:text-primary dark:border-gray-800 dark:bg-dark-elevated dark:text-gray-300"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-panel px-3.5 py-1.5 text-xs font-medium text-ink-body transition hover:border-accent/50 hover:text-accent-text"
             >
               <ChevronDown size={14} />
               Tải thêm ghi chú

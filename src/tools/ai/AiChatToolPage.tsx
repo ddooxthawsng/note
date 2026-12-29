@@ -850,7 +850,7 @@ export default function AiChatToolPage() {
                 setEditingNoteId(noteId)
                 navigate('/tools/notes')
               }}
-              className="rounded-lg bg-primary px-2 py-1 text-xs font-medium text-white"
+              className="rounded-lg bg-accent px-2 py-1 text-xs font-medium text-white"
             >
               Mở Note
             </button>
@@ -920,16 +920,16 @@ export default function AiChatToolPage() {
 
   const sidebarList = (
     <>
-      <div className="flex items-center justify-between border-b border-hairline/80 px-3.5 py-2.5 dark:border-gray-800">
+      <div className="flex items-center justify-between border-b border-line px-3.5 py-2.5">
         <div className="flex items-center gap-2">
-          <Sparkles size={15} className="text-primary" />
-          <span className="font-serif text-base text-ink dark:text-gray-100">AI Workspace</span>
+          <Sparkles size={15} className="text-accent-text" />
+          <span className="text-base text-ink">AI Workspace</span>
         </div>
         <button
           type="button"
           onClick={createNewChat}
           title="Cuộc trò chuyện mới"
-          className="inline-flex items-center gap-1 rounded-lg border border-primary/30 bg-primary/10 px-2 py-1 text-xs font-medium text-primary transition hover:bg-primary/15"
+          className="inline-flex items-center gap-1 rounded-lg border border-accent/30 bg-accent/10 px-2 py-1 text-xs font-medium text-accent-text transition hover:bg-accent/15"
         >
           <MessageSquarePlus size={13} />
           <span>Mới</span>
@@ -958,8 +958,8 @@ export default function AiChatToolPage() {
                 className={cn(
                   'group flex items-center justify-between gap-1 rounded-lg px-2.5 py-2 text-xs transition',
                   isActive
-                    ? 'bg-primary/10 font-semibold text-primary'
-                    : 'text-ink-body hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark-elevated',
+                    ? 'bg-accent/10 font-semibold text-accent-text'
+                    : 'text-ink-body hover:bg-panel',
                 )}
               >
                 <button
@@ -979,7 +979,7 @@ export default function AiChatToolPage() {
                   onClick={() => void confirmTrashSession(s)}
                   className={cn(
                     'rounded p-1 opacity-0 transition group-hover:opacity-70 focus:opacity-100 hover:!opacity-100',
-                    isActive ? 'text-primary/80 hover:text-error' : 'text-ink-muted hover:text-error',
+                    isActive ? 'text-accent-text/80 hover:text-status-err' : 'text-ink-muted hover:text-status-err',
                     'max-md:opacity-70',
                   )}
                 >
@@ -991,11 +991,11 @@ export default function AiChatToolPage() {
         )}
       </div>
 
-      <div className="border-t border-hairline/80 p-2.5 text-[11px] text-ink-muted dark:border-gray-800">
+      <div className="border-t border-line p-2.5 text-[11px] text-ink-muted">
         {retention && (
           <div className="mb-1.5 flex items-center justify-between">
             <span>Tự dọn chat:</span>
-            <span className="font-medium text-ink dark:text-gray-300">
+            <span className="font-medium text-ink">
               {retention.autoDeleteHours > 0 ? `${retention.autoDeleteHours}h` : 'Tắt'} · Giữ rác{' '}
               {retention.trashRetentionDays}d
             </span>
@@ -1010,14 +1010,14 @@ export default function AiChatToolPage() {
           className={cn(
             'flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition',
             tab === 'trash'
-              ? 'bg-error/15 text-error font-semibold'
-              : 'hover:bg-canvas-card dark:hover:bg-dark-elevated',
+              ? 'bg-status-err/15 text-status-err font-semibold'
+              : 'hover:bg-panel',
           )}
         >
           <span className="flex items-center gap-1.5">
             <Trash2 size={13} /> Thùng rác AI (Text)
           </span>
-          <span className="rounded-full bg-canvas px-1.5 py-0.5 text-[10px] dark:bg-dark">
+          <span className="rounded-full bg-ground px-1.5 py-0.5 text-[10px]">
             {trashedSessions.length}
           </span>
         </button>
@@ -1027,9 +1027,9 @@ export default function AiChatToolPage() {
 
   return (
     <div className="flex min-h-0 flex-1 overflow-hidden p-1.5 sm:p-2.5 animate-fade-in-up">
-      <div className="flex min-h-0 w-full flex-1 overflow-hidden rounded-2xl border border-hairline/80 bg-canvas-card/75 backdrop-blur-xl shadow-sm dark:border-gray-800/80 dark:bg-dark-elevated/75">
+      <div className="flex min-h-0 w-full flex-1 overflow-hidden rounded-2xl border border-line bg-panel shadow-sm">
         {/* Desktop Sidebar */}
-        <aside className="hidden w-64 shrink-0 flex-col border-r border-hairline/80 bg-canvas/50 dark:border-gray-800 dark:bg-dark/40 md:flex">
+        <aside className="hidden w-64 shrink-0 flex-col border-r border-line bg-ground md:flex">
           {sidebarList}
         </aside>
 
@@ -1037,7 +1037,7 @@ export default function AiChatToolPage() {
         <Sheet open={mobileSidebarOpen} onOpenChange={setMobileSidebarOpen}>
           <SheetContent side="left" hideCloseButton className="flex w-72 max-w-[85vw] flex-col p-0 md:hidden">
             <SheetTitle className="sr-only">Danh sách hội thoại AI</SheetTitle>
-            <div className="flex items-center justify-end border-b border-hairline/60 px-3 py-2 dark:border-gray-800">
+            <div className="flex items-center justify-end border-b border-line px-3 py-2">
               <button
                 type="button"
                 onClick={() => setMobileSidebarOpen(false)}
@@ -1054,13 +1054,13 @@ export default function AiChatToolPage() {
         {/* Main Workspace */}
         <section className="flex min-w-0 flex-1 flex-col">
           {/* Slim Single-Line Header */}
-          <header className="flex min-h-[48px] shrink-0 flex-nowrap items-center justify-between gap-2 border-b border-hairline/80 bg-canvas/50 px-3 py-2 sm:px-4 dark:border-gray-800 dark:bg-dark/40">
+          <header className="flex min-h-[48px] shrink-0 flex-nowrap items-center justify-between gap-2 border-b border-line bg-ground px-3 py-2 sm:px-4">
             <div className="flex min-w-0 flex-1 items-center gap-2">
               <button
                 type="button"
                 aria-label="Mở danh sách chat"
                 onClick={() => setMobileSidebarOpen(true)}
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink-body md:hidden dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-ground text-ink-body md:hidden"
               >
                 <Menu size={15} />
               </button>
@@ -1069,7 +1069,7 @@ export default function AiChatToolPage() {
                 className={cn(
                   'hidden h-1.5 w-1.5 shrink-0 rounded-full sm:inline-block',
                   isFreeCfBlocked
-                    ? 'bg-error'
+                    ? 'bg-status-err'
                     : quota?.status === 'warn' && selectedModelMeta.provider === 'cloudflare'
                       ? 'bg-amber-500'
                       : 'bg-emerald-500',
@@ -1081,7 +1081,7 @@ export default function AiChatToolPage() {
                 }
               />
 
-              <h1 className="truncate font-serif text-base font-normal text-ink sm:text-lg dark:text-gray-100">
+              <h1 className="truncate text-base font-normal text-ink sm:text-lg">
                 {tab === 'ranking'
                   ? 'Bảng xếp hạng Model AI'
                   : tab === 'code'
@@ -1092,7 +1092,7 @@ export default function AiChatToolPage() {
               </h1>
 
               {tab === 'chat' && (
-                <span className="hidden shrink-0 rounded-full border border-hairline bg-canvas-soft/80 px-2 py-0.5 text-[10px] font-medium text-ink-muted lg:inline-flex dark:border-gray-700 dark:bg-dark">
+                <span className="hidden shrink-0 rounded-full border border-line bg-rail px-2 py-0.5 text-[10px] font-medium text-ink-muted lg:inline-flex">
                   {searchWorkspace ? 'Tìm kiếm AI' : 'Chat'}
                 </span>
               )}
@@ -1126,7 +1126,7 @@ export default function AiChatToolPage() {
                 type="button"
                 onClick={createNewChat}
                 title="Cuộc trò chuyện mới"
-                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-hairline bg-canvas px-2.5 text-xs font-medium text-ink-body transition hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-line bg-ground px-2.5 text-xs font-medium text-ink-body transition hover:border-accent/40 hover:text-accent-text"
               >
                 <MessageSquarePlus size={13} />
                 <span className="hidden sm:inline">Mới</span>
@@ -1137,7 +1137,7 @@ export default function AiChatToolPage() {
                   <button
                     type="button"
                     aria-label="Tùy chọn Chat AI"
-                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink-body transition hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-ground text-ink-body transition hover:border-accent/40 hover:text-accent-text"
                   >
                     <MoreHorizontal size={15} />
                   </button>
@@ -1145,28 +1145,28 @@ export default function AiChatToolPage() {
                 <DropdownMenuContent align="end" className="min-w-[220px]">
                   <DropdownMenuLabel>Chế độ</DropdownMenuLabel>
                   <DropdownMenuItem onSelect={() => setTab('chat')}>
-                    <Bot size={14} className={tab === 'chat' ? 'text-primary' : 'text-ink-muted'} />
+                    <Bot size={14} className={tab === 'chat' ? 'text-accent-text' : 'text-ink-muted'} />
                     <span className="flex-1">Chat AI</span>
-                    {tab === 'chat' && <Check size={13} className="text-primary" />}
+                    {tab === 'chat' && <Check size={13} className="text-accent-text" />}
                   </DropdownMenuItem>
                   {canRanking && (
                     <DropdownMenuItem onSelect={() => setTab('ranking')}>
-                      <Trophy size={14} className={tab === 'ranking' ? 'text-primary' : 'text-ink-muted'} />
+                      <Trophy size={14} className={tab === 'ranking' ? 'text-accent-text' : 'text-ink-muted'} />
                       <span className="flex-1">Bảng xếp hạng model</span>
-                      {tab === 'ranking' && <Check size={13} className="text-primary" />}
+                      {tab === 'ranking' && <Check size={13} className="text-accent-text" />}
                     </DropdownMenuItem>
                   )}
                   {canCodeEdit && (
                     <DropdownMenuItem onSelect={() => setTab('code')}>
-                      <Code2 size={14} className={tab === 'code' ? 'text-primary' : 'text-ink-muted'} />
+                      <Code2 size={14} className={tab === 'code' ? 'text-accent-text' : 'text-ink-muted'} />
                       <span className="flex-1">Code Sync</span>
-                      {tab === 'code' && <Check size={13} className="text-primary" />}
+                      {tab === 'code' && <Check size={13} className="text-accent-text" />}
                     </DropdownMenuItem>
                   )}
                   <DropdownMenuItem onSelect={() => setTab('trash')}>
-                    <Trash2 size={14} className={tab === 'trash' ? 'text-error' : 'text-ink-muted'} />
+                    <Trash2 size={14} className={tab === 'trash' ? 'text-status-err' : 'text-ink-muted'} />
                     <span className="flex-1">Thùng rác AI ({trashedSessions.length})</span>
-                    {tab === 'trash' && <Check size={13} className="text-error" />}
+                    {tab === 'trash' && <Check size={13} className="text-status-err" />}
                   </DropdownMenuItem>
 
                   <DropdownMenuSeparator />
@@ -1205,7 +1205,7 @@ export default function AiChatToolPage() {
                       </DropdownMenuItem>
                       <DropdownMenuSeparator />
                       <DropdownMenuItem
-                        className="text-error data-[highlighted]:bg-error/10 data-[highlighted]:text-error"
+                        className="text-status-err data-[highlighted]:bg-status-err/10 data-[highlighted]:text-status-err"
                         onSelect={() => void confirmTrashSession(activeSession)}
                       >
                         <Trash2 size={14} />
@@ -1224,7 +1224,7 @@ export default function AiChatToolPage() {
               className={cn(
                 'flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2 text-xs font-medium',
                 quota.status === 'blocked'
-                  ? 'border-error/40 bg-error/15 text-error'
+                  ? 'border-status-err/40 bg-status-err/15 text-status-err'
                   : 'border-amber-400/40 bg-amber-500/15 text-amber-700 dark:text-amber-300',
               )}
             >
@@ -1242,7 +1242,7 @@ export default function AiChatToolPage() {
             <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="font-serif text-xl text-ink dark:text-gray-100">
+                  <h2 className="text-xl text-ink">
                     Bảng xếp hạng Model AI
                   </h2>
                   <p className="text-xs text-ink-muted">
@@ -1250,7 +1250,7 @@ export default function AiChatToolPage() {
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="flex rounded-xl border border-hairline bg-canvas p-1 text-xs dark:border-gray-800 dark:bg-dark">
+                  <div className="flex rounded-xl border border-line bg-ground p-1 text-xs">
                     <button
                       type="button"
                       onClick={() => setRankingFreeOnly(true)}
@@ -1266,14 +1266,14 @@ export default function AiChatToolPage() {
                       onClick={() => setRankingFreeOnly(false)}
                       className={cn(
                         'rounded-lg px-3 py-1 font-medium transition',
-                        !rankingFreeOnly ? 'bg-primary text-white' : 'text-ink-muted',
+                        !rankingFreeOnly ? 'bg-accent text-white' : 'text-ink-muted',
                       )}
                     >
                       Tất cả
                     </button>
                   </div>
 
-                  <div className="flex flex-wrap rounded-xl border border-hairline bg-canvas p-1 text-xs dark:border-gray-800 dark:bg-dark">
+                  <div className="flex flex-wrap rounded-xl border border-line bg-ground p-1 text-xs">
                     {(['all', 'chat', 'image', 'video', 'audio'] as const).map((mod) => (
                       <button
                         key={mod}
@@ -1282,7 +1282,7 @@ export default function AiChatToolPage() {
                         className={cn(
                           'rounded-lg px-2.5 py-1 font-medium transition',
                           rankingModality === mod
-                            ? 'bg-accent-teal text-white'
+                            ? 'bg-status-ok text-white'
                             : 'text-ink-muted hover:text-ink',
                         )}
                       >
@@ -1295,13 +1295,13 @@ export default function AiChatToolPage() {
 
               {loadingRanking ? (
                 <div className="flex h-48 items-center justify-center text-xs text-ink-muted">
-                  <Loader2 size={18} className="mr-2 animate-spin text-primary" /> Đang tải bảng xếp hạng...
+                  <Loader2 size={18} className="mr-2 animate-spin text-accent-text" /> Đang tải bảng xếp hạng...
                 </div>
               ) : (
-                <div className="overflow-x-auto rounded-xl border border-hairline bg-canvas/80 dark:border-gray-800 dark:bg-dark/60">
+                <div className="overflow-x-auto rounded-xl border border-line bg-ground">
                   <table className="w-full min-w-[780px] border-collapse text-left text-xs">
                     <thead>
-                      <tr className="border-b border-hairline bg-canvas-soft/60 text-[11px] font-semibold uppercase tracking-wider text-ink-muted dark:border-gray-800 dark:bg-dark-elevated/60">
+                      <tr className="border-b border-line bg-rail text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
                         <th className="px-3 py-3">#</th>
                         <th className="px-3 py-3">Model &amp; Provider</th>
                         <th className="px-3 py-3">Khả năng</th>
@@ -1312,7 +1312,7 @@ export default function AiChatToolPage() {
                         <th className="px-3 py-3 text-right">Chọn</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-hairline dark:divide-gray-800">
+                    <tbody className="divide-y divide-line ">
                       {filteredRanking.length === 0 ? (
                         <tr>
                           <td colSpan={8} className="px-4 py-8 text-center text-xs text-ink-muted">
@@ -1326,14 +1326,14 @@ export default function AiChatToolPage() {
                             <tr
                               key={`${item.provider}::${item.id}`}
                               className={cn(
-                                'hover:bg-canvas-soft/30 dark:hover:bg-dark/30',
-                                isCurrent && 'bg-primary/5',
+                                'hover:bg-rail',
+                                isCurrent && 'bg-accent/5',
                               )}
                             >
-                              <td className="px-3 py-3 font-mono font-bold text-primary">#{item.rank}</td>
+                              <td className="px-3 py-3 font-mono font-bold text-accent-text">#{item.rank}</td>
                               <td className="px-3 py-3">
                                 <div className="flex flex-wrap items-center gap-1.5">
-                                  <span className="font-semibold text-ink dark:text-gray-100">{item.name}</span>
+                                  <span className="font-semibold text-ink">{item.name}</span>
                                   {item.isFree ? (
                                     <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-500">
                                       FREE
@@ -1354,20 +1354,20 @@ export default function AiChatToolPage() {
                                   {item.modalities.map((mod) => (
                                     <span
                                       key={mod}
-                                      className="rounded-md border border-hairline bg-canvas-soft px-1.5 py-0.5 text-[10px] font-medium text-ink-body dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-200"
+                                      className="rounded-md border border-line bg-rail px-1.5 py-0.5 text-[10px] font-medium text-ink-body"
                                     >
                                       {MODALITY_LABELS[mod] ?? mod}
                                     </span>
                                   ))}
                                 </div>
                               </td>
-                              <td className="px-3 py-3 text-center font-mono font-bold text-ink dark:text-gray-100">
+                              <td className="px-3 py-3 text-center font-mono font-bold text-ink">
                                 {item.overallScore || '—'}
                               </td>
-                              <td className="px-3 py-3 text-center font-mono text-ink-body dark:text-gray-300">
+                              <td className="px-3 py-3 text-center font-mono text-ink-body">
                                 {item.codingScore || '—'}
                               </td>
-                              <td className="px-3 py-3 text-center font-mono text-ink-body dark:text-gray-300">
+                              <td className="px-3 py-3 text-center font-mono text-ink-body">
                                 {item.visionScore || '—'}
                               </td>
                               <td className="px-3 py-3 text-[11px] text-ink-muted">
@@ -1392,7 +1392,7 @@ export default function AiChatToolPage() {
                                     'rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition',
                                     isCurrent
                                       ? 'border border-emerald-500/40 bg-emerald-500/15 text-emerald-500 hover:bg-emerald-500/25'
-                                      : 'bg-primary text-white hover:bg-primary-hover',
+                                      : 'bg-accent text-white hover:bg-accent-hover',
                                   )}
                                 >
                                   {isCurrent ? 'Đang dùng' : 'Dùng'}
@@ -1412,7 +1412,7 @@ export default function AiChatToolPage() {
           ) : tab === 'trash' ? (
             <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
               <div className="mb-4">
-                <h2 className="font-serif text-xl text-ink dark:text-gray-100">
+                <h2 className="text-xl text-ink">
                   Thùng rác Chat AI (Chỉ giữ Text)
                 </h2>
                 <p className="text-xs text-ink-muted">
@@ -1420,7 +1420,7 @@ export default function AiChatToolPage() {
                 </p>
               </div>
               {trashedSessions.length === 0 ? (
-                <div className="flex h-48 flex-col items-center justify-center rounded-xl border border-dashed border-hairline text-xs text-ink-muted dark:border-gray-800">
+                <div className="flex h-48 flex-col items-center justify-center rounded-xl border border-dashed border-line text-xs text-ink-muted">
                   <Trash2 size={28} className="mb-2 opacity-40" />
                   Thùng rác Chat AI đang trống.
                 </div>
@@ -1429,10 +1429,10 @@ export default function AiChatToolPage() {
                   {trashedSessions.map((s) => (
                     <div
                       key={s.id}
-                      className="flex flex-col justify-between rounded-xl border border-hairline bg-canvas/80 p-3.5 dark:border-gray-800 dark:bg-dark/60"
+                      className="flex flex-col justify-between rounded-xl border border-line bg-ground p-3.5"
                     >
                       <div>
-                        <div className="line-clamp-2 text-sm font-semibold text-ink dark:text-gray-100">
+                        <div className="line-clamp-2 text-sm font-semibold text-ink">
                           {s.title}
                         </div>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-muted">
@@ -1448,14 +1448,14 @@ export default function AiChatToolPage() {
                         <button
                           type="button"
                           onClick={() => void handleRestoreSession(s.id)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-hairline px-2.5 py-1 text-xs font-medium text-ink-body hover:border-primary hover:text-primary dark:border-gray-700 dark:text-gray-300"
+                          className="inline-flex items-center gap-1 rounded-lg border border-line px-2.5 py-1 text-xs font-medium text-ink-body hover:border-accent hover:text-accent-text"
                         >
                           <ArchiveRestore size={12} /> Khôi phục
                         </button>
                         <button
                           type="button"
                           onClick={() => void handleDeletePermanent(s.id, s.title)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-error/15 px-2.5 py-1 text-xs font-medium text-error hover:bg-error hover:text-white"
+                          className="inline-flex items-center gap-1 rounded-lg bg-status-err/15 px-2.5 py-1 text-xs font-medium text-status-err hover:bg-status-err hover:text-white"
                         >
                           <RotateCcw size={12} /> Xóa hẳn
                         </button>
@@ -1471,10 +1471,10 @@ export default function AiChatToolPage() {
               <div className="min-h-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto p-3 sm:p-5">
                 {!activeSession || activeSession.messages.length === 0 ? (
                   <div className="mx-auto flex h-full max-w-2xl flex-col items-center justify-center text-center">
-                    <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl border border-primary/30 bg-primary/10 text-primary">
+                    <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl border border-accent/30 bg-accent/10 text-accent-text">
                       <Sparkles size={26} />
                     </div>
-                    <h2 className="font-serif text-2xl text-ink dark:text-gray-100">
+                    <h2 className="text-2xl text-ink">
                       Trợ lý AI &amp; Tìm kiếm thông minh
                     </h2>
                     <p className="mt-1.5 max-w-md text-xs sm:text-sm text-ink-muted">
@@ -1489,7 +1489,7 @@ export default function AiChatToolPage() {
                           key={item}
                           type="button"
                           onClick={() => void handleSend(item)}
-                          className="rounded-xl border border-hairline/80 bg-canvas/80 px-3.5 py-2.5 text-left text-xs font-medium text-ink-body transition hover:border-primary/50 hover:text-primary dark:border-gray-800 dark:bg-dark/70 dark:text-gray-300"
+                          className="rounded-xl border border-line bg-ground px-3.5 py-2.5 text-left text-xs font-medium text-ink-body transition hover:border-accent/50 hover:text-accent-text"
                         >
                           {item}
                         </button>
@@ -1505,7 +1505,7 @@ export default function AiChatToolPage() {
                         className={cn('flex flex-col', isUser ? 'items-end' : 'items-start')}
                       >
                         <div className="mb-1 flex items-center gap-2 px-1 text-[11px] text-ink-muted">
-                          <span className="font-medium text-ink-body dark:text-gray-300">
+                          <span className="font-medium text-ink-body">
                             {isUser ? 'Bạn' : 'AI'}
                           </span>
                           {msg.model && <span className="font-mono text-[10px]">{msg.model}</span>}
@@ -1523,8 +1523,8 @@ export default function AiChatToolPage() {
                           className={cn(
                             'max-w-[92%] sm:max-w-[82%] rounded-2xl border px-4 py-3 shadow-sm',
                             isUser
-                              ? 'border-primary/30 bg-primary/10 text-ink dark:bg-primary/20 dark:text-gray-100'
-                              : 'border-hairline bg-canvas/90 text-ink dark:border-gray-800 dark:bg-dark/80 dark:text-gray-100',
+                              ? 'border-accent/30 bg-accent/10 text-ink'
+                              : 'border-line bg-ground text-ink',
                           )}
                         >
                           {msg.images && msg.images.length > 0 ? (
@@ -1535,12 +1535,12 @@ export default function AiChatToolPage() {
                                     key={idx}
                                     src={`data:${img.mimeType};base64,${img.dataBase64}`}
                                     alt={`Ảnh đính kèm ${idx + 1}`}
-                                    className="max-h-48 max-w-[240px] rounded-xl border border-hairline/70 object-cover shadow-xs dark:border-gray-700"
+                                    className="max-h-48 max-w-[240px] rounded-xl border border-line object-cover shadow-xs"
                                   />
                                 ) : (
                                   <span
                                     key={idx}
-                                    className="inline-flex items-center gap-1 rounded-lg border border-hairline/70 bg-canvas-soft px-2 py-1 text-[11px] text-ink-muted dark:border-gray-700 dark:bg-dark-elevated"
+                                    className="inline-flex items-center gap-1 rounded-lg border border-line bg-rail px-2 py-1 text-[11px] text-ink-muted"
                                   >
                                     Ảnh đính kèm{img.compressedBytes ? ` (${formatKb(img.compressedBytes)})` : ''}
                                   </span>
@@ -1548,7 +1548,7 @@ export default function AiChatToolPage() {
                               )}
                             </div>
                           ) : msg.hasImages ? (
-                            <div className="mb-1.5 inline-flex items-center rounded-md bg-canvas-soft px-2 py-0.5 text-[10px] text-ink-muted dark:bg-dark-elevated">
+                            <div className="mb-1.5 inline-flex items-center rounded-md bg-rail px-2 py-0.5 text-[10px] text-ink-muted">
                               [Tin nhắn có ảnh đính kèm — đã tối ưu bộ nhớ]
                             </div>
                           ) : null}
@@ -1560,7 +1560,7 @@ export default function AiChatToolPage() {
                           )}
 
                           {!isUser && msg.sources && msg.sources.length > 0 && (
-                            <div className="mt-3 space-y-1.5 border-t border-hairline/60 pt-2.5 dark:border-gray-800">
+                            <div className="mt-3 space-y-1.5 border-t border-line pt-2.5">
                               <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
                                 Nguồn tham khảo ({msg.sources.length})
                               </p>
@@ -1570,9 +1570,9 @@ export default function AiChatToolPage() {
                                     key={`${src.kind}-${src.id}`}
                                     type="button"
                                     onClick={() => handleOpenSource(src)}
-                                    className="flex items-start gap-2 rounded-xl border border-hairline/70 bg-canvas-soft/80 p-2 text-left transition hover:border-primary/50 dark:border-gray-800 dark:bg-dark-elevated/80"
+                                    className="flex items-start gap-2 rounded-xl border border-line bg-rail p-2 text-left transition hover:border-accent/50"
                                   >
-                                    <span className="mt-0.5 shrink-0 text-primary">
+                                    <span className="mt-0.5 shrink-0 text-accent-text">
                                       {src.kind === 'note' ? (
                                         <NotebookPen size={13} />
                                       ) : src.kind === 'skill' ? (
@@ -1582,7 +1582,7 @@ export default function AiChatToolPage() {
                                       )}
                                     </span>
                                     <div className="min-w-0">
-                                      <div className="truncate text-xs font-semibold text-ink dark:text-gray-100">
+                                      <div className="truncate text-xs font-semibold text-ink">
                                         {src.title}
                                       </div>
                                       {src.snippet && (
@@ -1598,20 +1598,20 @@ export default function AiChatToolPage() {
                           )}
 
                           {!isUser && (
-                            <div className="mt-2 flex items-center justify-end gap-1.5 border-t border-hairline/50 pt-1.5 dark:border-gray-800">
+                            <div className="mt-2 flex items-center justify-end gap-1.5 border-t border-line pt-1.5">
                               <button
                                 type="button"
                                 onClick={() => void handleCopy(msg)}
-                                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-ink-muted hover:bg-canvas-card hover:text-primary dark:hover:bg-dark-elevated"
+                                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-ink-muted hover:bg-panel hover:text-accent-text"
                               >
-                                {copiedId === msg.id ? <Check size={12} className="text-success" /> : <Copy size={12} />}
+                                {copiedId === msg.id ? <Check size={12} className="text-status-ok" /> : <Copy size={12} />}
                                 <span>{copiedId === msg.id ? 'Đã chép' : 'Copy'}</span>
                               </button>
                               <button
                                 type="button"
                                 disabled={savingNoteId === msg.id}
                                 onClick={() => void handleSaveNote(msg)}
-                                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-primary hover:bg-primary/10 disabled:opacity-50"
+                                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-accent-text hover:bg-accent/10 disabled:opacity-50"
                               >
                                 {savingNoteId === msg.id ? (
                                   <Loader2 size={12} className="animate-spin" />
@@ -1629,7 +1629,7 @@ export default function AiChatToolPage() {
                 )}
                 {sending && (
                   <div className="flex items-center gap-2 text-xs text-ink-muted">
-                    <Loader2 size={14} className="animate-spin text-primary" />
+                    <Loader2 size={14} className="animate-spin text-accent-text" />
                     <span>AI đang suy nghĩ...</span>
                   </div>
                 )}
@@ -1650,8 +1650,8 @@ export default function AiChatToolPage() {
                   if (dropped.length > 0) void attachImageFiles(dropped)
                 }}
                 className={cn(
-                  'shrink-0 border-t border-hairline/80 bg-canvas/70 p-3 sm:px-5 transition dark:border-gray-800 dark:bg-dark/70',
-                  isDragOver && 'ring-2 ring-inset ring-primary/60 bg-primary/5',
+                  'shrink-0 border-t border-line bg-ground p-3 sm:px-5 transition',
+                  isDragOver && 'ring-2 ring-inset ring-accent/60 bg-accent/5',
                 )}
               >
                 <div className="mb-2 flex flex-wrap items-center gap-2">
@@ -1665,8 +1665,8 @@ export default function AiChatToolPage() {
                     className={cn(
                       'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition',
                       !searchWorkspace
-                        ? 'border-primary/40 bg-primary/10 text-primary'
-                        : 'border-hairline bg-canvas text-ink-muted hover:text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-300',
+                        ? 'border-accent/40 bg-accent/10 text-accent-text'
+                        : 'border-line bg-ground text-ink-muted hover:text-ink',
                     )}
                   >
                     <Sparkles size={12} />
@@ -1682,8 +1682,8 @@ export default function AiChatToolPage() {
                     className={cn(
                       'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition',
                       searchWorkspace
-                        ? 'border-accent-teal/40 bg-accent-teal/10 text-accent-teal'
-                        : 'border-hairline bg-canvas text-ink-muted hover:text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-300',
+                        ? 'border-status-ok/40 bg-status-ok/10 text-status-ok'
+                        : 'border-line bg-ground text-ink-muted hover:text-ink',
                     )}
                   >
                     <Search size={12} />
@@ -1696,7 +1696,7 @@ export default function AiChatToolPage() {
                     {pendingImages.map((img) => (
                       <div
                         key={img.id}
-                        className="group relative overflow-hidden rounded-xl border border-hairline bg-canvas-soft dark:border-gray-700 dark:bg-dark-elevated"
+                        className="group relative overflow-hidden rounded-xl border border-line bg-rail"
                       >
                         <img
                           src={`data:${img.mimeType};base64,${img.dataBase64}`}
@@ -1713,7 +1713,7 @@ export default function AiChatToolPage() {
                           onClick={() =>
                             setPendingImages((prev) => prev.filter((item) => item.id !== img.id))
                           }
-                          className="absolute top-1 right-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/75 text-white transition hover:bg-error"
+                          className="absolute top-1 right-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/75 text-white transition hover:bg-status-err"
                         >
                           <X size={11} />
                         </button>
@@ -1740,10 +1740,10 @@ export default function AiChatToolPage() {
                     disabled={compressingImg || pendingImages.length >= MAX_IMAGES_PER_MSG || isFreeCfBlocked}
                     onClick={() => imgInputRef.current?.click()}
                     title="Đính kèm ảnh (tự động nén bằng Rust WASM)"
-                    className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-hairline bg-canvas/90 text-ink-muted transition hover:border-primary/50 hover:text-primary disabled:opacity-50 dark:border-gray-700 dark:bg-dark dark:text-gray-300"
+                    className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-line bg-ground text-ink-muted transition hover:border-accent/50 hover:text-accent-text disabled:opacity-50"
                   >
                     {compressingImg ? (
-                      <Loader2 size={16} className="animate-spin text-primary" />
+                      <Loader2 size={16} className="animate-spin text-accent-text" />
                     ) : (
                       <ImagePlus size={17} />
                     )}
@@ -1785,7 +1785,7 @@ export default function AiChatToolPage() {
                           ? 'Hỏi hoặc tìm kiếm thông minh trong Notes, Skills, Kho lưu trữ (Ctrl+V dán ảnh)...'
                           : 'Nhập câu hỏi hoặc Ctrl+V để dán ảnh phân tích...'
                     }
-                    className="max-h-36 min-h-[44px] flex-1 resize-none rounded-xl border border-hairline bg-canvas/90 px-3.5 py-2.5 text-sm text-ink outline-none transition focus:border-primary disabled:opacity-60 dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                    className="max-h-36 min-h-[44px] flex-1 resize-none rounded-xl border border-line bg-ground px-3.5 py-2.5 text-sm text-ink outline-none transition focus:border-accent disabled:opacity-60"
                   />
                   <button
                     type="button"
@@ -1796,7 +1796,7 @@ export default function AiChatToolPage() {
                       (!prompt.trim() && pendingImages.length === 0)
                     }
                     onClick={() => void handleSend()}
-                    className="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-primary px-4 text-sm font-medium text-white shadow-sm transition hover:bg-primary-hover active:scale-95 disabled:opacity-50"
+                    className="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-accent px-4 text-sm font-medium text-white shadow-sm transition hover:bg-accent-hover active:scale-95 disabled:opacity-50"
                   >
                     {sending ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
                     <span className="hidden sm:inline">Gửi</span>
@@ -1829,7 +1829,7 @@ export default function AiChatToolPage() {
                 setTab('chat')
                 setMobileSidebarOpen(false)
               }}
-              className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+              className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
             >
               <Bot size={13} className="text-ink-muted" />
               <span>Mở cuộc trò chuyện</span>
@@ -1844,7 +1844,7 @@ export default function AiChatToolPage() {
                   .then(() => toast.success('Đã copy tiêu đề'))
                   .catch(() => toast.error('Không thể copy'))
               }}
-              className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+              className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
             >
               <Copy size={13} className="text-ink-muted" />
               <span>Copy tiêu đề</span>
@@ -1857,13 +1857,13 @@ export default function AiChatToolPage() {
                   setSessionCtxMenu(null)
                   void handleCopyConversationMarkdown(target)
                 }}
-                className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
               >
                 <Download size={13} className="text-ink-muted" />
                 <span>Copy Markdown</span>
               </button>
             )}
-            <div className="my-1 h-px bg-hairline/80 dark:bg-gray-800/80" />
+            <div className="my-1 h-px bg-line dark:bg-gray-800/80" />
             <button
               type="button"
               onClick={() => {
@@ -1871,7 +1871,7 @@ export default function AiChatToolPage() {
                 setSessionCtxMenu(null)
                 void confirmTrashSession(target)
               }}
-              className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-error transition hover:bg-error/10"
+              className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-status-err transition hover:bg-status-err/10"
             >
               <Trash2 size={13} />
               <span>Xóa cuộc trò chuyện...</span>
@@ -1899,7 +1899,7 @@ export default function AiChatToolPage() {
                 setMsgCtxMenu(null)
                 void handleCopy(target)
               }}
-              className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+              className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
             >
               <Copy size={13} className="text-ink-muted" />
               <span>Copy nội dung</span>
@@ -1912,14 +1912,14 @@ export default function AiChatToolPage() {
                 setMsgCtxMenu(null)
                 void handleSaveNote(target)
               }}
-              className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink disabled:opacity-50 dark:text-gray-200 dark:hover:bg-dark"
+              className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink disabled:opacity-50"
             >
               <FilePlus2 size={13} className="text-ink-muted" />
               <span>Lưu vào Note</span>
             </button>
             {canRegenerateAssistantMsg(msgCtxMenu.msg.id) && (
               <>
-                <div className="my-1 h-px bg-hairline/80 dark:bg-gray-800/80" />
+                <div className="my-1 h-px bg-line dark:bg-gray-800/80" />
                 <button
                   type="button"
                   onClick={() => {
@@ -1927,7 +1927,7 @@ export default function AiChatToolPage() {
                     setMsgCtxMenu(null)
                     void handleRegenerate(targetId)
                   }}
-                  className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-primary dark:text-gray-200 dark:hover:bg-dark"
+                  className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-panel hover:text-accent-text"
                 >
                   <RotateCcw size={13} className="text-ink-muted" />
                   <span>Tạo lại câu trả lời</span>

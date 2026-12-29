@@ -162,8 +162,8 @@ function ToolbarButton({
       aria-label={label}
       title={label}
       className={cn(
-        'rounded-md p-1.5 text-ink-body transition hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark-elevated',
-        active && 'bg-primary/10 text-primary',
+        'rounded-md p-1.5 text-ink-body transition hover:bg-panel',
+        active && 'bg-accent/10 text-accent-text',
         disabled && 'cursor-not-allowed opacity-40',
       )}
     >
@@ -724,7 +724,7 @@ export default function TiptapEditor({
   return (
     <div className="flex flex-col" onKeyDown={handleKeyDown}>
       {editable && (
-        <div className="sticky top-0 z-20 mb-3 flex flex-col border-b border-hairline bg-canvas/90 backdrop-blur dark:border-gray-800 dark:bg-dark/90">
+        <div className="sticky top-0 z-20 mb-3 flex flex-col border-b border-line bg-ground">
           <div className="flex flex-nowrap overflow-x-auto [scrollbar-width:none] sm:flex-wrap items-center gap-0.5 py-2">
             <ToolbarButton label="Bold" active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()}>
               <Bold size={18} />
@@ -764,7 +764,7 @@ export default function TiptapEditor({
                 />
               </>
             )}
-            <span className="mx-1 h-5 w-px bg-hairline dark:bg-gray-850" />
+            <span className="mx-1 h-5 w-px bg-line dark:bg-gray-850" />
             <div className="flex items-center gap-1 px-1" title="Highlight">
               <Highlighter size={16} className="text-ink-muted" />
               {highlightColors.map((colorKey) => (
@@ -775,20 +775,20 @@ export default function TiptapEditor({
                   aria-label={`Highlight ${colorKey}`}
                   className={cn(
                     'h-4 w-4 rounded-full border border-white/70 transition hover:scale-110',
-                    editor.isActive('highlightMark', { color: colorKey }) && 'ring-2 ring-primary ring-offset-1 dark:ring-offset-dark',
+                    editor.isActive('highlightMark', { color: colorKey }) && 'ring-2 ring-accent ring-offset-1 dark:ring-offset-dark',
                   )}
                   data-highlight-swatch={colorKey}
                 />
               ))}
             </div>
-            <span className="mx-1 h-5 w-px bg-hairline dark:bg-gray-850" />
+            <span className="mx-1 h-5 w-px bg-line dark:bg-gray-850" />
             <ToolbarButton label="Heading 1" active={editor.isActive('heading', { level: 1 })} onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}>
               <Heading1 size={18} />
             </ToolbarButton>
             <ToolbarButton label="Heading 2" active={editor.isActive('heading', { level: 2 })} onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}>
               <Heading2 size={18} />
             </ToolbarButton>
-            <span className="mx-1 h-5 w-px bg-hairline dark:bg-gray-850" />
+            <span className="mx-1 h-5 w-px bg-line dark:bg-gray-850" />
             <ToolbarButton label="Bullet list" active={editor.isActive('bulletList')} onClick={() => editor.chain().focus().toggleBulletList().run()}>
               <List size={18} />
             </ToolbarButton>
@@ -801,14 +801,14 @@ export default function TiptapEditor({
             <ToolbarButton label="Code block" active={editor.isActive('codeBlock')} onClick={() => editor.chain().focus().toggleCodeBlock().run()}>
               <Code2 size={18} />
             </ToolbarButton>
-            <span className="mx-1 h-5 w-px bg-hairline dark:bg-gray-850" />
+            <span className="mx-1 h-5 w-px bg-line dark:bg-gray-850" />
             <ToolbarButton label="Undo" onClick={() => editor.chain().focus().undo().run()}>
               <Undo2 size={18} />
             </ToolbarButton>
             <ToolbarButton label="Redo" onClick={() => editor.chain().focus().redo().run()}>
               <Redo2 size={18} />
             </ToolbarButton>
-            <span className="mx-1 h-5 w-px bg-hairline dark:bg-gray-850" />
+            <span className="mx-1 h-5 w-px bg-line dark:bg-gray-850" />
             <ToolbarButton
               label="Find & Replace"
               active={searchOpen}
@@ -827,27 +827,27 @@ export default function TiptapEditor({
             </ToolbarButton>
 
             {/* AI features */}
-            <span className="mx-1 h-5 w-px bg-hairline dark:bg-gray-850" />
+            <span className="mx-1 h-5 w-px bg-line dark:bg-gray-850" />
             <ToolbarButton
               label="AI Assist (Clean & Format)"
               active={aiLoading}
               onClick={() => handleAiAssist('format')}
             >
-              {aiLoading ? <Loader2 size={18} className="animate-spin text-primary" /> : <Sparkles size={18} className="text-primary" />}
+              {aiLoading ? <Loader2 size={18} className="animate-spin text-accent-text" /> : <Sparkles size={18} className="text-accent-text" />}
             </ToolbarButton>
             <ToolbarButton
               label="AI Summarize"
               active={aiLoading}
               onClick={() => handleAiAssist('summarize')}
             >
-              <Wand2 size={18} className="text-accent-teal" />
+              <Wand2 size={18} className="text-status-ok" />
             </ToolbarButton>
             <ToolbarButton
               label="Hỏi AI viết / sửa ghi chú"
               active={aiPromptOpen}
               onClick={() => setAiPromptOpen((prev) => !prev)}
             >
-              <Bot size={18} className="text-primary" />
+              <Bot size={18} className="text-accent-text" />
             </ToolbarButton>
 
             {/* AI History Popover */}
@@ -860,7 +860,7 @@ export default function TiptapEditor({
                       active={historyOpen}
                       onClick={() => setHistoryOpen((prev) => !prev)}
                     >
-                      <History size={18} className="text-primary" />
+                      <History size={18} className="text-accent-text" />
                     </ToolbarButton>
                   </span>
                 </PopoverTrigger>
@@ -870,7 +870,7 @@ export default function TiptapEditor({
                     <button
                       type="button"
                       onClick={() => { setAiHistory([]); setHistoryOpen(false) }}
-                      className="text-[10px] font-semibold text-error hover:underline"
+                      className="text-[10px] font-semibold text-status-err hover:underline"
                     >
                       Clear All
                     </button>
@@ -879,13 +879,13 @@ export default function TiptapEditor({
                     {aiHistory.map((item) => (
                       <div
                         key={item.id}
-                        className="flex items-center justify-between gap-2 rounded border border-hairline bg-canvas-soft/60 p-1.5 text-xs dark:border-gray-800 dark:bg-dark/40"
+                        className="flex items-center justify-between gap-2 rounded border border-line bg-rail p-1.5 text-xs"
                       >
                         <div className="min-w-0 flex-1">
                           <div className="text-[9px] font-semibold text-ink-muted">
                             {new Date(item.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
                           </div>
-                          <div className="truncate font-mono text-[10px] text-ink-body dark:text-gray-300">
+                          <div className="truncate font-mono text-[10px] text-ink-body">
                             {item.content.replace(/<[^>]*>/g, '')}
                           </div>
                         </div>
@@ -896,14 +896,14 @@ export default function TiptapEditor({
                               handleCompareHistory(item.content)
                               setHistoryOpen(false)
                             }}
-                            className="rounded bg-primary/10 px-1.5 py-0.5 text-[9px] font-semibold text-primary hover:bg-primary/20"
+                            className="rounded bg-accent/10 px-1.5 py-0.5 text-[9px] font-semibold text-accent-text hover:bg-accent/20"
                           >
                             Compare
                           </button>
                           <button
                             type="button"
                             onClick={() => setAiHistory((prev) => prev.filter((h) => h.id !== item.id))}
-                            className="rounded p-0.5 text-ink-muted transition hover:bg-error/15 hover:text-error"
+                            className="rounded p-0.5 text-ink-muted transition hover:bg-status-err/15 hover:text-status-err"
                           >
                             <X size={10} />
                           </button>
@@ -920,9 +920,9 @@ export default function TiptapEditor({
           {aiPromptOpen && (
             <form
               onSubmit={(e) => void handleAiCustomPrompt(e)}
-              className="flex flex-wrap items-center gap-2 border-t border-hairline py-2 animate-slide-down dark:border-gray-800"
+              className="flex flex-wrap items-center gap-2 border-t border-line py-2 animate-slide-down"
             >
-              <Bot size={16} className="shrink-0 text-primary" />
+              <Bot size={16} className="shrink-0 text-accent-text" />
               <input
                 type="text"
                 autoFocus
@@ -930,12 +930,12 @@ export default function TiptapEditor({
                 disabled={aiLoading}
                 onChange={(e) => setAiPromptText(e.target.value)}
                 placeholder="Hỏi AI (VD: Viết tiếp, Dịch tiếng Anh, Tạo checklist công việc...)"
-                className="min-w-[200px] flex-1 rounded-md border border-hairline bg-canvas px-2.5 py-1.5 text-sm outline-none focus:border-primary dark:border-gray-800 dark:bg-dark-elevated dark:text-gray-100"
+                className="min-w-[200px] flex-1 rounded-md border border-line bg-ground px-2.5 py-1.5 text-sm outline-none focus:border-accent"
               />
               <button
                 type="submit"
                 disabled={aiLoading || !aiPromptText.trim()}
-                className="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-primary-hover disabled:opacity-50"
+                className="inline-flex items-center gap-1 rounded-md bg-accent px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-accent-hover disabled:opacity-50"
               >
                 {aiLoading ? <Loader2 size={12} className="animate-spin" /> : <Send size={12} />}
                 <span>Chạy AI</span>
@@ -943,7 +943,7 @@ export default function TiptapEditor({
               <button
                 type="button"
                 onClick={() => setAiPromptOpen(false)}
-                className="rounded-md p-1 text-ink-muted hover:bg-canvas-card hover:text-ink dark:hover:bg-dark-elevated"
+                className="rounded-md p-1 text-ink-muted hover:bg-panel hover:text-ink"
               >
                 <X size={14} />
               </button>
@@ -952,7 +952,7 @@ export default function TiptapEditor({
 
           {/* Find & Replace Panel */}
           {searchOpen && (
-            <form onSubmit={handleReplaceAll} className="flex flex-wrap items-center gap-3 border-t border-hairline py-2.5 animate-slide-down dark:border-gray-800">
+            <form onSubmit={handleReplaceAll} className="flex flex-wrap items-center gap-3 border-t border-line py-2.5 animate-slide-down">
               <div className="flex flex-1 min-w-[200px] items-center gap-2">
                 <input
                   id="editor-find-input"
@@ -966,7 +966,7 @@ export default function TiptapEditor({
                     }
                   }}
                   placeholder="Find text..."
-                  className="w-full rounded-md border border-hairline bg-canvas px-2.5 py-1 text-sm outline-none focus:border-primary dark:border-gray-800 dark:bg-dark-elevated"
+                  className="w-full rounded-md border border-line bg-ground px-2.5 py-1 text-sm outline-none focus:border-accent"
                 />
               </div>
               <div className="flex flex-1 min-w-[200px] items-center gap-2">
@@ -982,7 +982,7 @@ export default function TiptapEditor({
                     }
                   }}
                   placeholder="Replace with..."
-                  className="w-full rounded-md border border-hairline bg-canvas px-2.5 py-1 text-sm outline-none focus:border-primary dark:border-gray-800 dark:bg-dark-elevated"
+                  className="w-full rounded-md border border-line bg-ground px-2.5 py-1 text-sm outline-none focus:border-accent"
                 />
               </div>
               <div className="flex items-center gap-2">
@@ -995,7 +995,7 @@ export default function TiptapEditor({
                   type="button"
                   onClick={() => handleFindNext()}
                   disabled={!findText || matches.length === 0}
-                  className="flex items-center gap-1 rounded-md border border-hairline bg-canvas px-2.5 py-1 text-xs font-semibold text-ink-body transition hover:bg-canvas-card active:scale-95 disabled:opacity-40 disabled:pointer-events-none dark:border-gray-800 dark:bg-dark-elevated dark:text-gray-300 dark:hover:bg-dark"
+                  className="flex items-center gap-1 rounded-md border border-line bg-ground px-2.5 py-1 text-xs font-semibold text-ink-body transition hover:bg-panel active:scale-95 disabled:opacity-40 disabled:pointer-events-none"
                 >
                   Find Next
                 </button>
@@ -1003,14 +1003,14 @@ export default function TiptapEditor({
                   type="button"
                   onClick={() => handleReplace()}
                   disabled={!findText || matches.length === 0}
-                  className="flex items-center gap-1 rounded-md border border-hairline bg-canvas px-2.5 py-1 text-xs font-semibold text-ink-body transition hover:bg-canvas-card active:scale-95 disabled:opacity-40 disabled:pointer-events-none dark:border-gray-800 dark:bg-dark-elevated dark:text-gray-300 dark:hover:bg-dark"
+                  className="flex items-center gap-1 rounded-md border border-line bg-ground px-2.5 py-1 text-xs font-semibold text-ink-body transition hover:bg-panel active:scale-95 disabled:opacity-40 disabled:pointer-events-none"
                 >
                   Replace
                 </button>
                 <button
                   type="submit"
                   disabled={!findText || matches.length === 0}
-                  className="flex items-center gap-1 rounded-md bg-primary px-3 py-1 text-xs font-semibold text-white transition hover:bg-primary-hover active:scale-95 disabled:opacity-40 disabled:pointer-events-none"
+                  className="flex items-center gap-1 rounded-md bg-accent px-3 py-1 text-xs font-semibold text-white transition hover:bg-accent-hover active:scale-95 disabled:opacity-40 disabled:pointer-events-none"
                 >
                   <RefreshCw size={12} /> Replace All
                 </button>
@@ -1021,7 +1021,7 @@ export default function TiptapEditor({
                     setFindText('')
                     setReplaceText('')
                   }}
-                  className="rounded-md p-1 text-ink-muted hover:bg-canvas-card hover:text-ink dark:hover:bg-dark-elevated"
+                  className="rounded-md p-1 text-ink-muted hover:bg-panel hover:text-ink"
                 >
                   <X size={14} />
                 </button>
@@ -1046,7 +1046,7 @@ export default function TiptapEditor({
             <button
               onClick={handleCut}
               disabled={editor.state.selection.empty}
-              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-canvas-card disabled:opacity-40 disabled:pointer-events-none dark:text-gray-300 dark:hover:bg-dark"
+              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-panel disabled:opacity-40 disabled:pointer-events-none"
             >
               <div className="flex items-center gap-2">
                 <Scissors size={15} />
@@ -1057,7 +1057,7 @@ export default function TiptapEditor({
             <button
               onClick={handleCopy}
               disabled={editor.state.selection.empty}
-              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-canvas-card disabled:opacity-40 disabled:pointer-events-none dark:text-gray-300 dark:hover:bg-dark"
+              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-panel disabled:opacity-40 disabled:pointer-events-none"
             >
               <div className="flex items-center gap-2">
                 <Copy size={15} />
@@ -1067,7 +1067,7 @@ export default function TiptapEditor({
             </button>
             <button
               onClick={handlePaste}
-              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark"
+              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-panel"
             >
               <div className="flex items-center gap-2">
                 <Clipboard size={15} />
@@ -1076,7 +1076,7 @@ export default function TiptapEditor({
               <span className="text-xs text-ink-muted">Ctrl+V</span>
             </button>
 
-            <div className="my-1 border-t border-hairline dark:border-gray-800" />
+            <div className="my-1 border-t border-line" />
 
             <button
               onClick={() => {
@@ -1084,8 +1084,8 @@ export default function TiptapEditor({
                 setEditorMenuCoords(null)
               }}
               className={cn(
-                "flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark",
-                editor.isActive('bold') && "bg-primary/10 text-primary hover:bg-primary/15"
+                "flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-panel",
+                editor.isActive('bold') && "bg-accent/10 text-accent-text hover:bg-accent/15"
               )}
             >
               <div className="flex items-center gap-2">
@@ -1100,8 +1100,8 @@ export default function TiptapEditor({
                 setEditorMenuCoords(null)
               }}
               className={cn(
-                "flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark",
-                editor.isActive('italic') && "bg-primary/10 text-primary hover:bg-primary/15"
+                "flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-panel",
+                editor.isActive('italic') && "bg-accent/10 text-accent-text hover:bg-accent/15"
               )}
             >
               <div className="flex items-center gap-2">
@@ -1116,8 +1116,8 @@ export default function TiptapEditor({
                 setEditorMenuCoords(null)
               }}
               className={cn(
-                "flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark",
-                editor.isActive('strike') && "bg-primary/10 text-primary hover:bg-primary/15"
+                "flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-panel",
+                editor.isActive('strike') && "bg-accent/10 text-accent-text hover:bg-accent/15"
               )}
             >
               <div className="flex items-center gap-2">
@@ -1127,7 +1127,7 @@ export default function TiptapEditor({
               <span className="text-xs text-ink-muted"></span>
             </button>
 
-            <div className="my-1 border-t border-hairline dark:border-gray-800" />
+            <div className="my-1 border-t border-line" />
 
             <button
               onClick={() => {
@@ -1139,7 +1139,7 @@ export default function TiptapEditor({
                 setSearchOpen(true)
                 setEditorMenuCoords(null)
               }}
-              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark"
+              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-panel"
             >
               <div className="flex items-center gap-2">
                 <Search size={15} />
@@ -1148,25 +1148,25 @@ export default function TiptapEditor({
               <span className="text-xs text-ink-muted">Ctrl+F</span>
             </button>
 
-            <div className="my-1 border-t border-hairline dark:border-gray-800" />
+            <div className="my-1 border-t border-line" />
 
             <button
               onClick={() => handleAiAssist('format')}
               disabled={aiLoading}
-              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark"
+              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-panel"
             >
               <div className="flex items-center gap-2">
-                <Sparkles size={15} className="text-primary animate-pulse" />
+                <Sparkles size={15} className="text-accent-text animate-pulse" />
                 <span>AI Clean & Format</span>
               </div>
             </button>
             <button
               onClick={() => handleAiAssist('summarize')}
               disabled={aiLoading}
-              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark"
+              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-panel"
             >
               <div className="flex items-center gap-2">
-                <Wand2 size={15} className="text-accent-teal" />
+                <Wand2 size={15} className="text-status-ok" />
                 <span>AI Summarize</span>
               </div>
             </button>
@@ -1181,14 +1181,14 @@ export default function TiptapEditor({
         }}
       >
         <DialogContent size="4xl" hideCloseButton className="h-[80dvh] max-h-[85dvh] p-4 sm:p-6">
-          <div className="mb-4 flex items-center justify-between border-b border-hairline pb-3 dark:border-gray-800">
-            <DialogTitle className="flex items-center gap-1.5 font-serif text-lg font-medium text-ink dark:text-gray-100">
-              <Sparkles size={20} className="text-primary" /> Compare AI Changes
+          <div className="mb-4 flex items-center justify-between border-b border-line pb-3">
+            <DialogTitle className="flex items-center gap-1.5 text-lg font-medium text-ink">
+              <Sparkles size={20} className="text-accent-text" /> Compare AI Changes
             </DialogTitle>
             <button
               type="button"
               onClick={() => setComparisonData(null)}
-              className="rounded-full p-1 text-ink-muted hover:bg-canvas-card dark:hover:bg-dark"
+              className="rounded-full p-1 text-ink-muted hover:bg-panel"
             >
               <X size={20} />
             </button>
@@ -1198,16 +1198,16 @@ export default function TiptapEditor({
             <>
               <div className="mb-5 flex min-h-0 flex-1 flex-col gap-4 overflow-hidden sm:flex-row">
                 {/* Before Column */}
-                <div className="flex flex-1 flex-col overflow-hidden rounded-xl border border-hairline bg-canvas-soft p-4 dark:border-gray-800 dark:bg-dark/40">
+                <div className="flex flex-1 flex-col overflow-hidden rounded-xl border border-line bg-rail p-4">
                   <span className="mb-2 select-none text-[10px] font-bold uppercase tracking-wider text-ink-muted">Before (Original)</span>
                   <div className="flex-1 overflow-y-auto pr-1">
                     {comparisonData.isSelectionOnly ? (
-                      <div className="whitespace-pre-wrap break-all font-mono text-sm text-ink-body dark:text-gray-300">
+                      <div className="whitespace-pre-wrap break-all font-mono text-sm text-ink-body">
                         {comparisonData.oldText}
                       </div>
                     ) : (
                       <div
-                        className="prose max-w-none break-words pr-1 text-xs text-ink-body dark:prose-invert dark:text-gray-300"
+                        className="prose max-w-none break-words pr-1 text-xs text-ink-body dark:prose-invert"
                         dangerouslySetInnerHTML={{
                           __html: sanitizeRichHtml(comparisonData.oldText || '<p class="italic text-ink-muted/50">Empty document</p>'),
                         }}
@@ -1217,16 +1217,16 @@ export default function TiptapEditor({
                 </div>
 
                 {/* After Column */}
-                <div className="flex flex-1 flex-col overflow-hidden rounded-xl border border-primary/20 bg-primary/5 p-4 dark:border-primary/10 dark:bg-primary/5">
-                  <span className="mb-2 select-none text-[10px] font-bold uppercase tracking-wider text-primary">After (AI Proposal)</span>
+                <div className="flex flex-1 flex-col overflow-hidden rounded-xl border border-accent/20 bg-accent/5 p-4">
+                  <span className="mb-2 select-none text-[10px] font-bold uppercase tracking-wider text-accent-text">After (AI Proposal)</span>
                   <div className="flex-1 overflow-y-auto pr-1">
                     {comparisonData.isSelectionOnly ? (
-                      <div className="whitespace-pre-wrap break-all font-mono text-sm font-semibold text-ink-body dark:text-gray-300">
+                      <div className="whitespace-pre-wrap break-all font-mono text-sm font-semibold text-ink-body">
                         {comparisonData.newText}
                       </div>
                     ) : (
                       <div
-                        className="prose max-w-none break-words pr-1 text-xs font-semibold text-ink-body dark:prose-invert dark:text-gray-300"
+                        className="prose max-w-none break-words pr-1 text-xs font-semibold text-ink-body dark:prose-invert"
                         dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(comparisonData.newText) }}
                       />
                     )}
@@ -1234,18 +1234,18 @@ export default function TiptapEditor({
                 </div>
               </div>
 
-              <div className="flex justify-end gap-3 border-t border-hairline pt-4 dark:border-gray-800">
+              <div className="flex justify-end gap-3 border-t border-line pt-4">
                 <button
                   type="button"
                   onClick={() => setComparisonData(null)}
-                  className="rounded-lg bg-canvas-card px-4 py-2 text-sm font-semibold text-ink-body transition hover:bg-canvas-strong dark:bg-dark dark:text-gray-300"
+                  className="rounded-lg bg-panel px-4 py-2 text-sm font-semibold text-ink-body transition hover:bg-active"
                 >
                   Discard Suggestion
                 </button>
                 <button
                   type="button"
                   onClick={() => handleApplyAiEditor(comparisonData.newText, comparisonData.isSelectionOnly, comparisonData.from, comparisonData.to)}
-                  className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white shadow-md transition hover:bg-primary-hover active:scale-95"
+                  className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white shadow-md transition hover:bg-accent-hover active:scale-95"
                 >
                   Apply Changes
                 </button>

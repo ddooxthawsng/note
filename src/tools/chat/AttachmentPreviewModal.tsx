@@ -28,14 +28,14 @@ export default function AttachmentPreviewModal({
       <DialogContent
         size="4xl"
         hideCloseButton
-        overlayClassName="bg-black/70 backdrop-blur-sm"
+        overlayClassName="bg-black/70"
         className="max-h-[92dvh]"
       >
         {attachment && previewUrl && kind && (
           <>
-            <div className="flex items-center justify-between gap-3 border-b border-hairline px-4 py-3 dark:border-gray-800">
+            <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
               <div className="min-w-0">
-                <DialogTitle className="truncate font-sans text-sm font-semibold text-ink dark:text-gray-100">
+                <DialogTitle className="truncate font-sans text-sm font-semibold text-ink">
                   {attachment.fileName}
                 </DialogTitle>
                 <DialogDescription className="text-xs text-ink-muted">
@@ -51,7 +51,7 @@ export default function AttachmentPreviewModal({
                 <button
                   type="button"
                   onClick={() => onDownload(attachment)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3 py-1.5 text-xs font-medium text-white transition hover:bg-primary-hover"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3 py-1.5 text-xs font-medium text-white transition hover:bg-accent-hover"
                 >
                   <Download size={14} />
                   <span>Download</span>
@@ -60,7 +60,7 @@ export default function AttachmentPreviewModal({
                   type="button"
                   onClick={onClose}
                   aria-label="Close preview"
-                  className="rounded-lg p-1.5 text-ink-muted transition hover:bg-canvas-card hover:text-ink dark:hover:bg-dark"
+                  className="rounded-lg p-1.5 text-ink-muted transition hover:bg-panel hover:text-ink"
                 >
                   <X size={18} />
                 </button>
@@ -79,7 +79,7 @@ export default function AttachmentPreviewModal({
                   src={previewUrl}
                   title={attachment.fileName}
                   sandbox=""
-                  className="h-[75dvh] w-full rounded-lg border border-hairline bg-white dark:border-gray-800"
+                  className="h-[75dvh] w-full rounded-lg border border-line bg-white"
                 />
               )}
             </div>

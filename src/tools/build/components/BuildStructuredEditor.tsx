@@ -522,7 +522,7 @@ export default function BuildStructuredEditor({
   }, [activeExpandedProject, editorPathEnvEntries, varScopeMode, varSearch])
 
   const configSelectorBar = allConfigs.length > 0 ? (
-    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-hairline/80 bg-canvas-card/85 px-3 py-2 dark:border-gray-800/80 dark:bg-dark-elevated/85">
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-panel px-3 py-2">
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="mr-1 text-[10px] font-bold uppercase tracking-wider text-ink-muted">
           Bộ cấu hình ({allConfigs.length}):
@@ -536,8 +536,8 @@ export default function BuildStructuredEditor({
               className={cn(
                 'inline-flex items-center overflow-hidden rounded-lg border text-[11px] transition',
                 isEditing
-                  ? 'border-primary bg-primary/10 text-primary'
-                  : 'border-hairline bg-canvas text-ink-body dark:border-gray-700 dark:bg-dark dark:text-gray-300',
+                  ? 'border-accent bg-accent/10 text-accent-text'
+                  : 'border-line bg-ground text-ink-body',
               )}
             >
               <button
@@ -560,7 +560,7 @@ export default function BuildStructuredEditor({
                     'inline-flex items-center gap-0.5 border-l px-1.5 py-1 text-[10px] font-semibold transition',
                     isHome
                       ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                      : 'border-hairline/70 text-ink-muted hover:bg-primary/10 hover:text-primary dark:border-gray-700',
+                      : 'border-line text-ink-muted hover:bg-accent/10 hover:text-accent-text',
                   )}
                   title={isHome ? 'Đang hiển thị ở trang chủ' : 'Chọn cấu hình này hiển thị ở trang chủ'}
                 >
@@ -572,7 +572,7 @@ export default function BuildStructuredEditor({
                 <button
                   type="button"
                   onClick={() => onDeleteConfig(cfg.id, cfg.title)}
-                  className="inline-flex items-center border-l border-hairline/70 px-1.5 py-1 text-ink-muted transition hover:bg-error/15 hover:text-error dark:border-gray-700"
+                  className="inline-flex items-center border-l border-line px-1.5 py-1 text-ink-muted transition hover:bg-status-err/15 hover:text-status-err"
                   title={`Xoá cấu hình "${cfg.title}"`}
                 >
                   <Trash2 size={10} />
@@ -586,7 +586,7 @@ export default function BuildStructuredEditor({
         <button
           type="button"
           onClick={onOpenCreateConfig}
-          className="inline-flex items-center gap-1 rounded-lg bg-primary px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-primary-hover"
+          className="inline-flex items-center gap-1 rounded-lg bg-accent px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-accent-hover"
         >
           <Plus size={12} /> Cấu hình mới
         </button>
@@ -599,13 +599,13 @@ export default function BuildStructuredEditor({
     return (
       <section className="space-y-4">
         {configSelectorBar}
-        <div className="rounded-2xl border border-primary/35 bg-gradient-to-br from-primary/10 via-canvas-card to-canvas-card p-5 dark:from-primary/15 dark:via-dark-elevated dark:to-dark-elevated">
+        <div className="rounded-xl border border-accent/25 bg-accent-soft p-5">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div className="space-y-1">
-              <span className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2.5 py-0.5 text-[11px] font-semibold text-primary">
+              <span className="inline-flex items-center gap-1 rounded-full bg-accent/15 px-2.5 py-0.5 text-[11px] font-semibold text-accent-text">
                 <Sparkles size={12} /> Chuẩn hoá thành Cấu hình tường minh
               </span>
-              <h2 className="font-sans text-base font-semibold text-ink dark:text-gray-100">
+              <h2 className="font-sans text-base font-semibold text-ink">
                 Note gốc này đang lưu dạng HTML tự do — không thể tách chắc chắn lệnh Chuẩn bị và lệnh Build bằng tay
               </h2>
               <p className="max-w-2xl text-xs leading-relaxed text-ink-muted">
@@ -617,7 +617,7 @@ export default function BuildStructuredEditor({
                 type="button"
                 disabled={converting}
                 onClick={() => void handleConvertClick()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-primary-hover disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-accent-hover disabled:opacity-50"
               >
                 {converting ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
                 <span>Chuẩn hoá thành Cấu hình (tự sync Note gốc)</span>
@@ -626,7 +626,7 @@ export default function BuildStructuredEditor({
                 <button
                   type="button"
                   onClick={onDelete}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-error/40 bg-error/10 px-3.5 py-2.5 text-xs font-semibold text-error transition hover:bg-error hover:text-white"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-status-err/40 bg-status-err/10 px-3.5 py-2.5 text-xs font-semibold text-status-err transition hover:bg-status-err hover:text-white"
                   title="Xoá cấu hình thừa này"
                 >
                   <Trash2 size={14} />
@@ -638,7 +638,7 @@ export default function BuildStructuredEditor({
         </div>
 
         {/* Read-only preview of parsed schema */}
-        <div className="rounded-2xl border border-hairline/80 bg-canvas-card/80 p-5 dark:border-gray-800/80 dark:bg-dark-elevated/80">
+        <div className="rounded-2xl border border-line bg-panel p-5">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
             Xem trước cấu trúc nhận diện được ({draft.environments.length} môi trường · {draft.projects.length} dự án · {draft.variables.length} biến)
           </h3>
@@ -655,12 +655,12 @@ export default function BuildStructuredEditor({
           </div>
           <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {draft.projects.map((p) => (
-              <div key={p.id} className="rounded-xl border border-hairline bg-canvas p-3 text-xs dark:border-gray-800 dark:bg-dark">
+              <div key={p.id} className="rounded-xl border border-line bg-ground p-3 text-xs">
                 <div className="flex items-center gap-1.5">
                   <span className={cn('rounded px-1.5 py-0.5 text-[10px] font-bold uppercase', PROJECT_KIND_BADGE[p.kind])}>
                     {p.kind}
                   </span>
-                  <span className="truncate font-semibold text-ink dark:text-gray-100">{p.name}</span>
+                  <span className="truncate font-semibold text-ink">{p.name}</span>
                 </div>
                 <p className="mt-1 truncate font-mono text-[11px] text-ink-muted">
                   Nhóm: {p.group} · {p.relativePath || '(root)'}
@@ -679,9 +679,9 @@ export default function BuildStructuredEditor({
   return (
     <div className="space-y-3">
       {configSelectorBar}
-      <section className="overflow-hidden rounded-2xl border border-hairline/80 bg-canvas-card/85 shadow-sm backdrop-blur-xl dark:border-gray-800/80 dark:bg-dark-elevated/85">
+      <section className="overflow-hidden rounded-2xl border border-line bg-panel shadow-sm">
       {/* Top Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-4 py-3 dark:border-gray-800">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
         <div className="flex min-w-[220px] flex-1 flex-wrap items-center gap-2">
           <input
             type="text"
@@ -692,7 +692,7 @@ export default function BuildStructuredEditor({
               setIsDirty(true)
             }}
             placeholder="Tên Cấu hình Build..."
-            className="min-w-[180px] flex-1 rounded-xl border border-hairline bg-canvas px-3 py-1.5 font-serif text-lg text-ink outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+            className="min-w-[180px] flex-1 rounded-xl border border-line bg-ground px-3 py-1.5 text-lg text-ink outline-none focus:border-accent"
           />
           <input
             type="text"
@@ -706,7 +706,7 @@ export default function BuildStructuredEditor({
             }
             placeholder="Linked Note ID (tự sync ver)"
             title="Nếu điền ID của note build thủ công, mỗi lần build xong sẽ tự cập nhật version ngược về note đó."
-            className="w-48 rounded-xl border border-hairline bg-canvas px-2.5 py-1.5 font-mono text-[11px] text-ink-muted outline-none focus:border-primary focus:text-ink dark:border-gray-700 dark:bg-dark dark:text-gray-300"
+            className="w-48 rounded-xl border border-line bg-ground px-2.5 py-1.5 font-mono text-[11px] text-ink-muted outline-none focus:border-accent focus:text-ink"
           />
         </div>
 
@@ -730,8 +730,8 @@ export default function BuildStructuredEditor({
             className={cn(
               'inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition',
               jsonMode
-                ? 'border-primary/40 bg-primary/15 text-primary'
-                : 'border-hairline bg-canvas-soft text-ink-muted hover:text-primary dark:border-gray-700 dark:bg-dark',
+                ? 'border-accent/40 bg-accent/15 text-accent-text'
+                : 'border-line bg-rail text-ink-muted hover:text-accent-text',
             )}
           >
             <Code2 size={13} />
@@ -745,11 +745,11 @@ export default function BuildStructuredEditor({
               className={cn(
                 'inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition',
                 isDirty
-                  ? 'bg-primary text-white shadow-sm hover:bg-primary-hover'
-                  : 'border border-hairline bg-canvas-soft text-ink-muted/70 dark:border-gray-700 dark:bg-dark',
+                  ? 'bg-accent text-white shadow-sm hover:bg-accent-hover'
+                  : 'border border-line bg-rail text-ink-muted/70',
               )}
             >
-              {saving ? <Loader2 size={13} className="animate-spin" /> : !isDirty ? <Check size={13} className="text-success" /> : <Save size={13} />}
+              {saving ? <Loader2 size={13} className="animate-spin" /> : !isDirty ? <Check size={13} className="text-status-ok" /> : <Save size={13} />}
               <span>{saving ? 'Đang lưu...' : !isDirty ? 'Đã lưu' : 'Lưu Cấu hình'}</span>
             </button>
           )}
@@ -757,7 +757,7 @@ export default function BuildStructuredEditor({
             <button
               type="button"
               onClick={onDelete}
-              className="rounded-xl border border-hairline bg-canvas-soft p-1.5 text-ink-muted hover:border-error/40 hover:text-error dark:border-gray-700 dark:bg-dark"
+              className="rounded-xl border border-line bg-rail p-1.5 text-ink-muted hover:border-status-err/40 hover:text-status-err"
               title="Xoá cấu hình"
             >
               <Trash2 size={14} />
@@ -768,9 +768,9 @@ export default function BuildStructuredEditor({
 
       {/* Per-Profile Local Path Bar for This Config */}
       {!jsonMode && activeProfile && (
-        <div className="flex flex-wrap items-center gap-2 border-b border-hairline/70 bg-canvas-soft/50 px-4 py-2 dark:border-gray-800 dark:bg-dark/40">
-          <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] font-semibold text-ink dark:text-gray-200">
-            <Monitor size={13} className="text-primary" />
+        <div className="flex flex-wrap items-center gap-2 border-b border-line bg-rail px-4 py-2">
+          <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] font-semibold text-ink">
+            <Monitor size={13} className="text-accent-text" />
             <span>Đường dẫn máy cho cấu hình này:</span>
           </span>
           {profiles.length > 0 && onSelectProfile ? (
@@ -786,11 +786,11 @@ export default function BuildStructuredEditor({
               className="min-w-[160px] max-w-[220px]"
             />
           ) : (
-            <span className="rounded-md bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">
+            <span className="rounded-md bg-accent/10 px-2 py-0.5 text-[11px] font-semibold text-accent-text">
               {activeProfile.name}
             </span>
           )}
-          <div className="flex min-w-[220px] flex-1 items-center gap-1.5 rounded-lg border border-hairline bg-canvas px-2.5 py-1 dark:border-gray-700 dark:bg-dark-elevated">
+          <div className="flex min-w-[220px] flex-1 items-center gap-1.5 rounded-lg border border-line bg-ground px-2.5 py-1">
             <FolderOpen size={12} className="shrink-0 text-emerald-600 dark:text-emerald-400" />
             <code className="shrink-0 rounded bg-emerald-500/10 px-1 py-0 text-[9px] font-bold text-emerald-700 dark:text-emerald-300">
               WORKSPACE_ROOT
@@ -801,7 +801,7 @@ export default function BuildStructuredEditor({
               onChange={(e) => onChangeWorkspaceRoot?.(e.target.value)}
               placeholder="vd: C:\Work\du-an-nay"
               title="Lưu cục bộ theo cặp (Profile, Cấu hình này) — dùng dạng {{WORKSPACE_ROOT}} / $WORKSPACE_ROOT."
-              className="min-w-0 flex-1 bg-transparent font-mono text-[11px] text-ink outline-none placeholder:text-ink-muted/60 dark:text-gray-100"
+              className="min-w-0 flex-1 bg-transparent font-mono text-[11px] text-ink outline-none placeholder:text-ink-muted/60"
             />
           </div>
           <span
@@ -809,7 +809,7 @@ export default function BuildStructuredEditor({
               'shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold',
               overrideCount > 0
                 ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                : 'bg-canvas text-ink-muted dark:bg-dark-elevated',
+                : 'bg-ground text-ink-muted',
             )}
             title="Lưu cục bộ trong trình duyệt theo cặp (Profile, Cấu hình), không ghi đè cấu hình khác."
           >
@@ -828,7 +828,7 @@ export default function BuildStructuredEditor({
               setIsDirty(true)
             }}
             rows={26}
-            className="w-full rounded-xl border border-hairline bg-canvas p-3.5 font-mono text-xs leading-relaxed text-ink outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+            className="w-full rounded-xl border border-line bg-ground p-3.5 font-mono text-xs leading-relaxed text-ink outline-none focus:border-accent"
           />
         </div>
       ) : (
@@ -838,17 +838,17 @@ export default function BuildStructuredEditor({
             {/* 0 & 1 Compact 2-Column Top Strip: Tabs + Environments */}
             <div className="grid gap-3 md:grid-cols-2">
               {/* Left card: Dynamic Tabs */}
-              <div className="space-y-2 rounded-xl border border-hairline/70 bg-canvas-soft/40 p-3 dark:border-gray-800 dark:bg-dark/30">
+              <div className="space-y-2 rounded-xl border border-line bg-rail p-3">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-ink dark:text-gray-100">
-                    <Layers size={13} className="text-primary" />
+                  <h3 className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-ink">
+                    <Layers size={13} className="text-accent-text" />
                     Tab hiển thị ({schemaTabs.length})
                   </h3>
                   {canEdit && (
                     <button
                       type="button"
                       onClick={() => setAddingTab((v) => !v)}
-                      className="inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary hover:bg-primary hover:text-white"
+                      className="inline-flex items-center gap-1 rounded-md border border-accent/30 bg-accent/10 px-2 py-0.5 text-[10px] font-semibold text-accent-text hover:bg-accent-hover hover:text-white"
                     >
                       <Plus size={10} /> Tab
                     </button>
@@ -878,7 +878,7 @@ export default function BuildStructuredEditor({
                               type="button"
                               disabled={tIdx === 0}
                               onClick={() => moveTab(tab.id, -1)}
-                              className="rounded p-0.5 text-ink-muted hover:text-primary disabled:opacity-25"
+                              className="rounded p-0.5 text-ink-muted hover:text-accent-text disabled:opacity-25"
                               title="Di chuyển Tab lên trước"
                             >
                               <ArrowUp size={10} />
@@ -887,7 +887,7 @@ export default function BuildStructuredEditor({
                               type="button"
                               disabled={tIdx === schemaTabs.length - 1}
                               onClick={() => moveTab(tab.id, 1)}
-                              className="rounded p-0.5 text-ink-muted hover:text-primary disabled:opacity-25"
+                              className="rounded p-0.5 text-ink-muted hover:text-accent-text disabled:opacity-25"
                               title="Di chuyển Tab ra sau"
                             >
                               <ArrowDown size={10} />
@@ -908,7 +908,7 @@ export default function BuildStructuredEditor({
                             }
                             className={cn(
                               'rounded-full p-0.5 transition',
-                              shown ? 'text-emerald-600 hover:bg-emerald-500/15 dark:text-emerald-400' : 'text-ink-muted hover:text-primary',
+                              shown ? 'text-emerald-600 hover:bg-emerald-500/15 dark:text-emerald-400' : 'text-ink-muted hover:text-accent-text',
                             )}
                             title={shown ? 'Đang hiện ở trang chủ (bấm để ẩn)' : 'Đang ẩn khỏi trang chủ (bấm để hiện)'}
                           >
@@ -919,7 +919,7 @@ export default function BuildStructuredEditor({
                           <button
                             type="button"
                             onClick={() => handleRemoveTab(tab.id)}
-                            className="rounded-full p-0.5 text-ink-muted hover:text-error"
+                            className="rounded-full p-0.5 text-ink-muted hover:text-status-err"
                             title={`Xoá Tab ${tab.label}`}
                           >
                             <X size={10} />
@@ -933,7 +933,7 @@ export default function BuildStructuredEditor({
                 {addingTab && (
                   <form
                     onSubmit={handleAddTab}
-                    className="flex flex-wrap items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/5 p-2 dark:bg-primary/10"
+                    className="flex flex-wrap items-center gap-1.5 rounded-lg border border-accent/30 bg-accent/5 p-2"
                   >
                     <input
                       type="text"
@@ -941,7 +941,7 @@ export default function BuildStructuredEditor({
                       value={newTabLabel}
                       onChange={(e) => setNewTabLabel(e.target.value)}
                       placeholder="Tên Tab (vd: Frontend, Scripts)"
-                      className="min-w-[130px] flex-1 rounded-lg border border-hairline bg-canvas px-2 py-1 text-[11px] outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                      className="min-w-[130px] flex-1 rounded-lg border border-line bg-ground px-2 py-1 text-[11px] outline-none focus:border-accent"
                     />
                     <CustomSelect
                       size="sm"
@@ -959,10 +959,10 @@ export default function BuildStructuredEditor({
                       options={ENV_COLOR_OPTIONS}
                       className="min-w-[115px]"
                     />
-                    <button type="submit" className="rounded-lg bg-primary px-2.5 py-1 text-[11px] font-semibold text-white">
+                    <button type="submit" className="rounded-lg bg-accent px-2.5 py-1 text-[11px] font-semibold text-white">
                       Thêm
                     </button>
-                    <button type="button" onClick={() => setAddingTab(false)} className="rounded-lg border border-hairline bg-canvas px-2 py-1 text-[11px] text-ink-muted dark:border-gray-700 dark:bg-dark">
+                    <button type="button" onClick={() => setAddingTab(false)} className="rounded-lg border border-line bg-ground px-2 py-1 text-[11px] text-ink-muted">
                       Huỷ
                     </button>
                   </form>
@@ -970,17 +970,17 @@ export default function BuildStructuredEditor({
               </div>
 
               {/* Right card: Environments */}
-              <div className="space-y-2 rounded-xl border border-hairline/70 bg-canvas-soft/40 p-3 dark:border-gray-800 dark:bg-dark/30">
+              <div className="space-y-2 rounded-xl border border-line bg-rail p-3">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-ink dark:text-gray-100">
-                    <Layers size={13} className="text-primary" />
+                  <h3 className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-ink">
+                    <Layers size={13} className="text-accent-text" />
                     Môi trường ({draft.environments.length})
                   </h3>
                   {canEdit && (
                     <button
                       type="button"
                       onClick={() => setAddingEnv((v) => !v)}
-                      className="inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary hover:bg-primary hover:text-white"
+                      className="inline-flex items-center gap-1 rounded-md border border-accent/30 bg-accent/10 px-2 py-0.5 text-[10px] font-semibold text-accent-text hover:bg-accent-hover hover:text-white"
                     >
                       <Plus size={10} /> Môi trường
                     </button>
@@ -1003,7 +1003,7 @@ export default function BuildStructuredEditor({
                         <button
                           type="button"
                           onClick={() => handleRemoveEnvironment(env.id)}
-                          className="rounded-full p-0.5 text-ink-muted hover:text-error"
+                          className="rounded-full p-0.5 text-ink-muted hover:text-status-err"
                           title={`Xoá môi trường ${env.label}`}
                         >
                           <X size={10} />
@@ -1016,7 +1016,7 @@ export default function BuildStructuredEditor({
                 {addingEnv && (
                   <form
                     onSubmit={handleAddEnvironment}
-                    className="flex flex-wrap items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/5 p-2 dark:bg-primary/10"
+                    className="flex flex-wrap items-center gap-1.5 rounded-lg border border-accent/30 bg-accent/5 p-2"
                   >
                     <input
                       type="text"
@@ -1024,14 +1024,14 @@ export default function BuildStructuredEditor({
                       value={newEnvId}
                       onChange={(e) => setNewEnvId(e.target.value)}
                       placeholder="ID (vd: prod)"
-                      className="w-24 rounded-lg border border-hairline bg-canvas px-2 py-1 font-mono text-[11px] outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                      className="w-24 rounded-lg border border-line bg-ground px-2 py-1 font-mono text-[11px] outline-none focus:border-accent"
                     />
                     <input
                       type="text"
                       value={newEnvLabel}
                       onChange={(e) => setNewEnvLabel(e.target.value)}
                       placeholder="Nhãn (vd: PROD)"
-                      className="w-28 rounded-lg border border-hairline bg-canvas px-2 py-1 text-[11px] outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                      className="w-28 rounded-lg border border-line bg-ground px-2 py-1 text-[11px] outline-none focus:border-accent"
                     />
                     <CustomSelect
                       size="sm"
@@ -1040,10 +1040,10 @@ export default function BuildStructuredEditor({
                       options={ENV_COLOR_OPTIONS}
                       className="min-w-[115px]"
                     />
-                    <button type="submit" className="rounded-lg bg-primary px-2.5 py-1 text-[11px] font-semibold text-white">
+                    <button type="submit" className="rounded-lg bg-accent px-2.5 py-1 text-[11px] font-semibold text-white">
                       Thêm
                     </button>
-                    <button type="button" onClick={() => setAddingEnv(false)} className="rounded-lg border border-hairline bg-canvas px-2 py-1 text-[11px] text-ink-muted dark:border-gray-700 dark:bg-dark">
+                    <button type="button" onClick={() => setAddingEnv(false)} className="rounded-lg border border-line bg-ground px-2 py-1 text-[11px] text-ink-muted">
                       Huỷ
                     </button>
                   </form>
@@ -1052,10 +1052,10 @@ export default function BuildStructuredEditor({
             </div>
 
             {/* 2. Projects / Services */}
-            <div className="space-y-2.5 border-t border-hairline/60 pt-3 dark:border-gray-800">
+            <div className="space-y-2.5 border-t border-line pt-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-ink dark:text-gray-100">
-                  <FolderGit2 size={14} className="text-primary" />
+                <h3 className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-ink">
+                  <FolderGit2 size={14} className="text-accent-text" />
                   Dự án / Lệnh build ({visibleProjectsCount}/{draft.projects.length} hiện trang chủ)
                 </h3>
                 {canEdit && (
@@ -1094,7 +1094,7 @@ export default function BuildStructuredEditor({
 
               {/* Slim filter & search bar */}
               {draft.projects.length > 0 && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-hairline/70 bg-canvas-soft/50 px-2.5 py-1.5 dark:border-gray-800 dark:bg-dark/40">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-rail px-2.5 py-1.5">
                   <div className="flex flex-wrap items-center gap-1">
                     <button
                       type="button"
@@ -1102,8 +1102,8 @@ export default function BuildStructuredEditor({
                       className={cn(
                         'rounded-md px-2 py-0.5 text-[10px] font-semibold transition',
                         editorTabFilter === 'all'
-                          ? 'bg-primary text-white'
-                          : 'bg-canvas text-ink-muted hover:text-ink dark:bg-dark-elevated',
+                          ? 'bg-accent text-white'
+                          : 'bg-ground text-ink-muted hover:text-ink',
                       )}
                     >
                       Tất cả ({draft.projects.length})
@@ -1119,8 +1119,8 @@ export default function BuildStructuredEditor({
                           className={cn(
                             'inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-semibold transition',
                             active
-                              ? 'bg-primary text-white'
-                              : 'bg-canvas text-ink-muted hover:text-ink dark:bg-dark-elevated',
+                              ? 'bg-accent text-white'
+                              : 'bg-ground text-ink-muted hover:text-ink',
                           )}
                         >
                           <span className={cn('h-1.5 w-1.5 rounded-full', active ? 'bg-white' : ENV_COLOR_STYLES[tab.color].dot)} />
@@ -1131,7 +1131,7 @@ export default function BuildStructuredEditor({
                     })}
                     {projectGroups.length > 1 && (
                       <>
-                        <span className="mx-0.5 h-3 w-px bg-hairline/70 dark:bg-gray-700" />
+                        <span className="mx-0.5 h-3 w-px bg-line dark:bg-gray-700" />
                         {['ALL', ...projectGroups].map((grp) => (
                           <button
                             key={grp}
@@ -1140,7 +1140,7 @@ export default function BuildStructuredEditor({
                             className={cn(
                               'rounded-full px-2 py-0.5 text-[10px] font-semibold transition',
                               editorGroupFilter === grp
-                                ? 'bg-primary/15 text-primary'
+                                ? 'bg-accent/15 text-accent-text'
                                 : 'text-ink-muted hover:text-ink',
                             )}
                           >
@@ -1157,7 +1157,7 @@ export default function BuildStructuredEditor({
                       value={editorSearch}
                       onChange={(e) => setEditorSearch(e.target.value)}
                       placeholder="Tìm service..."
-                      className="w-full rounded-md border border-hairline bg-canvas py-0.5 pl-6 pr-2 text-[11px] text-ink outline-none focus:border-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+                      className="w-full rounded-md border border-line bg-ground py-0.5 pl-6 pr-2 text-[11px] text-ink outline-none focus:border-accent"
                     />
                   </div>
                 </div>
@@ -1165,7 +1165,7 @@ export default function BuildStructuredEditor({
 
               <div className="space-y-2">
                 {filteredDraftProjects.length === 0 ? (
-                  <div className="rounded-xl border border-hairline/70 bg-canvas p-5 text-center text-xs text-ink-muted dark:border-gray-800 dark:bg-dark">
+                  <div className="rounded-xl border border-line bg-ground p-5 text-center text-xs text-ink-muted">
                     Không có dự án khớp bộ lọc.
                   </div>
                 ) : (
@@ -1216,20 +1216,20 @@ export default function BuildStructuredEditor({
                     return (
                       <div
                         key={project.id}
-                        className="overflow-hidden rounded-xl border border-hairline bg-canvas dark:border-gray-800 dark:bg-dark"
+                        className="overflow-hidden rounded-xl border border-line bg-ground"
                       >
                         {/* Project Accordion Header */}
                         <div
                           onClick={() => setExpandedProjectId(expanded ? null : project.id)}
-                          className="flex cursor-pointer flex-wrap items-center justify-between gap-2 px-3 py-2 transition hover:bg-canvas-soft/60 dark:hover:bg-dark-elevated/60"
+                          className="flex cursor-pointer flex-wrap items-center justify-between gap-2 px-3 py-2 transition hover:bg-rail"
                         >
                           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                             <span className={cn('rounded px-1.5 py-0.5 text-[10px] font-bold uppercase', PROJECT_KIND_BADGE[project.kind])}>
                               {project.kind}
                             </span>
-                            <span className="text-sm font-semibold text-ink dark:text-gray-100">{project.name}</span>
+                            <span className="text-sm font-semibold text-ink">{project.name}</span>
                             {project.group && (
-                              <span className="rounded-full bg-canvas-soft px-1.5 py-0.5 text-[10px] font-semibold text-ink-muted dark:bg-dark-elevated">
+                              <span className="rounded-full bg-rail px-1.5 py-0.5 text-[10px] font-semibold text-ink-muted">
                                 {project.group}
                               </span>
                             )}
@@ -1275,7 +1275,7 @@ export default function BuildStructuredEditor({
                                     e.stopPropagation()
                                     moveProject(project.id, -1)
                                   }}
-                                  className="rounded p-0.5 text-ink-muted hover:text-primary disabled:opacity-25"
+                                  className="rounded p-0.5 text-ink-muted hover:text-accent-text disabled:opacity-25"
                                   title="Di chuyển lên"
                                 >
                                   <ArrowUp size={12} />
@@ -1287,7 +1287,7 @@ export default function BuildStructuredEditor({
                                     e.stopPropagation()
                                     moveProject(project.id, 1)
                                   }}
-                                  className="rounded p-0.5 text-ink-muted hover:text-primary disabled:opacity-25"
+                                  className="rounded p-0.5 text-ink-muted hover:text-accent-text disabled:opacity-25"
                                   title="Di chuyển xuống"
                                 >
                                   <ArrowDown size={12} />
@@ -1306,7 +1306,7 @@ export default function BuildStructuredEditor({
                                   'rounded p-1 transition',
                                   isVisibleOnHome(project)
                                     ? 'text-emerald-600 hover:bg-emerald-500/15 dark:text-emerald-400'
-                                    : 'text-ink-muted hover:text-primary',
+                                    : 'text-ink-muted hover:text-accent-text',
                                 )}
                                 title={isVisibleOnHome(project) ? 'Đang hiện ở trang chủ (bấm để ẩn)' : 'Đang ẩn khỏi trang chủ (bấm để hiện)'}
                               >
@@ -1323,7 +1323,7 @@ export default function BuildStructuredEditor({
                                     projects: prev.projects.filter((p) => p.id !== project.id),
                                   }))
                                 }}
-                                className="rounded p-1 text-ink-muted hover:text-error"
+                                className="rounded p-1 text-ink-muted hover:text-status-err"
                                 title="Xoá dự án"
                               >
                                 <Trash2 size={13} />
@@ -1335,7 +1335,7 @@ export default function BuildStructuredEditor({
 
                         {/* Expanded Project Editor */}
                         {expanded && (
-                          <div className="space-y-2.5 border-t border-hairline/70 p-3 dark:border-gray-800">
+                          <div className="space-y-2.5 border-t border-line p-3">
                             {/* Row 1: Clean 4-column core fields */}
                             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
                               <div>
@@ -1345,7 +1345,7 @@ export default function BuildStructuredEditor({
                                   readOnly={!canEdit}
                                   value={project.name}
                                   onChange={(e) => updateProject(project.id, (p) => ({ ...p, name: e.target.value }))}
-                                  className="w-full rounded-lg border border-hairline bg-canvas-soft px-2.5 py-1 text-xs text-ink outline-none focus:border-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+                                  className="w-full rounded-lg border border-line bg-rail px-2.5 py-1 text-xs text-ink outline-none focus:border-accent"
                                 />
                               </div>
                               <div>
@@ -1356,7 +1356,7 @@ export default function BuildStructuredEditor({
                                   value={project.group}
                                   onChange={(e) => updateProject(project.id, (p) => ({ ...p, group: e.target.value }))}
                                   placeholder="vd: KSG, KHSK"
-                                  className="w-full rounded-lg border border-hairline bg-canvas-soft px-2.5 py-1 text-xs text-ink outline-none focus:border-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+                                  className="w-full rounded-lg border border-line bg-rail px-2.5 py-1 text-xs text-ink outline-none focus:border-accent"
                                 />
                               </div>
                               <div>
@@ -1381,13 +1381,13 @@ export default function BuildStructuredEditor({
                                   value={project.relativePath}
                                   onChange={(e) => updateProject(project.id, (p) => ({ ...p, relativePath: e.target.value }))}
                                   placeholder="vd: BE/qlksgtc"
-                                  className="w-full rounded-lg border border-hairline bg-canvas-soft px-2.5 py-1 font-mono text-xs text-ink outline-none focus:border-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+                                  className="w-full rounded-lg border border-line bg-rail px-2.5 py-1 font-mono text-xs text-ink outline-none focus:border-accent"
                                 />
                               </div>
                             </div>
 
                             {/* Row 2: Inline Profile Path Override + Resolved CWD + Optional Advanced Toggle */}
-                            <div className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-hairline/60 bg-canvas-soft/40 px-2.5 py-2 dark:border-gray-800 dark:bg-dark-elevated/30">
+                            <div className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-line bg-rail px-2.5 py-2">
                               <div className="min-w-[220px] flex-1 space-y-1">
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <label className="shrink-0 text-[10px] font-bold uppercase text-ink-muted">
@@ -1404,7 +1404,7 @@ export default function BuildStructuredEditor({
                                     value={profileOverride}
                                     onChange={(e) => onSavePathOverride?.(project.id, e.target.value)}
                                     placeholder="Để trống = dùng Workspace Root + thư mục tương đối"
-                                    className="min-w-[180px] flex-1 rounded-md border border-hairline bg-canvas px-2 py-0.5 font-mono text-[11px] text-ink outline-none focus:border-primary disabled:opacity-60 dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                                    className="min-w-[180px] flex-1 rounded-md border border-line bg-ground px-2 py-0.5 font-mono text-[11px] text-ink outline-none focus:border-accent disabled:opacity-60"
                                   />
                                 </div>
                                 <p className="truncate font-mono text-[10px] text-ink-muted" title={resolvedCwd || undefined}>
@@ -1424,8 +1424,8 @@ export default function BuildStructuredEditor({
                                 className={cn(
                                   'inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-semibold transition',
                                   showAdvanced
-                                    ? 'border-primary/40 bg-primary/10 text-primary'
-                                    : 'border-hairline bg-canvas text-ink-muted hover:text-primary dark:border-gray-700 dark:bg-dark',
+                                    ? 'border-accent/40 bg-accent/10 text-accent-text'
+                                    : 'border-line bg-ground text-ink-muted hover:text-accent-text',
                                 )}
                               >
                                 <SlidersHorizontal size={11} />
@@ -1436,7 +1436,7 @@ export default function BuildStructuredEditor({
                             </div>
 
                             {showAdvanced && (
-                              <div className="grid gap-2 rounded-lg border border-primary/25 bg-primary/5 p-2.5 sm:grid-cols-2 dark:bg-primary/10">
+                              <div className="grid gap-2 rounded-lg border border-accent/25 bg-accent/5 p-2.5 sm:grid-cols-2">
                                 <div>
                                   <label className="mb-0.5 block text-[10px] font-bold uppercase text-ink-muted">Nhãn ngắn (Kind)</label>
                                   <CustomSelect
@@ -1463,7 +1463,7 @@ export default function BuildStructuredEditor({
                             )}
 
                             {/* Env & Combo Sub-tabs inside project */}
-                            <div className="flex flex-wrap items-center gap-1.5 border-b border-hairline/60 pb-2 dark:border-gray-800">
+                            <div className="flex flex-wrap items-center gap-1.5 border-b border-line pb-2">
                               {project.envs.map((pe) => {
                                 const envMeta = envMap.get(pe.envId)
                                 const active = currentTab === pe.envId
@@ -1475,8 +1475,8 @@ export default function BuildStructuredEditor({
                                     className={cn(
                                       'inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition',
                                       active
-                                        ? 'bg-primary text-white'
-                                        : 'bg-canvas-soft text-ink-muted hover:text-ink dark:bg-dark-elevated dark:text-gray-300',
+                                        ? 'bg-accent text-white'
+                                        : 'bg-rail text-ink-muted hover:text-ink',
                                     )}
                                   >
                                     <span>{envMeta?.label || pe.envId}</span>
@@ -1489,8 +1489,8 @@ export default function BuildStructuredEditor({
                                 className={cn(
                                   'inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition',
                                   currentTab === 'combos'
-                                    ? 'bg-primary text-white'
-                                    : 'bg-canvas-soft text-ink-muted hover:text-ink dark:bg-dark-elevated dark:text-gray-300',
+                                    ? 'bg-accent text-white'
+                                    : 'bg-rail text-ink-muted hover:text-ink',
                                 )}
                               >
                                 Build gộp ({project.combos.length})
@@ -1554,7 +1554,7 @@ export default function BuildStructuredEditor({
                                               envs: p.envs.filter((pe) => pe.envId !== currentTab),
                                             }))
                                           }
-                                          className="rounded-lg border border-hairline px-2 py-1 text-[11px] text-ink-muted hover:text-error dark:border-gray-700"
+                                          className="rounded-lg border border-line px-2 py-1 text-[11px] text-ink-muted hover:text-status-err"
                                         >
                                           Gỡ môi trường
                                         </button>
@@ -1585,7 +1585,7 @@ export default function BuildStructuredEditor({
                                                   ),
                                                 }))
                                               }
-                                              className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-primary hover:bg-primary hover:text-white"
+                                              className="rounded bg-accent/10 px-1.5 py-0.5 font-mono text-accent-text hover:bg-accent-hover hover:text-white"
                                               title={`Chèn {{${v.key}}} vào cuối dòng`}
                                             >
                                               {`{{${v.key}}}`}
@@ -1658,7 +1658,7 @@ export default function BuildStructuredEditor({
                                           ),
                                         }))
                                       }
-                                      className="w-full rounded-xl border border-hairline bg-canvas-soft p-2.5 font-mono text-[11px] leading-relaxed text-ink outline-none focus:border-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+                                      className="w-full rounded-xl border border-line bg-rail p-2.5 font-mono text-[11px] leading-relaxed text-ink outline-none focus:border-accent"
                                     />
                                   </div>
                                 </div>
@@ -1668,7 +1668,7 @@ export default function BuildStructuredEditor({
                             /* Combo Builds Tab */
                             <div className="space-y-2.5">
                               {project.combos.map((combo) => (
-                                <div key={combo.id} className="space-y-2 rounded-xl border border-hairline bg-canvas-soft/50 p-3 dark:border-gray-800 dark:bg-dark-elevated/40">
+                                <div key={combo.id} className="space-y-2 rounded-xl border border-line bg-rail p-3">
                                   <div className="flex flex-wrap items-center gap-2">
                                     <input
                                       type="text"
@@ -1680,7 +1680,7 @@ export default function BuildStructuredEditor({
                                           combos: p.combos.map((c) => (c.id === combo.id ? { ...c, label: e.target.value } : c)),
                                         }))
                                       }
-                                      className="min-w-[160px] flex-1 rounded-lg border border-hairline bg-canvas px-2.5 py-1 text-xs font-semibold text-ink outline-none dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                                      className="min-w-[160px] flex-1 rounded-lg border border-line bg-ground px-2.5 py-1 text-xs font-semibold text-ink outline-none"
                                     />
                                     <CustomSelect
                                       size="sm"
@@ -1711,7 +1711,7 @@ export default function BuildStructuredEditor({
                                             combos: p.combos.filter((c) => c.id !== combo.id),
                                           }))
                                         }
-                                        className="rounded p-1 text-ink-muted hover:text-error"
+                                        className="rounded p-1 text-ink-muted hover:text-status-err"
                                       >
                                         <Trash2 size={13} />
                                       </button>
@@ -1743,7 +1743,7 @@ export default function BuildStructuredEditor({
                                                 ),
                                               }))
                                             }
-                                            className="rounded border-hairline text-primary focus:ring-primary"
+                                            className="rounded border-line text-accent-text focus:ring-accent"
                                           />
                                           <span>{envMap.get(pe.envId)?.label || pe.envId}</span>
                                         </label>
@@ -1754,7 +1754,7 @@ export default function BuildStructuredEditor({
                                   {combo.mode === 'custom-steps' && (
                                     <div className="space-y-1.5 pt-1">
                                       {combo.steps.map((step, sIdx) => (
-                                        <div key={step.id} className="grid gap-1.5 rounded-lg border border-hairline bg-canvas p-2 md:grid-cols-12 dark:border-gray-800 dark:bg-dark">
+                                        <div key={step.id} className="grid gap-1.5 rounded-lg border border-line bg-ground p-2 md:grid-cols-12">
                                           <input
                                             type="text"
                                             readOnly={!canEdit}
@@ -1775,7 +1775,7 @@ export default function BuildStructuredEditor({
                                               }))
                                             }
                                             placeholder="Nhãn bước"
-                                            className="rounded-md border border-hairline bg-canvas-soft px-2 py-1 text-[11px] outline-none md:col-span-3 dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+                                            className="rounded-md border border-line bg-rail px-2 py-1 text-[11px] outline-none md:col-span-3"
                                           />
                                           <input
                                             type="text"
@@ -1797,7 +1797,7 @@ export default function BuildStructuredEditor({
                                               }))
                                             }
                                             placeholder="Lệnh thực thi..."
-                                            className="rounded-md border border-hairline bg-canvas-soft px-2 py-1 font-mono text-[11px] outline-none md:col-span-6 dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+                                            className="rounded-md border border-line bg-rail px-2 py-1 font-mono text-[11px] outline-none md:col-span-6"
                                           />
                                           <div className="flex items-center gap-1 md:col-span-3">
                                             <CustomSelect
@@ -1843,7 +1843,7 @@ export default function BuildStructuredEditor({
                                                     ),
                                                   }))
                                                 }
-                                                className="rounded p-1 text-ink-muted hover:text-error"
+                                                className="rounded p-1 text-ink-muted hover:text-status-err"
                                               >
                                                 <X size={12} />
                                               </button>
@@ -1874,7 +1874,7 @@ export default function BuildStructuredEditor({
                                               ),
                                             }))
                                           }
-                                          className="inline-flex items-center gap-1 rounded-lg border border-primary/30 px-2 py-1 text-[11px] font-semibold text-primary hover:bg-primary/10"
+                                          className="inline-flex items-center gap-1 rounded-lg border border-accent/30 px-2 py-1 text-[11px] font-semibold text-accent-text hover:bg-accent/10"
                                         >
                                           <Plus size={11} /> Thêm bước
                                         </button>
@@ -1901,7 +1901,7 @@ export default function BuildStructuredEditor({
                                       ],
                                     }))
                                   }
-                                  className="inline-flex items-center gap-1 rounded-lg border border-primary/30 bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary hover:bg-primary hover:text-white"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-accent/30 bg-accent/10 px-2.5 py-1 text-[11px] font-semibold text-accent-text hover:bg-accent-hover hover:text-white"
                                 >
                                   <Plus size={11} /> Thêm nút Build gộp (Combo)
                                 </button>
@@ -1918,11 +1918,11 @@ export default function BuildStructuredEditor({
             </div>
 
             {/* 3. Setup Items */}
-            <div className="overflow-hidden rounded-xl border border-hairline dark:border-gray-800">
+            <div className="overflow-hidden rounded-xl border border-line">
               <button
                 type="button"
                 onClick={() => setSetupOpen((v) => !v)}
-                className="flex w-full items-center justify-between px-3.5 py-2.5 text-left hover:bg-canvas-soft/50 dark:hover:bg-dark/40"
+                className="flex w-full items-center justify-between px-3.5 py-2.5 text-left hover:bg-rail"
               >
                 <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-ink-muted">
                   <ShieldCheck size={14} className="text-amber-500" />
@@ -1931,9 +1931,9 @@ export default function BuildStructuredEditor({
                 {setupOpen ? <ChevronUp size={15} className="text-ink-muted" /> : <ChevronDown size={15} className="text-ink-muted" />}
               </button>
               {setupOpen && (
-                <div className="space-y-3 border-t border-hairline p-3.5 dark:border-gray-800">
+                <div className="space-y-3 border-t border-line p-3.5">
                   {draft.setupItems.map((item, idx) => (
-                    <div key={item.id} className="space-y-2 rounded-xl border border-hairline bg-canvas p-3 dark:border-gray-800 dark:bg-dark">
+                    <div key={item.id} className="space-y-2 rounded-xl border border-line bg-ground p-3">
                       <div className="flex flex-wrap items-center gap-2">
                         <input
                           type="text"
@@ -1945,7 +1945,7 @@ export default function BuildStructuredEditor({
                               setupItems: prev.setupItems.map((s, i) => (i === idx ? { ...s, name: e.target.value } : s)),
                             }))
                           }
-                          className="min-w-[180px] flex-1 rounded-lg border border-hairline bg-canvas-soft px-2.5 py-1 text-xs font-semibold outline-none dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+                          className="min-w-[180px] flex-1 rounded-lg border border-line bg-rail px-2.5 py-1 text-xs font-semibold outline-none"
                         />
                         <CustomSelect
                           size="sm"
@@ -1979,7 +1979,7 @@ export default function BuildStructuredEditor({
                                 ),
                               }))
                             }
-                            className="rounded border-hairline text-primary"
+                            className="rounded border-line text-accent-text"
                           />
                           Che mật khẩu
                         </label>
@@ -1999,7 +1999,7 @@ export default function BuildStructuredEditor({
                               'rounded p-1 transition',
                               isVisibleOnHome(item)
                                 ? 'text-emerald-600 hover:bg-emerald-500/15 dark:text-emerald-400'
-                                : 'text-ink-muted hover:text-primary',
+                                : 'text-ink-muted hover:text-accent-text',
                             )}
                             title={isVisibleOnHome(item) ? 'Đang hiện ở trang chủ (bấm để ẩn)' : 'Đang ẩn khỏi trang chủ (bấm để hiện)'}
                           >
@@ -2015,7 +2015,7 @@ export default function BuildStructuredEditor({
                                 setupItems: prev.setupItems.filter((_, i) => i !== idx),
                               }))
                             }
-                            className="rounded p-1 text-ink-muted hover:text-error"
+                            className="rounded p-1 text-ink-muted hover:text-status-err"
                           >
                             <Trash2 size={13} />
                           </button>
@@ -2033,7 +2033,7 @@ export default function BuildStructuredEditor({
                             ),
                           }))
                         }
-                        className="w-full rounded-lg border border-hairline bg-canvas-soft p-2 font-mono text-[11px] outline-none dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+                        className="w-full rounded-lg border border-line bg-rail p-2 font-mono text-[11px] outline-none"
                       />
                     </div>
                   ))}
@@ -2055,7 +2055,7 @@ export default function BuildStructuredEditor({
                           ],
                         }))
                       }
-                      className="inline-flex items-center gap-1 rounded-lg border border-primary/30 bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary hover:bg-primary hover:text-white"
+                      className="inline-flex items-center gap-1 rounded-lg border border-accent/30 bg-accent/10 px-2.5 py-1 text-[11px] font-semibold text-accent-text hover:bg-accent-hover hover:text-white"
                     >
                       <Plus size={11} /> Thêm lệnh chuẩn bị
                     </button>
@@ -2066,18 +2066,18 @@ export default function BuildStructuredEditor({
           </div>
 
           {/* Right-side Variables Panel */}
-          <aside className="flex w-full shrink-0 flex-col border-t border-hairline bg-canvas-soft/60 lg:w-80 lg:border-l lg:border-t-0 dark:border-gray-800 dark:bg-dark-elevated/60">
-            <div className="space-y-2 border-b border-hairline px-3 py-2.5 dark:border-gray-800">
+          <aside className="flex w-full shrink-0 flex-col border-t border-line bg-rail lg:w-80 lg:border-l lg:border-t-0">
+            <div className="space-y-2 border-b border-line px-3 py-2.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-ink dark:text-gray-100">
-                  <Variable size={13} className="text-primary" />
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-ink">
+                  <Variable size={13} className="text-accent-text" />
                   Biến ({groupedVariables.totalShown}/{draft.variables.length})
                 </span>
                 {canEdit && (
                   <button
                     type="button"
                     onClick={() => setAddingVar((v) => !v)}
-                    className="inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary hover:bg-primary hover:text-white"
+                    className="inline-flex items-center gap-1 rounded-md border border-accent/30 bg-accent/10 px-2 py-0.5 text-[10px] font-semibold text-accent-text hover:bg-accent-hover hover:text-white"
                   >
                     <Plus size={10} /> Biến
                   </button>
@@ -2090,8 +2090,8 @@ export default function BuildStructuredEditor({
                   className={cn(
                     'flex-1 rounded-md px-2 py-0.5 text-[10px] font-semibold transition',
                     varScopeMode === 'all'
-                      ? 'bg-primary text-white'
-                      : 'bg-canvas text-ink-muted hover:text-ink dark:bg-dark',
+                      ? 'bg-accent text-white'
+                      : 'bg-ground text-ink-muted hover:text-ink',
                   )}
                 >
                   Tất cả ({draft.variables.length})
@@ -2103,8 +2103,8 @@ export default function BuildStructuredEditor({
                   className={cn(
                     'flex-1 rounded-md px-2 py-0.5 text-[10px] font-semibold transition disabled:opacity-40',
                     varScopeMode === 'active'
-                      ? 'bg-primary text-white'
-                      : 'bg-canvas text-ink-muted hover:text-ink dark:bg-dark',
+                      ? 'bg-accent text-white'
+                      : 'bg-ground text-ink-muted hover:text-ink',
                   )}
                   title={activeExpandedProject ? `Lọc biến của ${activeExpandedProject.name} + Global` : 'Mở 1 dự án để lọc'}
                 >
@@ -2119,7 +2119,7 @@ export default function BuildStructuredEditor({
                     value={varSearch}
                     onChange={(e) => setVarSearch(e.target.value)}
                     placeholder="Tìm biến..."
-                    className="w-full rounded-md border border-hairline bg-canvas py-1 pl-6 pr-2 font-mono text-[10px] text-ink outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                    className="w-full rounded-md border border-line bg-ground py-1 pl-6 pr-2 font-mono text-[10px] text-ink outline-none focus:border-accent"
                   />
                 </div>
               )}
@@ -2129,7 +2129,7 @@ export default function BuildStructuredEditor({
               {addingVar && (
                 <form
                   onSubmit={handleAddVariable}
-                  className="space-y-1.5 rounded-lg border border-primary/30 bg-primary/5 p-2 dark:bg-primary/10"
+                  className="space-y-1.5 rounded-lg border border-accent/30 bg-accent/5 p-2"
                 >
                   <input
                     type="text"
@@ -2137,14 +2137,14 @@ export default function BuildStructuredEditor({
                     value={newVarKey}
                     onChange={(e) => setNewVarKey(e.target.value)}
                     placeholder="KEY (vd: REGISTRY)"
-                    className="w-full rounded-md border border-hairline bg-canvas px-2 py-1 font-mono text-[11px] outline-none dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                    className="w-full rounded-md border border-line bg-ground px-2 py-1 font-mono text-[11px] outline-none"
                   />
                   <input
                     type="text"
                     value={newVarValue}
                     onChange={(e) => setNewVarValue(e.target.value)}
                     placeholder="Giá trị"
-                    className="w-full rounded-md border border-hairline bg-canvas px-2 py-1 font-mono text-[11px] outline-none dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                    className="w-full rounded-md border border-line bg-ground px-2 py-1 font-mono text-[11px] outline-none"
                   />
                   <div className="flex items-center justify-between">
                     <label className="inline-flex items-center gap-1 text-[10px] text-ink-muted">
@@ -2152,11 +2152,11 @@ export default function BuildStructuredEditor({
                         type="checkbox"
                         checked={newVarNumeric}
                         onChange={(e) => setNewVarNumeric(e.target.checked)}
-                        className="rounded border-hairline text-primary"
+                        className="rounded border-line text-accent-text"
                       />
                       Số (+1 được)
                     </label>
-                    <button type="submit" className="rounded-md bg-primary px-2 py-0.5 text-[10px] font-semibold text-white">
+                    <button type="submit" className="rounded-md bg-accent px-2 py-0.5 text-[10px] font-semibold text-white">
                       Thêm
                     </button>
                   </div>
@@ -2181,7 +2181,7 @@ export default function BuildStructuredEditor({
                           {isRoot ? 'ROOT' : 'PATH'}
                         </span>
                         <code
-                          className="min-w-0 max-w-[110px] shrink-0 truncate font-mono text-[10px] font-semibold text-ink dark:text-gray-100"
+                          className="min-w-0 max-w-[110px] shrink-0 truncate font-mono text-[10px] font-semibold text-ink"
                           title={entry.key}
                         >
                           {entry.key}
@@ -2194,13 +2194,13 @@ export default function BuildStructuredEditor({
                             else if (entry.projectId) onSavePathOverride?.(entry.projectId, e.target.value)
                           }}
                           placeholder={isRoot ? 'C:\\Work\\...' : entry.defaultRelativePath || '(root)'}
-                          className="min-w-0 flex-1 rounded border border-hairline bg-canvas px-1.5 py-0.5 font-mono text-[10px] text-ink outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                          className="min-w-0 flex-1 rounded border border-line bg-ground px-1.5 py-0.5 font-mono text-[10px] text-ink outline-none focus:border-accent"
                         />
                         {hasOverride && entry.projectId && (
                           <button
                             type="button"
                             onClick={() => onSavePathOverride?.(entry.projectId!, '')}
-                            className="shrink-0 rounded p-0.5 text-ink-muted hover:text-error"
+                            className="shrink-0 rounded p-0.5 text-ink-muted hover:text-status-err"
                             title="Xoá override"
                           >
                             <X size={10} />
@@ -2225,7 +2225,7 @@ export default function BuildStructuredEditor({
                       return (
                         <div
                           key={v.key}
-                          className="flex items-center gap-1 rounded-lg border border-hairline bg-canvas px-2 py-1.5 dark:border-gray-800 dark:bg-dark"
+                          className="flex items-center gap-1 rounded-lg border border-line bg-ground px-2 py-1.5"
                         >
                           {envMeta && (
                             <span className={cn('shrink-0 rounded px-1 py-0.5 text-[8px] font-bold uppercase', ENV_COLOR_STYLES[envMeta.color].badge)}>
@@ -2240,7 +2240,7 @@ export default function BuildStructuredEditor({
                               if (e.target.value !== v.key) handleRenameVarInDraft(v.key, e.target.value)
                             }}
                             title={v.key}
-                            className="min-w-0 flex-1 bg-transparent font-mono text-[10px] font-semibold text-ink outline-none focus:text-primary dark:text-gray-100"
+                            className="min-w-0 flex-1 bg-transparent font-mono text-[10px] font-semibold text-ink outline-none focus:text-accent-text"
                           />
                           {v.prefix && (
                             <span className="shrink-0 font-mono text-[10px] text-ink-muted">{v.prefix}</span>
@@ -2260,7 +2260,7 @@ export default function BuildStructuredEditor({
                               }))
                             }
                             className={cn(
-                              'rounded border border-hairline bg-canvas-soft px-1.5 py-0.5 font-mono text-[11px] font-semibold outline-none focus:border-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100',
+                              'rounded border border-line bg-rail px-1.5 py-0.5 font-mono text-[11px] font-semibold outline-none focus:border-accent',
                               v.isNumeric ? 'w-12 text-center' : 'w-20',
                             )}
                           />
@@ -2277,7 +2277,7 @@ export default function BuildStructuredEditor({
                                     }))
                                   }
                                 }}
-                                className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border border-hairline bg-canvas-soft text-ink-muted hover:text-primary dark:border-gray-700"
+                                className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border border-line bg-rail text-ink-muted hover:text-accent-text"
                                 title="Giảm 1"
                               >
                                 <Minus size={9} />
@@ -2293,7 +2293,7 @@ export default function BuildStructuredEditor({
                                     }))
                                   }
                                 }}
-                                className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border border-primary/30 bg-primary/10 text-primary hover:bg-primary hover:text-white"
+                                className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border border-accent/30 bg-accent/10 text-accent-text hover:bg-accent-hover hover:text-white"
                                 title="Tăng 1"
                               >
                                 <Plus size={9} />
@@ -2309,7 +2309,7 @@ export default function BuildStructuredEditor({
                                   variables: prev.variables.filter((item) => item.key !== v.key),
                                 }))
                               }
-                              className="shrink-0 rounded p-0.5 text-ink-muted hover:text-error"
+                              className="shrink-0 rounded p-0.5 text-ink-muted hover:text-status-err"
                               title="Xoá biến"
                             >
                               <Trash2 size={10} />

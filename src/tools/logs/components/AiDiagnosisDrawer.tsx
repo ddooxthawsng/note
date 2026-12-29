@@ -112,19 +112,19 @@ export default function AiDiagnosisDrawer({
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto rounded-xl border border-hairline/80 bg-canvas-card/85 p-3 shadow-sm dark:border-gray-800/80 dark:bg-dark-elevated/85">
+    <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto rounded-xl border border-line bg-panel p-3 shadow-sm">
       {/* Header */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
-          <Sparkles size={15} className="text-primary" />
-          <h2 className="text-sm font-semibold text-ink dark:text-gray-100">Chẩn đoán AI</h2>
+          <Sparkles size={15} className="text-accent-text" />
+          <h2 className="text-sm font-semibold text-ink">Chẩn đoán AI</h2>
         </div>
         <div className="flex items-center gap-1">
           <Popover open={historyOpen} onOpenChange={setHistoryOpen} modal={false}>
             <PopoverTrigger asChild>
               <button
                 type="button"
-                className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-canvas px-2 py-1 text-[11px] font-medium text-ink-muted transition hover:text-ink dark:border-gray-700 dark:bg-dark"
+                className="inline-flex items-center gap-1 rounded-lg border border-line bg-ground px-2 py-1 text-[11px] font-medium text-ink-muted transition hover:text-ink"
               >
                 <History size={12} /> Gần đây ({recentAnalyses.length})
               </button>
@@ -147,9 +147,9 @@ export default function AiDiagnosisDrawer({
                         onSelectRecent(item)
                         setHistoryOpen(false)
                       }}
-                      className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition hover:bg-canvas-card dark:hover:bg-dark"
+                      className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition hover:bg-panel"
                     >
-                      <span className="truncate font-medium text-ink dark:text-gray-200">
+                      <span className="truncate font-medium text-ink">
                         {item.title}
                       </span>
                       <span
@@ -173,7 +173,7 @@ export default function AiDiagnosisDrawer({
               onClick={onClose}
               aria-label="Đóng bảng AI"
               title="Đóng bảng AI"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink-muted transition hover:text-ink dark:border-gray-700 dark:bg-dark"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-line bg-ground text-ink-muted transition hover:text-ink"
             >
               <X size={13} />
             </button>
@@ -199,7 +199,7 @@ export default function AiDiagnosisDrawer({
       </div>
 
       {showPreview && (
-        <pre className="max-h-48 overflow-auto rounded-lg border border-hairline bg-gray-950 p-2 font-mono text-[10.5px] text-gray-200 dark:border-gray-700">
+        <pre className="max-h-48 overflow-auto rounded-lg border border-line bg-gray-950 p-2 font-mono text-[10.5px] text-gray-200">
           {previewPrompt || '(Trống)'}
         </pre>
       )}
@@ -221,7 +221,7 @@ export default function AiDiagnosisDrawer({
           />
 
           {focusLabel && (
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/10 px-2.5 py-1 text-[11px] text-primary">
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-accent/30 bg-accent/10 px-2.5 py-1 text-[11px] text-accent-text">
               <span className="truncate font-medium">Đang chọn: {focusLabel}</span>
               <button type="button" onClick={onClearFocus} className="shrink-0 hover:opacity-70">
                 <X size={13} />
@@ -234,14 +234,14 @@ export default function AiDiagnosisDrawer({
             onChange={(e) => onChangeUserQuestion(e.target.value)}
             rows={2}
             placeholder="Câu hỏi trọng tâm (tuỳ chọn): vd 'Tại sao ORA-00060 xảy ra lúc 10:12?'"
-            className="w-full resize-none rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 text-xs text-ink outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+            className="w-full resize-none rounded-lg border border-line bg-ground px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent"
           />
 
           <button
             type="button"
             onClick={onRunAnalysis}
             disabled={analyzing || !canAnalyze}
-            className="inline-flex min-h-[38px] items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-primary-hover disabled:opacity-50"
+            className="inline-flex min-h-[38px] items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-accent-hover disabled:opacity-50"
           >
             {analyzing ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
             {analyzing ? 'Đang phân tích log...' : 'Phân tích nguyên nhân bằng AI'}
@@ -251,12 +251,12 @@ export default function AiDiagnosisDrawer({
 
       {/* Diagnosis Output */}
       {diagnosis && (
-        <div className="flex flex-col gap-2.5 rounded-xl border border-hairline bg-canvas/80 p-3 text-xs dark:border-gray-700 dark:bg-dark/60">
+        <div className="flex flex-col gap-2.5 rounded-xl border border-line bg-ground p-3 text-xs">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className={cn('rounded px-1.5 py-0.5 text-[10px] font-bold uppercase', SEVERITY_STYLES[diagnosis.severity])}>
               {diagnosis.severity}
             </span>
-            <span className="rounded bg-canvas-soft px-1.5 py-0.5 text-[10px] font-medium text-ink-muted dark:bg-dark-elevated">
+            <span className="rounded bg-rail px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
               {diagnosis.category}
             </span>
             <span className="ml-auto text-[10px] text-ink-muted">
@@ -264,19 +264,19 @@ export default function AiDiagnosisDrawer({
             </span>
           </div>
 
-          <h3 className="text-sm font-semibold text-ink dark:text-gray-100">{diagnosis.title}</h3>
+          <h3 className="text-sm font-semibold text-ink">{diagnosis.title}</h3>
 
           {diagnosis.rawMarkdown ? (
-            <pre className="whitespace-pre-wrap rounded-lg bg-canvas-card p-2.5 font-sans text-xs text-ink-body dark:bg-dark-elevated dark:text-gray-200">
+            <pre className="whitespace-pre-wrap rounded-lg bg-panel p-2.5 font-sans text-xs text-ink-body">
               {diagnosis.rawMarkdown}
             </pre>
           ) : (
             <>
-              <div className="rounded-lg border border-primary/20 bg-primary/5 p-2.5">
-                <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-primary">
+              <div className="rounded-lg border border-accent/20 bg-accent/5 p-2.5">
+                <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-accent-text">
                   Nguyên nhân gốc (Root Cause)
                 </div>
-                <p className="leading-relaxed text-ink-body dark:text-gray-200">{diagnosis.rootCause}</p>
+                <p className="leading-relaxed text-ink-body">{diagnosis.rootCause}</p>
               </div>
 
               {diagnosis.evidence.length > 0 && (
@@ -284,7 +284,7 @@ export default function AiDiagnosisDrawer({
                   <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-ink-muted">
                     Bằng chứng
                   </div>
-                  <ul className="list-disc space-y-1 pl-4 text-ink-body dark:text-gray-200">
+                  <ul className="list-disc space-y-1 pl-4 text-ink-body">
                     {diagnosis.evidence.map((ev, i) => (
                       <li key={i}>{ev}</li>
                     ))}
@@ -297,7 +297,7 @@ export default function AiDiagnosisDrawer({
                   <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
                     Các bước khắc phục
                   </div>
-                  <ol className="space-y-1 text-ink-body dark:text-gray-200">
+                  <ol className="space-y-1 text-ink-body">
                     {diagnosis.fixSteps.map((step, i) => (
                       <li key={i} className="flex items-start gap-1.5">
                         <CheckCircle2 size={13} className="mt-0.5 shrink-0 text-emerald-500" />
@@ -348,12 +348,12 @@ export default function AiDiagnosisDrawer({
           )}
 
           {/* 3 One-Click Action Buttons */}
-          <div className="flex flex-wrap items-center gap-1.5 border-t border-hairline pt-2.5 dark:border-gray-700">
+          <div className="flex flex-wrap items-center gap-1.5 border-t border-line pt-2.5">
             <button
               type="button"
               onClick={onSaveToNote}
               disabled={savingNote}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-canvas-card px-2.5 py-1.5 text-[11px] font-semibold text-ink transition hover:border-primary/50 disabled:opacity-50 dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-panel px-2.5 py-1.5 text-[11px] font-semibold text-ink transition hover:border-accent/50 disabled:opacity-50"
             >
               {savingNote ? <Loader2 size={12} className="animate-spin" /> : <NotebookPen size={12} />}
               Lưu vào Notes
@@ -366,7 +366,7 @@ export default function AiDiagnosisDrawer({
                 setShowChatPicker((p) => !p)
               }}
               disabled={sendingChat}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-canvas-card px-2.5 py-1.5 text-[11px] font-semibold text-ink transition hover:border-primary/50 disabled:opacity-50 dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-panel px-2.5 py-1.5 text-[11px] font-semibold text-ink transition hover:border-accent/50 disabled:opacity-50"
             >
               {sendingChat ? <Loader2 size={12} className="animate-spin" /> : <MessageSquareText size={12} />}
               Gửi vào Chat
@@ -375,14 +375,14 @@ export default function AiDiagnosisDrawer({
             <button
               type="button"
               onClick={onCopyJiraMarkdown}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-canvas-card px-2.5 py-1.5 text-[11px] font-semibold text-ink transition hover:border-primary/50 dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-panel px-2.5 py-1.5 text-[11px] font-semibold text-ink transition hover:border-accent/50"
             >
               <ClipboardCopy size={12} /> Copy Jira MD
             </button>
           </div>
 
           {showChatPicker && (
-            <div className="flex flex-col gap-1 rounded-lg border border-hairline bg-canvas-card p-2 dark:border-gray-700 dark:bg-dark-elevated">
+            <div className="flex flex-col gap-1 rounded-lg border border-line bg-panel p-2">
               <div className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
                 Chọn phòng Chat để gửi cảnh báo:
               </div>
@@ -398,7 +398,7 @@ export default function AiDiagnosisDrawer({
                         setShowChatPicker(false)
                         onSendToChat(room.id)
                       }}
-                      className="rounded-lg border border-hairline bg-canvas px-2.5 py-1 text-[11px] font-medium text-ink hover:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                      className="rounded-lg border border-line bg-ground px-2.5 py-1 text-[11px] font-medium text-ink hover:border-accent"
                     >
                       {room.name}
                     </button>
@@ -410,7 +410,7 @@ export default function AiDiagnosisDrawer({
 
           {/* Follow-up Q&A */}
           {hasAiPerm && (
-            <div className="border-t border-hairline pt-2.5 dark:border-gray-700">
+            <div className="border-t border-line pt-2.5">
               {followUpHistory.length > 0 && (
                 <div className="mb-2 flex flex-col gap-1.5">
                   {followUpHistory.map((m, idx) => (
@@ -419,8 +419,8 @@ export default function AiDiagnosisDrawer({
                       className={cn(
                         'rounded-lg px-2.5 py-1.5 text-[11.5px] whitespace-pre-wrap',
                         m.role === 'user'
-                          ? 'ml-6 bg-primary/15 text-ink dark:text-gray-100'
-                          : 'mr-4 bg-canvas-card text-ink-body dark:bg-dark-elevated dark:text-gray-200',
+                          ? 'ml-6 bg-accent/15 text-ink'
+                          : 'mr-4 bg-panel text-ink-body',
                       )}
                     >
                       {m.content}
@@ -435,12 +435,12 @@ export default function AiDiagnosisDrawer({
                   value={followUpInput}
                   onChange={(e) => setFollowUpInput(e.target.value)}
                   placeholder="Hỏi tiếp về lỗi này..."
-                  className="min-w-0 flex-1 rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 text-xs text-ink outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                  className="min-w-0 flex-1 rounded-lg border border-line bg-ground px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent"
                 />
                 <button
                   type="submit"
                   disabled={askingFollowUp || !followUpInput.trim()}
-                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-white transition hover:bg-primary-hover disabled:opacity-40"
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent text-white transition hover:bg-accent-hover disabled:opacity-40"
                 >
                   {askingFollowUp ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}
                 </button>

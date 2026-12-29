@@ -35,7 +35,7 @@ const METHOD_BADGE: Record<string, string> = {
   PUT: 'bg-amber-500/15 text-amber-800 dark:text-amber-200',
   PATCH: 'bg-purple-500/15 text-purple-700 dark:text-purple-300',
   DELETE: 'bg-red-500/15 text-red-700 dark:text-red-300',
-  HEAD: 'bg-gray-500/15 text-gray-700 dark:text-gray-300',
+  HEAD: 'bg-subtle text-ink-muted',
 }
 
 function getStatusClass(status: string): string {
@@ -169,8 +169,8 @@ function PodApiSourceTreeViewInner({
         className={cn(
           'group/leaf flex cursor-pointer flex-col gap-0.5 rounded-lg border px-2 py-1.5 transition',
           isSelected
-            ? 'border-primary/70 bg-primary/10 dark:bg-primary/15'
-            : 'border-transparent hover:border-hairline hover:bg-canvas dark:hover:border-gray-800 dark:hover:bg-dark',
+            ? 'border-accent/70 bg-accent/10'
+            : 'border-transparent hover:border-line hover:bg-ground',
         )}
       >
         <div className="flex items-start justify-between gap-1">
@@ -180,15 +180,15 @@ function PodApiSourceTreeViewInner({
                 'mt-0.5 w-[38px] shrink-0 rounded px-1 py-0 text-center font-mono text-[8.5px] font-bold uppercase leading-[14px]',
                 cmd.kind === 'curl'
                   ? METHOD_BADGE[method] || METHOD_BADGE.GET
-                  : 'bg-gray-500/15 text-gray-700 dark:text-gray-300',
+                  : 'bg-subtle text-ink-muted',
               )}
             >
               {method}
             </span>
             <span
               className={cn(
-                'min-w-0 flex-1 break-words text-[12px] font-medium leading-snug text-ink dark:text-gray-100',
-                isSelected && 'font-semibold text-primary dark:text-primary',
+                'min-w-0 flex-1 break-words text-[12px] font-medium leading-snug text-ink',
+                isSelected && 'font-semibold text-accent-text',
                 !isSelected && 'line-clamp-2',
               )}
               title={cmd.name}
@@ -218,7 +218,7 @@ function PodApiSourceTreeViewInner({
                 setCtxMenu({ kind: 'command', cmd, x: rect.left, y: rect.bottom })
               }}
               className={cn(
-                'inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-ink-muted hover:bg-canvas-card hover:text-ink dark:hover:bg-dark-elevated dark:hover:text-gray-100',
+                'inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-ink-muted hover:bg-panel hover:text-ink',
                 isSelected ? 'opacity-100' : 'opacity-0 group-hover/leaf:opacity-100',
               )}
               title="Thao tác khác (chuột phải)"
@@ -265,7 +265,7 @@ function PodApiSourceTreeViewInner({
               </button>
             ) : null}
             {cmd.isPinned && (
-              <Pin size={9} className="shrink-0 text-primary" />
+              <Pin size={9} className="shrink-0 text-accent-text" />
             )}
             {cmd.lastStatus && (
               <span className={cn('font-mono font-semibold', getStatusClass(cmd.lastStatus))}>
@@ -315,7 +315,7 @@ function PodApiSourceTreeViewInner({
                 e.stopPropagation()
                 setCtxMenu({ kind: 'folder', node, x: e.clientX, y: e.clientY })
               }}
-              className="group/node flex items-center gap-1 rounded-lg border border-transparent px-1.5 py-1.5 transition hover:border-hairline hover:bg-canvas dark:hover:border-gray-800 dark:hover:bg-dark"
+              className="group/node flex items-center gap-1 rounded-lg border border-transparent px-1.5 py-1.5 transition hover:border-line hover:bg-ground"
             >
               <button
                 type="button"
@@ -334,7 +334,7 @@ function PodApiSourceTreeViewInner({
                 ) : (
                   <Folder size={14} className={cn('shrink-0', folderColorClass)} />
                 )}
-                <span className="shrink-0 font-mono text-[12px] font-bold text-ink dark:text-gray-100">
+                <span className="shrink-0 font-mono text-[12px] font-bold text-ink">
                   {node.label}
                 </span>
                 <span className="min-w-0 flex-1 truncate text-[10.5px] text-ink-muted">
@@ -349,20 +349,20 @@ function PodApiSourceTreeViewInner({
                     e.stopPropagation()
                     onCreateInSource(node.defaultGroupTag, node.label)
                   }}
-                  className="hidden h-5 w-5 shrink-0 items-center justify-center rounded text-ink-muted hover:bg-primary/15 hover:text-primary group-hover/node:inline-flex"
+                  className="hidden h-5 w-5 shrink-0 items-center justify-center rounded text-ink-muted hover:bg-accent/15 hover:text-accent-text group-hover/node:inline-flex"
                   title={`Tạo API mới trong ${node.label}`}
                 >
                   <Plus size={12} />
                 </button>
               )}
 
-              <span className="shrink-0 rounded-full bg-canvas-card px-1.5 py-0 font-mono text-[10px] font-semibold text-ink-muted dark:bg-dark-elevated">
+              <span className="shrink-0 rounded-full bg-panel px-1.5 py-0 font-mono text-[10px] font-semibold text-ink-muted">
                 {node.totalCount}
               </span>
             </div>
 
             {isNodeOpen && (
-              <div className="ml-3 space-y-0.5 border-l border-hairline/80 pl-1.5 dark:border-gray-800">
+              <div className="ml-3 space-y-0.5 border-l border-line pl-1.5">
                 {skipSubFolderLevel
                   ? node.subFolders[0].items.map((leaf) =>
                       renderLeaf(leaf.command, leaf.cleanTitle),
@@ -379,9 +379,9 @@ function PodApiSourceTreeViewInner({
                                 [sub.id]: !isSubOpen,
                               }))
                             }
-                            className="flex w-full items-center justify-between gap-1.5 rounded-md px-1.5 py-1 text-left transition hover:bg-canvas dark:hover:bg-dark"
+                            className="flex w-full items-center justify-between gap-1.5 rounded-md px-1.5 py-1 text-left transition hover:bg-ground"
                           >
-                            <span className="flex min-w-0 items-center gap-1 text-[11px] font-semibold text-ink-body dark:text-gray-300">
+                            <span className="flex min-w-0 items-center gap-1 text-[11px] font-semibold text-ink-body">
                               {isSubOpen ? (
                                 <ChevronDown size={12} className="shrink-0 text-ink-muted" />
                               ) : (
@@ -395,7 +395,7 @@ function PodApiSourceTreeViewInner({
                           </button>
 
                           {isSubOpen && (
-                            <div className="ml-2.5 space-y-0.5 border-l border-hairline/60 pl-1.5 dark:border-gray-800/80">
+                            <div className="ml-2.5 space-y-0.5 border-l border-line pl-1.5">
                               {sub.items.map((leaf) =>
                                 renderLeaf(leaf.command, leaf.cleanTitle),
                               )}
@@ -426,13 +426,13 @@ function PodApiSourceTreeViewInner({
           const method = cmd.kind === 'curl' ? extractCurlMethod(cmd.command) : 'SH'
           return (
             <div className="flex flex-col gap-0.5 text-xs">
-              <div className="flex items-center gap-1.5 border-b border-hairline/70 px-2 pb-1.5 pt-1 dark:border-gray-800">
+              <div className="flex items-center gap-1.5 border-b border-line px-2 pb-1.5 pt-1">
                 <span
                   className={cn(
                     'shrink-0 rounded px-1 py-0 font-mono text-[8.5px] font-bold uppercase',
                     cmd.kind === 'curl'
                       ? METHOD_BADGE[method] || METHOD_BADGE.GET
-                      : 'bg-gray-500/15 text-gray-700 dark:text-gray-300',
+                      : 'bg-subtle text-ink-muted',
                   )}
                 >
                   {method}
@@ -450,7 +450,7 @@ function PodApiSourceTreeViewInner({
                   onSelectCommand(cmd)
                   onRunCommand(cmd)
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink disabled:opacity-45 dark:text-gray-200 dark:hover:bg-dark"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink disabled:opacity-45"
               >
                 <Play size={13} className="text-emerald-500" />
                 <span>Chạy ngay</span>
@@ -464,7 +464,7 @@ function PodApiSourceTreeViewInner({
                       setCtxMenu(null)
                       onCopyExternalCommand(cmd, 'curl')
                     }}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
                   >
                     <Copy size={13} className="text-ink-muted" />
                     <span>Copy cURL</span>
@@ -475,7 +475,7 @@ function PodApiSourceTreeViewInner({
                       setCtxMenu(null)
                       onCopyExternalCommand(cmd, 'wget')
                     }}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
                   >
                     <Terminal size={13} className="text-ink-muted" />
                     <span>Copy wget</span>
@@ -483,7 +483,7 @@ function PodApiSourceTreeViewInner({
                 </>
               )}
 
-              <div className="my-1 h-px bg-hairline/80 dark:bg-gray-800" />
+              <div className="my-1 h-px bg-line dark:bg-gray-800" />
 
               {canEdit && onRenameCommand && (
                 <button
@@ -492,7 +492,7 @@ function PodApiSourceTreeViewInner({
                     setCtxMenu(null)
                     onRenameCommand(cmd)
                   }}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
                 >
                   <Edit3 size={13} className="text-ink-muted" />
                   <span>Đổi tên...</span>
@@ -505,7 +505,7 @@ function PodApiSourceTreeViewInner({
                   setCtxMenu(null)
                   onDuplicateCommand(cmd)
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
               >
                 <Copy size={13} className="text-ink-muted" />
                 <span>Nhân bản vào Cá nhân</span>
@@ -518,9 +518,9 @@ function PodApiSourceTreeViewInner({
                     setCtxMenu(null)
                     onTogglePin(cmd)
                   }}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
                 >
-                  <Pin size={13} className={cmd.isPinned ? 'text-primary' : 'text-ink-muted'} />
+                  <Pin size={13} className={cmd.isPinned ? 'text-accent-text' : 'text-ink-muted'} />
                   <span>{cmd.isPinned ? 'Bỏ ghim' : 'Ghim lên đầu'}</span>
                 </button>
               )}
@@ -533,14 +533,14 @@ function PodApiSourceTreeViewInner({
                     setCtxMenu(null)
                     onFilterByPresetId(pid)
                   }}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
                 >
                   <Filter size={13} className="text-amber-500" />
                   <span>Lọc API chung Token</span>
                 </button>
               )}
 
-              <div className="my-1 h-px bg-hairline/80 dark:bg-gray-800" />
+              <div className="my-1 h-px bg-line dark:bg-gray-800" />
 
               {canEdit ? (
                 <button
@@ -571,9 +571,9 @@ function PodApiSourceTreeViewInner({
             node.subFolders.every((sub) => autoExpandAll || Boolean(openSubFolders[sub.id]))
           return (
             <div className="flex flex-col gap-0.5 text-xs">
-              <div className="flex items-center gap-1.5 border-b border-hairline/70 px-2 pb-1.5 pt-1 dark:border-gray-800">
+              <div className="flex items-center gap-1.5 border-b border-line px-2 pb-1.5 pt-1">
                 <Folder size={12} className="shrink-0 text-sky-500" />
-                <span className="min-w-0 truncate font-mono text-[11px] font-bold text-ink dark:text-gray-100">
+                <span className="min-w-0 truncate font-mono text-[11px] font-bold text-ink">
                   {node.label}
                 </span>
               </div>
@@ -585,9 +585,9 @@ function PodApiSourceTreeViewInner({
                     setCtxMenu(null)
                     onCreateInSource(node.defaultGroupTag, node.label)
                   }}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
                 >
-                  <Plus size={13} className="text-primary" />
+                  <Plus size={13} className="text-accent-text" />
                   <span>Tạo API mới trong {node.label}</span>
                 </button>
               )}
@@ -598,7 +598,7 @@ function PodApiSourceTreeViewInner({
                   setCtxMenu(null)
                   setOpenSources((prev) => ({ ...prev, [node.id]: !isOpen }))
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
               >
                 {isOpen ? (
                   <ChevronRight size={13} className="text-ink-muted" />
@@ -622,7 +622,7 @@ function PodApiSourceTreeViewInner({
                       return next
                     })
                   }}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
                 >
                   <FolderOpen size={13} className="text-ink-muted" />
                   <span>{allSubsOpen ? 'Thu gọn thư mục con' : 'Mở hết thư mục con'}</span>

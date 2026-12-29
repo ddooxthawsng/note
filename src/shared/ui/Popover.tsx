@@ -24,7 +24,7 @@ export const PopoverContent = forwardRef<
       sideOffset={sideOffset}
       collisionPadding={collisionPadding}
       className={cn(
-        'z-[70] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto rounded-xl border border-hairline bg-canvas/95 p-3 text-ink shadow-xl backdrop-blur-xl outline-none animate-fade-in dark:border-gray-800 dark:bg-dark-elevated/95 dark:text-gray-100',
+        'z-[70] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto rounded-lg border border-line bg-panel p-3 text-ink shadow-popover outline-none animate-pop-in',
         className,
       )}
       {...props}
@@ -85,7 +85,7 @@ export function FloatingPopover({
         side={side}
         align={align}
         sideOffset={sideOffset}
-        className={cn('p-1.5', className)}
+        className={cn('p-1', className)}
         onOpenAutoFocus={(e) => e.preventDefault()}
         onInteractOutside={(e) => {
           const target = e.target as Node | null

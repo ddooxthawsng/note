@@ -1,13 +1,13 @@
 {
-  "name": "Tool",
-  "short_name": "Tool",
+  "name": "FARO",
+  "short_name": "FARO",
   "start_url": "/",
   "display": "standalone",
-  "theme_color": "#cc785c",
-  "background_color": "#faf8f5",
+  "theme_color": "#e04a2b",
+  "background_color": "#081326",
   "icons": [
     {
-      "src": "/tool.svg",
+      "src": "/faro.svg",
       "sizes": "any",
       "type": "image/svg+xml"
     }

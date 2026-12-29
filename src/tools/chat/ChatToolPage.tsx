@@ -182,12 +182,29 @@ export default function ChatToolPage() {
   )
 
   const sortedRooms = useMemo(() => {
-    const quick = rooms.filter((r) => r.type === 'quick_drop')
-    const others = rooms
+    const seen = new Set<string>()
+    const deduped = rooms.filter((r) => {
+      if (!r.id || seen.has(r.id)) return false
+      seen.add(r.id)
+      return true
+    })
+    const quick = deduped.filter((r) => r.type === 'quick_drop')
+    quick.sort((a, b) => {
+      const aOwn = a.ownerId === user?.uid || a.id === `qd-${user?.uid}` ? 0 : 1
+      const bOwn = b.ownerId === user?.uid || b.id === `qd-${user?.uid}` ? 0 : 1
+      if (aOwn !== bOwn) return aOwn - bOwn
+      return b.updatedAt - a.updatedAt
+    })
+    const others = deduped
       .filter((r) => r.type !== 'quick_drop')
       .sort((a, b) => b.updatedAt - a.updatedAt)
     return [...quick, ...others]
-  }, [rooms])
+  }, [rooms, user?.uid])
+
+  const quickDropCount = useMemo(
+    () => sortedRooms.filter((r) => r.type === 'quick_drop').length,
+    [sortedRooms],
+  )
 
   const loadRooms = useCallback(async (silent = false) => {
     if (!silent) setRoomsLoading(true)
@@ -794,12 +811,12 @@ export default function ChatToolPage() {
 
   const sidebarContent = (
     <>
-      <div className="flex items-center justify-between border-b border-hairline/80 px-4 py-3 dark:border-gray-800">
+      <div className="flex items-center justify-between border-b border-line px-4 py-3">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-primary">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-accent-text">
             Realtime Chat
           </p>
-          <h2 className="font-serif text-xl font-normal text-ink dark:text-gray-100">
+          <h2 className="text-xl font-normal text-ink">
             Quick Drop & Rooms
           </h2>
         </div>
@@ -810,7 +827,7 @@ export default function ChatToolPage() {
             setNewChatOpen(true)
           }}
           title={isAdmin ? 'Tạo cuộc trò chuyện hoặc nhóm mới' : 'Nhắn tin 1-1 mới'}
-          className="inline-flex items-center gap-1 rounded-lg border border-primary/30 bg-primary/10 px-2.5 py-1.5 text-xs font-medium text-primary transition hover:bg-primary/15"
+          className="inline-flex items-center gap-1 rounded-lg border border-accent/30 bg-accent/10 px-2.5 py-1.5 text-xs font-medium text-accent-text transition hover:bg-accent/15"
         >
           <Plus size={14} />
           <span>{isAdmin ? 'Mới' : 'Nhắn tin'}</span>
@@ -820,7 +837,7 @@ export default function ChatToolPage() {
       <div className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2.5">
         {roomsLoading ? (
           <div className="flex items-center justify-center py-8 text-xs text-ink-muted">
-            <Loader2 size={16} className="mr-2 animate-spin text-primary" />
+            <Loader2 size={16} className="mr-2 animate-spin text-accent-text" />
             Đang tải phòng...
           </div>
         ) : sortedRooms.length === 0 ? (
@@ -847,16 +864,16 @@ export default function ChatToolPage() {
                 className={cn(
                   'flex w-full items-start gap-2.5 rounded-xl px-3 py-2.5 text-left transition',
                   isActive
-                    ? 'bg-primary/10 text-primary'
-                    : 'text-ink-body hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark-elevated',
+                    ? 'bg-accent/10 text-accent-text'
+                    : 'text-ink-body hover:bg-panel',
                 )}
               >
                 <span
                   className={cn(
                     'mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg',
                     isActive
-                      ? 'bg-primary/15 text-primary'
-                      : 'bg-canvas-card text-ink-muted dark:bg-dark-elevated',
+                      ? 'bg-accent/15 text-accent-text'
+                      : 'bg-panel text-ink-muted',
                   )}
                 >
                   {room.type === 'quick_drop' ? (
@@ -869,17 +886,19 @@ export default function ChatToolPage() {
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-1">
-                    <span className={cn('truncate text-sm', isActive ? 'font-semibold' : 'font-medium text-ink dark:text-gray-100')}>
-                      {resolveRoomDisplayName(room, user?.uid)}
+                    <span className={cn('truncate text-sm', isActive ? 'font-semibold' : 'font-medium text-ink')}>
+                      {room.type === 'quick_drop' && quickDropCount > 1 && room.id !== `qd-${user?.uid}`
+                        ? `${room.name || 'Quick Drop'} · ${room.id.slice(-4)}`
+                        : resolveRoomDisplayName(room, user?.uid)}
                     </span>
                     <div className="flex shrink-0 items-center gap-1">
                       {unreadCount > 0 && !isActive && (
-                        <span className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-error px-1.5 py-0.5 text-[10px] font-bold text-white">
+                        <span className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-status-err px-1.5 py-0.5 text-[10px] font-bold text-white">
                           {unreadCount > 99 ? '99+' : unreadCount}
                         </span>
                       )}
                       {room.type === 'quick_drop' && (
-                        <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                        <span className="rounded bg-accent/10 px-1.5 py-0.5 text-[10px] font-medium text-accent-text">
                           Pinned
                         </span>
                       )}
@@ -902,9 +921,9 @@ export default function ChatToolPage() {
 
   return (
     <div className="relative flex min-h-0 flex-1 overflow-hidden p-1.5 sm:p-2.5 animate-fade-in-up">
-      <div className="flex min-h-0 w-full flex-1 overflow-hidden rounded-2xl border border-hairline/80 bg-canvas-card/75 backdrop-blur-xl shadow-sm dark:border-gray-800/80 dark:bg-dark-elevated/75">
+      <div className="flex min-h-0 w-full flex-1 overflow-hidden rounded-2xl border border-line bg-panel shadow-sm">
         {/* Desktop Sidebar */}
-        <aside className="hidden md:flex w-72 shrink-0 flex-col border-r border-hairline/80 bg-canvas/40 dark:border-gray-800 dark:bg-dark/40">
+        <aside className="hidden md:flex w-72 shrink-0 flex-col border-r border-line bg-ground">
           {sidebarContent}
         </aside>
 
@@ -926,9 +945,9 @@ export default function ChatToolPage() {
         >
           {/* Drag & Drop Full-Area Overlay */}
           {draggingOver && (
-            <div className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center bg-primary/15 backdrop-blur-sm border-2 border-dashed border-primary rounded-2xl m-2 animate-fade-in">
-              <UploadCloud size={44} className="text-primary" />
-              <p className="mt-2 font-serif text-2xl text-ink dark:text-gray-100">
+            <div className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center bg-accent/15 border-2 border-dashed border-accent rounded-2xl m-2 animate-fade-in">
+              <UploadCloud size={44} className="text-accent-text" />
+              <p className="mt-2 text-2xl text-ink">
                 {canUploadFiles ? 'Thả file để gửi ngay' : 'Chưa được cấp quyền upload'}
               </p>
               <p className="text-xs text-ink-muted">
@@ -940,17 +959,17 @@ export default function ChatToolPage() {
           )}
 
           {/* Calm Single-Line Room Header */}
-          <header className="flex min-h-[50px] shrink-0 flex-nowrap items-center justify-between gap-2 border-b border-hairline/80 bg-canvas/50 px-3 py-2 sm:px-4 dark:border-gray-800 dark:bg-dark/40">
+          <header className="flex min-h-[50px] shrink-0 flex-nowrap items-center justify-between gap-2 border-b border-line bg-ground px-3 py-2 sm:px-4">
             <div className="flex min-w-0 flex-1 items-center gap-2">
               <button
                 type="button"
                 onClick={() => setDrawerOpen(true)}
                 aria-label="Open rooms"
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink-body hover:bg-canvas-card md:hidden dark:border-gray-700 dark:bg-dark dark:text-gray-300"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-ground text-ink-body hover:bg-panel md:hidden"
               >
                 <Menu size={16} />
               </button>
-              <h1 className="truncate font-serif text-lg font-normal text-ink sm:text-xl dark:text-gray-100">
+              <h1 className="truncate text-lg font-normal text-ink sm:text-xl">
                 {activeRoom ? resolveRoomDisplayName(activeRoom, user?.uid) : 'Select a Room'}
               </h1>
               {activeRoom && (
@@ -966,7 +985,7 @@ export default function ChatToolPage() {
                             ? 'Reconnecting...'
                             : 'Connecting...'
                   }
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-hairline bg-canvas/80 px-2 py-0.5 text-[11px] font-medium text-ink-muted dark:border-gray-700 dark:bg-dark"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-line bg-ground px-2 py-0.5 text-[11px] font-medium text-ink-muted"
                 >
                   <span
                     className={cn(
@@ -1021,7 +1040,7 @@ export default function ChatToolPage() {
                     : 'Bạn chưa được Admin cấp quyền upload tài liệu.'
                 }
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-hairline bg-canvas px-2.5 text-xs font-medium text-ink-body transition hover:border-primary/40 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-line bg-ground px-2.5 text-xs font-medium text-ink-body transition hover:border-accent/40 hover:text-accent-text disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <UploadCloud size={14} />
                 <span className="hidden sm:inline">Upload</span>
@@ -1032,7 +1051,7 @@ export default function ChatToolPage() {
                   <button
                     type="button"
                     aria-label="Tùy chọn phòng chat"
-                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-hairline bg-canvas text-ink-body transition hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-ground text-ink-body transition hover:border-accent/40 hover:text-accent-text"
                   >
                     <MoreHorizontal size={15} />
                   </button>
@@ -1043,7 +1062,7 @@ export default function ChatToolPage() {
                       <DropdownMenuLabel className="flex flex-col gap-0.5 normal-case tracking-normal text-[11px] font-normal text-ink-muted">
                         {quota && (
                           <span className="flex items-center gap-1.5">
-                            <Cloud size={12} className="text-primary" />
+                            <Cloud size={12} className="text-accent-text" />
                             <span>
                               Còn {formatChatBytes(quota.remainingBytes)} / {formatChatBytes(quota.limitBytes)} ({(quota.backend || 'd1').toUpperCase()})
                             </span>
@@ -1106,7 +1125,7 @@ export default function ChatToolPage() {
                       <DropdownMenuSeparator />
                       <DropdownMenuItem
                         disabled={roomActionBusy}
-                        className="text-error data-[highlighted]:bg-error/10 data-[highlighted]:text-error"
+                        className="text-status-err data-[highlighted]:bg-status-err/10 data-[highlighted]:text-status-err"
                         onSelect={() => void handleDeleteRoomById(activeRoom)}
                       >
                         <Trash2 size={14} />
@@ -1127,7 +1146,7 @@ export default function ChatToolPage() {
                   type="button"
                   disabled={loadingOlder}
                   onClick={() => void handleLoadOlder()}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-canvas/80 px-3 py-1 text-xs font-medium text-ink-muted transition hover:text-ink dark:border-gray-700 dark:bg-dark"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-line bg-ground px-3 py-1 text-xs font-medium text-ink-muted transition hover:text-ink"
                 >
                   {loadingOlder && <Loader2 size={12} className="animate-spin" />}
                   <span>Load earlier messages</span>
@@ -1137,13 +1156,13 @@ export default function ChatToolPage() {
 
             {messagesLoading ? (
               <div className="flex h-full items-center justify-center text-sm text-ink-muted">
-                <Loader2 size={20} className="mr-2 animate-spin text-primary" />
+                <Loader2 size={20} className="mr-2 animate-spin text-accent-text" />
                 Đang tải tin nhắn...
               </div>
             ) : messages.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center text-center text-ink-muted">
-                <MessageSquare size={36} className="mb-2 text-primary/50" />
-                <p className="font-serif text-xl text-ink dark:text-gray-200">
+                <MessageSquare size={36} className="mb-2 text-accent-text/50" />
+                <p className="text-xl text-ink">
                   Chưa có tin nhắn nào
                 </p>
                 <p className="mt-1 max-w-sm text-xs">
@@ -1168,7 +1187,7 @@ export default function ChatToolPage() {
                     className={cn('group flex flex-col', isMine ? 'items-end' : 'items-start')}
                   >
                     <div className="mb-1 flex items-center gap-2 px-1 text-[11px] text-ink-muted">
-                      <span className="font-medium text-ink-body dark:text-gray-300">
+                      <span className="font-medium text-ink-body">
                         {isMine ? 'You' : msg.senderName}
                       </span>
                       <span
@@ -1194,14 +1213,14 @@ export default function ChatToolPage() {
                       className={cn(
                         'relative max-w-[88%] sm:max-w-[75%] rounded-2xl border px-3.5 py-2.5 shadow-sm',
                         isMine
-                          ? 'border-primary/30 bg-primary/10 text-ink dark:bg-primary/20 dark:text-gray-100'
-                          : 'border-hairline bg-canvas/90 text-ink dark:border-gray-800 dark:bg-dark/80 dark:text-gray-100',
+                          ? 'border-accent/30 bg-accent/10 text-ink'
+                          : 'border-line bg-ground text-ink',
                       )}
                     >
                       {/* Hover Actions */}
                       <div
                         className={cn(
-                          'absolute -top-3 z-10 flex items-center gap-1 rounded-lg border border-hairline bg-canvas px-1 py-0.5 opacity-100 shadow-sm transition md:opacity-0 md:group-hover:opacity-100 dark:border-gray-700 dark:bg-dark-elevated',
+                          'absolute -top-3 z-10 flex items-center gap-1 rounded-lg border border-line bg-ground px-1 py-0.5 opacity-100 shadow-sm transition md:opacity-0 md:group-hover:opacity-100',
                           isMine ? 'right-1' : 'left-1',
                         )}
                       >
@@ -1209,7 +1228,7 @@ export default function ChatToolPage() {
                           type="button"
                           title="Reply"
                           onClick={() => setReplyTo(msg)}
-                          className="rounded p-1 text-ink-muted hover:text-primary"
+                          className="rounded p-1 text-ink-muted hover:text-accent-text"
                         >
                           <Reply size={13} />
                         </button>
@@ -1218,7 +1237,7 @@ export default function ChatToolPage() {
                             type="button"
                             title="Copy text"
                             onClick={() => void handleCopyMessage(msg)}
-                            className="rounded p-1 text-ink-muted hover:text-primary"
+                            className="rounded p-1 text-ink-muted hover:text-accent-text"
                           >
                             {copiedMsgId === msg.id ? <Check size={13} /> : <Copy size={13} />}
                           </button>
@@ -1232,7 +1251,7 @@ export default function ChatToolPage() {
                                 setEditingMsgId(msg.id)
                                 setEditingMsgText(msg.text)
                               }}
-                              className="rounded p-1 text-ink-muted hover:text-primary"
+                              className="rounded p-1 text-ink-muted hover:text-accent-text"
                             >
                               <Edit3 size={13} />
                             </button>
@@ -1240,7 +1259,7 @@ export default function ChatToolPage() {
                               type="button"
                               title="Xóa tin nhắn"
                               onClick={() => void handleDeleteMessage(msg)}
-                              className="rounded p-1 text-ink-muted hover:text-error"
+                              className="rounded p-1 text-ink-muted hover:text-status-err"
                             >
                               <Trash2 size={13} />
                             </button>
@@ -1249,7 +1268,7 @@ export default function ChatToolPage() {
                       </div>
 
                       {repliedMsg && (
-                        <div className="mb-2 rounded-lg border-l-2 border-primary bg-canvas-card/70 px-2.5 py-1 text-xs text-ink-muted dark:bg-dark-elevated/70">
+                        <div className="mb-2 rounded-lg border-l-2 border-accent bg-panel px-2.5 py-1 text-xs text-ink-muted">
                           <span className="font-semibold">{repliedMsg.senderName}: </span>
                           <span className="line-clamp-1">
                             {repliedMsg.text || repliedMsg.attachments[0]?.fileName || 'Attachment'}
@@ -1263,7 +1282,7 @@ export default function ChatToolPage() {
                             rows={2}
                             value={editingMsgText}
                             onChange={(e) => setEditingMsgText(e.target.value)}
-                            className="w-full rounded-lg border border-primary/50 bg-canvas px-2.5 py-1.5 text-sm text-ink outline-none dark:bg-dark dark:text-gray-100"
+                            className="w-full rounded-lg border border-accent/50 bg-ground px-2.5 py-1.5 text-sm text-ink outline-none"
                           />
                           <div className="flex items-center justify-end gap-1.5">
                             <button
@@ -1273,7 +1292,7 @@ export default function ChatToolPage() {
                                 setEditingMsgId(null)
                                 setEditingMsgText('')
                               }}
-                              className="rounded-lg border border-hairline px-2 py-1 text-xs text-ink-muted hover:bg-canvas-card dark:border-gray-700"
+                              className="rounded-lg border border-line px-2 py-1 text-xs text-ink-muted hover:bg-panel"
                             >
                               Hủy
                             </button>
@@ -1281,7 +1300,7 @@ export default function ChatToolPage() {
                               type="button"
                               disabled={savingMsgEdit || !editingMsgText.trim()}
                               onClick={() => void handleSaveMessageEdit(msg)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-primary px-2.5 py-1 text-xs font-medium text-white hover:bg-primary-hover disabled:opacity-50"
+                              className="inline-flex items-center gap-1 rounded-lg bg-accent px-2.5 py-1 text-xs font-medium text-white hover:bg-accent-hover disabled:opacity-50"
                             >
                               {savingMsgEdit ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />}
                               <span>Lưu</span>
@@ -1304,14 +1323,14 @@ export default function ChatToolPage() {
                             return (
                               <div
                                 key={att.id}
-                                className="flex items-center justify-between gap-3 rounded-xl border border-hairline/80 bg-canvas/90 p-2.5 dark:border-gray-700 dark:bg-dark-elevated/90"
+                                className="flex items-center justify-between gap-3 rounded-xl border border-line bg-ground p-2.5"
                               >
                                 <div className="flex min-w-0 items-center gap-2.5">
-                                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent-text">
                                     <FileIcon size={17} />
                                   </span>
                                   <div className="min-w-0">
-                                    <div className="truncate text-xs font-semibold text-ink dark:text-gray-100">
+                                    <div className="truncate text-xs font-semibold text-ink">
                                       {att.fileName}
                                     </div>
                                     <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-ink-muted">
@@ -1345,7 +1364,7 @@ export default function ChatToolPage() {
                                       disabled={dlProgress !== undefined}
                                       onClick={() => void handlePreview(att)}
                                       title="Preview"
-                                      className="rounded-lg border border-hairline px-2 py-1 text-xs font-medium text-ink-body transition hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:text-gray-300"
+                                      className="rounded-lg border border-line px-2 py-1 text-xs font-medium text-ink-body transition hover:border-accent/40 hover:text-accent-text"
                                     >
                                       <Eye size={13} />
                                     </button>
@@ -1355,7 +1374,7 @@ export default function ChatToolPage() {
                                     disabled={dlProgress !== undefined}
                                     onClick={() => void handleDownload(att)}
                                     title="Download"
-                                    className="inline-flex items-center gap-1 rounded-lg bg-primary/15 px-2.5 py-1 text-xs font-medium text-primary transition hover:bg-primary/25 disabled:opacity-60"
+                                    className="inline-flex items-center gap-1 rounded-lg bg-accent/15 px-2.5 py-1 text-xs font-medium text-accent-text transition hover:bg-accent/25 disabled:opacity-60"
                                   >
                                     {dlProgress !== undefined ? (
                                       <>
@@ -1384,16 +1403,16 @@ export default function ChatToolPage() {
           </div>
 
           {/* Composer & Staging Queue */}
-          <div className="shrink-0 border-t border-hairline/80 bg-canvas/70 p-3 sm:px-5 dark:border-gray-800 dark:bg-dark/70">
+          <div className="shrink-0 border-t border-line bg-ground p-3 sm:px-5">
             {typingUser && (
               <div className="mb-1.5 flex items-center gap-1.5 px-1 text-[11px] italic text-ink-muted">
-                <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />
+                <span className="h-1.5 w-1.5 rounded-full bg-accent animate-pulse" />
                 <span>{typingUser} đang nhập...</span>
               </div>
             )}
             {replyTo && (
-              <div className="mb-2 flex items-center justify-between rounded-xl border border-primary/30 bg-primary/5 px-3 py-1.5 text-xs">
-                <div className="min-w-0 truncate text-ink-body dark:text-gray-300">
+              <div className="mb-2 flex items-center justify-between rounded-xl border border-accent/30 bg-accent/5 px-3 py-1.5 text-xs">
+                <div className="min-w-0 truncate text-ink-body">
                   Replying to <span className="font-semibold">{replyTo.senderName}</span>:{' '}
                   {replyTo.text || replyTo.attachments[0]?.fileName || 'Attachment'}
                 </div>
@@ -1412,10 +1431,10 @@ export default function ChatToolPage() {
                 {uploadQueue.map((item) => (
                   <div
                     key={item.id}
-                    className="flex min-w-[210px] max-w-xs flex-1 flex-col gap-1 rounded-xl border border-hairline bg-canvas/90 p-2 dark:border-gray-700 dark:bg-dark-elevated"
+                    className="flex min-w-[210px] max-w-xs flex-1 flex-col gap-1 rounded-xl border border-line bg-ground p-2"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-xs font-medium text-ink dark:text-gray-100">
+                      <span className="truncate text-xs font-medium text-ink">
                         {item.file.name}
                       </span>
                       <button
@@ -1424,14 +1443,14 @@ export default function ChatToolPage() {
                         onClick={() =>
                           setUploadQueue((prev) => prev.filter((q) => q.id !== item.id))
                         }
-                        className="rounded p-0.5 text-ink-muted hover:text-error disabled:opacity-40"
+                        className="rounded p-0.5 text-ink-muted hover:text-status-err disabled:opacity-40"
                       >
                         <X size={13} />
                       </button>
                     </div>
                     <div className="flex items-center justify-between text-[11px] text-ink-muted">
                       <span>{formatChatBytes(item.file.size)}</span>
-                      <span className="font-medium text-primary">
+                      <span className="font-medium text-accent-text">
                         {item.target === 'r2' ? 'Cloudflare R2' : 'Cloudflare D1'} ·{' '}
                         {item.status === 'uploading'
                           ? `${item.progress}%`
@@ -1442,11 +1461,11 @@ export default function ChatToolPage() {
                               : 'Queued'}
                       </span>
                     </div>
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-canvas-strong dark:bg-dark">
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-active">
                       <div
                         className={cn(
                           'h-full transition-all duration-200',
-                          item.status === 'error' ? 'bg-error' : 'bg-primary',
+                          item.status === 'error' ? 'bg-status-err' : 'bg-accent',
                         )}
                         style={{
                           width: `${item.status === 'staged' ? 0 : item.progress}%`,
@@ -1468,7 +1487,7 @@ export default function ChatToolPage() {
                     ? 'Attach files'
                     : 'Bạn chưa được Admin cấp quyền upload tài liệu.'
                 }
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-hairline bg-canvas/90 text-ink-body transition hover:border-primary/50 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:bg-dark dark:text-gray-300"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-line bg-ground text-ink-body transition hover:border-accent/50 hover:text-accent-text disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Paperclip size={17} />
               </button>
@@ -1496,7 +1515,7 @@ export default function ChatToolPage() {
                     ? 'Nhập tin nhắn, kéo thả file hoặc Ctrl+V để dán ảnh...'
                     : 'Chọn phòng chat để bắt đầu...'
                 }
-                className="max-h-32 min-h-[40px] flex-1 resize-none rounded-xl border border-hairline bg-canvas/90 px-3.5 py-2.5 text-sm text-ink outline-none transition focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                className="max-h-32 min-h-[40px] flex-1 resize-none rounded-xl border border-line bg-ground px-3.5 py-2.5 text-sm text-ink outline-none transition focus:border-accent"
               />
 
               <button
@@ -1507,7 +1526,7 @@ export default function ChatToolPage() {
                   (!draftText.trim() && uploadQueue.length === 0)
                 }
                 onClick={() => void handleSend()}
-                className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-primary px-4 text-sm font-medium text-white shadow-sm transition hover:bg-primary-hover active:scale-95 disabled:opacity-50"
+                className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-accent px-4 text-sm font-medium text-white shadow-sm transition hover:bg-accent-hover active:scale-95 disabled:opacity-50"
               >
                 {sending ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
                 <span className="hidden sm:inline">Send</span>
@@ -1533,17 +1552,17 @@ export default function ChatToolPage() {
         }}
       >
         <DialogContent size="lg" hideCloseButton className="max-h-[88vh]">
-          <div className="flex items-center justify-between border-b border-hairline px-5 py-3.5 dark:border-gray-800">
+          <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
             <div className="flex items-center gap-2">
-              <Settings size={18} className="text-primary" />
-              <DialogTitle className="font-serif text-xl text-ink dark:text-gray-100">
+              <Settings size={18} className="text-accent-text" />
+              <DialogTitle className="text-xl text-ink">
                 Quản lý phòng chat (Admin)
               </DialogTitle>
             </div>
             <button
               type="button"
               onClick={() => setManageRoomOpen(false)}
-              className="rounded-lg p-1.5 text-ink-muted hover:bg-canvas-card dark:hover:bg-dark"
+              className="rounded-lg p-1.5 text-ink-muted hover:bg-panel"
             >
               <X size={18} />
             </button>
@@ -1562,12 +1581,12 @@ export default function ChatToolPage() {
                     type="text"
                     value={manageRoomName}
                     onChange={(e) => setManageRoomName(e.target.value)}
-                    className="flex-1 rounded-xl border border-hairline bg-canvas-soft px-3 py-2 text-sm text-ink outline-none focus:border-primary dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                    className="flex-1 rounded-xl border border-line bg-rail px-3 py-2 text-sm text-ink outline-none focus:border-accent"
                   />
                   <button
                     type="submit"
                     disabled={roomActionBusy || !manageRoomName.trim()}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-semibold text-white hover:bg-primary-hover disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-white hover:bg-accent-hover disabled:opacity-50"
                   >
                     <Save size={14} />
                     <span>Đổi tên</span>
@@ -1576,7 +1595,7 @@ export default function ChatToolPage() {
               </form>
 
               {/* Current Members */}
-              <div className="space-y-2 border-t border-hairline pt-4 dark:border-gray-800">
+              <div className="space-y-2 border-t border-line pt-4">
                 <div className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
                   Thành viên hiện tại ({activeRoom.members.length})
                 </div>
@@ -1584,10 +1603,10 @@ export default function ChatToolPage() {
                   {activeRoom.members.map((m) => (
                     <div
                       key={m.uid}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-hairline/70 bg-canvas-soft/70 px-3 py-2 text-xs dark:border-gray-800 dark:bg-dark/60"
+                      className="flex items-center justify-between gap-2 rounded-xl border border-line bg-rail px-3 py-2 text-xs"
                     >
                       <div className="min-w-0">
-                        <div className="truncate font-semibold text-ink dark:text-gray-100">
+                        <div className="truncate font-semibold text-ink">
                           {m.displayName || m.email || m.uid}
                         </div>
                         {m.email && (
@@ -1599,7 +1618,7 @@ export default function ChatToolPage() {
                         disabled={roomActionBusy}
                         onClick={() => void handleRemoveMember(m.uid)}
                         title="Xóa khỏi phòng"
-                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-error/30 bg-error/10 px-2 py-1 text-[11px] font-medium text-error hover:bg-error/20 disabled:opacity-50"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-status-err/30 bg-status-err/10 px-2 py-1 text-[11px] font-medium text-status-err hover:bg-status-err/20 disabled:opacity-50"
                       >
                         <UserMinus size={12} />
                         <span>Xóa</span>
@@ -1610,7 +1629,7 @@ export default function ChatToolPage() {
               </div>
 
               {/* Add Members */}
-              <div className="space-y-2 border-t border-hairline pt-4 dark:border-gray-800">
+              <div className="space-y-2 border-t border-line pt-4">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
                     Thêm thành viên vào phòng
@@ -1619,7 +1638,7 @@ export default function ChatToolPage() {
                     type="button"
                     disabled={roomActionBusy || selectedAddUids.size === 0}
                     onClick={() => void handleAddSelectedMembers()}
-                    className="inline-flex items-center gap-1 rounded-lg bg-accent-teal px-2.5 py-1 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50"
+                    className="inline-flex items-center gap-1 rounded-lg bg-status-ok px-2.5 py-1 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50"
                   >
                     <UserPlus size={12} />
                     <span>Thêm ({selectedAddUids.size})</span>
@@ -1655,12 +1674,12 @@ export default function ChatToolPage() {
                             className={cn(
                               'flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left text-xs transition',
                               checked
-                                ? 'border-primary bg-primary/10'
-                                : 'border-hairline/70 bg-canvas-soft/60 hover:border-primary/40 dark:border-gray-800 dark:bg-dark/60',
+                                ? 'border-accent bg-accent/10'
+                                : 'border-line bg-rail hover:border-accent/40',
                             )}
                           >
                             <div className="min-w-0">
-                              <div className="truncate font-medium text-ink dark:text-gray-100">
+                              <div className="truncate font-medium text-ink">
                                 {u.displayName}
                               </div>
                               <div className="truncate text-[11px] text-ink-muted">{u.email}</div>
@@ -1669,8 +1688,8 @@ export default function ChatToolPage() {
                               className={cn(
                                 'flex h-4 w-4 shrink-0 items-center justify-center rounded-full border',
                                 checked
-                                  ? 'border-primary bg-primary text-white'
-                                  : 'border-hairline dark:border-gray-700',
+                                  ? 'border-accent bg-accent text-white'
+                                  : 'border-line',
                               )}
                             >
                               {checked && <Check size={10} />}
@@ -1684,13 +1703,13 @@ export default function ChatToolPage() {
               </div>
 
               {/* Danger Zone */}
-              <div className="flex items-center justify-between border-t border-hairline pt-4 dark:border-gray-800">
+              <div className="flex items-center justify-between border-t border-line pt-4">
                 <span className="text-xs text-ink-muted">Xóa vĩnh viễn phòng và lịch sử tin nhắn</span>
                 <button
                   type="button"
                   disabled={roomActionBusy}
                   onClick={() => void handleDeleteActiveRoom()}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-error/40 bg-error/10 px-3 py-2 text-xs font-semibold text-error hover:bg-error/20 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-status-err/40 bg-status-err/10 px-3 py-2 text-xs font-semibold text-status-err hover:bg-status-err/20 disabled:opacity-50"
                 >
                   <Trash2 size={13} />
                   <span>Xóa phòng chat</span>
@@ -1730,7 +1749,7 @@ export default function ChatToolPage() {
                   setRoomCtxMenu(null)
                   markRoomRead(roomId)
                 }}
-                className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
               >
                 <CheckCheck size={13} className="text-ink-muted" />
                 <span>Đánh dấu đã đọc</span>
@@ -1746,14 +1765,14 @@ export default function ChatToolPage() {
                   .then(() => toast.success('Đã copy tên phòng'))
                   .catch(() => toast.error('Không thể copy'))
               }}
-              className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+              className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
             >
               <Copy size={13} className="text-ink-muted" />
               <span>Copy tên phòng</span>
             </button>
             {isAdmin && roomCtxMenu.room.type === 'group' && (
               <>
-                <div className="my-1 h-px bg-hairline/80 dark:bg-gray-800/80" />
+                <div className="my-1 h-px bg-line dark:bg-gray-800/80" />
                 <button
                   type="button"
                   onClick={() => {
@@ -1763,7 +1782,7 @@ export default function ChatToolPage() {
                     markRoomRead(target.id)
                     setManageRoomOpen(true)
                   }}
-                  className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                  className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
                 >
                   <Settings size={13} className="text-ink-muted" />
                   <span>Quản lý phòng &amp; thành viên</span>
@@ -1776,12 +1795,12 @@ export default function ChatToolPage() {
                     setRoomCtxMenu(null)
                     void handleRenameRoomById(target)
                   }}
-                  className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink disabled:opacity-50 dark:text-gray-200 dark:hover:bg-dark"
+                  className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink disabled:opacity-50"
                 >
                   <Edit3 size={13} className="text-ink-muted" />
                   <span>Đổi tên phòng...</span>
                 </button>
-                <div className="my-1 h-px bg-hairline/80 dark:bg-gray-800/80" />
+                <div className="my-1 h-px bg-line dark:bg-gray-800/80" />
                 <button
                   type="button"
                   disabled={roomActionBusy}
@@ -1790,7 +1809,7 @@ export default function ChatToolPage() {
                     setRoomCtxMenu(null)
                     void handleDeleteRoomById(target)
                   }}
-                  className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-error transition hover:bg-error/10 disabled:opacity-50"
+                  className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-status-err transition hover:bg-status-err/10 disabled:opacity-50"
                 >
                   <Trash2 size={13} />
                   <span>Xóa phòng chat...</span>
@@ -1820,7 +1839,7 @@ export default function ChatToolPage() {
                 setMsgCtxMenu(null)
                 setReplyTo(target)
               }}
-              className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+              className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
             >
               <Reply size={13} className="text-ink-muted" />
               <span>Trả lời / Quote</span>
@@ -1833,7 +1852,7 @@ export default function ChatToolPage() {
                   setMsgCtxMenu(null)
                   void handleCopyMessage(target)
                 }}
-                className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
               >
                 <Copy size={13} className="text-ink-muted" />
                 <span>Copy tin nhắn</span>
@@ -1841,7 +1860,7 @@ export default function ChatToolPage() {
             )}
             {canEditOrDeleteChatMessage(msgCtxMenu.msg, activeRoom?.type, user) && (
               <>
-                <div className="my-1 h-px bg-hairline/80 dark:bg-gray-800/80" />
+                <div className="my-1 h-px bg-line dark:bg-gray-800/80" />
                 <button
                   type="button"
                   onClick={() => {
@@ -1850,7 +1869,7 @@ export default function ChatToolPage() {
                     setEditingMsgId(target.id)
                     setEditingMsgText(target.text)
                   }}
-                  className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-canvas-card hover:text-ink dark:text-gray-200 dark:hover:bg-dark"
+                  className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
                 >
                   <Edit3 size={13} className="text-ink-muted" />
                   <span>Sửa tin nhắn</span>
@@ -1862,7 +1881,7 @@ export default function ChatToolPage() {
                     setMsgCtxMenu(null)
                     void handleDeleteMessage(target)
                   }}
-                  className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-error transition hover:bg-error/10"
+                  className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-status-err transition hover:bg-status-err/10"
                 >
                   <Trash2 size={13} />
                   <span>Xóa tin nhắn...</span>

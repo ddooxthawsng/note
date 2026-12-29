@@ -156,9 +156,9 @@ ${originalContent}`
   if (!canCodeEdit || !canWinSync) {
     return (
       <div className="flex flex-1 items-center justify-center p-6 text-center">
-        <div className="max-w-md rounded-2xl border border-hairline bg-canvas-card p-6 dark:border-gray-800 dark:bg-dark-elevated">
+        <div className="max-w-md rounded-2xl border border-line bg-panel p-6">
           <Code2 size={32} className="mx-auto mb-2 text-ink-muted" />
-          <h3 className="text-base font-semibold text-ink dark:text-gray-100">
+          <h3 className="text-base font-semibold text-ink">
             Chưa có quyền AI Code Editor hoặc Đồng bộ Windows
           </h3>
           <p className="mt-1 text-xs text-ink-muted">
@@ -172,7 +172,7 @@ ${originalContent}`
   if (loadingDir) {
     return (
       <div className="flex flex-1 items-center justify-center p-6 text-xs text-ink-muted">
-        <Loader2 size={18} className="mr-2 animate-spin text-primary" /> Đang kết nối thư mục đồng bộ...
+        <Loader2 size={18} className="mr-2 animate-spin text-accent-text" /> Đang kết nối thư mục đồng bộ...
       </div>
     )
   }
@@ -180,9 +180,9 @@ ${originalContent}`
   if (!dirHandle) {
     return (
       <div className="flex flex-1 items-center justify-center p-6 text-center">
-        <div className="max-w-lg rounded-2xl border border-hairline bg-canvas-card p-6 dark:border-gray-800 dark:bg-dark-elevated">
-          <FolderOpen size={34} className="mx-auto mb-2 text-primary" />
-          <h3 className="text-base font-semibold text-ink dark:text-gray-100">
+        <div className="max-w-lg rounded-2xl border border-line bg-panel p-6">
+          <FolderOpen size={34} className="mx-auto mb-2 text-accent-text" />
+          <h3 className="text-base font-semibold text-ink">
             Chưa liên kết thư mục Windows để AI chỉnh sửa code
           </h3>
           <p className="mt-1.5 text-xs text-ink-muted">
@@ -190,7 +190,7 @@ ${originalContent}`
           </p>
           <Link
             to="/tools/storage?tab=settings"
-            className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-white hover:bg-primary-hover"
+            className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white hover:bg-accent-hover"
           >
             <FolderOpen size={14} /> Liên kết thư mục Windows ngay
           </Link>
@@ -206,16 +206,16 @@ ${originalContent}`
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 pb-20 sm:p-4 lg:flex-row lg:overflow-hidden lg:pb-4">
       {/* File Tree */}
-      <aside className="flex max-h-64 w-full shrink-0 flex-col rounded-xl border border-hairline bg-canvas/70 lg:max-h-none lg:w-72 dark:border-gray-800 dark:bg-dark/60">
-        <div className="flex items-center justify-between gap-2 border-b border-hairline px-3 py-2.5 dark:border-gray-800">
+      <aside className="flex max-h-64 w-full shrink-0 flex-col rounded-xl border border-line bg-ground lg:max-h-none lg:w-72">
+        <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-2.5">
           <div className="min-w-0">
-            <div className="truncate text-xs font-semibold text-ink dark:text-gray-100">{dirName}</div>
+            <div className="truncate text-xs font-semibold text-ink">{dirName}</div>
             <div className="text-[10px] text-ink-muted">{files.length} tệp mã nguồn</div>
           </div>
           <button
             type="button"
             onClick={() => void refreshDirectory()}
-            className="rounded-lg p-1.5 text-ink-muted hover:bg-canvas-card hover:text-primary dark:hover:bg-dark-elevated"
+            className="rounded-lg p-1.5 text-ink-muted hover:bg-panel hover:text-accent-text"
             title="Quét lại thư mục"
           >
             <RefreshCw size={14} />
@@ -226,7 +226,7 @@ ${originalContent}`
             value={filterQ}
             onChange={(e) => setFilterQ(e.target.value)}
             placeholder="Lọc đường dẫn..."
-            className="w-full rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 text-xs outline-none focus:border-primary dark:border-gray-800 dark:bg-dark-elevated dark:text-gray-200"
+            className="w-full rounded-lg border border-line bg-ground px-2.5 py-1.5 text-xs outline-none focus:border-accent"
           />
         </div>
         <div className="flex-1 space-y-0.5 overflow-y-auto px-2 pb-2">
@@ -238,8 +238,8 @@ ${originalContent}`
               className={cn(
                 'flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition',
                 selectedFile?.relPath === f.relPath
-                  ? 'bg-primary text-white font-medium'
-                  : 'text-ink-body hover:bg-canvas-card dark:text-gray-300 dark:hover:bg-dark-elevated',
+                  ? 'bg-accent text-white font-medium'
+                  : 'text-ink-body hover:bg-panel',
               )}
             >
               <FileCode2 size={13} className="shrink-0" />
@@ -252,14 +252,14 @@ ${originalContent}`
       {/* Editor & AI Diff Preview */}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
         {!selectedFile ? (
-          <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-hairline p-6 text-center text-xs text-ink-muted dark:border-gray-800">
+          <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-line p-6 text-center text-xs text-ink-muted">
             Chọn một tệp code ở cột bên trái để xem nội dung và yêu cầu AI chỉnh sửa trực tiếp.
           </div>
         ) : (
           <>
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-hairline bg-canvas/70 px-3.5 py-2.5 dark:border-gray-800 dark:bg-dark/60">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-ground px-3.5 py-2.5">
               <div className="min-w-0">
-                <div className="truncate font-mono text-xs font-semibold text-ink dark:text-gray-100">
+                <div className="truncate font-mono text-xs font-semibold text-ink">
                   {selectedFile.relPath}
                 </div>
                 <div className="text-[11px] text-ink-muted">
@@ -272,7 +272,7 @@ ${originalContent}`
                     type="button"
                     disabled={saving}
                     onClick={() => void handleUndoLastWrite()}
-                    className="inline-flex items-center gap-1 rounded-lg border border-hairline px-2.5 py-1.5 text-xs font-medium text-ink-body hover:border-warning hover:text-warning dark:border-gray-700 dark:text-gray-300"
+                    className="inline-flex items-center gap-1 rounded-lg border border-line px-2.5 py-1.5 text-xs font-medium text-ink-body hover:border-status-warn hover:text-status-warn"
                   >
                     <RotateCcw size={13} /> Hoàn tác bản vừa ghi
                   </button>
@@ -302,13 +302,13 @@ ${originalContent}`
                   }
                 }}
                 placeholder="Mô tả chỉnh sửa bạn muốn AI thực hiện trên tệp này..."
-                className="flex-1 rounded-xl border border-hairline bg-canvas px-3 py-2 text-xs sm:text-sm outline-none focus:border-primary dark:border-gray-800 dark:bg-dark dark:text-gray-100"
+                className="flex-1 rounded-xl border border-line bg-ground px-3 py-2 text-xs sm:text-sm outline-none focus:border-accent"
               />
               <button
                 type="button"
                 disabled={generating || !instruction.trim()}
                 onClick={() => void handleGenerateCode()}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-primary-hover disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-accent-hover disabled:opacity-50"
               >
                 {generating ? <Loader2 size={14} className="animate-spin" /> : <Wand2 size={14} />}
                 <span>AI Sửa Code</span>
@@ -316,23 +316,23 @@ ${originalContent}`
             </div>
 
             <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-2">
-              <div className="flex min-h-[240px] flex-col overflow-hidden rounded-xl border border-hairline bg-canvas dark:border-gray-800 dark:bg-dark">
-                <div className="border-b border-hairline bg-canvas-soft/60 px-3 py-1.5 text-[11px] font-semibold text-ink-muted dark:border-gray-800 dark:bg-dark-elevated">
+              <div className="flex min-h-[240px] flex-col overflow-hidden rounded-xl border border-line bg-ground">
+                <div className="border-b border-line bg-rail px-3 py-1.5 text-[11px] font-semibold text-ink-muted">
                   Nội dung hiện tại trên ổ đĩa ({originalContent.split(/\r?\n/).length} dòng)
                 </div>
-                <pre className="flex-1 overflow-auto p-3 font-mono text-[11px] leading-relaxed text-ink dark:text-gray-200">
+                <pre className="flex-1 overflow-auto p-3 font-mono text-[11px] leading-relaxed text-ink">
                   {originalContent}
                 </pre>
               </div>
 
-              <div className="flex min-h-[240px] flex-col overflow-hidden rounded-xl border border-hairline bg-canvas dark:border-gray-800 dark:bg-dark">
-                <div className="flex items-center justify-between border-b border-hairline bg-canvas-soft/60 px-3 py-1.5 text-[11px] font-semibold dark:border-gray-800 dark:bg-dark-elevated">
+              <div className="flex min-h-[240px] flex-col overflow-hidden rounded-xl border border-line bg-ground">
+                <div className="flex items-center justify-between border-b border-line bg-rail px-3 py-1.5 text-[11px] font-semibold">
                   <span className={proposedContent ? 'text-emerald-500' : 'text-ink-muted'}>
                     {proposedContent ? 'Bản đề xuất từ AI (sẵn sàng ghi)' : 'Xem trước thay đổi từ AI'}
                   </span>
                   {proposedContent && <Sparkles size={12} className="text-emerald-500" />}
                 </div>
-                <pre className="flex-1 overflow-auto p-3 font-mono text-[11px] leading-relaxed text-ink dark:text-gray-200">
+                <pre className="flex-1 overflow-auto p-3 font-mono text-[11px] leading-relaxed text-ink">
                   {proposedContent || '// Nhập yêu cầu ở trên rồi nhấn "AI Sửa Code" để xem trước trước khi ghi file.'}
                 </pre>
               </div>

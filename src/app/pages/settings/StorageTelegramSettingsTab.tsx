@@ -198,17 +198,17 @@ export default function StorageTelegramSettingsTab() {
   }
 
   return (
-        <section className="rounded-xl border border-hairline bg-canvas-card/85 backdrop-blur-md p-5 dark:border-gray-800 dark:bg-dark-elevated/85">
+        <section className="rounded-xl border border-line bg-panel p-5">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <ImageIcon size={19} className="text-primary" />
-              <h2 className="font-serif text-[19px] font-medium text-ink dark:text-gray-100">
+              <ImageIcon size={19} className="text-accent-text" />
+              <h2 className="text-[19px] font-medium text-ink">
                 Nén ảnh Squoosh &amp; Kho lưu trữ
               </h2>
             </div>
             <Link
               to="/tools/storage?tab=settings"
-              className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-canvas px-3 py-1.5 text-xs font-medium text-ink-body transition hover:border-primary/50 hover:text-primary dark:border-gray-800 dark:bg-dark dark:text-gray-300"
+              className="inline-flex items-center gap-1 rounded-lg border border-line bg-ground px-3 py-1.5 text-xs font-medium text-ink-body transition hover:border-accent/50 hover:text-accent-text"
             >
               Mở cài đặt Kho
               <ArrowUpRight size={14} />
@@ -225,9 +225,9 @@ export default function StorageTelegramSettingsTab() {
             </div>
           ) : (
             <div className="space-y-5">
-              <div className="flex items-center justify-between rounded-xl border border-hairline bg-canvas/70 px-4 py-3 dark:border-gray-800 dark:bg-dark/50">
+              <div className="flex items-center justify-between rounded-xl border border-line bg-ground px-4 py-3">
                 <div>
-                  <div className="text-sm font-medium text-ink dark:text-gray-100">
+                  <div className="text-sm font-medium text-ink">
                     Tự động nén ảnh khi Upload (autoCompress)
                   </div>
                   <div className="text-xs text-ink-muted">
@@ -247,7 +247,7 @@ export default function StorageTelegramSettingsTab() {
               <div>
                 <div className="mb-1.5 flex items-center justify-between text-xs font-medium text-ink-body">
                   <span>Chất lượng nén (Quality: 30 – 95)</span>
-                  <span className="font-mono font-semibold text-primary">{storageConfig.quality}%</span>
+                  <span className="font-mono font-semibold text-accent-text">{storageConfig.quality}%</span>
                 </div>
                 <input
                   type="range"
@@ -262,7 +262,7 @@ export default function StorageTelegramSettingsTab() {
                       quality: Math.min(95, Math.max(30, Number(e.target.value) || 82)),
                     }))
                   }
-                  className="w-full accent-primary disabled:opacity-60"
+                  className="w-full accent-accent disabled:opacity-60"
                 />
               </div>
 
@@ -281,8 +281,8 @@ export default function StorageTelegramSettingsTab() {
                         className={cn(
                           'rounded-lg border px-3 py-2 text-xs font-mono font-medium transition disabled:opacity-60',
                           storageConfig.maxDimension === dim
-                            ? 'border-primary bg-primary text-white'
-                            : 'border-hairline bg-canvas text-ink-body hover:border-primary/40 dark:border-gray-800 dark:bg-dark dark:text-gray-300',
+                            ? 'border-accent bg-accent text-white'
+                            : 'border-line bg-ground text-ink-body hover:border-accent/40',
                         )}
                       >
                         {dim}px
@@ -305,8 +305,8 @@ export default function StorageTelegramSettingsTab() {
                         className={cn(
                           'rounded-lg border px-3 py-2 text-xs font-medium transition disabled:opacity-60',
                           storageConfig.format === opt.value
-                            ? 'border-primary bg-primary text-white'
-                            : 'border-hairline bg-canvas text-ink-body hover:border-primary/40 dark:border-gray-800 dark:bg-dark dark:text-gray-300',
+                            ? 'border-accent bg-accent text-white'
+                            : 'border-line bg-ground text-ink-body hover:border-accent/40',
                         )}
                       >
                         {opt.label}
@@ -317,17 +317,17 @@ export default function StorageTelegramSettingsTab() {
               </div>
 
               {/* Telegram >X MB Fallback Config */}
-              <div className="rounded-xl border border-hairline bg-canvas/60 p-4 dark:border-gray-800 dark:bg-dark/40">
+              <div className="rounded-xl border border-line bg-ground p-4">
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <div className="text-sm font-medium text-ink dark:text-gray-100">
+                    <div className="text-sm font-medium text-ink">
                       Ngưỡng chuyển lưu Telegram Private Channel (Fallback)
                     </div>
                     <div className="text-xs text-ink-muted">
                       Tệp &le; ngưỡng này lưu trực tiếp D1/R2; tệp lớn hơn tự động cắt chunk 15 MB lưu an toàn qua Telegram Worker proxy.
                     </div>
                   </div>
-                  <span className="rounded-full bg-primary/15 px-3 py-1 font-mono text-xs font-bold text-primary">
+                  <span className="rounded-full bg-accent/15 px-3 py-1 font-mono text-xs font-bold text-accent-text">
                     &gt; {storageConfig.telegramThresholdMb} MB
                   </span>
                 </div>
@@ -344,7 +344,7 @@ export default function StorageTelegramSettingsTab() {
                       telegramThresholdMb: Math.min(25, Math.max(1, Number(e.target.value) || 5)),
                     }))
                   }
-                  className="w-full accent-primary disabled:opacity-60"
+                  className="w-full accent-accent disabled:opacity-60"
                 />
                 <div className="mt-1 flex justify-between text-[10px] text-ink-muted">
                   <span>1 MB</span>
@@ -360,7 +360,7 @@ export default function StorageTelegramSettingsTab() {
                     type="button"
                     onClick={() => void handleSaveStorageConfig()}
                     disabled={savingStorageConfig}
-                    className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-white transition hover:bg-primary-hover active:scale-95 disabled:opacity-60"
+                    className="inline-flex items-center gap-2 rounded-md bg-accent px-4 py-2 text-sm font-medium text-white transition hover:bg-accent-hover active:scale-95 disabled:opacity-60"
                   >
                     {savingStorageConfig && <Loader2 size={14} className="animate-spin" />}
                     Lưu cấu hình Kho &amp; Telegram
@@ -374,14 +374,14 @@ export default function StorageTelegramSettingsTab() {
 
               {/* Admin Telegram Bot Token & Channel Config */}
               {isAdmin && (
-                <div className="rounded-xl border border-hairline bg-canvas/70 p-4 dark:border-gray-800 dark:bg-dark/50">
+                <div className="rounded-xl border border-line bg-ground p-4">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="flex items-start gap-2.5">
-                      <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-primary">
+                      <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent/15 text-accent-text">
                         <Bot size={16} />
                       </div>
                       <div>
-                        <h3 className="text-sm font-semibold text-ink dark:text-gray-100">
+                        <h3 className="text-sm font-semibold text-ink">
                           Cấu hình Telegram Bot &amp; Private Channel (Admin)
                         </h3>
                         <p className="text-xs text-ink-muted">
@@ -406,13 +406,13 @@ export default function StorageTelegramSettingsTab() {
                   </div>
 
                   {tgConfig.source === 'secret' && (
-                    <div className="mt-3 rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-[11px] text-ink dark:text-gray-200">
+                    <div className="mt-3 rounded-lg border border-accent/30 bg-accent/10 px-3 py-2 text-[11px] text-ink">
                       Worker đang có biến môi trường secret <code>TELEGRAM_BOT_TOKEN</code> &amp; <code>TELEGRAM_CHAT_ID</code> (ưu tiên cao nhất). Bạn vẫn có thể lưu dự phòng tại đây hoặc test kết nối ngay.
                     </div>
                   )}
 
-                  <div className="mt-3 flex items-center justify-between rounded-lg border border-hairline bg-canvas-card px-3 py-2 dark:border-gray-800 dark:bg-dark-elevated">
-                    <span className="text-xs font-medium text-ink dark:text-gray-100">
+                  <div className="mt-3 flex items-center justify-between rounded-lg border border-line bg-panel px-3 py-2">
+                    <span className="text-xs font-medium text-ink">
                       Kích hoạt Telegram Bot fallback &amp; backup
                     </span>
                     <Switch
@@ -424,7 +424,7 @@ export default function StorageTelegramSettingsTab() {
 
                   <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
                     <div>
-                      <label className="mb-1 block text-xs font-medium text-ink-body dark:text-gray-300">
+                      <label className="mb-1 block text-xs font-medium text-ink-body">
                         Telegram Bot Token (@BotFather)
                       </label>
                       <div className="relative">
@@ -437,7 +437,7 @@ export default function StorageTelegramSettingsTab() {
                               ? `Đã lưu (${tgConfig.maskedToken}) — để trống nếu giữ nguyên`
                               : '123456789:ABCdefGHI...'
                           }
-                          className="w-full rounded-md border border-hairline bg-canvas py-2 pl-3 pr-9 text-xs font-mono text-ink outline-none focus:border-primary dark:border-gray-800 dark:bg-dark dark:text-gray-100"
+                          className="w-full rounded-md border border-line bg-ground py-2 pl-3 pr-9 text-xs font-mono text-ink outline-none focus:border-accent"
                         />
                         <button
                           type="button"
@@ -451,7 +451,7 @@ export default function StorageTelegramSettingsTab() {
                     </div>
 
                     <div>
-                      <label className="mb-1 block text-xs font-medium text-ink-body dark:text-gray-300">
+                      <label className="mb-1 block text-xs font-medium text-ink-body">
                         Telegram Private Channel / Chat ID
                       </label>
                       <input
@@ -459,7 +459,7 @@ export default function StorageTelegramSettingsTab() {
                         value={tgConfig.chatId}
                         onChange={(e) => setTgConfig((prev) => ({ ...prev, chatId: e.target.value }))}
                         placeholder="-100xxxxxxxxxx"
-                        className="w-full rounded-md border border-hairline bg-canvas px-3 py-2 text-xs font-mono text-ink outline-none focus:border-primary dark:border-gray-800 dark:bg-dark dark:text-gray-100"
+                        className="w-full rounded-md border border-line bg-ground px-3 py-2 text-xs font-mono text-ink outline-none focus:border-accent"
                       />
                     </div>
                   </div>
@@ -473,7 +473,7 @@ export default function StorageTelegramSettingsTab() {
                       className={cn(
                         'mt-2.5 rounded-lg border px-3 py-2 text-xs',
                         tgTestResult.startsWith('Lỗi:')
-                          ? 'border-error/40 bg-error/10 text-error'
+                          ? 'border-status-err/40 bg-status-err/10 text-status-err'
                           : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
                       )}
                     >
@@ -486,7 +486,7 @@ export default function StorageTelegramSettingsTab() {
                       type="button"
                       disabled={testingTg}
                       onClick={() => void handleTestTelegramConfig()}
-                      className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-canvas px-3.5 py-2 text-xs font-medium text-ink transition hover:border-primary/50 disabled:opacity-60 dark:border-gray-700 dark:bg-dark dark:text-gray-100"
+                      className="inline-flex items-center gap-1.5 rounded-md border border-line bg-ground px-3.5 py-2 text-xs font-medium text-ink transition hover:border-accent/50 disabled:opacity-60"
                     >
                       {testingTg ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
                       Kiểm tra kết nối Bot
@@ -495,7 +495,7 @@ export default function StorageTelegramSettingsTab() {
                       type="button"
                       disabled={savingTg}
                       onClick={() => void handleSaveTelegramConfig()}
-                      className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-xs font-semibold text-white transition hover:bg-primary-hover disabled:opacity-60"
+                      className="inline-flex items-center gap-1.5 rounded-md bg-accent px-4 py-2 text-xs font-semibold text-white transition hover:bg-accent-hover disabled:opacity-60"
                     >
                       {savingTg && <Loader2 size={13} className="animate-spin" />}
                       Lưu cấu hình Bot Telegram

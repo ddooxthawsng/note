@@ -2,13 +2,20 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import AuthShell from '@/features/auth/components/AuthShell'
+import { Button, Input } from '@/shared/ui'
 import { signUp } from '@/shared/services/authService'
 import { validateSignUp, passwordStrength } from '@/shared/utils/validators'
 import { cn } from '@/shared/utils/cn'
 import { useAuth } from '@/shared/hooks/useAuth'
 
-const strengthLabels = ['Too weak', 'Weak', 'Fair', 'Good', 'Strong']
-const strengthColors = ['bg-error', 'bg-error', 'bg-warning', 'bg-primary', 'bg-success']
+const strengthLabels = ['Quá yếu', 'Yếu', 'Trung bình', 'Tốt', 'Mạnh']
+const strengthColors = [
+  'bg-status-err',
+  'bg-status-err',
+  'bg-status-warn',
+  'bg-accent',
+  'bg-status-ok',
+]
 
 export default function SignupPage() {
   const navigate = useNavigate()
@@ -32,7 +39,7 @@ export default function SignupPage() {
     setLoading(true)
     try {
       await signUp(email, password, displayName)
-      toast.success('Account created!')
+      toast.success('Đã tạo tài khoản')
       navigate('/', { replace: true })
     } catch (e) {
       toast.error((e as Error).message)
@@ -42,75 +49,84 @@ export default function SignupPage() {
   }
 
   return (
-    <AuthShell title="Create account" subtitle="Start taking better notes">
-      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+    <AuthShell title="Tạo tài khoản" subtitle="Bắt đầu sử dụng FARO workspace">
+      <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
         <div>
-          <label className="mb-1.5 block text-sm font-semibold text-stone-800 dark:text-stone-200">Display name</label>
-          <input
+          <label htmlFor="signup-name" className="mb-1.5 block text-xs font-medium text-ink-body">
+            Tên hiển thị
+          </label>
+          <Input
+            id="signup-name"
             value={displayName}
             onChange={(e) => setDisplayName(e.target.value)}
             autoComplete="name"
-            className="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 shadow-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20 dark:border-stone-600 dark:bg-stone-800 dark:text-white dark:placeholder:text-stone-400"
-            placeholder="Jane Doe"
+            placeholder="Nguyễn Văn A"
           />
         </div>
         <div>
-          <label className="mb-1.5 block text-sm font-semibold text-stone-800 dark:text-stone-200">Email</label>
-          <input
+          <label htmlFor="signup-email" className="mb-1.5 block text-xs font-medium text-ink-body">
+            Email
+          </label>
+          <Input
+            id="signup-email"
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             autoComplete="email"
-            className="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 shadow-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20 dark:border-stone-600 dark:bg-stone-800 dark:text-white dark:placeholder:text-stone-400"
             placeholder="you@example.com"
           />
         </div>
         <div>
-          <label className="mb-1.5 block text-sm font-semibold text-stone-800 dark:text-stone-200">Password</label>
-          <input
+          <label htmlFor="signup-password" className="mb-1.5 block text-xs font-medium text-ink-body">
+            Mật khẩu
+          </label>
+          <Input
+            id="signup-password"
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             autoComplete="new-password"
-            className="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 shadow-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20 dark:border-stone-600 dark:bg-stone-800 dark:text-white dark:placeholder:text-stone-400"
             placeholder="••••••••"
           />
           {password && (
             <div className="mt-2">
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-200 dark:bg-stone-700">
+              <div className="h-1 w-full overflow-hidden rounded-full bg-subtle">
                 <div
-                  className={cn('h-full transition-all', strengthColors[strength])}
-                  style={{ width: `${(strength / 4) * 100}%` }}
+                  className={cn(
+                    'h-full w-full origin-left transition-[transform,background-color] duration-[var(--motion-duration-fast)] ease-[var(--motion-ease-out)]',
+                    strengthColors[strength],
+                  )}
+                  style={{ transform: `scaleX(${strength / 4})` }}
                 />
               </div>
-              <span className="text-xs text-stone-500 dark:text-stone-400">{strengthLabels[strength]}</span>
+              <span className="mt-1 block text-[11px] text-ink-muted">
+                {strengthLabels[strength]}
+              </span>
             </div>
           )}
         </div>
         <div>
-          <label className="mb-1.5 block text-sm font-semibold text-stone-800 dark:text-stone-200">Confirm password</label>
-          <input
+          <label htmlFor="signup-confirm" className="mb-1.5 block text-xs font-medium text-ink-body">
+            Xác nhận mật khẩu
+          </label>
+          <Input
+            id="signup-confirm"
             type="password"
             value={confirm}
             onChange={(e) => setConfirm(e.target.value)}
             autoComplete="new-password"
-            className="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 shadow-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20 dark:border-stone-600 dark:bg-stone-800 dark:text-white dark:placeholder:text-stone-400"
             placeholder="••••••••"
           />
         </div>
-        <button
-          type="submit"
-          disabled={loading}
-          className="rounded-xl bg-primary py-2.5 text-sm font-semibold text-white shadow-md transition hover:bg-primary-hover active:scale-95 disabled:opacity-60"
-        >
-          {loading ? 'Creating…' : 'Create account'}
-        </button>
+        <Button type="submit" variant="primary" size="lg" loading={loading} className="mt-1 w-full">
+          {loading ? 'Đang tạo…' : 'Tạo tài khoản'}
+        </Button>
       </form>
 
-      <p className="mt-6 text-center text-sm text-stone-600 dark:text-stone-400">
-        Already have an account?{' '}
-        <Link to="/login" className="font-semibold text-primary hover:underline">
-          Sign in
+      <p className="mt-5 text-center text-[13px] text-ink-muted">
+        Đã có tài khoản?{' '}
+        <Link to="/login" className="font-medium text-accent-text hover:underline">
+          Đăng nhập
         </Link>
       </p>
     </AuthShell>

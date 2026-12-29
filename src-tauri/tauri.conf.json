@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Tool",
+  "productName": "FARO",
   "version": "2.3.0",
   "identifier": "com.thangdo.noteapp",
   "build": {
@@ -13,7 +13,7 @@
     "withGlobalTauri": false,
     "windows": [
       {
-        "title": "Tool",
+        "title": "FARO",
         "width": 1200,
         "height": 800
       }

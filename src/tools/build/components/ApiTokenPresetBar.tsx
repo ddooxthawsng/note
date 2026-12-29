@@ -359,7 +359,7 @@ function ApiTokenPresetBarInner({
       className={cn(
         'space-y-2.5 rounded-xl border px-3 py-2.5',
         isPanel
-          ? 'border-hairline/80 bg-canvas/60 dark:border-gray-800 dark:bg-dark/50'
+          ? 'border-line bg-ground'
           : 'border-amber-500/30 bg-amber-500/5 px-2.5 py-1.5 dark:border-amber-500/25 dark:bg-amber-950/15',
       )}
     >
@@ -417,7 +417,7 @@ function ApiTokenPresetBarInner({
           />
           {!isPanel && selectedPreset && !creating && (
             <>
-              <span className="inline-flex shrink-0 items-center gap-1 rounded border border-amber-500/30 bg-canvas-card px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-800 dark:bg-dark-elevated dark:text-amber-200">
+              <span className="inline-flex shrink-0 items-center gap-1 rounded border border-amber-500/30 bg-panel px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-800 dark:text-amber-200">
                 {selectedPreset.senderApp || '?'} → {selectedPreset.receiverApp || '?'}
                 {selectedPreset.hasSecret ? (
                   <CheckCircle2 size={10} className="text-emerald-500" />
@@ -429,7 +429,7 @@ function ApiTokenPresetBarInner({
               </span>
               {isExternalAuthMode && (
                 <span
-                  className="hidden shrink-0 items-center rounded border border-hairline bg-canvas-card px-1.5 py-0.5 font-mono text-[10px] text-ink-muted sm:inline-flex dark:border-gray-700 dark:bg-dark-elevated"
+                  className="hidden shrink-0 items-center rounded border border-line bg-panel px-1.5 py-0.5 font-mono text-[10px] text-ink-muted sm:inline-flex"
                   title="Header tự động chèn vào request khi chạy"
                 >
                   {selectedPreset.config?.injectHeaderName || 'Authorization'}:{' '}
@@ -445,8 +445,8 @@ function ApiTokenPresetBarInner({
               className={cn(
                 'inline-flex h-7 items-center gap-1 rounded-md border px-2 text-[10.5px] font-semibold transition',
                 isPanel
-                  ? 'border-hairline bg-canvas-card text-ink-body hover:border-primary/50 hover:text-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-200'
-                  : 'h-6 border-amber-500/35 bg-canvas-card text-[10px] text-amber-800 hover:bg-amber-500 hover:text-white dark:bg-dark-elevated dark:text-amber-200',
+                  ? 'border-line bg-panel text-ink-body hover:border-accent/50 hover:text-accent-text'
+                  : 'h-6 border-amber-500/35 bg-panel text-[10px] text-amber-800 hover:bg-amber-500 hover:text-white dark:text-amber-200',
               )}
             >
               <Plus size={11} /> {isExternalAuthMode ? 'Tạo mới' : 'Mới'}
@@ -461,7 +461,7 @@ function ApiTokenPresetBarInner({
                   preferredEnv: preferredEnvId,
                 })
               }
-              className="inline-flex h-7 items-center gap-1 rounded-md border border-hairline bg-canvas-card px-2 text-[10.5px] font-semibold text-ink-muted transition hover:border-primary/50 hover:text-primary dark:border-gray-700 dark:bg-dark-elevated"
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-panel px-2 text-[10.5px] font-semibold text-ink-muted transition hover:border-accent/50 hover:text-accent-text"
               title="Chỉnh sửa chi tiết, Secret và Endpoint tại tab Authen"
             >
               <Settings2 size={11} />
@@ -476,7 +476,7 @@ function ApiTokenPresetBarInner({
               <button
                 type="button"
                 onClick={() => onOpenAuthConfigTab({ preferredEnv: preferredEnvId })}
-                className="inline-flex h-6 items-center gap-1 rounded-md border border-amber-500/35 bg-canvas-card px-2 text-[10px] font-semibold text-amber-800 hover:bg-amber-500 hover:text-white dark:bg-dark-elevated dark:text-amber-200"
+                className="inline-flex h-6 items-center gap-1 rounded-md border border-amber-500/35 bg-panel px-2 text-[10px] font-semibold text-amber-800 hover:bg-amber-500 hover:text-white dark:text-amber-200"
                 title="Mở tab Cấu hình Authen để quản lý, test token và xem JWT"
               >
                 <Settings2 size={10} />
@@ -494,7 +494,7 @@ function ApiTokenPresetBarInner({
                 <button
                   type="button"
                   onClick={onClearCachedToken}
-                  className="inline-flex h-6 items-center gap-1 rounded-md border border-hairline bg-canvas-card px-1.5 text-[10px] font-medium text-ink-muted hover:text-primary dark:border-gray-700 dark:bg-dark-elevated"
+                  className="inline-flex h-6 items-center gap-1 rounded-md border border-line bg-panel px-1.5 text-[10px] font-medium text-ink-muted hover:text-accent-text"
                   title="Xoá cache token để lấy lại token mới ở lần chạy tiếp theo"
                 >
                   <RefreshCw size={10} />
@@ -510,8 +510,8 @@ function ApiTokenPresetBarInner({
                     className={cn(
                       'inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[10px] font-semibold transition',
                       showLinkedApis
-                        ? 'border-primary bg-primary text-white'
-                        : 'border-primary/35 bg-primary/10 text-primary hover:bg-primary hover:text-white',
+                        ? 'border-accent bg-accent text-white'
+                        : 'border-accent/35 bg-accent/10 text-accent-text hover:bg-accent-hover hover:text-white',
                     )}
                     title="Xem danh sách các API đang dùng chung Token này"
                   >
@@ -525,7 +525,7 @@ function ApiTokenPresetBarInner({
                     <button
                       type="button"
                       onClick={() => onJumpToCommand(tokenEndpointCommand, true)}
-                      className="inline-flex h-6 items-center gap-1 rounded-md border border-sky-500/40 bg-canvas-card px-2 text-[10px] font-semibold text-sky-700 hover:bg-sky-600 hover:text-white dark:bg-dark-elevated dark:text-sky-300"
+                      className="inline-flex h-6 items-center gap-1 rounded-md border border-sky-500/40 bg-panel px-2 text-[10px] font-semibold text-sky-700 hover:bg-sky-600 hover:text-white dark:text-sky-300"
                       title={`Mở lệnh API Lấy Token gốc: ${tokenEndpointCommand.name}`}
                     >
                       <ArrowUpRight size={10} />
@@ -547,7 +547,7 @@ function ApiTokenPresetBarInner({
                     onClick={() =>
                       onOpenAuthConfigTab({ presetId: selectedPreset.id, preferredEnv: preferredEnvId })
                     }
-                    className="inline-flex h-6 items-center gap-1 rounded-md border border-amber-500/40 bg-canvas-card px-2 text-[10px] font-semibold text-amber-800 hover:bg-amber-500 hover:text-white dark:bg-dark-elevated dark:text-amber-200"
+                    className="inline-flex h-6 items-center gap-1 rounded-md border border-amber-500/40 bg-panel px-2 text-[10px] font-semibold text-amber-800 hover:bg-amber-500 hover:text-white dark:text-amber-200"
                     title="Chỉnh sửa chi tiết, Secret và Endpoint tại tab Cấu hình Authen"
                   >
                     <Settings2 size={10} />
@@ -557,7 +557,7 @@ function ApiTokenPresetBarInner({
                   <button
                     type="button"
                     onClick={() => setDetailsOpen((v) => !v)}
-                    className="inline-flex h-6 items-center gap-1 rounded-md border border-amber-500/35 bg-canvas-card px-2 text-[10px] font-semibold text-amber-800 hover:bg-amber-500 hover:text-white dark:bg-dark-elevated dark:text-amber-200"
+                    className="inline-flex h-6 items-center gap-1 rounded-md border border-amber-500/35 bg-panel px-2 text-[10px] font-semibold text-amber-800 hover:bg-amber-500 hover:text-white dark:text-amber-200"
                   >
                     <span>{isExpanded ? 'Thu gọn ▴' : 'Sửa / Chi tiết ▾'}</span>
                   </button>
@@ -570,9 +570,9 @@ function ApiTokenPresetBarInner({
 
       {/* Row 2 (panel mode only): clean metadata & token actions */}
       {isPanel && selectedPreset && !creating && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline/70 pt-2 dark:border-gray-800">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2">
           <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
-            <span className="inline-flex items-center gap-1 rounded-md border border-hairline bg-canvas-card px-2 py-0.5 font-mono font-semibold text-ink dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-200">
+            <span className="inline-flex items-center gap-1 rounded-md border border-line bg-panel px-2 py-0.5 font-mono font-semibold text-ink">
               {selectedPreset.senderApp || '?'} → {selectedPreset.receiverApp || '?'}
               {selectedPreset.hasSecret ? (
                 <CheckCircle2 size={10} className="text-emerald-500" />
@@ -583,7 +583,7 @@ function ApiTokenPresetBarInner({
               )}
             </span>
             <span
-              className="inline-flex items-center rounded-md border border-hairline bg-canvas-card px-2 py-0.5 font-mono text-[10px] text-ink-muted dark:border-gray-700 dark:bg-dark-elevated"
+              className="inline-flex items-center rounded-md border border-line bg-panel px-2 py-0.5 font-mono text-[10px] text-ink-muted"
               title="Header tự động chèn vào request khi chạy"
             >
               {selectedPreset.config?.injectHeaderName || 'Authorization'}:{' '}
@@ -600,7 +600,7 @@ function ApiTokenPresetBarInner({
                 <button
                   type="button"
                   onClick={onClearCachedToken}
-                  className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-hairline bg-canvas-card text-ink-muted hover:text-primary dark:border-gray-700 dark:bg-dark-elevated"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-line bg-panel text-ink-muted hover:text-accent-text"
                   title="Xoá cache token để lấy lại token mới"
                 >
                   <RefreshCw size={10} />
@@ -617,8 +617,8 @@ function ApiTokenPresetBarInner({
                 className={cn(
                   'inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[10px] font-semibold transition',
                   showLinkedApis
-                    ? 'border-primary/60 bg-primary/10 text-primary'
-                    : 'border-hairline bg-canvas-card text-ink-body hover:border-primary/40 hover:text-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-200',
+                    ? 'border-accent/60 bg-accent/10 text-accent-text'
+                    : 'border-line bg-panel text-ink-body hover:border-accent/40 hover:text-accent-text',
                 )}
               >
                 <Link2 size={10} />
@@ -631,7 +631,7 @@ function ApiTokenPresetBarInner({
                 <button
                   type="button"
                   onClick={() => onJumpToCommand(tokenEndpointCommand, true)}
-                  className="inline-flex h-6 items-center gap-1 rounded-md border border-hairline bg-canvas-card px-2 text-[10px] font-semibold text-ink-body hover:border-sky-500/50 hover:text-sky-600 dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-200"
+                  className="inline-flex h-6 items-center gap-1 rounded-md border border-line bg-panel px-2 text-[10px] font-semibold text-ink-body hover:border-sky-500/50 hover:text-sky-600"
                 >
                   <ArrowUpRight size={10} />
                   <span>API Token gốc</span>
@@ -641,7 +641,7 @@ function ApiTokenPresetBarInner({
               type="button"
               disabled={testingToken || !draft.config.url.trim()}
               onClick={() => onTestGetToken(draft)}
-              className="inline-flex h-6 items-center gap-1 rounded-md border border-hairline bg-canvas-card px-2 text-[10px] font-semibold text-ink-body hover:border-sky-500/50 hover:text-sky-600 disabled:opacity-45 dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-200"
+              className="inline-flex h-6 items-center gap-1 rounded-md border border-line bg-panel px-2 text-[10px] font-semibold text-ink-body hover:border-sky-500/50 hover:text-sky-600 disabled:opacity-45"
             >
               {testingToken ? <Loader2 size={10} className="animate-spin" /> : <Zap size={10} />}
               <span>Test Token</span>
@@ -652,16 +652,16 @@ function ApiTokenPresetBarInner({
 
       {/* Inline Sibling APIs Explorer when [🔗 N API ▾] is open */}
       {selectedPreset && !creating && showLinkedApis && linkedForSelected.length > 0 && (
-        <div className="space-y-1.5 rounded-lg border border-primary/25 bg-canvas-card/90 p-2 dark:border-primary/30 dark:bg-dark/70">
+        <div className="space-y-1.5 rounded-lg border border-accent/25 bg-panel p-2">
           <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
             <span className="font-semibold text-ink-muted">
-              Các API liên kết chung Token <strong className="text-ink dark:text-gray-100">{formatShortTokenPresetLabel(selectedPreset)}</strong> ({linkedForSelected.length})
+              Các API liên kết chung Token <strong className="text-ink">{formatShortTokenPresetLabel(selectedPreset)}</strong> ({linkedForSelected.length})
             </span>
             {onFilterByPresetId && (
               <button
                 type="button"
                 onClick={() => onFilterByPresetId(selectedPreset.id)}
-                className="rounded bg-primary/10 px-2 py-0.5 font-semibold text-primary hover:bg-primary hover:text-white"
+                className="rounded bg-accent/10 px-2 py-0.5 font-semibold text-accent-text hover:bg-accent-hover hover:text-white"
               >
                 Lọc {linkedForSelected.length} API ở cột trái
               </button>
@@ -679,8 +679,8 @@ function ApiTokenPresetBarInner({
                   className={cn(
                     'flex w-full items-center justify-between gap-2 rounded-md border px-2 py-1 text-left text-[11px] transition',
                     isCurrent
-                      ? 'border-primary/60 bg-primary/10 font-semibold text-primary'
-                      : 'border-hairline/70 bg-canvas text-ink-body hover:border-primary/40 dark:border-gray-800 dark:bg-dark-elevated dark:text-gray-200',
+                      ? 'border-accent/60 bg-accent/10 font-semibold text-accent-text'
+                      : 'border-line bg-ground text-ink-body hover:border-accent/40',
                   )}
                 >
                   <span className="flex min-w-0 items-center gap-1.5">
@@ -719,7 +719,7 @@ function ApiTokenPresetBarInner({
                   key={preset.id}
                   type="button"
                   onClick={() => onFilterByPresetId?.(preset.id)}
-                  className="inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-canvas-card px-2 py-0.5 text-[10px] font-semibold text-amber-900 transition hover:bg-amber-500 hover:text-white dark:bg-dark-elevated dark:text-amber-200"
+                  className="inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-panel px-2 py-0.5 text-[10px] font-semibold text-amber-900 transition hover:bg-amber-500 hover:text-white dark:text-amber-200"
                   title={`${preset.name} (${preset.senderApp} → ${preset.receiverApp}) — Bấm để lọc ${count} API liên kết ở cột trái`}
                 >
                   <span>🔑 {formatShortTokenPresetLabel(preset)}</span>
@@ -740,7 +740,7 @@ function ApiTokenPresetBarInner({
               key={p.id}
               type="button"
               onClick={() => onSelectPresetId(p.id)}
-              className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-canvas-card px-2 py-0.5 font-semibold text-amber-900 transition hover:bg-amber-500 hover:text-white dark:bg-dark-elevated dark:text-amber-200"
+              className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-panel px-2 py-0.5 font-semibold text-amber-900 transition hover:bg-amber-500 hover:text-white dark:text-amber-200"
               title={`Gắn Token "${p.name}" vào API này`}
             >
               <span>+ 🔑 {formatShortTokenPresetLabel(p)}</span>
@@ -766,7 +766,7 @@ function ApiTokenPresetBarInner({
                   value={draft.name}
                   onChange={(e) => setDraft((prev) => ({ ...prev, name: e.target.value }))}
                   placeholder="VD: [SIT] QLKSGTC → QLDTXDCB (để trống sẽ tự đặt theo App gửi → App nhận)"
-                  className="min-h-[34px] rounded-lg border border-hairline bg-canvas-card px-2.5 py-1 text-xs outline-none focus:border-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+                  className="min-h-[34px] rounded-lg border border-line bg-panel px-2.5 py-1 text-xs outline-none focus:border-accent"
                 />
               </label>
               <div className="flex flex-col gap-1 sm:col-span-4">
@@ -801,7 +801,7 @@ function ApiTokenPresetBarInner({
                 value={draft.senderApp}
                 onChange={(e) => setDraft((prev) => ({ ...prev, senderApp: e.target.value }))}
                 placeholder="VD: gsgdck, GDTCK, app_012, app_019"
-                className="min-h-[36px] rounded-lg border border-hairline bg-canvas-card px-2.5 py-1 font-mono text-xs outline-none focus:border-primary disabled:opacity-60 sm:min-h-0 dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+                className="min-h-[36px] rounded-lg border border-line bg-panel px-2.5 py-1 font-mono text-xs outline-none focus:border-accent disabled:opacity-60 sm:min-h-0"
               />
             </label>
 
@@ -815,7 +815,7 @@ function ApiTokenPresetBarInner({
                 value={draft.receiverApp}
                 onChange={(e) => setDraft((prev) => ({ ...prev, receiverApp: e.target.value }))}
                 placeholder="VD: APP_011, APP_025, GSGDCK, IAM"
-                className="min-h-[36px] rounded-lg border border-hairline bg-canvas-card px-2.5 py-1 font-mono text-xs outline-none focus:border-primary disabled:opacity-60 sm:min-h-0 dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+                className="min-h-[36px] rounded-lg border border-line bg-panel px-2.5 py-1 font-mono text-xs outline-none focus:border-accent disabled:opacity-60 sm:min-h-0"
               />
             </label>
 
@@ -830,12 +830,12 @@ function ApiTokenPresetBarInner({
                   value={draft.secret}
                   onChange={(e) => setDraft((prev) => ({ ...prev, secret: e.target.value }))}
                   placeholder={selectedPreset?.hasSecret ? '•••••• (giữ nguyên hoặc nhập mới)' : 'Nhập secret app'}
-                  className="min-h-[36px] min-w-0 flex-1 rounded-lg border border-hairline bg-canvas-card px-2.5 py-1 font-mono text-xs outline-none focus:border-primary disabled:opacity-60 sm:min-h-0 dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+                  className="min-h-[36px] min-w-0 flex-1 rounded-lg border border-line bg-panel px-2.5 py-1 font-mono text-xs outline-none focus:border-accent disabled:opacity-60 sm:min-h-0"
                 />
                 <button
                   type="button"
                   onClick={() => setShowSecret((v) => !v)}
-                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-hairline bg-canvas-card text-ink-muted hover:text-ink dark:border-gray-700 dark:bg-dark-elevated"
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-panel text-ink-muted hover:text-ink"
                   title={showSecret ? 'Ẩn secret' : 'Hiện secret'}
                 >
                   {showSecret ? <EyeOff size={13} /> : <Eye size={13} />}
@@ -882,7 +882,7 @@ function ApiTokenPresetBarInner({
                     <button
                       type="button"
                       onClick={() => void handleDeletePreset()}
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-hairline text-ink-muted hover:text-error dark:border-gray-700"
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-line text-ink-muted hover:text-status-err"
                       title="Xoá preset"
                     >
                       <Trash2 size={12} />
@@ -894,7 +894,7 @@ function ApiTokenPresetBarInner({
                 <button
                   type="button"
                   onClick={() => setCreating(false)}
-                  className="rounded-lg border border-hairline px-2 py-1 text-[11px] text-ink-muted hover:text-ink dark:border-gray-700"
+                  className="rounded-lg border border-line px-2 py-1 text-[11px] text-ink-muted hover:text-ink"
                 >
                   Huỷ
                 </button>
@@ -903,7 +903,7 @@ function ApiTokenPresetBarInner({
           </div>
 
           {showEndpointCfg && (
-            <div className="space-y-2.5 rounded-xl border border-hairline/80 bg-canvas-card/90 p-3 dark:border-gray-700 dark:bg-dark/70">
+            <div className="space-y-2.5 rounded-xl border border-line bg-panel p-3">
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
                 <label className="flex flex-col gap-1 sm:col-span-6">
                   <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
@@ -915,7 +915,7 @@ function ApiTokenPresetBarInner({
                     value={draft.name}
                     onChange={(e) => setDraft((prev) => ({ ...prev, name: e.target.value }))}
                     placeholder="VD: KHSK → KSG (SIT)"
-                    className="min-h-[34px] rounded-lg border border-hairline bg-canvas px-2.5 py-1 text-xs outline-none focus:border-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+                    className="min-h-[34px] rounded-lg border border-line bg-ground px-2.5 py-1 text-xs outline-none focus:border-accent"
                   />
                 </label>
 
@@ -988,7 +988,7 @@ function ApiTokenPresetBarInner({
                     }))
                   }
                   placeholder="http://auth-service:8080/api/token hoặc {{AUTH_URL}}/token"
-                  className="min-h-[34px] min-w-0 flex-1 rounded-lg border border-hairline bg-canvas px-2.5 py-1 font-mono text-xs outline-none focus:border-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+                  className="min-h-[34px] min-w-0 flex-1 rounded-lg border border-line bg-ground px-2.5 py-1 font-mono text-xs outline-none focus:border-accent"
                 />
               </div>
 
@@ -1013,8 +1013,8 @@ function ApiTokenPresetBarInner({
                     className={cn(
                       'rounded-md border px-2 py-0.5 font-semibold transition',
                       draft.config.placement === t.id
-                        ? 'border-primary bg-primary text-white'
-                        : 'border-hairline bg-canvas text-ink-muted hover:text-ink dark:border-gray-700 dark:bg-dark-elevated',
+                        ? 'border-accent bg-accent text-white'
+                        : 'border-line bg-ground text-ink-muted hover:text-ink',
                     )}
                   >
                     {t.label}
@@ -1022,10 +1022,10 @@ function ApiTokenPresetBarInner({
                 ))}
                 <span className="text-ink-muted">
                   Biến sẵn có:{' '}
-                  <code className="font-mono text-primary">{'{{APP_SEND}}'}</code>,{' '}
-                  <code className="font-mono text-primary">{'{{APP_RECV}}'}</code>,{' '}
-                  <code className="font-mono text-primary">{'{{APP_SECRET}}'}</code>,{' '}
-                  <code className="font-mono text-primary">{'{{BASIC_AUTH}}'}</code>
+                  <code className="font-mono text-accent-text">{'{{APP_SEND}}'}</code>,{' '}
+                  <code className="font-mono text-accent-text">{'{{APP_RECV}}'}</code>,{' '}
+                  <code className="font-mono text-accent-text">{'{{APP_SECRET}}'}</code>,{' '}
+                  <code className="font-mono text-accent-text">{'{{BASIC_AUTH}}'}</code>
                 </span>
               </div>
 
@@ -1047,7 +1047,7 @@ function ApiTokenPresetBarInner({
                           },
                         }))
                       }
-                      className="text-[10px] font-semibold text-primary hover:underline"
+                      className="text-[10px] font-semibold text-accent-text hover:underline"
                     >
                       + Thêm header
                     </button>
@@ -1065,7 +1065,7 @@ function ApiTokenPresetBarInner({
                         setDraft((prev) => ({ ...prev, config: { ...prev.config, headers: next } }))
                       }}
                       placeholder="Header Key"
-                      className="rounded-lg border border-hairline bg-canvas px-2 py-1 font-mono text-[11px] outline-none focus:border-primary sm:col-span-4 dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+                      className="rounded-lg border border-line bg-ground px-2 py-1 font-mono text-[11px] outline-none focus:border-accent sm:col-span-4"
                     />
                     <div className="flex items-center gap-1 sm:col-span-8">
                       <input
@@ -1078,7 +1078,7 @@ function ApiTokenPresetBarInner({
                           setDraft((prev) => ({ ...prev, config: { ...prev.config, headers: next } }))
                         }}
                         placeholder="Header Value (vd: {{APP_SECRET}})"
-                        className="min-w-0 flex-1 rounded-lg border border-hairline bg-canvas px-2 py-1 font-mono text-[11px] outline-none focus:border-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+                        className="min-w-0 flex-1 rounded-lg border border-line bg-ground px-2 py-1 font-mono text-[11px] outline-none focus:border-accent"
                       />
                       {canModifySelected && (
                         <button
@@ -1087,7 +1087,7 @@ function ApiTokenPresetBarInner({
                             const next = (draft.config.headers || []).filter((_, i) => i !== idx)
                             setDraft((prev) => ({ ...prev, config: { ...prev.config, headers: next } }))
                           }}
-                          className="rounded p-1 text-ink-muted hover:text-error"
+                          className="rounded p-1 text-ink-muted hover:text-status-err"
                         >
                           <Trash2 size={12} />
                         </button>
@@ -1113,7 +1113,7 @@ function ApiTokenPresetBarInner({
                       }))
                     }
                     placeholder='{"senderApp":"{{APP_SEND}}","receiverApp":"{{APP_RECV}}","secret":"{{APP_SECRET}}"}'
-                    className="rounded-lg border border-hairline bg-[#0d1117] p-2 font-mono text-[11px] text-gray-100 outline-none focus:border-primary dark:border-gray-700"
+                    className="rounded-lg border border-line bg-[#0d1117] p-2 font-mono text-[11px] text-gray-100 outline-none focus:border-accent"
                   />
                 </label>
               )}
@@ -1134,7 +1134,7 @@ function ApiTokenPresetBarInner({
                       }))
                     }
                     placeholder="data.accessToken / access_token / token"
-                    className="rounded-lg border border-hairline bg-canvas px-2.5 py-1 font-mono text-[11px] outline-none focus:border-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+                    className="rounded-lg border border-line bg-ground px-2.5 py-1 font-mono text-[11px] outline-none focus:border-accent"
                   />
                 </label>
                 <label className="flex flex-col gap-1 sm:col-span-4">
@@ -1152,7 +1152,7 @@ function ApiTokenPresetBarInner({
                       }))
                     }
                     placeholder="Authorization"
-                    className="rounded-lg border border-hairline bg-canvas px-2.5 py-1 font-mono text-[11px] outline-none focus:border-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+                    className="rounded-lg border border-line bg-ground px-2.5 py-1 font-mono text-[11px] outline-none focus:border-accent"
                   />
                 </label>
                 <label className="flex flex-col gap-1 sm:col-span-3">
@@ -1170,7 +1170,7 @@ function ApiTokenPresetBarInner({
                       }))
                     }
                     placeholder="Bearer "
-                    className="rounded-lg border border-hairline bg-canvas px-2.5 py-1 font-mono text-[11px] outline-none focus:border-primary dark:border-gray-700 dark:bg-dark-elevated dark:text-gray-100"
+                    className="rounded-lg border border-line bg-ground px-2.5 py-1 font-mono text-[11px] outline-none focus:border-accent"
                   />
                 </label>
               </div>
@@ -1193,7 +1193,7 @@ function ApiTokenPresetBarInner({
                   </span>
                 </label>
                 <span>
-                  Cũng hỗ trợ chèn trực tiếp biến <code className="font-mono text-primary">{'{{AUTO_TOKEN}}'}</code> vào Body / Query của API chính.
+                  Cũng hỗ trợ chèn trực tiếp biến <code className="font-mono text-accent-text">{'{{AUTO_TOKEN}}'}</code> vào Body / Query của API chính.
                 </span>
               </div>
             </div>

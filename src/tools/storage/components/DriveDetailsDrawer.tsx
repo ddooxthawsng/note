@@ -39,22 +39,22 @@ export default function DriveDetailsDrawer({
 
   const drawerBody = (
     <>
-      <div className="flex items-center justify-between gap-2 border-b border-hairline pb-3 dark:border-gray-800">
-        <span className="font-serif text-base text-ink dark:text-gray-100">
+      <div className="flex items-center justify-between gap-2 border-b border-line pb-3">
+        <span className="text-base text-ink">
           Chi tiết tệp
         </span>
         <button
           type="button"
           aria-label="Đóng chi tiết"
           onClick={onClose}
-          className="rounded-lg p-1 text-ink-muted hover:bg-canvas-card dark:hover:bg-dark"
+          className="rounded-lg p-1 text-ink-muted hover:bg-panel"
         >
           <X size={16} />
         </button>
       </div>
 
       <div className="mt-4 space-y-4">
-        <div className="flex h-40 w-full items-center justify-center overflow-hidden rounded-xl border border-hairline bg-canvas-soft dark:border-gray-800 dark:bg-dark">
+        <div className="flex h-40 w-full items-center justify-center overflow-hidden rounded-xl border border-line bg-rail">
           {isPreviewableStorageFile(file) === 'image' &&
           !failedThumbs.has(file.id) &&
           file.fileKey ? (
@@ -70,7 +70,7 @@ export default function DriveDetailsDrawer({
         </div>
 
         <div>
-          <div className="break-words text-sm font-semibold text-ink dark:text-gray-100">
+          <div className="break-words text-sm font-semibold text-ink">
             {file.fileName}
           </div>
           <div className="mt-1 text-xs text-ink-muted">
@@ -79,12 +79,12 @@ export default function DriveDetailsDrawer({
         </div>
 
         {file.compressedFromBytes && file.compressedFromBytes > file.sizeBytes && (
-          <div className="rounded-xl border border-success/30 bg-success/10 p-3 text-xs">
-            <div className="flex items-center gap-1.5 font-semibold text-success">
+          <div className="rounded-xl border border-status-ok/30 bg-status-ok/10 p-3 text-xs">
+            <div className="flex items-center gap-1.5 font-semibold text-status-ok">
               <Sparkles size={13} />
               <span>Đã tối ưu bởi Rust Squoosh</span>
             </div>
-            <div className="mt-1 text-ink-body dark:text-gray-200">
+            <div className="mt-1 text-ink-body">
               {formatStorageBytes(file.compressedFromBytes)} →{' '}
               <strong>{formatStorageBytes(file.sizeBytes)}</strong> (Tiết kiệm{' '}
               {formatStorageBytes(file.compressedFromBytes - file.sizeBytes)} ·{' '}
@@ -96,35 +96,35 @@ export default function DriveDetailsDrawer({
           </div>
         )}
 
-        <dl className="space-y-2 rounded-xl border border-hairline bg-canvas-soft/70 p-3 text-xs dark:border-gray-800 dark:bg-dark/60">
+        <dl className="space-y-2 rounded-xl border border-line bg-rail p-3 text-xs">
           <div className="flex justify-between gap-2">
             <dt className="text-ink-muted">Dung lượng</dt>
-            <dd className="font-mono font-medium text-ink dark:text-gray-100">
+            <dd className="font-mono font-medium text-ink">
               {formatStorageBytes(file.sizeBytes)}
             </dd>
           </div>
           <div className="flex justify-between gap-2">
             <dt className="text-ink-muted">Định dạng MIME</dt>
-            <dd className="truncate font-mono text-ink dark:text-gray-200">
+            <dd className="truncate font-mono text-ink">
               {file.mimeType}
             </dd>
           </div>
           <div className="flex justify-between gap-2">
             <dt className="text-ink-muted">Lưu trữ / Nguồn</dt>
-            <dd className="text-ink dark:text-gray-200">
+            <dd className="text-ink">
               {(file.storageProvider || 'd1').toUpperCase()} ·{' '}
               {file.uploadScope === 'sync' ? `Sync (${file.machineName || 'PC'})` : file.sourceType}
             </dd>
           </div>
           <div className="flex justify-between gap-2">
             <dt className="text-ink-muted">Tạo lúc</dt>
-            <dd className="text-ink dark:text-gray-200">
+            <dd className="text-ink">
               {formatDateTime(file.createdAt)}
             </dd>
           </div>
           <div className="flex justify-between gap-2">
             <dt className="text-ink-muted">Cập nhật</dt>
-            <dd className="text-ink dark:text-gray-200">
+            <dd className="text-ink">
               {formatDateTime(file.updatedAt)}
             </dd>
           </div>
@@ -135,7 +135,7 @@ export default function DriveDetailsDrawer({
             <button
               type="button"
               onClick={() => onPreview(file)}
-              className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-hairline bg-canvas-soft px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-canvas-card dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+              className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-line bg-rail px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-panel"
             >
               <Eye size={14} />
               <span>Xem trước</span>
@@ -144,7 +144,7 @@ export default function DriveDetailsDrawer({
           <button
             type="button"
             onClick={() => onDownload(file)}
-            className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl bg-primary px-3 py-1.5 text-xs font-medium text-white hover:bg-primary-hover"
+            className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover"
           >
             <Download size={14} />
             <span>Tải xuống</span>
@@ -154,11 +154,11 @@ export default function DriveDetailsDrawer({
               <button
                 type="button"
                 onClick={() => onToggleStar(file)}
-                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-hairline bg-canvas-soft px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-canvas-card dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-line bg-rail px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-panel"
               >
                 <Star
                   size={14}
-                  className={file.isStarred ? 'text-warning' : ''}
+                  className={file.isStarred ? 'text-status-warn' : ''}
                   fill={file.isStarred ? 'currentColor' : 'none'}
                 />
                 <span>{file.isStarred ? 'Bỏ sao' : 'Gắn sao'}</span>
@@ -166,7 +166,7 @@ export default function DriveDetailsDrawer({
               <button
                 type="button"
                 onClick={() => onMove(file)}
-                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-hairline bg-canvas-soft px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-canvas-card dark:border-gray-700 dark:bg-dark dark:text-gray-200"
+                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-line bg-rail px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-panel"
               >
                 <FolderInput size={14} />
                 <span>Di chuyển</span>
@@ -180,7 +180,7 @@ export default function DriveDetailsDrawer({
 
   if (isXl) {
     return (
-      <aside className="w-80 shrink-0 overflow-y-auto rounded-2xl border border-hairline bg-canvas p-4 shadow-sm dark:border-gray-800 dark:bg-dark-elevated">
+      <aside className="w-80 shrink-0 overflow-y-auto rounded-2xl border border-line bg-ground p-4 shadow-sm">
         {drawerBody}
       </aside>
     )

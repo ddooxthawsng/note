@@ -100,12 +100,12 @@ export default function NoteAttachments({
   }
 
   return (
-    <section className="mb-4 space-y-4 rounded-md border border-hairline bg-canvas-soft p-3 dark:border-gray-800 dark:bg-dark">
+    <section className="mb-4 space-y-4 rounded-md border border-line bg-rail p-3">
       {images.length > 0 && (
         <div>
           <div className="mb-3 flex items-center justify-between">
-            <h3 className="flex items-center gap-2 text-sm font-semibold text-ink dark:text-gray-100">
-              <ImageIcon size={16} className="text-primary" /> Images ({images.length})
+            <h3 className="flex items-center gap-2 text-sm font-semibold text-ink">
+              <ImageIcon size={16} className="text-accent-text" /> Images ({images.length})
             </h3>
             <span className="text-xs text-ink-muted">
               {formatBytes(images.reduce((sum, item) => sum + getAttachmentSize(item), 0))}
@@ -128,8 +128,8 @@ export default function NoteAttachments({
       {files.length > 0 && (
         <div>
           <div className="mb-3 flex items-center justify-between">
-            <h3 className="flex items-center gap-2 text-sm font-semibold text-ink dark:text-gray-100">
-              <FileArchive size={16} className="text-primary" /> Attachments ({files.length})
+            <h3 className="flex items-center gap-2 text-sm font-semibold text-ink">
+              <FileArchive size={16} className="text-accent-text" /> Attachments ({files.length})
             </h3>
             <span className="text-xs text-ink-muted">
               {formatBytes(files.reduce((sum, item) => sum + getAttachmentSize(item), 0))}
@@ -209,7 +209,7 @@ function AttachmentCard({
   return (
     <div
       ref={cardRef}
-      className="overflow-hidden rounded-md border border-hairline bg-canvas-card dark:border-gray-800 dark:bg-dark-elevated"
+      className="overflow-hidden rounded-md border border-line bg-panel"
     >
       {isImage && (
         <div className="flex min-h-36 items-center justify-center bg-black/5 dark:bg-black/20">
@@ -221,14 +221,14 @@ function AttachmentCard({
               {error || 'Tệp đính kèm cũ không còn khả dụng.'}
             </div>
           ) : (
-            <Loader2 size={22} className="animate-spin text-primary" />
+            <Loader2 size={22} className="animate-spin text-accent-text" />
           )}
         </div>
       )}
       <div className="flex items-center gap-3 p-3">
-        {!isImage && <FileArchive size={20} className="shrink-0 text-primary" />}
+        {!isImage && <FileArchive size={20} className="shrink-0 text-accent-text" />}
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold text-ink dark:text-gray-100">{fileName}</p>
+          <p className="truncate text-sm font-semibold text-ink">{fileName}</p>
           <p className="text-xs text-ink-muted">
             {formatBytes(size)} · {hasRemoteTarget ? 'Cloudflare' : 'Legacy'}
           </p>
@@ -238,7 +238,7 @@ function AttachmentCard({
           disabled={!hasRemoteTarget || busy}
           onClick={onDownload}
           title="Download"
-          className="rounded-md p-2 text-ink-muted hover:bg-canvas hover:text-primary disabled:opacity-40 dark:hover:bg-dark"
+          className="rounded-md p-2 text-ink-muted hover:bg-ground hover:text-accent-text disabled:opacity-40"
         >
           <Download size={16} />
         </button>
@@ -248,7 +248,7 @@ function AttachmentCard({
             disabled={busy}
             onClick={onDelete}
             title="Remove attachment"
-            className="rounded-md p-2 text-ink-muted hover:bg-canvas hover:text-error disabled:opacity-40 dark:hover:bg-dark"
+            className="rounded-md p-2 text-ink-muted hover:bg-ground hover:text-status-err disabled:opacity-40"
           >
             <Trash2 size={16} />
           </button>
