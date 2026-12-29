@@ -315,7 +315,7 @@ function serializeDraftForDirty(d: TokenPresetDraft): string {
 }
 
 const CALM_TAB_LIST_CLS =
-  'w-full justify-start gap-4 rounded-none border-b border-hairline/70 bg-transparent px-3.5 py-0 dark:border-gray-800 dark:bg-transparent'
+  'w-full justify-start gap-4 rounded-none border-0 border-b border-hairline/70 bg-transparent px-3.5 py-0 dark:border-gray-800 dark:bg-transparent'
 
 const CALM_TAB_TRIGGER_CLS =
   'rounded-none border-b-2 border-transparent bg-transparent px-0.5 py-2.5 text-xs font-semibold text-ink-muted shadow-none transition hover:text-ink data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-ink data-[state=active]:shadow-none dark:hover:text-gray-200 dark:data-[state=active]:text-gray-100'
@@ -1901,6 +1901,7 @@ function PodAuthConfigTabInner({
                   </span>
                   <CustomSelect
                     size="sm"
+                    disabled={!canModifySelected}
                     value={draft.scope}
                     onChange={(v) =>
                       setDraft((prev) => ({ ...prev, scope: v === 'shared' ? 'shared' : 'personal' }))
@@ -2083,6 +2084,7 @@ function PodAuthConfigTabInner({
                   <div className="w-full shrink-0 sm:w-24">
                     <CustomSelect
                       size="sm"
+                      disabled={!canModifySelected}
                       value={draft.config.method}
                       onChange={(v) =>
                         setDraft((prev) => ({

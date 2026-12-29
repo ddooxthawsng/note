@@ -424,18 +424,30 @@ function PodEnvManagerTabInner({
         })
       }
     } else if (createTarget === 'sit') {
+      if (!createSitValue.trim()) {
+        toast.error('Nhập giá trị SIT trước khi lưu.')
+        return
+      }
       jobs.push({
         key: `${cleanBase}_SIT`,
         value: createSitValue.trim(),
         desc: createDesc.trim() || `SIT (${cleanBase})`,
       })
     } else if (createTarget === 'uat') {
+      if (!createUatValue.trim()) {
+        toast.error('Nhập giá trị UAT trước khi lưu.')
+        return
+      }
       jobs.push({
         key: `${cleanBase}_UAT`,
         value: createUatValue.trim(),
         desc: createDesc.trim() || `UAT (${cleanBase})`,
       })
     } else {
+      if (!createSitValue.trim()) {
+        toast.error('Nhập giá trị biến Env trước khi lưu.')
+        return
+      }
       jobs.push({
         key: cleanBase,
         value: createSitValue.trim(),
