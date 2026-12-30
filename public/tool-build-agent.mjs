@@ -22,7 +22,7 @@ import os from 'node:os'
 import { StringDecoder } from 'node:string_decoder'
 import { pathToFileURL } from 'node:url'
 
-export const AGENT_VERSION = '2.5.5'
+export const AGENT_VERSION = '2.5.6'
 
 export function extractAgentVersionFromSource(source) {
   if (!source || typeof source !== 'string') return null
@@ -1025,11 +1025,12 @@ function formatHostForAuthority(hostname, port) {
   return `${hostPart}:${port}`
 }
 
-function openHttpProxyTunnel(proxy, targetHost, targetPort, timeoutMs = 15000, tlsCa = null) {
+function openHttpProxyTunnel(proxy, targetHost, targetPort, timeoutMs = 15000, tlsCa = null, opts = {}) {
   return new Promise((resolve, reject) => {
     const proxyHost = String(proxy.hostname || '').replace(/^\[|\]$/g, '')
     const isProxySecure = proxy.protocol === 'https:'
     const authority = formatHostForAuthority(targetHost, targetPort)
+    const proxyConnectTimeoutMs = Number(opts?.proxyConnectTimeoutMs) > 0 ? Number(opts.proxyConnectTimeoutMs) : 0
     const sock = isProxySecure
       ? tls.connect({
           host: proxyHost,
@@ -1041,13 +1042,19 @@ function openHttpProxyTunnel(proxy, targetHost, targetPort, timeoutMs = 15000, t
       : net.connect({ host: proxyHost, port: proxy.port })
 
     let settled = false
+    let connected = false
     let buf = Buffer.alloc(0)
     let timer = null
+    let connectTimer = null
 
     const cleanup = () => {
       if (timer !== null) {
         clearTimeout(timer)
         timer = null
+      }
+      if (connectTimer !== null) {
+        clearTimeout(connectTimer)
+        connectTimer = null
       }
       sock.removeListener('data', onData)
       sock.removeListener('error', onError)
@@ -1055,7 +1062,7 @@ function openHttpProxyTunnel(proxy, targetHost, targetPort, timeoutMs = 15000, t
       sock.removeListener(isProxySecure ? 'secureConnect' : 'connect', onConnect)
     }
 
-    const fail = (message, statusCode) => {
+    const fail = (message, statusCode, meta = {}) => {
       if (settled) return
       settled = true
       cleanup()
@@ -1063,15 +1070,37 @@ function openHttpProxyTunnel(proxy, targetHost, targetPort, timeoutMs = 15000, t
       const err = new Error(message)
       err.isProxyError = true
       if (statusCode) err.statusCode = statusCode
+      if (meta.isProxyUnreachable) err.isProxyUnreachable = true
+      if (meta.code) err.code = meta.code
       reject(err)
     }
 
     timer = setTimeout(() => {
-      fail(`Proxy CONNECT timeout (${Math.round(timeoutMs / 1000)}s)`)
+      fail(`Proxy CONNECT timeout (${Math.round(timeoutMs / 1000)}s)`, undefined, {
+        isProxyUnreachable: !connected,
+        code: 'ETIMEDOUT',
+      })
     }, timeoutMs)
     if (typeof timer.unref === 'function') timer.unref()
 
+    if (proxyConnectTimeoutMs > 0 && proxyConnectTimeoutMs < timeoutMs) {
+      connectTimer = setTimeout(() => {
+        if (!connected) {
+          fail(`Proxy unreachable timeout (${Math.round(proxyConnectTimeoutMs / 1000)}s)`, undefined, {
+            isProxyUnreachable: true,
+            code: 'ETIMEDOUT',
+          })
+        }
+      }, proxyConnectTimeoutMs)
+      if (typeof connectTimer.unref === 'function') connectTimer.unref()
+    }
+
     const onConnect = () => {
+      connected = true
+      if (connectTimer !== null) {
+        clearTimeout(connectTimer)
+        connectTimer = null
+      }
       const lines = [
         `CONNECT ${authority} HTTP/1.1`,
         `Host: ${authority}`,
@@ -1109,11 +1138,16 @@ function openHttpProxyTunnel(proxy, targetHost, targetPort, timeoutMs = 15000, t
     }
 
     const onError = (err) => {
-      fail(`Proxy connection error: ${err?.message || err}`)
+      fail(`Proxy connection error: ${err?.message || err}`, undefined, {
+        isProxyUnreachable: !connected,
+        code: err?.code,
+      })
     }
 
     const onClose = () => {
-      fail('Proxy connection closed unexpectedly')
+      fail('Proxy connection closed unexpectedly', undefined, {
+        isProxyUnreachable: !connected,
+      })
     }
 
     sock.once(isProxySecure ? 'secureConnect' : 'connect', onConnect)
@@ -3654,6 +3688,77 @@ export function createNodeWsClient(wsUrl, extraHeaders = {}, handlers = {}) {
   }
 }
 
+const K8S_PROXY_UNREACHABLE_TTL_MS = 60 * 1000
+const K8S_PROXY_CONNECT_TIMEOUT_MS = 2500
+const k8sUnreachableProxyCache = new Map()
+
+export function clearK8sProxyReachabilityCache() {
+  k8sUnreachableProxyCache.clear()
+}
+
+function isK8sProxyMarkedUnreachable(proxy) {
+  if (!proxy?.displayUrl) return false
+  const expiresAt = k8sUnreachableProxyCache.get(proxy.displayUrl)
+  if (!expiresAt) return false
+  if (Date.now() >= expiresAt) {
+    k8sUnreachableProxyCache.delete(proxy.displayUrl)
+    return false
+  }
+  return true
+}
+
+function markK8sProxyUnreachable(proxy) {
+  if (!proxy?.displayUrl) return
+  k8sUnreachableProxyCache.set(proxy.displayUrl, Date.now() + K8S_PROXY_UNREACHABLE_TTL_MS)
+}
+
+function canFallbackDirectFromProxy(proxy, err) {
+  if (!proxy || proxy.source !== 'kubeconfig:proxy-url') return false
+  if (!err) return false
+  if (err.isProxyUnreachable) return true
+  if (err.isProxyError && !err.statusCode) {
+    const code = String(err.code || '').toUpperCase()
+    return (
+      code === 'ETIMEDOUT' ||
+      code === 'ECONNREFUSED' ||
+      code === 'EHOSTUNREACH' ||
+      code === 'ENETUNREACH' ||
+      code === 'ENOTFOUND' ||
+      code === 'EAI_AGAIN'
+    )
+  }
+  return false
+}
+
+function appendSkippedProxyNote(err, skippedProxy) {
+  if (!err || !skippedProxy?.displayUrl) return err
+  const msg = String(err.message || err)
+  if (msg.includes(skippedProxy.displayUrl)) return err
+  const wrapped = new Error(`${msg} (đã bỏ qua proxy không kết nối được: ${skippedProxy.displayUrl})`)
+  if (err.code) wrapped.code = err.code
+  if (err.statusCode) wrapped.statusCode = err.statusCode
+  return wrapped
+}
+
+function probeProxyTcpReachable(proxy, timeoutMs = K8S_PROXY_CONNECT_TIMEOUT_MS) {
+  return new Promise((resolve) => {
+    const proxyHost = String(proxy.hostname || '').replace(/^\[|\]$/g, '')
+    const sock = net.connect({ host: proxyHost, port: proxy.port })
+    let settled = false
+    const finish = (ok) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      if (!sock.destroyed) sock.destroy()
+      resolve(ok)
+    }
+    const timer = setTimeout(() => finish(false), timeoutMs)
+    if (typeof timer.unref === 'function') timer.unref()
+    sock.once('connect', () => finish(true))
+    sock.once('error', () => finish(false))
+  })
+}
+
 export function resolveK8sProxy(targetUrl, kubeProxyUrl = '', options = {}) {
   let parsed
   try {
@@ -3662,6 +3767,11 @@ export function resolveK8sProxy(targetUrl, kubeProxyUrl = '', options = {}) {
     return null
   }
   if (isLoopbackHost(parsed.hostname)) return null
+
+  const cliProxy = options.cliProxy !== undefined ? options.cliProxy : cliOpts.proxy
+  if (typeof cliProxy === 'string' && /^(direct|none)$/i.test(cliProxy.trim())) {
+    return null
+  }
 
   if (typeof kubeProxyUrl === 'string' && kubeProxyUrl.trim()) {
     const trimmed = kubeProxyUrl.trim()
@@ -3732,7 +3842,12 @@ async function openK8sHttpRequest(urlStr, opts = {}, onResponse) {
   const isHttps = parsedUrl.protocol === 'https:'
   const targetHost = parsedUrl.hostname.replace(/^\[|\]$/g, '')
   const targetPort = Number(parsedUrl.port || (isHttps ? 443 : 80))
-  const proxy = resolveK8sProxy(urlStr, proxyUrl)
+  let proxy = resolveK8sProxy(urlStr, proxyUrl)
+  let skippedProxy = null
+  if (proxy && proxy.source === 'kubeconfig:proxy-url' && isK8sProxyMarkedUnreachable(proxy)) {
+    skippedProxy = proxy
+    proxy = null
+  }
   const servername = isHttps ? resolveK8sTlsServername(targetHost, tlsOpts) : undefined
 
   const reqHeaders = { ...headers }
@@ -3751,7 +3866,7 @@ async function openK8sHttpRequest(urlStr, opts = {}, onResponse) {
     }
   }
 
-  if (!proxy) {
+  const openDirect = () => {
     const client = isHttps ? https : http
     const reqOpts = {
       method,
@@ -3764,11 +3879,38 @@ async function openK8sHttpRequest(urlStr, opts = {}, onResponse) {
       ...(overallTimeoutMs > 0 ? { timeout: overallTimeoutMs } : {}),
       ...(isHttps ? { ...tlsOpts, ...(servername ? { servername } : {}) } : {}),
     }
-    return { req: client.request(reqOpts, onResponse), cleanupTunnel, proxy: null }
+    return { req: client.request(reqOpts, onResponse), cleanupTunnel, proxy: null, skippedProxy }
+  }
+
+  if (!proxy) {
+    return openDirect()
   }
 
   if (isHttps) {
-    const tunneled = await openHttpProxyTunnel(proxy, targetHost, targetPort, connectTimeoutMs, cachedWindowsCombinedCAs)
+    let tunneled
+    try {
+      const proxyConnectTimeoutMs =
+        proxy.source === 'kubeconfig:proxy-url'
+          ? Math.min(connectTimeoutMs, K8S_PROXY_CONNECT_TIMEOUT_MS)
+          : 0
+      tunneled = await openHttpProxyTunnel(
+        proxy,
+        targetHost,
+        targetPort,
+        connectTimeoutMs,
+        cachedWindowsCombinedCAs,
+        { proxyConnectTimeoutMs },
+      )
+      k8sUnreachableProxyCache.delete(proxy.displayUrl)
+    } catch (err) {
+      if (canFallbackDirectFromProxy(proxy, err)) {
+        markK8sProxyUnreachable(proxy)
+        skippedProxy = proxy
+        proxy = null
+        return openDirect()
+      }
+      throw err
+    }
     rawTunnel = tunneled.socket
     const head = tunneled.head
     if (!reqHeaders.Connection && !reqHeaders.connection) {
@@ -3797,7 +3939,21 @@ async function openK8sHttpRequest(urlStr, opts = {}, onResponse) {
       headers: reqHeaders,
       ...(overallTimeoutMs > 0 ? { timeout: overallTimeoutMs } : {}),
     }
-    return { req: https.request(reqOpts, onResponse), cleanupTunnel, proxy }
+    return { req: https.request(reqOpts, onResponse), cleanupTunnel, proxy, skippedProxy: null }
+  }
+
+  if (proxy.source === 'kubeconfig:proxy-url') {
+    const reachable = await probeProxyTcpReachable(
+      proxy,
+      Math.min(connectTimeoutMs, K8S_PROXY_CONNECT_TIMEOUT_MS),
+    )
+    if (!reachable) {
+      markK8sProxyUnreachable(proxy)
+      skippedProxy = proxy
+      proxy = null
+      return openDirect()
+    }
+    k8sUnreachableProxyCache.delete(proxy.displayUrl)
   }
 
   const authHeader = buildProxyAuthHeader(proxy)
@@ -3819,7 +3975,7 @@ async function openK8sHttpRequest(urlStr, opts = {}, onResponse) {
     ...(overallTimeoutMs > 0 ? { timeout: overallTimeoutMs } : {}),
     ...(proxy.protocol === 'https:' && cachedWindowsCombinedCAs ? { ca: cachedWindowsCombinedCAs } : {}),
   }
-  return { req: client.request(reqOpts, onResponse), cleanupTunnel, proxy }
+  return { req: client.request(reqOpts, onResponse), cleanupTunnel, proxy, skippedProxy: null }
 }
 
 export async function fetchK8sResourceJson(urlStr, tlsOpts = {}, authHeader = '', extraOpts = {}) {
@@ -3835,13 +3991,14 @@ export async function fetchK8sResourceJson(urlStr, tlsOpts = {}, authHeader = ''
     let settled = false
     let req = null
     let cleanupTunnel = null
+    let skippedProxy = null
 
     const finish = (fn, val) => {
       if (settled) return
       settled = true
       clearTimeout(overallTimer)
       if (cleanupTunnel) cleanupTunnel()
-      fn(val)
+      fn(fn === reject ? appendSkippedProxyNote(val, skippedProxy) : val)
     }
 
     const overallTimer = setTimeout(() => {
@@ -3887,6 +4044,7 @@ export async function fetchK8sResourceJson(urlStr, tlsOpts = {}, authHeader = ''
       .then((opened) => {
         req = opened.req
         cleanupTunnel = opened.cleanupTunnel
+        skippedProxy = opened.skippedProxy || null
         if (settled) {
           req.destroy()
           cleanupTunnel()
@@ -4011,13 +4169,14 @@ async function patchK8sResourceJson(urlStr, tlsOpts, authHeader, patchObj, conte
     let settled = false
     let req = null
     let cleanupTunnel = null
+    let skippedProxy = null
 
     const finish = (fn, val) => {
       if (settled) return
       settled = true
       clearTimeout(overallTimer)
       if (cleanupTunnel) cleanupTunnel()
-      fn(val)
+      fn(fn === reject ? appendSkippedProxyNote(val, skippedProxy) : val)
     }
 
     const overallTimer = setTimeout(() => {
@@ -4067,6 +4226,7 @@ async function patchK8sResourceJson(urlStr, tlsOpts, authHeader, patchObj, conte
       .then((opened) => {
         req = opened.req
         cleanupTunnel = opened.cleanupTunnel
+        skippedProxy = opened.skippedProxy || null
         if (settled) {
           req.destroy()
           cleanupTunnel()
@@ -5631,6 +5791,7 @@ function execK8sPodDirectWs(conn, opts) {
     let truncated = false
     let socket = null
     let proxySocket = null
+    let skippedProxy = null
 
     const finish = (err, exitCode = 0) => {
       if (settled) return
@@ -5646,7 +5807,7 @@ function execK8sPodDirectWs(conn, opts) {
         try { proxySocket.destroy() } catch { /* ignore */ }
       }
       if (err) {
-        reject(err)
+        reject(appendSkippedProxyNote(err, skippedProxy))
         return
       }
       let finalExit = exitCode
@@ -5813,7 +5974,8 @@ function execK8sPodDirectWs(conn, opts) {
       sock.on('error', (err) => finish(err))
     }
 
-    if (!proxy) {
+    const connectDirect = () => {
+      if (settled) return
       const tlsConnectOpts = {
         host: targetHost,
         port,
@@ -5825,11 +5987,27 @@ function execK8sPodDirectWs(conn, opts) {
         : net.connect({ host: targetHost, port })
       socket.on(isSecure ? 'secureConnect' : 'connect', sendUpgrade)
       attachSocketListeners(socket)
+    }
+
+    if (proxy && proxy.source === 'kubeconfig:proxy-url' && isK8sProxyMarkedUnreachable(proxy)) {
+      skippedProxy = proxy
+      proxy = null
+    }
+
+    if (!proxy) {
+      connectDirect()
       return
     }
 
-    openHttpProxyTunnel(proxy, targetHost, port, Math.min(timeoutMs, 15000), cachedWindowsCombinedCAs)
+    const connectTimeoutMs = Math.min(timeoutMs, 15000)
+    const proxyConnectTimeoutMs =
+      proxy.source === 'kubeconfig:proxy-url'
+        ? Math.min(connectTimeoutMs, K8S_PROXY_CONNECT_TIMEOUT_MS)
+        : 0
+
+    openHttpProxyTunnel(proxy, targetHost, port, connectTimeoutMs, cachedWindowsCombinedCAs, { proxyConnectTimeoutMs })
       .then((tunneled) => {
+        k8sUnreachableProxyCache.delete(proxy.displayUrl)
         if (settled) {
           if (!tunneled.socket.destroyed) tunneled.socket.destroy()
           return
@@ -5852,7 +6030,16 @@ function execK8sPodDirectWs(conn, opts) {
           sendUpgrade()
         }
       })
-      .catch((err) => finish(err))
+      .catch((err) => {
+        if (!settled && canFallbackDirectFromProxy(proxy, err)) {
+          markK8sProxyUnreachable(proxy)
+          skippedProxy = proxy
+          proxy = null
+          connectDirect()
+          return
+        }
+        finish(err)
+      })
   })
 }
 

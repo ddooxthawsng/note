@@ -16,6 +16,7 @@ import {
   buildWindowsRegistryCommands,
   classifyK8sSyncOutcome,
   cleanupAllTempFiles,
+  clearK8sProxyReachabilityCache,
   cloudHttpRequest,
   computeReconnectDelayMs,
   createKubeconfigParseCache,
@@ -66,8 +67,8 @@ import {
   resolveInstallerOrigin,
 } from '../src/tools/build/agentInstallerScripts.ts'
 
-test('TC-AGENT-VER: version is 2.5.5 and strict origins/host/cloud-api/env guards work', () => {
-  assert.equal(AGENT_VERSION, '2.5.5')
+test('TC-AGENT-VER: version is 2.5.6 and strict origins/host/cloud-api/env guards work', () => {
+  assert.equal(AGENT_VERSION, '2.5.6')
   assert.equal(isAllowedOrigin('https://thangdo-note.pages.dev'), true)
   assert.equal(isAllowedOrigin('https://preview-123.thangdo-note.pages.dev'), false)
   assert.equal(isAllowedOrigin('tauri://localhost'), true)
@@ -1318,6 +1319,7 @@ test('TC-K8S-PROXY-01: parses kubeconfig proxy-url/tls-server-name, resolves pre
     assert.equal(seenAuth, 'Bearer k8s-tok')
     assert.ok(seenAcceptEncoding.includes('gzip'))
   } finally {
+    forwardProxy.closeAllConnections?.()
     forwardProxy.close()
   }
 
@@ -1350,6 +1352,87 @@ test('TC-K8S-PROXY-01: parses kubeconfig proxy-url/tls-server-name, resolves pre
     assert.equal(seenConnectAuthority, '117.5.149.133:6443')
     assert.equal(sawTlsClientHello, true)
   } finally {
+    connectProxy.closeAllConnections?.()
     connectProxy.close()
+  }
+})
+
+test('TC-K8S-PROXY-02: unreachable kubeconfig proxy-url auto-falls back to direct while reachable proxy HTTP 407 never bypasses', async () => {
+  clearK8sProxyReachabilityCache()
+
+  // Explicit CLI --proxy=direct overrides kubeconfig proxy-url
+  assert.equal(
+    resolveK8sProxy('https://117.5.149.133:6443/api/v1/pods', 'http://10.10.101.99:3128', { cliProxy: 'direct' }),
+    null,
+  )
+
+  // Pick a guaranteed-unused local port as an unreachable proxy
+  const probeSrv = net.createServer()
+  await new Promise((resolve) => probeSrv.listen(0, '127.0.0.1', resolve))
+  const deadPort = probeSrv.address().port
+  await new Promise((resolve) => probeSrv.close(resolve))
+  const deadProxyUrl = `http://127.0.0.1:${deadPort}`
+
+  // 1) HTTPS request: unreachable proxy triggers direct fallback and annotates skipped proxy on direct error
+  await assert.rejects(
+    () =>
+      fetchK8sResourceJson(
+        'https://192.0.2.1:6443/api/v1/pods',
+        { rejectUnauthorized: false },
+        'Bearer k8s-tok',
+        { proxyUrl: deadProxyUrl, timeoutMs: 3500 },
+      ),
+    (err) => {
+      assert.ok(err.message.includes('đã bỏ qua proxy không kết nối được'))
+      assert.ok(err.message.includes(deadProxyUrl))
+      return true
+    },
+  )
+
+  // 2) Plain HTTP request: hits cached unreachable proxy immediately and falls back directly
+  const tStart = Date.now()
+  await assert.rejects(
+    () =>
+      fetchK8sResourceJson(
+        'http://192.0.2.1:6443/api/v1/pods',
+        {},
+        'Bearer k8s-tok',
+        { proxyUrl: deadProxyUrl, timeoutMs: 800 },
+      ),
+    (err) => {
+      assert.ok(err.message.includes('đã bỏ qua proxy không kết nối được'))
+      assert.ok(err.message.includes(deadProxyUrl))
+      return true
+    },
+  )
+  assert.ok(Date.now() - tStart < 1800)
+
+  // 3) Reachable proxy rejecting with HTTP 407 must NOT bypass proxy directly
+  clearK8sProxyReachabilityCache()
+  const authProxy = http.createServer()
+  authProxy.on('connect', (_req, clientSocket) => {
+    clientSocket.end('HTTP/1.1 407 Proxy Authentication Required\r\n\r\n')
+  })
+  await new Promise((resolve) => authProxy.listen(0, '127.0.0.1', resolve))
+  const authProxyPort = authProxy.address().port
+  try {
+    await assert.rejects(
+      () =>
+        fetchK8sResourceJson(
+          'https://192.0.2.1:6443/api/v1/pods',
+          { rejectUnauthorized: false },
+          'Bearer k8s-tok',
+          { proxyUrl: `http://127.0.0.1:${authProxyPort}`, timeoutMs: 2500 },
+        ),
+      (err) => {
+        assert.ok(err.message.includes('407'))
+        assert.ok(!err.message.includes('đã bỏ qua proxy'))
+        return true
+      },
+    )
+  } finally {
+    authProxy.closeAllConnections?.()
+    authProxy.close()
+    clearK8sProxyReachabilityCache()
   }
 })
