@@ -67,8 +67,8 @@ import {
   resolveInstallerOrigin,
 } from '../src/tools/build/agentInstallerScripts.ts'
 
-test('TC-AGENT-VER: version is 2.5.6 and strict origins/host/cloud-api/env guards work', () => {
-  assert.equal(AGENT_VERSION, '2.5.6')
+test('TC-AGENT-VER: version is 2.5.7 and strict origins/host/cloud-api/env guards work', () => {
+  assert.equal(AGENT_VERSION, '2.5.7')
   assert.equal(isAllowedOrigin('https://thangdo-note.pages.dev'), true)
   assert.equal(isAllowedOrigin('https://preview-123.thangdo-note.pages.dev'), false)
   assert.equal(isAllowedOrigin('tauri://localhost'), true)

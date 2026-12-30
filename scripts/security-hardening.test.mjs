@@ -41,6 +41,9 @@ test('public/sw.js bypasses cache-first for agent script, extensions, and skills
   assert.ok(sw.includes("'/tool-build-agent.mjs'"))
   assert.ok(sw.includes("'/extensions/'"))
   assert.ok(sw.includes("'/skills/'"))
+  assert.ok(sw.includes('isCacheableStaticResponse'))
+  assert.ok(sw.includes('isHtmlFallbackForStaticAsset'))
+  assert.ok(sw.includes("IMMUTABLE_ASSETS_PREFIX + 'v2'"))
 })
 
 test('all dangerouslySetInnerHTML sinks pass through sanitizeRichHtml', () => {

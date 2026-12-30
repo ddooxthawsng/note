@@ -22,7 +22,7 @@ import os from 'node:os'
 import { StringDecoder } from 'node:string_decoder'
 import { pathToFileURL } from 'node:url'
 
-export const AGENT_VERSION = '2.5.6'
+export const AGENT_VERSION = '2.5.7'
 
 export function extractAgentVersionFromSource(source) {
   if (!source || typeof source !== 'string') return null
@@ -6852,7 +6852,7 @@ const server = http.createServer(async (req, res) => {
     }
     const installDir = getDefaultInstallDir()
     const installedScript = path.join(installDir, 'tool-build-agent.mjs')
-    const tmpScript = path.join(installDir, `tool-build-agent.mjs.update.${process.pid}.tmp`)
+    const tmpScript = path.join(installDir, `tool-build-agent.update.${process.pid}.mjs`)
     try {
       fs.mkdirSync(installDir, { recursive: true })
       const dlRes = await cloudHttpRequest(requestedUrl, { timeoutMs: 25000 })

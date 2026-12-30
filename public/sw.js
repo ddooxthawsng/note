@@ -1,8 +1,35 @@
 const CACHE_VERSION = '__SW_VERSION__'
 const SHELL_PREFIX = 'tool-shell-'
 const SHELL_CACHE_NAME = SHELL_PREFIX + CACHE_VERSION
-const IMMUTABLE_ASSETS_CACHE = 'tool-immutable-assets-v1'
+const IMMUTABLE_ASSETS_PREFIX = 'tool-immutable-assets-'
+const IMMUTABLE_ASSETS_CACHE = IMMUTABLE_ASSETS_PREFIX + 'v2'
 const FALLBACK_SHELL = ['/', '/index.html', '/faro.svg', '/tool.svg', '/manifest.webmanifest']
+const STATIC_ASSET_EXT_RE = /\.(?:js|mjs|css|wasm|json|svg|png|jpg|jpeg|webp|woff2?|ico)$/i
+
+function isCacheableStaticResponse(pathname, res) {
+  if (!res || !res.ok || res.status !== 200) return false
+  const ct = (res.headers.get('content-type') || '').toLowerCase()
+  if (/\.(?:js|mjs)$/i.test(pathname)) {
+    return ct.includes('javascript') || ct.includes('ecmascript')
+  }
+  if (/\.wasm$/i.test(pathname)) {
+    return ct.includes('wasm')
+  }
+  if (/\.css$/i.test(pathname)) {
+    return ct.includes('text/css')
+  }
+  if (pathname.startsWith('/assets/') && STATIC_ASSET_EXT_RE.test(pathname)) {
+    return !ct.includes('text/html')
+  }
+  return true
+}
+
+function isHtmlFallbackForStaticAsset(pathname, res) {
+  if (!res || !pathname.startsWith('/assets/')) return false
+  if (!/\.(?:js|mjs|css|wasm)$/i.test(pathname)) return false
+  const ct = (res.headers.get('content-type') || '').toLowerCase()
+  return ct.includes('text/html')
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -32,7 +59,12 @@ self.addEventListener('install', (event) => {
         ...shellUrls.map((url) => shellCache.add(url)),
         ...hashedUrls.map(async (url) => {
           const hit = await assetCache.match(url)
-          if (!hit) await assetCache.add(url)
+          if (hit && isCacheableStaticResponse(url, hit)) return
+          if (hit) await assetCache.delete(url)
+          const res = await fetch(url, { cache: 'no-cache' })
+          if (isCacheableStaticResponse(url, res)) {
+            await assetCache.put(url, res)
+          }
         }),
       ])
       await self.skipWaiting()
@@ -46,7 +78,11 @@ self.addEventListener('activate', (event) => {
       const keys = await caches.keys()
       await Promise.all(
         keys
-          .filter((key) => (key.startsWith(SHELL_PREFIX) || key.startsWith('tool-offline-')) && key !== SHELL_CACHE_NAME)
+          .filter(
+            (key) =>
+              ((key.startsWith(SHELL_PREFIX) || key.startsWith('tool-offline-')) && key !== SHELL_CACHE_NAME) ||
+              (key.startsWith(IMMUTABLE_ASSETS_PREFIX) && key !== IMMUTABLE_ASSETS_CACHE),
+          )
           .map((key) => caches.delete(key)),
       )
       // Prune orphaned immutable /assets/* entries no longer referenced by current manifest
@@ -103,7 +139,7 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       (async () => {
         try {
-          const networkRes = await fetch(request)
+          const networkRes = await fetch(request, { cache: 'no-cache' })
           if (networkRes.ok) {
             const cache = await caches.open(SHELL_CACHE_NAME)
             void cache.put('/index.html', networkRes.clone())
@@ -134,11 +170,27 @@ self.addEventListener('fetch', (event) => {
     (async () => {
       const cache = await caches.open(targetCacheName)
       const cached = await cache.match(request)
-      if (cached) return cached
+      if (cached) {
+        if (isCacheableStaticResponse(url.pathname, cached)) {
+          return cached
+        }
+        await cache.delete(request)
+      }
 
       const networkRes = await fetch(request)
-      if (networkRes.ok) {
+      if (isCacheableStaticResponse(url.pathname, networkRes)) {
         void cache.put(request, networkRes.clone())
+        return networkRes
+      }
+      if (isHtmlFallbackForStaticAsset(url.pathname, networkRes)) {
+        return new Response(`Missing static asset: ${url.pathname}`, {
+          status: 404,
+          statusText: 'Not Found',
+          headers: {
+            'Content-Type': 'text/plain; charset=utf-8',
+            'Cache-Control': 'no-store',
+          },
+        })
       }
       return networkRes
     })(),
