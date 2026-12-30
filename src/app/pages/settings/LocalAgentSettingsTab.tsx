@@ -8,12 +8,16 @@ import { confirmDialog } from '@/shared/utils/dialog'
 import { useNoteStore } from '@/tools/notes/store/noteStore'
 import { DEFAULT_BUILD_NOTE_ID, isBuildTemplateNote } from '@/tools/build/buildNoteParser'
 import {
+  buildUnixInstallCommand,
+  buildWindowsInstallCommand,
+  checkAgentHealth,
   cloudPairLocalAgent,
   cloudUnpairLocalAgent,
   connectOrAutoPairAgent,
   createProfile,
   deleteProfile,
   exportProfilesJson,
+  fetchLatestAgentVersion,
   getActiveProfile,
   getEffectiveProfileForConfig,
   importProfilesJson,
@@ -22,6 +26,7 @@ import {
   renameProfile,
   saveAgentEnabled,
   saveBuildToolStore,
+  triggerAgentSelfUpdate,
   triggerLocalAgentProtocol,
   updateProfile,
   type AgentHealthResponse,
@@ -42,6 +47,7 @@ import {
 import { connectBuildHub } from '@/tools/build/buildHubSocket'
 import {
   buildCloudProfilePayload,
+  isAgentVersionAtLeast,
   mergeCloudProfilesIntoStore,
   resolveAutoCloudPairProfileId,
 } from '@/tools/build/buildSyncEngine'
@@ -69,6 +75,8 @@ export default function LocalAgentSettingsTab() {
   const [onlineAgents, setOnlineAgents] = useState<OnlinePcAgent[]>([])
   const [pairedProfileIds, setPairedProfileIds] = useState<Set<string>>(() => new Set())
   const [agentHealth, setAgentHealth] = useState<AgentHealthResponse | null>(null)
+  const [latestAgentVersion, setLatestAgentVersion] = useState<string | null>(null)
+  const [updatingAgent, setUpdatingAgent] = useState(false)
   const [agentEnabled, setAgentEnabled] = useState<boolean>(() => loadAgentEnabled())
   const [checkingAgent, setCheckingAgent] = useState(false)
   const [openingAgent, setOpeningAgent] = useState(false)
@@ -184,6 +192,73 @@ export default function LocalAgentSettingsTab() {
     },
     [activeProfile, updateStore],
   )
+
+  const isLocalAgentConnected = Boolean(agentHealth)
+  useEffect(() => {
+    if (!isLocalAgentConnected) return
+    let cancelled = false
+    void fetchLatestAgentVersion().then((ver) => {
+      if (!cancelled && ver) setLatestAgentVersion(ver)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [isLocalAgentConnected])
+
+  const handleSelfUpdateAgent = useCallback(async () => {
+    if (updatingAgent || !latestAgentVersion) return
+    const targetVer = latestAgentVersion
+    const currentVer = agentHealth?.version || '?'
+    setUpdatingAgent(true)
+    const toastId = toast.loading(`Đang cập nhật Local Agent v${currentVer} → v${targetVer}...`)
+    try {
+      const res = await triggerAgentSelfUpdate(activeProfile)
+      if (!res.supported) {
+        const isMacOrLinux = /mac|linux/i.test(agentHealth?.platform || '')
+        const cmd = isMacOrLinux ? buildUnixInstallCommand() : buildWindowsInstallCommand()
+        try {
+          await navigator.clipboard.writeText(cmd)
+        } catch {
+          // ignore clipboard permission errors
+        }
+        toast.dismiss(toastId)
+        toast(`Đã copy lệnh cập nhật Agent lên v${targetVer} — dán vào terminal để hoàn tất 1 lần này.`, {
+          icon: '📋',
+          duration: 6000,
+        })
+        await confirmDialog(
+          `Cập nhật Local Agent lên v${targetVer}`,
+          `Agent đang chạy (v${currentVer}) là bản cũ chưa hỗ trợ tự cập nhật từ giao diện.\n\nLệnh đã được copy sẵn:\n${cmd}\n\nDán lệnh này vào ${isMacOrLinux ? 'Terminal' : 'PowerShell'} rồi Enter. Từ bản v${targetVer} trở đi bạn có thể bấm nút Cập nhật ngay trên web!`,
+          'Đã hiểu',
+        )
+        return
+      }
+      if (!res.ok) {
+        toast.error(res.error || 'Không thể cập nhật Local Agent.', { id: toastId })
+        return
+      }
+      const expectedVer = res.toVersion || targetVer
+      for (let attempt = 0; attempt < 22; attempt += 1) {
+        await new Promise((r) => window.setTimeout(r, 700))
+        try {
+          const fresh = await checkAgentHealth(activeProfile)
+          if (fresh && isAgentVersionAtLeast(fresh.version, expectedVer)) {
+            setAgentHealth(fresh)
+            toast.success(`Đã cập nhật Local Agent lên v${fresh.version} ✓`, { id: toastId })
+            return
+          }
+        } catch {
+          // agent is restarting
+        }
+      }
+      toast('Đã gửi lệnh cập nhật — hãy bấm kiểm tra lại sau vài giây.', { id: toastId, icon: '⏳' })
+      void probeAgent(true, activeProfile)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Lỗi cập nhật Local Agent', { id: toastId })
+    } finally {
+      setUpdatingAgent(false)
+    }
+  }, [activeProfile, agentHealth?.platform, agentHealth?.version, latestAgentVersion, probeAgent, updatingAgent])
 
   useEffect(() => {
     if (!userId) return
@@ -579,6 +654,9 @@ export default function LocalAgentSettingsTab() {
         profiles={storeState.profiles}
         activeProfile={effectiveProfile}
         agentHealth={agentHealth}
+        latestAgentVersion={latestAgentVersion}
+        updatingAgent={updatingAgent}
+        onSelfUpdateAgent={() => void handleSelfUpdateAgent()}
         agentEnabled={agentEnabled}
         checkingAgent={checkingAgent}
         openingAgent={openingAgent}

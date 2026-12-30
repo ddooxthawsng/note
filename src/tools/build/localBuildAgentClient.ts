@@ -22,7 +22,11 @@ import {
   resolveTemplateVariablesMap,
   serializeBuildTemplateSchema,
 } from './buildTemplateSchema'
-import { computeMonotonicVersionPatch, runOptimisticEnvUpdateWithRetry } from './buildSyncEngine'
+import {
+  computeMonotonicVersionPatch,
+  extractAgentVersionFromSource,
+  runOptimisticEnvUpdateWithRetry,
+} from './buildSyncEngine'
 import {
   normalizeBuildStoreState,
   type BuildMachineProfile,
@@ -188,6 +192,85 @@ export function isMobileOrTauriAndroid(): boolean {
   if (typeof navigator === 'undefined') return false
   const ua = navigator.userAgent || ''
   return /Android|iPhone|iPad|iPod|Mobile/i.test(ua)
+}
+
+export async function fetchLatestAgentVersion(origin?: string): Promise<string | null> {
+  const scriptUrl = resolveAgentScriptUrl(origin)
+  const controller = new AbortController()
+  const timeout = window.setTimeout(() => controller.abort(), 8000)
+  try {
+    const res = await fetch(scriptUrl, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: controller.signal,
+    })
+    if (!res.ok) return null
+    const text = await res.text()
+    return extractAgentVersionFromSource(text)
+  } catch {
+    return null
+  } finally {
+    window.clearTimeout(timeout)
+  }
+}
+
+export interface AgentSelfUpdateResult {
+  supported: boolean
+  ok: boolean
+  fromVersion?: string
+  toVersion?: string
+  error?: string
+  status?: number
+}
+
+export async function triggerAgentSelfUpdate(
+  config: Pick<BuildAgentConfig, 'agentUrl' | 'token'>,
+  sourceUrl?: string,
+): Promise<AgentSelfUpdateResult> {
+  const url = `${normalizeAgentUrl(config.agentUrl)}/api/self-update`
+  const controller = new AbortController()
+  const timeout = window.setTimeout(() => controller.abort(), 30000)
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: buildAuthHeaders(config.token, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify({
+        sourceUrl: sourceUrl || resolveAgentScriptUrl(),
+      }),
+      signal: controller.signal,
+    })
+    if (res.status === 404) {
+      return { supported: false, ok: false, status: 404 }
+    }
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean
+      fromVersion?: string
+      toVersion?: string
+      error?: string
+    }
+    if (!res.ok) {
+      return {
+        supported: true,
+        ok: false,
+        status: res.status,
+        error: data.error || `Lỗi cập nhật (${res.status})`,
+      }
+    }
+    return {
+      supported: true,
+      ok: Boolean(data.ok),
+      fromVersion: data.fromVersion,
+      toVersion: data.toVersion,
+    }
+  } catch (err) {
+    return {
+      supported: true,
+      ok: false,
+      error: err instanceof Error ? err.message : 'Không kết nối được Local Agent để cập nhật.',
+    }
+  } finally {
+    window.clearTimeout(timeout)
+  }
 }
 
 export async function cloudPairLocalAgent(

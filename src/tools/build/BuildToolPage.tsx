@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { useUserPrefsStore } from '@/shared/store/userPrefsStore'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
+  ArrowUpCircle,
   Columns2,
   FileEdit,
   Layers,
@@ -70,6 +71,9 @@ import { ENV_COLOR_STYLES } from './buildEnvColors'
 import {
   buildProfilePathEnvEntries,
   buildProfilePathEnvMap,
+  buildUnixInstallCommand,
+  buildWindowsInstallCommand,
+  checkAgentHealth,
   checkWorkspacePaths,
   cloudPairLocalAgent,
   collectK8sImages,
@@ -78,6 +82,7 @@ import {
   createProfile,
   deleteProfile,
   execLocalCommand,
+  fetchLatestAgentVersion,
   getActiveProfile,
   getEffectiveProfileForConfig,
   isMobileOrTauriAndroid,
@@ -90,6 +95,7 @@ import {
   saveBuildToolStore,
   startBuildRun,
   stopBuildRun,
+  triggerAgentSelfUpdate,
   triggerLocalAgentProtocol,
   updateK8sWorkloadImage,
   updateNoteEnvVarsSafely,
@@ -138,9 +144,11 @@ import {
   buildCloudProfilePayload,
   evaluatePendingDeployGuard,
   isAgentVersionAtLeast,
+  isAgentVersionNewer,
   mapLegacyLocalStoreToCloudPayload,
   mergeCloudProfilesIntoStore,
   planPostBuildK8sActions,
+  reconcilePreBuildK8sVersions,
   reconcilePreBuildVersions,
   reconcileRemoteTemplateUpdate,
   resetStepsForInPlaceRetry,
@@ -303,6 +311,10 @@ export default function BuildToolPage() {
   const [agentEnabled, setAgentEnabled] = useState<boolean>(() => loadAgentEnabled())
   const [checkingAgent, setCheckingAgent] = useState(false)
   const [openingAgent, setOpeningAgent] = useState(false)
+  const [latestAgentVersion, setLatestAgentVersion] = useState<string | null>(null)
+  const [updatingAgent, setUpdatingAgent] = useState(false)
+  const [dismissedAgentUpdateVersion, setDismissedAgentUpdateVersion] = useState<string | null>(null)
+  const [preBuildCheckingProjectIds, setPreBuildCheckingProjectIds] = useState<Set<string>>(() => new Set())
   const agentEnabledRef = useRef(agentEnabled)
   agentEnabledRef.current = agentEnabled
   const connectSeqRef = useRef(0)
@@ -773,6 +785,76 @@ export default function BuildToolPage() {
   }, [agentEnabled, isMobileMode, probeAgent])
 
   const isLocalAgentConnected = Boolean(agentHealth)
+  useEffect(() => {
+    if (isMobileMode || !isLocalAgentConnected) return
+    let cancelled = false
+    void fetchLatestAgentVersion().then((ver) => {
+      if (!cancelled && ver) setLatestAgentVersion(ver)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [isLocalAgentConnected, isMobileMode])
+
+  const hasAgentUpdate = Boolean(
+    agentHealth && latestAgentVersion && isAgentVersionNewer(latestAgentVersion, agentHealth.version),
+  )
+
+  const handleSelfUpdateAgent = useCallback(async () => {
+    if (updatingAgent || !latestAgentVersion) return
+    const targetVer = latestAgentVersion
+    const currentVer = agentHealth?.version || '?'
+    setUpdatingAgent(true)
+    const toastId = toast.loading(`Đang cập nhật Local Agent v${currentVer} → v${targetVer}...`)
+    try {
+      const res = await triggerAgentSelfUpdate(activeProfile)
+      if (!res.supported) {
+        const isMacOrLinux = /mac|linux/i.test(agentHealth?.platform || '')
+        const cmd = isMacOrLinux ? buildUnixInstallCommand() : buildWindowsInstallCommand()
+        try {
+          await navigator.clipboard.writeText(cmd)
+        } catch {
+          // ignore clipboard permission errors
+        }
+        toast.dismiss(toastId)
+        toast(`Đã copy lệnh cập nhật Agent lên v${targetVer} — dán vào terminal để hoàn tất 1 lần này.`, {
+          icon: '📋',
+          duration: 6000,
+        })
+        await confirmDialog(
+          `Cập nhật Local Agent lên v${targetVer}`,
+          `Agent đang chạy (v${currentVer}) là bản cũ chưa hỗ trợ tự cập nhật từ giao diện.\n\nLệnh đã được copy sẵn:\n${cmd}\n\nDán lệnh này vào ${isMacOrLinux ? 'Terminal' : 'PowerShell'} rồi Enter. Từ bản v${targetVer} trở đi bạn có thể bấm nút Cập nhật ngay trên web!`,
+          'Đã hiểu',
+        )
+        return
+      }
+      if (!res.ok) {
+        toast.error(res.error || 'Không thể cập nhật Local Agent.', { id: toastId })
+        return
+      }
+      const expectedVer = res.toVersion || targetVer
+      for (let attempt = 0; attempt < 22; attempt += 1) {
+        await new Promise((r) => window.setTimeout(r, 700))
+        try {
+          const fresh = await checkAgentHealth(activeProfile)
+          if (fresh && isAgentVersionAtLeast(fresh.version, expectedVer)) {
+            setAgentHealth(fresh)
+            toast.success(`Đã cập nhật Local Agent lên v${fresh.version} ✓`, { id: toastId })
+            return
+          }
+        } catch {
+          // agent is restarting
+        }
+      }
+      toast('Đã gửi lệnh cập nhật — hãy bấm kiểm tra lại sau vài giây.', { id: toastId, icon: '⏳' })
+      void probeAgent(true, activeProfile)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Lỗi cập nhật Local Agent', { id: toastId })
+    } finally {
+      setUpdatingAgent(false)
+    }
+  }, [activeProfile, agentHealth?.platform, agentHealth?.version, latestAgentVersion, probeAgent, updatingAgent])
+
   useEffect(() => {
     if (isMobileMode || !agentEnabled || !isLocalAgentConnected) return
     const timer = window.setInterval(() => {
@@ -3472,6 +3554,99 @@ export default function BuildToolPage() {
   )
   syncCompletedProjectEnvsRef.current = syncCompletedProjectEnvs
 
+  const getScannableK8sEnvIds = useCallback(
+    (envIds: string[]): string[] => {
+      const unique = Array.from(new Set(envIds.filter(Boolean)))
+      return unique.filter((envId) => {
+        const cfg = effectiveProfile.k8sConfigs?.[envId]
+        const cloud = cloudK8sByEnv[envId]
+        const hasLocalFile = Boolean((cfg?.fileContent || '').trim())
+        const hasLocalPath = Boolean((cfg?.path || '').trim())
+        const hasCloud = Boolean(cloud?.hasContent)
+        if (!hasLocalFile && !hasLocalPath && !hasCloud) return false
+        const isLocalManifest =
+          hasLocalFile &&
+          cfg?.sourceType !== 'kubeconfig' &&
+          cfg?.sourceType !== 'web-api' &&
+          !isLikelyKubeconfigContent(cfg?.fileContent || '')
+        if (isLocalManifest || cfg?.sourceType === 'web-api') return true
+        if (agentHealth) return true
+        if (selectedRemoteProfileId && isBuildHubConnected()) return true
+        return false
+      })
+    },
+    [agentHealth, cloudK8sByEnv, effectiveProfile.k8sConfigs, selectedRemoteProfileId],
+  )
+
+  const applyPreBuildK8sCheck = useCallback(
+    (params: {
+      project: TemplateProject
+      targetEnvIds: string[]
+      scannableEnvIds: string[]
+      k8sImagesResult: Record<string, K8sDiscoveredImage[]>
+      freshStrategy: typeof storeState.versionStrategy
+      freshPlannedMap: Record<string, PlannedVarInfo>
+      freshResolvedBuildVars: Record<string, string>
+      manualOverrideKeys: Set<string>
+    }) => {
+      const {
+        project,
+        scannableEnvIds,
+        k8sImagesResult,
+        freshStrategy,
+        freshPlannedMap,
+        freshResolvedBuildVars,
+        manualOverrideKeys,
+      } = params
+      if (scannableEnvIds.length === 0) return
+
+      const failedEnvLabels = scannableEnvIds
+        .filter((id) => !Array.isArray(k8sImagesResult[id]) || k8sImagesResult[id].length === 0)
+        .map((id) => schema.environments.find((e) => e.id === id)?.label || id.toUpperCase())
+      if (failedEnvLabels.length > 0) {
+        toast(
+          `Không kiểm tra được K8s (${failedEnvLabels.join(', ')}) trước khi build — dùng version hiện tại trên template.`,
+          { icon: '⚠️' },
+        )
+      }
+
+      const k8sRec = reconcilePreBuildK8sVersions({
+        schema,
+        projectId: project.id,
+        targetEnvIds: scannableEnvIds,
+        plannedMap: freshPlannedMap,
+        k8sImagesByEnv: k8sImagesResult,
+        versionStrategy: freshStrategy,
+        manualOverrideKeys,
+      })
+
+      if (k8sRec.overrideConflicts.length > 0) {
+        const msg = k8sRec.overrideConflicts
+          .map((c) => `${c.envLabel} K8s đã ở ${c.prefix}${c.k8sValue} (override tay: ${c.prefix}${c.overrideValue})`)
+          .join(', ')
+        toast(`Cảnh báo trùng version K8s: ${msg}`, { icon: '⚠️', duration: 6000 })
+      }
+
+      if (k8sRec.bumpedFromK8s.length > 0) {
+        for (const bump of k8sRec.bumpedFromK8s) {
+          freshPlannedMap[bump.varKey] = k8sRec.nextPlannedMap[bump.varKey]
+          freshResolvedBuildVars[bump.varKey] = bump.nextBuildValue
+        }
+        const summary = k8sRec.bumpedFromK8s
+          .map(
+            (b) =>
+              `${b.envLabel} ${b.prefix}${b.k8sValue} → build ${b.prefix}${b.nextBuildValue}`,
+          )
+          .join(', ')
+        toast(`K8s vừa có người cập nhật! Tự nâng version trước khi build: ${summary}`, {
+          icon: '🔄',
+          duration: 6000,
+        })
+      }
+    },
+    [schema],
+  )
+
   const executeRunProjectEnvDirect = useCallback(
     async (
       project: TemplateProject,
@@ -3485,11 +3660,41 @@ export default function BuildToolPage() {
       let freshTerminalEnvVars: Record<string, string> = effectiveTerminalEnvVars
       let freshSecretValues: string[] | undefined
 
-      // Pre-build ETag/304 fast check for BOTH template versions and shared global env
-      const [versionsResult, sharedEnvResult] = await Promise.allSettled([
-        fetchTemplateVersionsFast(activeNoteId, versionsEtagRef.current),
-        userId ? fetchSharedEnvFast(userId, sharedEnvEtagRef.current) : Promise.resolve(null),
-      ])
+      const scannableEnvIds = getScannableK8sEnvIds([envId])
+      setPreBuildCheckingProjectIds((prev) => {
+        const next = new Set(prev)
+        next.add(project.id)
+        return next
+      })
+      let k8sImagesResult: Record<string, K8sDiscoveredImage[]> = {}
+      let versionsResult: PromiseSettledResult<Awaited<ReturnType<typeof fetchTemplateVersionsFast>>>
+      let sharedEnvResult: PromiseSettledResult<Awaited<ReturnType<typeof fetchSharedEnvFast>> | null>
+      try {
+        // Pre-build ETag/304 fast check for template versions, shared global env, AND live K8s check
+        const [vRes, sRes, kRes] = await Promise.allSettled([
+          fetchTemplateVersionsFast(activeNoteId, versionsEtagRef.current),
+          userId ? fetchSharedEnvFast(userId, sharedEnvEtagRef.current) : Promise.resolve(null),
+          scannableEnvIds.length > 0
+            ? handleScanK8sRef.current(scannableEnvIds, {
+                openModal: false,
+                silent: true,
+                showLoading: true,
+              })
+            : Promise.resolve({} as Record<string, K8sDiscoveredImage[]>),
+        ])
+        versionsResult = vRes
+        sharedEnvResult = sRes
+        if (kRes.status === 'fulfilled' && kRes.value) {
+          k8sImagesResult = kRes.value
+        }
+      } finally {
+        setPreBuildCheckingProjectIds((prev) => {
+          if (!prev.has(project.id)) return prev
+          const next = new Set(prev)
+          next.delete(project.id)
+          return next
+        })
+      }
 
       if (sharedEnvResult.status === 'fulfilled' && sharedEnvResult.value && !sharedEnvResult.value.notModified) {
         const freshSharedItems = sharedEnvResult.value.sharedEnv
@@ -3592,6 +3797,21 @@ export default function BuildToolPage() {
         }
       }
 
+      const manualOverrideKeys = new Set<string>([
+        ...Object.keys(overrideVars ?? {}),
+        ...Object.keys(varOverrides),
+      ])
+      applyPreBuildK8sCheck({
+        project,
+        targetEnvIds: [envId],
+        scannableEnvIds,
+        k8sImagesResult,
+        freshStrategy,
+        freshPlannedMap,
+        freshResolvedBuildVars,
+        manualOverrideKeys,
+      })
+
       const cwd = resolveTargetCwd(
         effectiveProfile.workspaceRoot,
         project.relativePath,
@@ -3619,7 +3839,7 @@ export default function BuildToolPage() {
         onCompletedEnvs: (envs) => syncCompletedProjectEnvsRef.current(project, envs, freshPlannedMap),
       })
     },
-    [activeNoteId, effectiveProfile.envVars, effectiveProfile.pathOverrides, effectiveProfile.workspaceRoot, effectiveTerminalEnvVars, isStructured, launchRun, loadNote, plannedVarsMap, profilePathEnvMap, resolvedBuildVars, schema, storeState.versionStrategy, templateCurrentVars, userId, varOverrides],
+    [activeNoteId, applyPreBuildK8sCheck, effectiveProfile.envVars, effectiveProfile.pathOverrides, effectiveProfile.workspaceRoot, effectiveTerminalEnvVars, getScannableK8sEnvIds, isStructured, launchRun, loadNote, plannedVarsMap, profilePathEnvMap, resolvedBuildVars, schema, storeState.versionStrategy, templateCurrentVars, userId, varOverrides],
   )
 
   const handleRunProjectEnv = useCallback(
@@ -3723,10 +3943,40 @@ export default function BuildToolPage() {
       let freshTerminalEnvVars: Record<string, string> = effectiveTerminalEnvVars
       let freshSecretValues: string[] | undefined
 
-      const [versionsResult, sharedEnvResult] = await Promise.allSettled([
-        fetchTemplateVersionsFast(activeNoteId, versionsEtagRef.current),
-        userId ? fetchSharedEnvFast(userId, sharedEnvEtagRef.current) : Promise.resolve(null),
-      ])
+      const scannableEnvIds = getScannableK8sEnvIds(combo.envIds)
+      setPreBuildCheckingProjectIds((prev) => {
+        const next = new Set(prev)
+        next.add(project.id)
+        return next
+      })
+      let k8sImagesResult: Record<string, K8sDiscoveredImage[]> = {}
+      let versionsResult: PromiseSettledResult<Awaited<ReturnType<typeof fetchTemplateVersionsFast>>>
+      let sharedEnvResult: PromiseSettledResult<Awaited<ReturnType<typeof fetchSharedEnvFast>> | null>
+      try {
+        const [vRes, sRes, kRes] = await Promise.allSettled([
+          fetchTemplateVersionsFast(activeNoteId, versionsEtagRef.current),
+          userId ? fetchSharedEnvFast(userId, sharedEnvEtagRef.current) : Promise.resolve(null),
+          scannableEnvIds.length > 0
+            ? handleScanK8sRef.current(scannableEnvIds, {
+                openModal: false,
+                silent: true,
+                showLoading: true,
+              })
+            : Promise.resolve({} as Record<string, K8sDiscoveredImage[]>),
+        ])
+        versionsResult = vRes
+        sharedEnvResult = sRes
+        if (kRes.status === 'fulfilled' && kRes.value) {
+          k8sImagesResult = kRes.value
+        }
+      } finally {
+        setPreBuildCheckingProjectIds((prev) => {
+          if (!prev.has(project.id)) return prev
+          const next = new Set(prev)
+          next.delete(project.id)
+          return next
+        })
+      }
 
       if (sharedEnvResult.status === 'fulfilled' && sharedEnvResult.value && !sharedEnvResult.value.notModified) {
         const freshSharedItems = sharedEnvResult.value.sharedEnv
@@ -3814,6 +4064,17 @@ export default function BuildToolPage() {
         }
       }
 
+      applyPreBuildK8sCheck({
+        project,
+        targetEnvIds: combo.envIds,
+        scannableEnvIds,
+        k8sImagesResult,
+        freshStrategy,
+        freshPlannedMap,
+        freshResolvedBuildVars,
+        manualOverrideKeys: new Set<string>(Object.keys(varOverrides)),
+      })
+
       const cwd = resolveTargetCwd(
         effectiveProfile.workspaceRoot,
         project.relativePath,
@@ -3837,7 +4098,7 @@ export default function BuildToolPage() {
         onCompletedEnvs: (envs) => syncCompletedProjectEnvsRef.current(project, envs, freshPlannedMap),
       })
     },
-    [activeNoteId, effectiveProfile.envVars, effectiveProfile.pathOverrides, effectiveProfile.workspaceRoot, effectiveTerminalEnvVars, isStructured, launchRun, loadNote, plannedVarsMap, profilePathEnvMap, resolvedBuildVars, schema, storeState.versionStrategy, templateCurrentVars, userId, varOverrides],
+    [activeNoteId, applyPreBuildK8sCheck, effectiveProfile.envVars, effectiveProfile.pathOverrides, effectiveProfile.workspaceRoot, effectiveTerminalEnvVars, getScannableK8sEnvIds, isStructured, launchRun, loadNote, plannedVarsMap, profilePathEnvMap, resolvedBuildVars, schema, storeState.versionStrategy, templateCurrentVars, userId, varOverrides],
   )
 
   const handleRetryRunStep = useCallback(
@@ -4646,15 +4907,21 @@ export default function BuildToolPage() {
                         </span>
                       )
                     }
-                    if (!isAgentVersionAtLeast(agentHealth.version, '2.0.0')) {
+                    if (hasAgentUpdate) {
                       return (
                         <button
                           type="button"
-                          onClick={() => navigate('/settings?tab=agent')}
-                          className="inline-flex items-center gap-0.5 border-l border-amber-500/40 bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-200"
-                          title="Agent cũ — cài lại file .bat để bật điều khiển từ điện thoại"
+                          disabled={updatingAgent}
+                          onClick={() => void handleSelfUpdateAgent()}
+                          className="inline-flex items-center gap-0.5 border-l border-amber-500/40 bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 transition hover:bg-amber-500/30 disabled:opacity-60 dark:text-amber-200"
+                          title={`Có bản mới v${latestAgentVersion} (đang dùng v${agentHealth.version}) — bấm để cập nhật`}
                         >
-                          Cập nhật Agent
+                          {updatingAgent ? (
+                            <Loader2 size={10} className="animate-spin" />
+                          ) : (
+                            <ArrowUpCircle size={10} />
+                          )}
+                          <span>Cập nhật v{latestAgentVersion}</span>
                         </button>
                       )
                     }
@@ -4884,6 +5151,49 @@ export default function BuildToolPage() {
             </form>
           )}
         </section>
+
+        {/* Local Terminal Agent Update Alert */}
+        {hasAgentUpdate && agentHealth && latestAgentVersion && dismissedAgentUpdateVersion !== latestAgentVersion && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/45 bg-amber-500/10 px-3 py-2 text-xs text-ink"
+          >
+            <div className="flex min-w-0 items-center gap-2">
+              <ArrowUpCircle size={15} className="shrink-0 text-amber-600 dark:text-amber-400" />
+              <span className="leading-snug">
+                Có bản cập nhật <strong>Local Terminal Agent v{latestAgentVersion}</strong> (máy bạn đang chạy{' '}
+                <code className="rounded border border-line bg-ground px-1 font-mono text-[11px]">
+                  v{agentHealth.version || '?'}
+                </code>
+                ). Bấm nút để cập nhật ngay.
+              </span>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                disabled={updatingAgent}
+                onClick={() => void handleSelfUpdateAgent()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-[11px] font-semibold text-white shadow-sm transition hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-55"
+              >
+                {updatingAgent ? (
+                  <Loader2 size={12} className="animate-spin" />
+                ) : (
+                  <ArrowUpCircle size={12} />
+                )}
+                <span>{updatingAgent ? 'Đang cập nhật…' : `Cập nhật v${latestAgentVersion}`}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDismissedAgentUpdateVersion(latestAgentVersion)}
+                aria-label="Ẩn thông báo cập nhật Agent"
+                title="Ẩn tạm thời"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-line bg-panel text-ink-muted transition hover:text-ink"
+              >
+                <X size={13} />
+              </button>
+            </div>
+          </div>
+        )}
 
         {loadingNote && !note ? (
           <div className="flex items-center justify-center rounded-2xl border border-line bg-panel p-12 text-sm text-ink-muted">
@@ -5170,9 +5480,11 @@ export default function BuildToolPage() {
                           pathCheck={effectiveRelPath ? pathStatuses[effectiveRelPath] : undefined}
                           isRunning={runningTitles.some((t) => t.startsWith(project.name))}
                           isQueued={queuedTitles.some((t) => t.startsWith(project.name))}
+                          isCheckingK8s={preBuildCheckingProjectIds.has(project.id)}
                           agentConnected={isTargetConnected || isMobileMode || onlineAgents.length > 0}
                           density={cardDensity}
                           compactColumns={cardColumns >= 4 || (showRightTerminal && cardColumns >= 3)}
+                          autoDeployK8s={autoDeployK8s}
                           liveBuilders={liveBuildersByProject[project.id]}
                           plannedVarsMap={plannedVarsMap}
                           resolvedBuildVars={resolvedBuildVars}

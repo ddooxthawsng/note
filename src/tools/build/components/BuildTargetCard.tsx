@@ -50,9 +50,11 @@ interface BuildTargetCardProps {
   pathCheck?: { fullPath: string; exists: boolean }
   isRunning: boolean
   isQueued?: boolean
+  isCheckingK8s?: boolean
   agentConnected: boolean
   density?: 'compact' | 'full'
   compactColumns?: boolean
+  autoDeployK8s?: boolean
   liveBuilders?: Array<{ envId: string; machineName?: string; userName?: string; versionValue?: string }>
   plannedVarsMap: Record<string, PlannedVarInfo>
   resolvedBuildVars: Record<string, string>
@@ -84,9 +86,11 @@ function BuildTargetCardInner({
   pathCheck,
   isRunning,
   isQueued = false,
+  isCheckingK8s = false,
   agentConnected,
   density = 'full',
   compactColumns = false,
+  autoDeployK8s = false,
   liveBuilders,
   plannedVarsMap,
   resolvedBuildVars,
@@ -123,6 +127,7 @@ function BuildTargetCardInner({
     !agentConnected ||
     isRunning ||
     isQueued ||
+    isCheckingK8s ||
     (!primaryCombo && (!primaryEnv || primaryEnv.commands.length === 0))
 
   const primaryLabel = primaryCombo
@@ -197,7 +202,9 @@ function BuildTargetCardInner({
   }
 
   const hasSecondaryBuilds = secondaryEnvs.length > 0 || secondaryCombos.length > 0
-  const hasK8sAttention = deployableDrifts.length > 0
+  const showInlineDeploy = !autoDeployK8s && deployableDrifts.length > 0
+  const menuDeployableDrifts = showInlineDeploy ? [] : deployableDrifts
+  const hasK8sAttention = menuDeployableDrifts.length > 0
 
   return (
     <>
@@ -375,7 +382,9 @@ function BuildTargetCardInner({
                               : drift.status === 'k8s-ahead'
                                 ? `K8s mới hơn template: ${drift.k8sImage || drift.k8sTag || ''}`
                                 : drift.status === 'pending-deploy'
-                                  ? `Vừa build ${drift.pendingDeployTag || drift.templateFullTag} — K8s đang chạy ${drift.k8sTag || '?'}. Mở menu ⋯ để Đẩy K8s.`
+                                  ? autoDeployK8s
+                                    ? `Vừa build ${drift.pendingDeployTag || drift.templateFullTag} — K8s đang chạy ${drift.k8sTag || '?'}. Mở menu ⋯ để Đẩy K8s.`
+                                    : `Vừa build ${drift.pendingDeployTag || drift.templateFullTag} — K8s đang chạy ${drift.k8sTag || '?'}. Bấm nút "Đẩy ${drift.envLabel}" bên dưới để đẩy lên K8s.`
                                   : drift.status === 'template-ahead'
                                     ? `Cảnh báo revert! Template cao hơn K8s: ${drift.k8sImage || drift.k8sTag || ''}`
                                     : drift.status === 'diff'
@@ -452,8 +461,12 @@ function BuildTargetCardInner({
             onClick={handleRunPrimary}
             className="inline-flex min-h-[36px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-[32px]"
           >
-            <Play size={12} />
-            <span className="truncate">{primaryLabel}</span>
+            {isCheckingK8s ? (
+              <Loader2 size={12} className="shrink-0 animate-spin" />
+            ) : (
+              <Play size={12} />
+            )}
+            <span className="truncate">{isCheckingK8s ? 'Đang check K8s…' : primaryLabel}</span>
           </button>
 
           <button
@@ -473,8 +486,8 @@ function BuildTargetCardInner({
           </button>
         </div>
 
-        {/* Individual Build Buttons (nút cài lẻ) */}
-        {(secondaryEnvs.some((pe) => pe.commands.length > 0) || secondaryCombos.length > 0) && (
+        {/* Individual Build Buttons (nút cài lẻ) + Inline Manual K8s Deploy when auto-deploy is OFF */}
+        {(secondaryEnvs.some((pe) => pe.commands.length > 0) || secondaryCombos.length > 0 || showInlineDeploy) && (
           <div className="flex flex-wrap items-center gap-1.5">
             {secondaryEnvs
               .filter((pe) => pe.commands.length > 0)
@@ -485,7 +498,7 @@ function BuildTargetCardInner({
                   <button
                     key={`quick-env-${pe.envId}`}
                     type="button"
-                    disabled={!agentConnected || isRunning || isQueued}
+                    disabled={!agentConnected || isRunning || isQueued || isCheckingK8s}
                     onClick={() => onRunEnv(project, pe.envId)}
                     title={configType === 'script-runner' ? `Chạy ${envLabel}` : `Build ${envLabel}`}
                     className="inline-flex min-w-[68px] flex-1 items-center justify-center gap-1 rounded-lg border border-line bg-ground px-2 py-1 text-[11px] font-medium text-ink-body transition hover:border-accent/50 hover:text-ink disabled:cursor-not-allowed disabled:opacity-45"
@@ -505,7 +518,7 @@ function BuildTargetCardInner({
               <button
                 key={`quick-combo-${combo.id}`}
                 type="button"
-                disabled={!agentConnected || isRunning || isQueued}
+                disabled={!agentConnected || isRunning || isQueued || isCheckingK8s}
                 onClick={() => onRunCombo(project, combo)}
                 title={combo.label}
                 className="inline-flex min-w-[68px] flex-1 items-center justify-center gap-1 rounded-lg border border-line bg-ground px-2 py-1 text-[11px] font-medium text-ink-body transition hover:border-accent/50 hover:text-ink disabled:cursor-not-allowed disabled:opacity-45"
@@ -514,6 +527,28 @@ function BuildTargetCardInner({
                 <span className="truncate">{combo.label}</span>
               </button>
             ))}
+            {showInlineDeploy &&
+              deployableDrifts.map((drift) => {
+                const key = `${drift.projectId}::${drift.envId}::${drift.varKey}`
+                const busy = Boolean(deployingK8sKeys?.has(key))
+                return (
+                  <button
+                    key={`inline-deploy-${drift.envId}`}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => onDeployK8sImage?.(drift)}
+                    title={`Đẩy thủ công K8s ${drift.envLabel}: ${drift.k8sTag || '?'} → ${drift.pendingDeployTag || drift.templateFullTag}`}
+                    className="inline-flex min-w-[78px] flex-1 items-center justify-center gap-1 rounded-lg border border-emerald-500/45 bg-emerald-500/15 px-2 py-1 text-[11px] font-semibold text-emerald-700 transition hover:bg-emerald-600 hover:text-white disabled:cursor-not-allowed disabled:opacity-50 dark:text-emerald-300 dark:hover:text-white"
+                  >
+                    {busy ? (
+                      <Loader2 size={11} className="shrink-0 animate-spin" />
+                    ) : (
+                      <Rocket size={11} className="shrink-0" />
+                    )}
+                    <span className="truncate">Đẩy {drift.envLabel}</span>
+                  </button>
+                )
+              })}
           </div>
         )}
 
@@ -651,10 +686,10 @@ function BuildTargetCardInner({
           )}
 
           {/* K8s Deploy / Revert / Pod Logs */}
-          {(deployableDrifts.length > 0 || revertableEnvs.length > 0 || loggableDrifts.length > 0) && (
+          {(menuDeployableDrifts.length > 0 || revertableEnvs.length > 0 || loggableDrifts.length > 0) && (
             <>
               <div className="my-1 h-px bg-line dark:bg-gray-800" />
-              {deployableDrifts.map((drift) => {
+              {menuDeployableDrifts.map((drift) => {
                 const key = `${drift.projectId}::${drift.envId}::${drift.varKey}`
                 const busy = Boolean(deployingK8sKeys?.has(key))
                 return (

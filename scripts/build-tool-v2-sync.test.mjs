@@ -6,11 +6,14 @@ import {
   buildCloudProfilePayload,
   computeMonotonicVersionPatch,
   evaluatePendingDeployGuard,
+  extractAgentVersionFromSource,
   findRetryStartIndex,
   isAgentVersionAtLeast,
+  isAgentVersionNewer,
   mapLegacyLocalStoreToCloudPayload,
   mergeCloudProfilesIntoStore,
   planPostBuildK8sActions,
+  reconcilePreBuildK8sVersions,
   reconcilePreBuildVersions,
   reconcileRemoteTemplateUpdate,
   resetStepsForInPlaceRetry,
@@ -1338,4 +1341,139 @@ test('buildCloudProfilePayload preserves cardColumns in uiPrefs', () => {
   assert.deepEqual(withoutCols.uiPrefs, {
     layoutMode: 'vertical',
   })
+})
+
+test('reconcilePreBuildK8sVersions bumps planned build tag when K8s already updated by another builder', () => {
+  const schema = {
+    schemaVersion: 2,
+    environments: [{ id: 'sit', label: 'SIT', color: 'amber' }],
+    variables: [{ key: 'FE_SIT', value: '105', prefix: '1.0.', isNumeric: true }],
+    projects: [
+      {
+        id: 'fe-ksg',
+        name: 'FE KSG',
+        kind: 'fe',
+        group: 'KSG',
+        relativePath: 'qlksgtc-fe',
+        envs: [
+          {
+            envId: 'sit',
+            versionVarKey: 'FE_SIT',
+            commands: ['docker build -t reg.example.com/cdt/qlksgtc-fe:1.0.{{FE_SIT}} .'],
+          },
+        ],
+        combos: [],
+      },
+    ],
+    setupItems: [],
+  }
+
+  // Another person already built & pushed 1.0.106 to K8s while our template still shows 105 (planned build 106)
+  const r1 = reconcilePreBuildK8sVersions({
+    schema,
+    projectId: 'fe-ksg',
+    targetEnvIds: ['sit'],
+    plannedMap: {
+      FE_SIT: {
+        key: 'FE_SIT',
+        prefix: '1.0.',
+        currentValue: '105',
+        buildValue: '106',
+        savedValue: '106',
+        isNumeric: true,
+      },
+    },
+    k8sImagesByEnv: {
+      sit: [
+        {
+          image: 'reg.example.com/cdt/qlksgtc-fe:1.0.106',
+          repo: 'reg.example.com/cdt/qlksgtc-fe',
+          tag: '1.0.106',
+          workload: 'Deployment/qlksgtc-fe',
+          namespace: 'sit',
+        },
+      ],
+    },
+    versionStrategy: 'bump-then-build',
+  })
+  assert.equal(r1.bumpedFromK8s.length, 1)
+  assert.equal(r1.nextPlannedMap.FE_SIT.currentValue, '106')
+  assert.equal(r1.nextPlannedMap.FE_SIT.buildValue, '107')
+  assert.equal(r1.nextPlannedMap.FE_SIT.savedValue, '107')
+  assert.equal(r1.overrideConflicts.length, 0)
+
+  // Manual override conflict emits warning without clobbering user's chosen version
+  const r2 = reconcilePreBuildK8sVersions({
+    schema,
+    projectId: 'fe-ksg',
+    targetEnvIds: ['sit'],
+    plannedMap: {
+      FE_SIT: {
+        key: 'FE_SIT',
+        prefix: '1.0.',
+        currentValue: '105',
+        buildValue: '106',
+        savedValue: '106',
+        isNumeric: true,
+      },
+    },
+    k8sImagesByEnv: {
+      sit: [
+        {
+          image: 'reg.example.com/cdt/qlksgtc-fe:1.0.106',
+          repo: 'reg.example.com/cdt/qlksgtc-fe',
+          tag: '1.0.106',
+          workload: 'Deployment/qlksgtc-fe',
+          namespace: 'sit',
+        },
+      ],
+    },
+    versionStrategy: 'bump-then-build',
+    manualOverrideKeys: new Set(['FE_SIT']),
+  })
+  assert.equal(r2.bumpedFromK8s.length, 0)
+  assert.equal(r2.overrideConflicts.length, 1)
+  assert.equal(r2.nextPlannedMap.FE_SIT.buildValue, '106')
+
+  // K8s behind planned build (105 < 106) -> no bump needed
+  const r3 = reconcilePreBuildK8sVersions({
+    schema,
+    projectId: 'fe-ksg',
+    targetEnvIds: ['sit'],
+    plannedMap: {
+      FE_SIT: {
+        key: 'FE_SIT',
+        prefix: '1.0.',
+        currentValue: '105',
+        buildValue: '106',
+        savedValue: '106',
+        isNumeric: true,
+      },
+    },
+    k8sImagesByEnv: {
+      sit: [
+        {
+          image: 'reg.example.com/cdt/qlksgtc-fe:1.0.105',
+          repo: 'reg.example.com/cdt/qlksgtc-fe',
+          tag: '1.0.105',
+          workload: 'Deployment/qlksgtc-fe',
+          namespace: 'sit',
+        },
+      ],
+    },
+    versionStrategy: 'bump-then-build',
+  })
+  assert.equal(r3.bumpedFromK8s.length, 0)
+  assert.equal(r3.nextPlannedMap.FE_SIT.buildValue, '106')
+})
+
+test('extractAgentVersionFromSource and isAgentVersionNewer compare agent versions accurately', () => {
+  assert.equal(extractAgentVersionFromSource("export const AGENT_VERSION = '2.5.5'"), '2.5.5')
+  assert.equal(extractAgentVersionFromSource('export const OTHER = 1'), null)
+  assert.equal(isAgentVersionNewer('2.5.5', '2.5.4'), true)
+  assert.equal(isAgentVersionNewer('2.6.0', '2.5.9'), true)
+  assert.equal(isAgentVersionNewer('2.5.5', '2.5.5'), false)
+  assert.equal(isAgentVersionNewer('2.5.4', '2.5.5'), false)
+  assert.equal(isAgentVersionNewer('2.5.5', ''), true)
+  assert.equal(isAgentVersionNewer(null, '2.5.5'), false)
 })

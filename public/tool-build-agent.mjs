@@ -22,7 +22,35 @@ import os from 'node:os'
 import { StringDecoder } from 'node:string_decoder'
 import { pathToFileURL } from 'node:url'
 
-export const AGENT_VERSION = '2.5.4'
+export const AGENT_VERSION = '2.5.5'
+
+export function extractAgentVersionFromSource(source) {
+  if (!source || typeof source !== 'string') return null
+  const match = source.match(/export\s+const\s+AGENT_VERSION\s*=\s*['"](\d+(?:\.\d+)*)['"]/)
+  return match ? match[1] : null
+}
+
+export function isAllowedUpdateUrl(urlStr) {
+  if (!urlStr || typeof urlStr !== 'string') return false
+  let parsed
+  try {
+    parsed = new URL(urlStr.trim())
+  } catch {
+    return false
+  }
+  if (parsed.pathname !== '/tool-build-agent.mjs') return false
+  if (parsed.search || parsed.hash || parsed.username || parsed.password) return false
+  const origin = `${parsed.protocol}//${parsed.host}`
+  if (origin === 'https://thangdo-note.pages.dev') return true
+  if (
+    parsed.protocol === 'http:' &&
+    (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost') &&
+    Boolean(parsed.port)
+  ) {
+    return true
+  }
+  return false
+}
 export const DANGEROUS_ENV_KEYS = new Set([
   'BASH_ENV',
   'ENV',
@@ -6610,6 +6638,99 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && pathname === '/api/shutdown') {
     sendJson(res, 200, { ok: true, shuttingDown: true })
     setTimeout(() => gracefulShutdown('api_shutdown'), 30).unref()
+    return
+  }
+
+  if (req.method === 'POST' && pathname === '/api/self-update') {
+    if (activeRuns.size > 0) {
+      sendJson(res, 409, {
+        error: `Đang có ${activeRuns.size} lệnh build chạy. Hãy chờ xong hoặc dừng trước khi cập nhật Agent.`,
+      })
+      return
+    }
+    let body = {}
+    try {
+      body = (await readJsonBody(req)) || {}
+    } catch {
+      sendJson(res, 400, { error: 'Payload không hợp lệ.' })
+      return
+    }
+    const requestedUrl =
+      typeof body.sourceUrl === 'string' && body.sourceUrl.trim()
+        ? body.sourceUrl.trim()
+        : 'https://thangdo-note.pages.dev/tool-build-agent.mjs'
+    if (!isAllowedUpdateUrl(requestedUrl)) {
+      sendJson(res, 403, { error: 'Nguồn cập nhật Agent không nằm trong danh sách cho phép.' })
+      return
+    }
+    const installDir = getDefaultInstallDir()
+    const installedScript = path.join(installDir, 'tool-build-agent.mjs')
+    const tmpScript = path.join(installDir, `tool-build-agent.mjs.update.${process.pid}.tmp`)
+    try {
+      fs.mkdirSync(installDir, { recursive: true })
+      const dlRes = await cloudHttpRequest(requestedUrl, { timeoutMs: 25000 })
+      if (dlRes.status !== 200) {
+        sendJson(res, 502, { error: `Không tải được bản cập nhật (HTTP ${dlRes.status}).` })
+        return
+      }
+      const nextSource = await dlRes.text()
+      const byteLen = Buffer.byteLength(nextSource, 'utf8')
+      if (byteLen < 10_000 || byteLen > 2_000_000) {
+        sendJson(res, 502, { error: 'File Agent tải về không hợp lệ (sai kích thước).' })
+        return
+      }
+      const nextVersion = extractAgentVersionFromSource(nextSource)
+      if (!nextVersion) {
+        sendJson(res, 502, { error: 'File tải về không chứa AGENT_VERSION hợp lệ.' })
+        return
+      }
+      fs.writeFileSync(tmpScript, nextSource, 'utf8')
+      try {
+        execFileSync(process.execPath, ['--check', tmpScript], {
+          stdio: 'pipe',
+          windowsHide: true,
+          timeout: 10000,
+        })
+      } catch {
+        try { fs.unlinkSync(tmpScript) } catch { /* ignore */ }
+        sendJson(res, 502, { error: 'Kiểm tra cú pháp bản cập nhật thất bại — đã giữ nguyên bản cũ.' })
+        return
+      }
+      try {
+        fs.renameSync(tmpScript, installedScript)
+      } catch {
+        fs.copyFileSync(tmpScript, installedScript)
+        try { fs.unlinkSync(tmpScript) } catch { /* ignore */ }
+      }
+      const forwardArgs = buildForwardAgentArgs(process.argv.slice(2))
+      sendJson(res, 200, {
+        ok: true,
+        updating: true,
+        fromVersion: AGENT_VERSION,
+        toVersion: nextVersion,
+      })
+      setTimeout(() => {
+        try {
+          const child = spawn(
+            process.execPath,
+            [installedScript, '--install', ...forwardArgs],
+            {
+              detached: true,
+              stdio: 'ignore',
+              windowsHide: true,
+            },
+          )
+          child.unref()
+        } catch {
+          // ignore spawn error; client polls /api/health
+        }
+      }, 150).unref()
+    } catch (err) {
+      try { if (fs.existsSync(tmpScript)) fs.unlinkSync(tmpScript) } catch { /* ignore */ }
+      sendJson(res, 502, {
+        error: err instanceof Error ? err.message : 'Lỗi cập nhật Local Agent.',
+      })
+    }
     return
   }
 

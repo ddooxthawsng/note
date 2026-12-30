@@ -26,11 +26,13 @@ import {
   derBase64LinesToPemList,
   encodeWsClientFrame,
   ensureIsolatedDockerConfigsForCommand,
+  extractAgentVersionFromSource,
   extractDockerConfigLoginTargets,
   fetchK8sResourceJson,
   getDefaultInstallDir,
   hasDangerousKubeconfigPlugin,
   isAllowedOrigin,
+  isAllowedUpdateUrl,
   isBlockedPodHttpHost,
   isNoProxyMatch,
   isTlsCertError,
@@ -64,8 +66,8 @@ import {
   resolveInstallerOrigin,
 } from '../src/tools/build/agentInstallerScripts.ts'
 
-test('TC-AGENT-VER: version is 2.5.4 and strict origins/host/cloud-api/env guards work', () => {
-  assert.equal(AGENT_VERSION, '2.5.4')
+test('TC-AGENT-VER: version is 2.5.5 and strict origins/host/cloud-api/env guards work', () => {
+  assert.equal(AGENT_VERSION, '2.5.5')
   assert.equal(isAllowedOrigin('https://thangdo-note.pages.dev'), true)
   assert.equal(isAllowedOrigin('https://preview-123.thangdo-note.pages.dev'), false)
   assert.equal(isAllowedOrigin('tauri://localhost'), true)
@@ -102,6 +104,15 @@ test('TC-AGENT-VER: version is 2.5.4 and strict origins/host/cloud-api/env guard
     bash_env: '/tmp/lower-evil.sh',
   })
   assert.deepEqual(sanitizedEnv, { REGISTRY: 'cr.example.com', APP_TAG: '1.2.3' })
+
+  assert.equal(extractAgentVersionFromSource("export const AGENT_VERSION = '2.5.5'"), '2.5.5')
+  assert.equal(extractAgentVersionFromSource('no version here'), null)
+  assert.equal(isAllowedUpdateUrl('https://thangdo-note.pages.dev/tool-build-agent.mjs'), true)
+  assert.equal(isAllowedUpdateUrl('http://localhost:5173/tool-build-agent.mjs'), true)
+  assert.equal(isAllowedUpdateUrl('http://127.0.0.1:4173/tool-build-agent.mjs'), true)
+  assert.equal(isAllowedUpdateUrl('https://evil.example.com/tool-build-agent.mjs'), false)
+  assert.equal(isAllowedUpdateUrl('https://thangdo-note.pages.dev/other.mjs'), false)
+  assert.equal(isAllowedUpdateUrl('https://thangdo-note.pages.dev/tool-build-agent.mjs?x=1'), false)
 })
 
 test('TC-SEC-250: kubeconfig plugin guard, IPv6 SSRF guard, and pair identity check work', async () => {

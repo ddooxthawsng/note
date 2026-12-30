@@ -1,4 +1,5 @@
-import type { VersionBumpStrategy } from './buildNoteParser.ts'
+import { incrementNumericString, type VersionBumpStrategy } from './buildNoteParser.ts'
+import type { BuildTemplateSchema } from './buildTemplateSchema.ts'
 import type {
   BuildMachineProfile,
   BuildToolStoreState,
@@ -6,7 +7,13 @@ import type {
   K8sSourceType,
   ProfileConfigBinding,
 } from './buildProfiles.ts'
-import { compareVersions, type K8sDriftItem, type RecentBuildRecord } from './k8sVersionCheck.ts'
+import {
+  compareSchemaWithK8sImages,
+  compareVersions,
+  type K8sDiscoveredImage,
+  type K8sDriftItem,
+  type RecentBuildRecord,
+} from './k8sVersionCheck.ts'
 
 export interface OverrideConflict {
   key: string
@@ -801,6 +808,165 @@ export function shouldAcceptLoadedNote(opts: {
     return false
   }
   return true
+}
+
+export interface PreBuildPlannedVar {
+  key: string
+  prefix: string
+  currentValue: string
+  buildValue: string
+  savedValue: string
+  isNumeric: boolean
+}
+
+export interface PreBuildK8sBump {
+  envId: string
+  envLabel: string
+  varKey: string
+  prefix: string
+  previousCurrentValue: string
+  previousBuildValue: string
+  k8sValue: string
+  nextBuildValue: string
+  nextSavedValue: string
+}
+
+export interface PreBuildK8sOverrideConflict {
+  envId: string
+  envLabel: string
+  varKey: string
+  prefix: string
+  k8sValue: string
+  overrideValue: string
+}
+
+export function reconcilePreBuildK8sVersions(opts: {
+  schema: BuildTemplateSchema
+  projectId: string
+  targetEnvIds: string[]
+  plannedMap: Record<string, PreBuildPlannedVar>
+  k8sImagesByEnv: Record<string, K8sDiscoveredImage[]>
+  versionStrategy: VersionBumpStrategy
+  manualOverrideKeys?: Set<string>
+}): {
+  nextPlannedMap: Record<string, PreBuildPlannedVar>
+  bumpedFromK8s: PreBuildK8sBump[]
+  overrideConflicts: PreBuildK8sOverrideConflict[]
+  checkedEnvIds: string[]
+  matchedDriftByEnv: Record<string, K8sDriftItem>
+} {
+  const nextPlannedMap: Record<string, PreBuildPlannedVar> = { ...opts.plannedMap }
+  const bumpedFromK8s: PreBuildK8sBump[] = []
+  const overrideConflicts: PreBuildK8sOverrideConflict[] = []
+  const matchedDriftByEnv: Record<string, K8sDriftItem> = {}
+  const manualKeys = opts.manualOverrideKeys ?? new Set<string>()
+
+  const project = opts.schema.projects.find((p) => p.id === opts.projectId)
+  if (!project) {
+    return { nextPlannedMap, bumpedFromK8s, overrideConflicts, checkedEnvIds: [], matchedDriftByEnv }
+  }
+
+  const scopedImages: Record<string, K8sDiscoveredImage[]> = {}
+  const checkedEnvIds: string[] = []
+  for (const envId of opts.targetEnvIds) {
+    const imgs = opts.k8sImagesByEnv[envId]
+    if (Array.isArray(imgs) && imgs.length > 0) {
+      scopedImages[envId] = imgs
+      checkedEnvIds.push(envId)
+    }
+  }
+  if (checkedEnvIds.length === 0) {
+    return { nextPlannedMap, bumpedFromK8s, overrideConflicts, checkedEnvIds, matchedDriftByEnv }
+  }
+
+  const currentVars: Record<string, string> = {}
+  for (const v of opts.schema.variables) {
+    currentVars[v.key] = nextPlannedMap[v.key]?.currentValue ?? v.value
+  }
+  const drifts = compareSchemaWithK8sImages(opts.schema, currentVars, scopedImages)
+
+  for (const envId of checkedEnvIds) {
+    const envSpec = project.envs.find((pe) => pe.envId === envId)
+    const drift = drifts.find((d) => d.projectId === project.id && d.envId === envId)
+    if (!drift || drift.status === 'not-found') continue
+    matchedDriftByEnv[envId] = drift
+    if (!envSpec?.versionVarKey || !drift.k8sExtractedValue) continue
+
+    const varKey = envSpec.versionVarKey
+    const existing = nextPlannedMap[varKey]
+    if (!existing || !existing.isNumeric) continue
+
+    const k8sVal = drift.k8sExtractedValue.trim()
+    if (!/^\d+$/.test(k8sVal)) continue
+
+    const cmpBuild = compareVersions(k8sVal, existing.buildValue)
+    const cmpCurrent = compareVersions(k8sVal, existing.currentValue)
+
+    if (manualKeys.has(varKey)) {
+      if (cmpBuild !== null && cmpBuild >= 0) {
+        overrideConflicts.push({
+          envId,
+          envLabel: drift.envLabel,
+          varKey,
+          prefix: existing.prefix,
+          k8sValue: k8sVal,
+          overrideValue: existing.buildValue,
+        })
+      }
+      continue
+    }
+
+    const shouldBump =
+      opts.versionStrategy === 'bump-then-build'
+        ? (cmpCurrent !== null && cmpCurrent > 0) || (cmpBuild !== null && cmpBuild >= 0)
+        : cmpBuild !== null && cmpBuild >= 0
+
+    if (!shouldBump) continue
+
+    const nextAfterK8s = incrementNumericString(k8sVal, 1) ?? k8sVal
+    const nextCurrent = opts.versionStrategy === 'bump-then-build' ? k8sVal : nextAfterK8s
+    const nextBuild = nextAfterK8s
+    const nextSaved =
+      opts.versionStrategy === 'bump-then-build'
+        ? nextBuild
+        : incrementNumericString(nextBuild, 1) ?? nextBuild
+
+    bumpedFromK8s.push({
+      envId,
+      envLabel: drift.envLabel,
+      varKey,
+      prefix: existing.prefix,
+      previousCurrentValue: existing.currentValue,
+      previousBuildValue: existing.buildValue,
+      k8sValue: k8sVal,
+      nextBuildValue: nextBuild,
+      nextSavedValue: nextSaved,
+    })
+    nextPlannedMap[varKey] = {
+      ...existing,
+      currentValue: nextCurrent,
+      buildValue: nextBuild,
+      savedValue: nextSaved,
+    }
+  }
+
+  return { nextPlannedMap, bumpedFromK8s, overrideConflicts, checkedEnvIds, matchedDriftByEnv }
+}
+
+export function extractAgentVersionFromSource(source: string): string | null {
+  if (!source || typeof source !== 'string') return null
+  const match = source.match(/export\s+const\s+AGENT_VERSION\s*=\s*['"](\d+(?:\.\d+)*)['"]/)
+  return match ? match[1] : null
+}
+
+export function isAgentVersionNewer(latestVersion: string | undefined | null, currentVersion: string | undefined | null): boolean {
+  if (!latestVersion || typeof latestVersion !== 'string') return false
+  const cleanLatest = latestVersion.trim().replace(/^v/i, '')
+  if (!/^\d+(?:\.\d+)*$/.test(cleanLatest)) return false
+  if (!currentVersion || typeof currentVersion !== 'string') return true
+  const cleanCurrent = currentVersion.trim().replace(/^v/i, '')
+  if (!/^\d+(?:\.\d+)*$/.test(cleanCurrent)) return true
+  return !isAgentVersionAtLeast(cleanCurrent, cleanLatest)
 }
 
 export async function runOptimisticEnvUpdateWithRetry<T>(

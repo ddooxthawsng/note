@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import {
+  ArrowUpCircle,
   ChevronDown,
   ChevronUp,
   ClipboardPaste,
@@ -38,11 +39,15 @@ import {
   type AgentHealthResponse,
   type BuildMachineProfile,
 } from '../localBuildAgentClient'
+import { isAgentVersionNewer } from '../buildSyncEngine'
 
 interface LocalAgentTabProps {
   profiles: BuildMachineProfile[]
   activeProfile: BuildMachineProfile
   agentHealth: AgentHealthResponse | null
+  latestAgentVersion?: string | null
+  updatingAgent?: boolean
+  onSelfUpdateAgent?: () => void
   agentEnabled: boolean
   checkingAgent: boolean
   openingAgent: boolean
@@ -72,6 +77,9 @@ export default function LocalAgentTab({
   profiles,
   activeProfile,
   agentHealth,
+  latestAgentVersion = null,
+  updatingAgent = false,
+  onSelfUpdateAgent,
   agentEnabled,
   checkingAgent,
   openingAgent,
@@ -235,11 +243,34 @@ export default function LocalAgentTab({
                 <span>Copy</span>
               </button>
             </div>
+            {agentHealth && latestAgentVersion && isAgentVersionNewer(latestAgentVersion, agentHealth.version) && onSelfUpdateAgent && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/45 bg-amber-500/10 px-2.5 py-2 text-xs text-ink">
+                <div className="flex min-w-0 items-center gap-2">
+                  <ArrowUpCircle size={14} className="shrink-0 text-amber-600 dark:text-amber-400" />
+                  <span>
+                    Có bản mới <strong>v{latestAgentVersion}</strong> (đang chạy <strong>v{agentHealth.version || '?'}</strong>).
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={updatingAgent}
+                  onClick={onSelfUpdateAgent}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-accent px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-accent-hover disabled:opacity-55"
+                >
+                  {updatingAgent ? (
+                    <Loader2 size={11} className="animate-spin" />
+                  ) : (
+                    <ArrowUpCircle size={11} />
+                  )}
+                  <span>{updatingAgent ? 'Đang cập nhật…' : `Cập nhật v${latestAgentVersion}`}</span>
+                </button>
+              </div>
+            )}
             {agentHealth && !/^([2-9]|\d{2,})\./.test((agentHealth.version || '').trim()) && (
               <p className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-ground px-2.5 py-1.5 text-xs text-ink-body">
                 <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" />
                 <span>
-                  Agent hiện tại là <strong>v{agentHealth.version || '?'}</strong> (cũ). Hãy chạy lại <strong>Copy lệnh cài nhanh</strong> hoặc <strong>Cài Windows (.bat)</strong> / <strong>macOS-Linux (.sh)</strong> để lên <strong>v2.5.4</strong> và bật điều khiển từ điện thoại.
+                  Agent hiện tại là <strong>v{agentHealth.version || '?'}</strong> (cũ). Hãy chạy lại <strong>Copy lệnh cài nhanh</strong> hoặc <strong>Cài Windows (.bat)</strong> / <strong>macOS-Linux (.sh)</strong> để lên <strong>v{latestAgentVersion || '2.5.5'}</strong> và bật điều khiển từ điện thoại.
                 </span>
               </p>
             )}
