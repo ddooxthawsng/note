@@ -13,6 +13,7 @@ import http from 'node:http'
 import https from 'node:https'
 import tls from 'node:tls'
 import net from 'node:net'
+import zlib from 'node:zlib'
 import { spawn, execFileSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -21,7 +22,7 @@ import os from 'node:os'
 import { StringDecoder } from 'node:string_decoder'
 import { pathToFileURL } from 'node:url'
 
-export const AGENT_VERSION = '2.5.3'
+export const AGENT_VERSION = '2.5.4'
 export const DANGEROUS_ENV_KEYS = new Set([
   'BASH_ENV',
   'ENV',
@@ -2755,7 +2756,7 @@ export function hasDangerousKubeconfigPlugin(rawText, parsedKube) {
   return false
 }
 
-function parseKubeconfigYaml(text, requestedContext) {
+export function parseKubeconfigYaml(text, requestedContext) {
   const lines = String(text || '').split(/\r?\n/)
   const currentMatch = String(text || '').match(/^\s*current-context\s*:\s*(.+)$/m)
   const currentContext = currentMatch ? unquoteYamlValue(currentMatch[1]) : ''
@@ -2797,6 +2798,8 @@ function parseKubeconfigYaml(text, requestedContext) {
           caData: clusterSub['certificate-authority-data'] || '',
           caFile: clusterSub['certificate-authority'] || '',
           insecureSkipTlsVerify: String(clusterSub['insecure-skip-tls-verify'] || '').toLowerCase() === 'true',
+          proxyUrl: (clusterSub['proxy-url'] || '').trim(),
+          tlsServerName: (clusterSub['tls-server-name'] || '').trim(),
         }
       : null,
     user: userBlock
@@ -3623,72 +3626,262 @@ export function createNodeWsClient(wsUrl, extraHeaders = {}, handlers = {}) {
   }
 }
 
-function fetchK8sResourceJson(urlStr, tlsOpts, authHeader) {
-  return new Promise((resolve, reject) => {
-    let parsedUrl
-    try {
-      parsedUrl = new URL(urlStr)
-    } catch {
-      reject(new Error(`URL K8s không hợp lệ: ${urlStr}`))
-      return
+export function resolveK8sProxy(targetUrl, kubeProxyUrl = '', options = {}) {
+  let parsed
+  try {
+    parsed = new URL(targetUrl)
+  } catch {
+    return null
+  }
+  if (isLoopbackHost(parsed.hostname)) return null
+
+  if (typeof kubeProxyUrl === 'string' && kubeProxyUrl.trim()) {
+    const trimmed = kubeProxyUrl.trim()
+    if (/^(direct|none)$/i.test(trimmed)) return null
+    const parsedProxy = normalizeProxyUrl(trimmed)
+    if (!parsedProxy) {
+      throw new Error(`Kubeconfig proxy-url không hợp lệ hoặc giao thức chưa hỗ trợ: ${trimmed}`)
     }
-    const isHttps = parsedUrl.protocol === 'https:'
-    const client = isHttps ? https : http
-    const reqOpts = {
-      method: 'GET',
-      agent: isHttps ? k8sHttpsAgent : k8sHttpAgent,
-      protocol: parsedUrl.protocol,
-      hostname: parsedUrl.hostname,
-      port: parsedUrl.port || (isHttps ? 443 : 80),
-      path: `${parsedUrl.pathname}${parsedUrl.search}`,
-      headers: {
-        Accept: 'application/json',
-        ...(authHeader ? { Authorization: authHeader } : {}),
-      },
-      timeout: 15000,
-      ...(isHttps ? tlsOpts : {}),
-    }
-    const req = client.request(reqOpts, (res) => {
-      const chunks = []
-      res.on('data', (chunk) => chunks.push(chunk))
-      res.on('end', () => {
-        const body = Buffer.concat(chunks).toString('utf8')
-        if (res.statusCode && res.statusCode >= 200 && res.statusCode < 300) {
-          try {
-            resolve(JSON.parse(body || '{}'))
-          } catch {
-            reject(new Error(`K8s API trả về JSON không hợp lệ (${res.statusCode})`))
-          }
-        } else {
-          reject(new Error(`K8s API HTTP ${res.statusCode}: ${body.slice(0, 240)}`))
-        }
-      })
-    })
-    req.on('timeout', () => {
-      req.destroy(new Error('K8s API timeout sau 15s'))
-    })
-    req.on('error', (err) => reject(err))
-    req.end()
-  })
+    return { ...parsedProxy, source: 'kubeconfig:proxy-url' }
+  }
+
+  return resolveOutboundProxy(targetUrl, options)
 }
 
-async function collectFromKubeconfigDirectApi(filePath, parsedKube, opts = {}) {
-  const baseDir = path.dirname(filePath)
-  const serverUrl = parsedKube.cluster?.server
-  if (!serverUrl) {
-    throw new Error('Kubeconfig không có địa chỉ cluster server.')
-  }
+function buildK8sTlsOpts(parsedKube, baseDir) {
   const tlsOpts = {
-    rejectUnauthorized: parsedKube.cluster.insecureSkipTlsVerify ? false : true,
+    rejectUnauthorized: parsedKube?.cluster?.insecureSkipTlsVerify ? false : true,
   }
-  const ca = readKubeTlsAsset(baseDir, parsedKube.cluster.caData, parsedKube.cluster.caFile)
-  if (ca) tlsOpts.ca = ca
-  if (parsedKube.user) {
+  if (parsedKube?.cluster) {
+    const ca = readKubeTlsAsset(baseDir, parsedKube.cluster.caData, parsedKube.cluster.caFile)
+    if (ca) tlsOpts.ca = ca
+    if (parsedKube.cluster.tlsServerName) {
+      tlsOpts.servername = parsedKube.cluster.tlsServerName
+    }
+  }
+  if (parsedKube?.user) {
     const cert = readKubeTlsAsset(baseDir, parsedKube.user.clientCertData, parsedKube.user.clientCertFile)
     const key = readKubeTlsAsset(baseDir, parsedKube.user.clientKeyData, parsedKube.user.clientKeyFile)
     if (cert) tlsOpts.cert = cert
     if (key) tlsOpts.key = key
   }
+  return tlsOpts
+}
+
+function resolveK8sTlsServername(targetHost, tlsOpts) {
+  if (tlsOpts && typeof tlsOpts.servername === 'string' && tlsOpts.servername.trim()) {
+    return tlsOpts.servername.trim()
+  }
+  if (net.isIP(targetHost) === 0) {
+    return targetHost
+  }
+  return undefined
+}
+
+function decodeCompressedBody(buffer, contentEncoding) {
+  const enc = String(contentEncoding || '').trim().toLowerCase()
+  if (!enc || enc === 'identity') return buffer
+  try {
+    if (enc === 'gzip' || enc === 'x-gzip') return zlib.gunzipSync(buffer)
+    if (enc === 'deflate') return zlib.inflateSync(buffer)
+  } catch {
+    return buffer
+  }
+  return buffer
+}
+
+async function openK8sHttpRequest(urlStr, opts = {}, onResponse) {
+  const {
+    method = 'GET',
+    headers = {},
+    tlsOpts = {},
+    proxyUrl = '',
+    poolAgent = null,
+    connectTimeoutMs = 15000,
+    overallTimeoutMs = 0,
+  } = opts
+  const parsedUrl = new URL(urlStr)
+  const isHttps = parsedUrl.protocol === 'https:'
+  const targetHost = parsedUrl.hostname.replace(/^\[|\]$/g, '')
+  const targetPort = Number(parsedUrl.port || (isHttps ? 443 : 80))
+  const proxy = resolveK8sProxy(urlStr, proxyUrl)
+  const servername = isHttps ? resolveK8sTlsServername(targetHost, tlsOpts) : undefined
+
+  const reqHeaders = { ...headers }
+  if (!reqHeaders['User-Agent'] && !reqHeaders['user-agent']) {
+    reqHeaders['User-Agent'] = `ToolNoteBuildAgent/${AGENT_VERSION}`
+  }
+
+  let rawTunnel = null
+  let tunneledTlsSocket = null
+  const cleanupTunnel = () => {
+    if (tunneledTlsSocket && !tunneledTlsSocket.destroyed) {
+      try { tunneledTlsSocket.destroy() } catch { /* ignore */ }
+    }
+    if (rawTunnel && !rawTunnel.destroyed) {
+      try { rawTunnel.destroy() } catch { /* ignore */ }
+    }
+  }
+
+  if (!proxy) {
+    const client = isHttps ? https : http
+    const reqOpts = {
+      method,
+      agent: poolAgent || (isHttps ? k8sHttpsAgent : k8sHttpAgent),
+      protocol: parsedUrl.protocol,
+      hostname: targetHost,
+      port: targetPort,
+      path: `${parsedUrl.pathname}${parsedUrl.search}`,
+      headers: reqHeaders,
+      ...(overallTimeoutMs > 0 ? { timeout: overallTimeoutMs } : {}),
+      ...(isHttps ? { ...tlsOpts, ...(servername ? { servername } : {}) } : {}),
+    }
+    return { req: client.request(reqOpts, onResponse), cleanupTunnel, proxy: null }
+  }
+
+  if (isHttps) {
+    const tunneled = await openHttpProxyTunnel(proxy, targetHost, targetPort, connectTimeoutMs, cachedWindowsCombinedCAs)
+    rawTunnel = tunneled.socket
+    const head = tunneled.head
+    if (!reqHeaders.Connection && !reqHeaders.connection) {
+      reqHeaders.Connection = 'close'
+    }
+    // Node's https.request ignores reqOpts.createConnection when `agent: false` is set.
+    // Use a dedicated one-shot https.Agent so TLS always routes through the CONNECT tunnel.
+    const tunnelAgent = new https.Agent({ keepAlive: false })
+    tunnelAgent.createConnection = () => {
+      if (head && head.length > 0) {
+        rawTunnel.unshift(head)
+      }
+      tunneledTlsSocket = tls.connect({
+        socket: rawTunnel,
+        ...tlsOpts,
+        ...(servername ? { servername } : {}),
+      })
+      return tunneledTlsSocket
+    }
+    const reqOpts = {
+      method,
+      agent: tunnelAgent,
+      hostname: targetHost,
+      port: targetPort,
+      path: `${parsedUrl.pathname}${parsedUrl.search}`,
+      headers: reqHeaders,
+      ...(overallTimeoutMs > 0 ? { timeout: overallTimeoutMs } : {}),
+    }
+    return { req: https.request(reqOpts, onResponse), cleanupTunnel, proxy }
+  }
+
+  const authHeader = buildProxyAuthHeader(proxy)
+  if (authHeader && !reqHeaders['Proxy-Authorization'] && !reqHeaders['proxy-authorization']) {
+    reqHeaders['Proxy-Authorization'] = authHeader
+  }
+  if (!reqHeaders.Host && !reqHeaders.host) {
+    reqHeaders.Host = parsedUrl.host
+  }
+  const proxyHost = String(proxy.hostname || '').replace(/^\[|\]$/g, '')
+  const client = proxy.protocol === 'https:' ? https : http
+  const reqOpts = {
+    method,
+    agent: false,
+    hostname: proxyHost,
+    port: proxy.port,
+    path: urlStr,
+    headers: reqHeaders,
+    ...(overallTimeoutMs > 0 ? { timeout: overallTimeoutMs } : {}),
+    ...(proxy.protocol === 'https:' && cachedWindowsCombinedCAs ? { ca: cachedWindowsCombinedCAs } : {}),
+  }
+  return { req: client.request(reqOpts, onResponse), cleanupTunnel, proxy }
+}
+
+export async function fetchK8sResourceJson(urlStr, tlsOpts = {}, authHeader = '', extraOpts = {}) {
+  const timeoutMs = Number(extraOpts?.timeoutMs) > 0 ? Number(extraOpts.timeoutMs) : 15000
+  const proxyUrl = typeof extraOpts?.proxyUrl === 'string' ? extraOpts.proxyUrl : ''
+  try {
+    new URL(urlStr)
+  } catch {
+    throw new Error(`URL K8s không hợp lệ: ${urlStr}`)
+  }
+
+  return new Promise((resolve, reject) => {
+    let settled = false
+    let req = null
+    let cleanupTunnel = null
+
+    const finish = (fn, val) => {
+      if (settled) return
+      settled = true
+      clearTimeout(overallTimer)
+      if (cleanupTunnel) cleanupTunnel()
+      fn(val)
+    }
+
+    const overallTimer = setTimeout(() => {
+      const err = new Error(`K8s API timeout sau ${Math.round(timeoutMs / 1000)}s`)
+      if (req) req.destroy(err)
+      finish(reject, err)
+    }, timeoutMs)
+    if (typeof overallTimer.unref === 'function') overallTimer.unref()
+
+    openK8sHttpRequest(
+      urlStr,
+      {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+          'Accept-Encoding': 'gzip',
+          ...(authHeader ? { Authorization: authHeader } : {}),
+        },
+        tlsOpts,
+        proxyUrl,
+        connectTimeoutMs: timeoutMs,
+        overallTimeoutMs: timeoutMs,
+      },
+      (res) => {
+        const chunks = []
+        res.on('data', (chunk) => chunks.push(chunk))
+        res.on('end', () => {
+          const decoded = decodeCompressedBody(Buffer.concat(chunks), res.headers['content-encoding'])
+          const body = decoded.toString('utf8')
+          if (res.statusCode && res.statusCode >= 200 && res.statusCode < 300) {
+            try {
+              finish(resolve, JSON.parse(body || '{}'))
+            } catch {
+              finish(reject, new Error(`K8s API trả về JSON không hợp lệ (${res.statusCode})`))
+            }
+          } else {
+            finish(reject, new Error(`K8s API HTTP ${res.statusCode}: ${body.slice(0, 240)}`))
+          }
+        })
+        res.on('error', (err) => finish(reject, err))
+      },
+    )
+      .then((opened) => {
+        req = opened.req
+        cleanupTunnel = opened.cleanupTunnel
+        if (settled) {
+          req.destroy()
+          cleanupTunnel()
+          return
+        }
+        req.on('timeout', () => {
+          req.destroy(new Error(`K8s API timeout sau ${Math.round(timeoutMs / 1000)}s`))
+        })
+        req.on('error', (err) => finish(reject, err))
+        req.end()
+      })
+      .catch((err) => finish(reject, err))
+  })
+}
+
+async function collectFromKubeconfigDirectApi(filePath, parsedKube, opts = {}) {
+  const baseDir = filePath ? path.dirname(filePath) : ''
+  const serverUrl = parsedKube.cluster?.server
+  if (!serverUrl) {
+    throw new Error('Kubeconfig không có địa chỉ cluster server.')
+  }
+  const tlsOpts = buildK8sTlsOpts(parsedKube, baseDir)
+  const reqExtraOpts = { proxyUrl: parsedKube.cluster?.proxyUrl || '' }
 
   let authHeader = ''
   if (parsedKube.user?.token) {
@@ -3709,7 +3902,7 @@ async function collectFromKubeconfigDirectApi(filePath, parsedKube, opts = {}) {
   ]
 
   const settled = await Promise.allSettled(
-    resources.map((r) => fetchK8sResourceJson(`${serverUrl}/apis/apps/v1/${nsSegment}${r.name}`, tlsOpts, authHeader)),
+    resources.map((r) => fetchK8sResourceJson(`${serverUrl}/apis/apps/v1/${nsSegment}${r.name}`, tlsOpts, authHeader, reqExtraOpts)),
   )
 
   const images = []
@@ -3776,58 +3969,89 @@ function parseWorkloadSpec(workload) {
   return null
 }
 
-function patchK8sResourceJson(urlStr, tlsOpts, authHeader, patchObj, contentType = 'application/json-patch+json') {
+async function patchK8sResourceJson(urlStr, tlsOpts, authHeader, patchObj, contentType = 'application/json-patch+json', extraOpts = {}) {
+  const timeoutMs = Number(extraOpts?.timeoutMs) > 0 ? Number(extraOpts.timeoutMs) : 15000
+  const proxyUrl = typeof extraOpts?.proxyUrl === 'string' ? extraOpts.proxyUrl : ''
+  try {
+    new URL(urlStr)
+  } catch {
+    throw new Error(`URL K8s không hợp lệ: ${urlStr}`)
+  }
+  const payload = JSON.stringify(patchObj)
+
   return new Promise((resolve, reject) => {
-    let parsedUrl
-    try {
-      parsedUrl = new URL(urlStr)
-    } catch {
-      reject(new Error(`URL K8s không hợp lệ: ${urlStr}`))
-      return
+    let settled = false
+    let req = null
+    let cleanupTunnel = null
+
+    const finish = (fn, val) => {
+      if (settled) return
+      settled = true
+      clearTimeout(overallTimer)
+      if (cleanupTunnel) cleanupTunnel()
+      fn(val)
     }
-    const payload = JSON.stringify(patchObj)
-    const isHttps = parsedUrl.protocol === 'https:'
-    const client = isHttps ? https : http
-    const reqOpts = {
-      method: 'PATCH',
-      agent: isHttps ? k8sHttpsAgent : k8sHttpAgent,
-      protocol: parsedUrl.protocol,
-      hostname: parsedUrl.hostname,
-      port: parsedUrl.port || (isHttps ? 443 : 80),
-      path: `${parsedUrl.pathname}${parsedUrl.search}`,
-      headers: {
-        Accept: 'application/json',
-        'Content-Type': contentType,
-        'Content-Length': Buffer.byteLength(payload, 'utf8'),
-        ...(authHeader ? { Authorization: authHeader } : {}),
+
+    const overallTimer = setTimeout(() => {
+      const err = new Error(`K8s PATCH timeout sau ${Math.round(timeoutMs / 1000)}s`)
+      if (req) req.destroy(err)
+      finish(reject, err)
+    }, timeoutMs)
+    if (typeof overallTimer.unref === 'function') overallTimer.unref()
+
+    openK8sHttpRequest(
+      urlStr,
+      {
+        method: 'PATCH',
+        headers: {
+          Accept: 'application/json',
+          'Accept-Encoding': 'gzip',
+          'Content-Type': contentType,
+          'Content-Length': Buffer.byteLength(payload, 'utf8'),
+          ...(authHeader ? { Authorization: authHeader } : {}),
+        },
+        tlsOpts,
+        proxyUrl,
+        connectTimeoutMs: timeoutMs,
+        overallTimeoutMs: timeoutMs,
       },
-      timeout: 15000,
-      ...(isHttps ? tlsOpts : {}),
-    }
-    const req = client.request(reqOpts, (res) => {
-      const chunks = []
-      res.on('data', (chunk) => chunks.push(chunk))
-      res.on('end', () => {
-        const body = Buffer.concat(chunks).toString('utf8')
-        if (res.statusCode && res.statusCode >= 200 && res.statusCode < 300) {
-          try {
-            resolve(JSON.parse(body || '{}'))
-          } catch {
-            resolve({})
+      (res) => {
+        const chunks = []
+        res.on('data', (chunk) => chunks.push(chunk))
+        res.on('end', () => {
+          const decoded = decodeCompressedBody(Buffer.concat(chunks), res.headers['content-encoding'])
+          const body = decoded.toString('utf8')
+          if (res.statusCode && res.statusCode >= 200 && res.statusCode < 300) {
+            try {
+              finish(resolve, JSON.parse(body || '{}'))
+            } catch {
+              finish(resolve, {})
+            }
+          } else {
+            const err = new Error(`K8s PATCH HTTP ${res.statusCode}: ${body.slice(0, 260)}`)
+            err.statusCode = res.statusCode
+            finish(reject, err)
           }
-        } else {
-          const err = new Error(`K8s PATCH HTTP ${res.statusCode}: ${body.slice(0, 260)}`)
-          err.statusCode = res.statusCode
-          reject(err)
+        })
+        res.on('error', (err) => finish(reject, err))
+      },
+    )
+      .then((opened) => {
+        req = opened.req
+        cleanupTunnel = opened.cleanupTunnel
+        if (settled) {
+          req.destroy()
+          cleanupTunnel()
+          return
         }
+        req.on('timeout', () => {
+          req.destroy(new Error(`K8s PATCH timeout sau ${Math.round(timeoutMs / 1000)}s`))
+        })
+        req.on('error', (err) => finish(reject, err))
+        req.write(payload)
+        req.end()
       })
-    })
-    req.on('timeout', () => {
-      req.destroy(new Error('K8s PATCH timeout sau 15s'))
-    })
-    req.on('error', (err) => reject(err))
-    req.write(payload)
-    req.end()
+      .catch((err) => finish(reject, err))
   })
 }
 
@@ -3836,22 +4060,13 @@ export async function updateWorkloadImageDirectApi(filePath, parsedKube, opts = 
   if (!spec) {
     throw new Error(`Workload không hợp lệ (cần Deployment/name, StatefulSet/name hoặc DaemonSet/name): ${opts.workload}`)
   }
-  const baseDir = filePath ? path.dirname(filePath) : process.cwd()
+  const baseDir = filePath ? path.dirname(filePath) : ''
   const serverUrl = parsedKube.cluster?.server
   if (!serverUrl) {
     throw new Error('Kubeconfig không có địa chỉ cluster server.')
   }
-  const tlsOpts = {
-    rejectUnauthorized: parsedKube.cluster.insecureSkipTlsVerify ? false : true,
-  }
-  const ca = readKubeTlsAsset(baseDir, parsedKube.cluster.caData, parsedKube.cluster.caFile)
-  if (ca) tlsOpts.ca = ca
-  if (parsedKube.user) {
-    const cert = readKubeTlsAsset(baseDir, parsedKube.user.clientCertData, parsedKube.user.clientCertFile)
-    const key = readKubeTlsAsset(baseDir, parsedKube.user.clientKeyData, parsedKube.user.clientKeyFile)
-    if (cert) tlsOpts.cert = cert
-    if (key) tlsOpts.key = key
-  }
+  const tlsOpts = buildK8sTlsOpts(parsedKube, baseDir)
+  const reqExtraOpts = { proxyUrl: parsedKube.cluster?.proxyUrl || '' }
 
   let authHeader = ''
   if (parsedKube.user?.token) {
@@ -3902,7 +4117,7 @@ export async function updateWorkloadImageDirectApi(filePath, parsedKube, opts = 
   }
 
   // Always GET the live workload first to check idempotency and validate repo
-  const existing = await fetchK8sResourceJson(resourceUrl, tlsOpts, authHeader)
+  const existing = await fetchK8sResourceJson(resourceUrl, tlsOpts, authHeader, reqExtraOpts)
   const { listKey, containerIdx, targetContainer, currentImage } = locateContainer(existing)
   const outcome = classifyK8sSyncOutcome(currentImage, opts.image)
   if (outcome.action === 'repo-mismatch') {
@@ -3935,11 +4150,12 @@ export async function updateWorkloadImageDirectApi(filePath, parsedKube, opts = 
         { op: 'replace', path: `/spec/template/spec/${listKey}/${containerIdx}/image`, value: opts.image },
       ],
       'application/json-patch+json',
+      reqExtraOpts,
     )
   } catch (err) {
     if (err && (err.statusCode === 409 || err.statusCode === 422)) {
       // Another machine may have just patched the exact same version -> re-GET once
-      const rechecked = await fetchK8sResourceJson(resourceUrl, tlsOpts, authHeader)
+      const rechecked = await fetchK8sResourceJson(resourceUrl, tlsOpts, authHeader, reqExtraOpts)
       const latest = locateContainer(rechecked)
       const latestOutcome = classifyK8sSyncOutcome(latest.currentImage, opts.image)
       if (latestOutcome.action === 'already-synced' || latestOutcome.action === 'cluster-ahead') {
@@ -4571,6 +4787,12 @@ function stopK8sLogStream(streamId, reason = 'stopped') {
     } catch { /* ignore */ }
     entry.upstreamReq = null
   }
+  if (entry.cleanupTunnel) {
+    try {
+      entry.cleanupTunnel()
+    } catch { /* ignore */ }
+    entry.cleanupTunnel = null
+  }
   if (entry.child) {
     killProcessTree(entry.child)
     entry.child = null
@@ -4619,6 +4841,7 @@ async function resolveK8sConnection(body) {
       serverUrl,
       tlsOpts: { rejectUnauthorized: !allowInsecureTls },
       authHeader,
+      proxyUrl: '',
       namespace,
       context,
       filePath: '',
@@ -4649,19 +4872,7 @@ async function resolveK8sConnection(body) {
   }
   const effectiveNs = namespace || parsedKube.activeContext?.namespace || ''
   const baseDir = resolvedPath ? path.dirname(resolvedPath) : ''
-  const tlsOpts = {
-    rejectUnauthorized: parsedKube.cluster?.insecureSkipTlsVerify ? false : true,
-  }
-  if (parsedKube.cluster) {
-    const ca = readKubeTlsAsset(baseDir, parsedKube.cluster.caData, parsedKube.cluster.caFile)
-    if (ca) tlsOpts.ca = ca
-  }
-  if (parsedKube.user) {
-    const cert = readKubeTlsAsset(baseDir, parsedKube.user.clientCertData, parsedKube.user.clientCertFile)
-    const key = readKubeTlsAsset(baseDir, parsedKube.user.clientKeyData, parsedKube.user.clientKeyFile)
-    if (cert) tlsOpts.cert = cert
-    if (key) tlsOpts.key = key
-  }
+  const tlsOpts = buildK8sTlsOpts(parsedKube, baseDir)
   let authHeader = ''
   if (parsedKube.user?.token) {
     authHeader = `Bearer ${parsedKube.user.token}`
@@ -4677,6 +4888,7 @@ async function resolveK8sConnection(body) {
     serverUrl: parsedKube.cluster?.server || '',
     tlsOpts,
     authHeader,
+    proxyUrl: parsedKube.cluster?.proxyUrl || '',
     namespace: effectiveNs,
     context,
     filePath: resolvedPath,
@@ -4741,8 +4953,8 @@ async function handleK8sListPodsPayload(body) {
         ? `/api/v1/namespaces/${encodeURIComponent(targetNs)}/pods`
         : '/api/v1/pods'
       const [podsRes, nsRes] = await Promise.allSettled([
-        fetchK8sResourceJson(`${conn.serverUrl}${podPath}`, conn.tlsOpts, conn.authHeader),
-        fetchK8sResourceJson(`${conn.serverUrl}/api/v1/namespaces`, conn.tlsOpts, conn.authHeader),
+        fetchK8sResourceJson(`${conn.serverUrl}${podPath}`, conn.tlsOpts, conn.authHeader, { proxyUrl: conn.proxyUrl }),
+        fetchK8sResourceJson(`${conn.serverUrl}/api/v1/namespaces`, conn.tlsOpts, conn.authHeader, { proxyUrl: conn.proxyUrl }),
       ])
       if (podsRes.status !== 'fulfilled') {
         throw podsRes.reason || new Error('Không đọc được danh sách Pod.')
@@ -4811,7 +5023,7 @@ async function handleK8sPodEventsPayload(body) {
     try {
       const selector = encodeURIComponent(`involvedObject.name=${pod}`)
       const url = `${conn.serverUrl}/api/v1/namespaces/${encodeURIComponent(ns)}/events?fieldSelector=${selector}`
-      const json = await fetchK8sResourceJson(url, conn.tlsOpts, conn.authHeader)
+      const json = await fetchK8sResourceJson(url, conn.tlsOpts, conn.authHeader, { proxyUrl: conn.proxyUrl })
       const items = Array.isArray(json?.items) ? json.items : []
       return { ok: true, transport: 'direct-api', namespace: ns, pod, events: mapEvents(items) }
     } catch (err) {
@@ -4886,6 +5098,7 @@ async function startK8sPodLogStream(body, emitFn, onDone) {
     stopped: false,
     stopReason: '',
     upstreamReq: null,
+    cleanupTunnel: null,
     child: null,
     tempFile: null,
     batcher: null,
@@ -4961,54 +5174,67 @@ async function startK8sPodLogStream(body, emitFn, onDone) {
       return streamId
     }
     const isHttps = parsedUrl.protocol === 'https:'
-    const client = isHttps ? https : http
     const decoder = new StringDecoder('utf8')
-    const reqOpts = {
-      method: 'GET',
-      agent: isHttps ? k8sLogStreamHttpsAgent : k8sLogStreamHttpAgent,
-      protocol: parsedUrl.protocol,
-      hostname: parsedUrl.hostname,
-      port: parsedUrl.port || (isHttps ? 443 : 80),
-      path: `${parsedUrl.pathname}${parsedUrl.search}`,
-      headers: {
-        Accept: 'text/plain, */*',
-        ...(conn.authHeader ? { Authorization: conn.authHeader } : {}),
-      },
-      ...(isHttps ? conn.tlsOpts : {}),
-    }
-
-    const upstreamReq = client.request(reqOpts, (upstreamRes) => {
-      const code = upstreamRes.statusCode || 0
-      if (code < 200 || code >= 300) {
-        const errChunks = []
-        let errLen = 0
-        upstreamRes.on('data', (chunk) => {
-          if (errLen < 2048) {
-            errChunks.push(chunk)
-            errLen += chunk.length
+    let opened
+    try {
+      opened = await openK8sHttpRequest(
+        logUrl,
+        {
+          method: 'GET',
+          headers: {
+            Accept: 'text/plain, */*',
+            ...(conn.authHeader ? { Authorization: conn.authHeader } : {}),
+          },
+          tlsOpts: conn.tlsOpts,
+          proxyUrl: conn.proxyUrl,
+          poolAgent: isHttps ? k8sLogStreamHttpsAgent : k8sLogStreamHttpAgent,
+          connectTimeoutMs: 15000,
+          overallTimeoutMs: 0,
+        },
+        (upstreamRes) => {
+          const code = upstreamRes.statusCode || 0
+          if (code < 200 || code >= 300) {
+            const errChunks = []
+            let errLen = 0
+            upstreamRes.on('data', (chunk) => {
+              if (errLen < 2048) {
+                errChunks.push(chunk)
+                errLen += chunk.length
+              }
+            })
+            upstreamRes.on('end', () => {
+              const msg = Buffer.concat(errChunks).toString('utf8').slice(0, 400)
+              finish(false, 'http_error', `K8s Log API HTTP ${code}: ${msg || 'Lỗi đọc log pod'}`)
+            })
+            return
           }
-        })
-        upstreamRes.on('end', () => {
-          const msg = Buffer.concat(errChunks).toString('utf8').slice(0, 400)
-          finish(false, 'http_error', `K8s Log API HTTP ${code}: ${msg || 'Lỗi đọc log pod'}`)
-        })
-        return
-      }
-      upstreamRes.on('data', (chunk) => {
-        if (entry.stopped) return
-        const str = decoder.write(chunk)
-        if (str) batcher.push(str)
-      })
-      upstreamRes.on('end', () => {
-        const tail = decoder.end()
-        if (tail) batcher.push(tail)
-        finish(true, entry.stopped ? entry.stopReason : 'eof')
-      })
-      upstreamRes.on('error', (err) => {
-        finish(entry.stopped, entry.stopped ? entry.stopReason : 'stream_error', entry.stopped ? undefined : err.message)
-      })
-    })
+          upstreamRes.on('data', (chunk) => {
+            if (entry.stopped) return
+            const str = decoder.write(chunk)
+            if (str) batcher.push(str)
+          })
+          upstreamRes.on('end', () => {
+            const tail = decoder.end()
+            if (tail) batcher.push(tail)
+            finish(true, entry.stopped ? entry.stopReason : 'eof')
+          })
+          upstreamRes.on('error', (err) => {
+            finish(entry.stopped, entry.stopped ? entry.stopReason : 'stream_error', entry.stopped ? undefined : err.message)
+          })
+        },
+      )
+    } catch (err) {
+      finish(entry.stopped, entry.stopped ? entry.stopReason : 'network_error', entry.stopped ? undefined : err.message)
+      return streamId
+    }
+    const upstreamReq = opened.req
+    if (entry.stopped) {
+      opened.cleanupTunnel()
+      upstreamReq.destroy()
+      return streamId
+    }
     entry.upstreamReq = upstreamReq
+    entry.cleanupTunnel = opened.cleanupTunnel
     upstreamReq.on('error', (err) => {
       finish(entry.stopped, entry.stopped ? entry.stopReason : 'network_error', entry.stopped ? undefined : err.message)
     })
@@ -5376,6 +5602,7 @@ function execK8sPodDirectWs(conn, opts) {
     let statusText = ''
     let truncated = false
     let socket = null
+    let proxySocket = null
 
     const finish = (err, exitCode = 0) => {
       if (settled) return
@@ -5386,6 +5613,9 @@ function execK8sPodDirectWs(conn, opts) {
           if (upgraded) socket.write(encodeWsClientFrame(0x8, Buffer.alloc(0)))
         } catch { /* ignore */ }
         socket.destroy()
+      }
+      if (proxySocket && !proxySocket.destroyed) {
+        try { proxySocket.destroy() } catch { /* ignore */ }
       }
       if (err) {
         reject(err)
@@ -5455,17 +5685,18 @@ function execK8sPodDirectWs(conn, opts) {
       }
     }
 
-    const tlsConnectOpts = {
-      host: parsedServer.hostname,
-      port,
-      ...conn.tlsOpts,
-      ...(net.isIP(parsedServer.hostname) === 0 ? { servername: parsedServer.hostname } : {}),
+    const targetHost = parsedServer.hostname.replace(/^\[|\]$/g, '')
+    const servername = isSecure ? resolveK8sTlsServername(targetHost, conn.tlsOpts) : undefined
+    let proxy = null
+    try {
+      proxy = resolveK8sProxy(conn.serverUrl, conn.proxyUrl || '')
+    } catch (err) {
+      finish(err)
+      return
     }
-    socket = isSecure
-      ? tls.connect(tlsConnectOpts)
-      : net.connect({ host: parsedServer.hostname, port })
 
-    socket.on(isSecure ? 'secureConnect' : 'connect', () => {
+    const sendUpgrade = () => {
+      if (settled || !socket || socket.destroyed) return
       const lines = [
         `GET ${reqPath} HTTP/1.1`,
         `Host: ${parsedServer.host}`,
@@ -5478,79 +5709,122 @@ function execK8sPodDirectWs(conn, opts) {
       if (conn.authHeader) lines.push(`Authorization: ${conn.authHeader}`)
       lines.push('', '')
       socket.write(lines.join('\r\n'))
-    })
+    }
 
-    socket.on('data', (chunk) => {
-      if (settled) return
-      rxBuffer = Buffer.concat([rxBuffer, chunk])
-      if (!upgraded) {
-        const headerEnd = rxBuffer.indexOf('\r\n\r\n')
-        if (headerEnd < 0) {
-          if (rxBuffer.length > 32768) finish(new Error('K8s Exec WS upgrade header quá lớn.'))
-          return
+    const attachSocketListeners = (sock) => {
+      sock.on('data', (chunk) => {
+        if (settled) return
+        rxBuffer = Buffer.concat([rxBuffer, chunk])
+        if (!upgraded) {
+          const headerEnd = rxBuffer.indexOf('\r\n\r\n')
+          if (headerEnd < 0) {
+            if (rxBuffer.length > 32768) finish(new Error('K8s Exec WS upgrade header quá lớn.'))
+            return
+          }
+          const headerStr = rxBuffer.subarray(0, headerEnd).toString('utf8')
+          const statusLine = headerStr.split('\r\n')[0] || ''
+          const statusMatch = statusLine.match(/^HTTP\/1\.\d\s+(\d{3})/)
+          const statusCode = statusMatch ? Number.parseInt(statusMatch[1], 10) : 0
+          if (statusCode !== 101) {
+            const restBody = rxBuffer.subarray(headerEnd + 4, headerEnd + 516).toString('utf8')
+            const err = new Error(`K8s Exec WS từ chối (HTTP ${statusCode || statusLine}): ${restBody.slice(0, 240)}`)
+            err.statusCode = statusCode
+            finish(err)
+            return
+          }
+          const acceptMatch = headerStr.match(/sec-websocket-accept:\s*([^\r\n]+)/i)
+          if (!acceptMatch || acceptMatch[1].trim() !== expectedAccept) {
+            finish(new Error('Sec-WebSocket-Accept không hợp lệ từ K8s Exec API.'))
+            return
+          }
+          upgraded = true
+          rxBuffer = rxBuffer.subarray(headerEnd + 4)
         }
-        const headerStr = rxBuffer.subarray(0, headerEnd).toString('utf8')
-        const statusLine = headerStr.split('\r\n')[0] || ''
-        const statusMatch = statusLine.match(/^HTTP\/1\.\d\s+(\d{3})/)
-        const statusCode = statusMatch ? Number.parseInt(statusMatch[1], 10) : 0
-        if (statusCode !== 101) {
-          const restBody = rxBuffer.subarray(headerEnd + 4, headerEnd + 516).toString('utf8')
-          const err = new Error(`K8s Exec WS từ chối (HTTP ${statusCode || statusLine}): ${restBody.slice(0, 240)}`)
-          err.statusCode = statusCode
+
+        let parsedFrames
+        try {
+          parsedFrames = parseWsFrames(rxBuffer)
+        } catch (err) {
           finish(err)
           return
         }
-        const acceptMatch = headerStr.match(/sec-websocket-accept:\s*([^\r\n]+)/i)
-        if (!acceptMatch || acceptMatch[1].trim() !== expectedAccept) {
-          finish(new Error('Sec-WebSocket-Accept không hợp lệ từ K8s Exec API.'))
-          return
-        }
-        upgraded = true
-        rxBuffer = rxBuffer.subarray(headerEnd + 4)
-      }
-
-      let parsedFrames
-      try {
-        parsedFrames = parseWsFrames(rxBuffer)
-      } catch (err) {
-        finish(err)
-        return
-      }
-      rxBuffer = parsedFrames.remainder
-      for (const f of parsedFrames.frames) {
-        if (f.opcode === 0x9) {
-          try {
-            socket.write(encodeWsClientFrame(0xa, f.payload))
-          } catch { /* ignore */ }
-        } else if (f.opcode === 0x8) {
-          finish(null, 0)
-          return
-        } else if (f.opcode === 0x2 || f.opcode === 0x1 || f.opcode === 0x0) {
-          if (f.opcode !== 0x0) {
-            fragChunks = []
-            fragBytes = 0
-          }
-          fragBytes += f.payload.length
-          if (fragBytes > 4 * 1024 * 1024) {
-            finish(new Error('Dữ liệu WebSocket Exec vượt quá giới hạn 4 MB.'))
+        rxBuffer = parsedFrames.remainder
+        for (const f of parsedFrames.frames) {
+          if (f.opcode === 0x9) {
+            try {
+              sock.write(encodeWsClientFrame(0xa, f.payload))
+            } catch { /* ignore */ }
+          } else if (f.opcode === 0x8) {
+            finish(null, 0)
             return
-          }
-          fragChunks.push(f.payload)
-          if (f.fin) {
-            const full = Buffer.concat(fragChunks)
-            fragChunks = []
-            fragBytes = 0
-            if (full.length >= 1) {
-              pushChannelData(full[0], full.subarray(1))
+          } else if (f.opcode === 0x2 || f.opcode === 0x1 || f.opcode === 0x0) {
+            if (f.opcode !== 0x0) {
+              fragChunks = []
+              fragBytes = 0
+            }
+            fragBytes += f.payload.length
+            if (fragBytes > 4 * 1024 * 1024) {
+              finish(new Error('Dữ liệu WebSocket Exec vượt quá giới hạn 4 MB.'))
+              return
+            }
+            fragChunks.push(f.payload)
+            if (f.fin) {
+              const full = Buffer.concat(fragChunks)
+              fragChunks = []
+              fragBytes = 0
+              if (full.length >= 1) {
+                pushChannelData(full[0], full.subarray(1))
+              }
             }
           }
         }
-      }
-    })
+      })
 
-    socket.on('end', () => finish(null, 0))
-    socket.on('close', () => finish(null, 0))
-    socket.on('error', (err) => finish(err))
+      sock.on('end', () => finish(null, 0))
+      sock.on('close', () => finish(null, 0))
+      sock.on('error', (err) => finish(err))
+    }
+
+    if (!proxy) {
+      const tlsConnectOpts = {
+        host: targetHost,
+        port,
+        ...conn.tlsOpts,
+        ...(servername ? { servername } : {}),
+      }
+      socket = isSecure
+        ? tls.connect(tlsConnectOpts)
+        : net.connect({ host: targetHost, port })
+      socket.on(isSecure ? 'secureConnect' : 'connect', sendUpgrade)
+      attachSocketListeners(socket)
+      return
+    }
+
+    openHttpProxyTunnel(proxy, targetHost, port, Math.min(timeoutMs, 15000), cachedWindowsCombinedCAs)
+      .then((tunneled) => {
+        if (settled) {
+          if (!tunneled.socket.destroyed) tunneled.socket.destroy()
+          return
+        }
+        proxySocket = tunneled.socket
+        if (tunneled.head && tunneled.head.length > 0) {
+          proxySocket.unshift(tunneled.head)
+        }
+        if (isSecure) {
+          socket = tls.connect({
+            socket: proxySocket,
+            ...conn.tlsOpts,
+            ...(servername ? { servername } : {}),
+          })
+          socket.on('secureConnect', sendUpgrade)
+          attachSocketListeners(socket)
+        } else {
+          socket = proxySocket
+          attachSocketListeners(socket)
+          sendUpgrade()
+        }
+      })
+      .catch((err) => finish(err))
   })
 }
 

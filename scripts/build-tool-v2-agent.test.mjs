@@ -6,6 +6,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import zlib from 'node:zlib'
 
 import {
   AGENT_VERSION,
@@ -26,6 +27,7 @@ import {
   encodeWsClientFrame,
   ensureIsolatedDockerConfigsForCommand,
   extractDockerConfigLoginTargets,
+  fetchK8sResourceJson,
   getDefaultInstallDir,
   hasDangerousKubeconfigPlugin,
   isAllowedOrigin,
@@ -39,12 +41,14 @@ import {
   normalizeProxyUrl,
   parseArgs,
   parseCurlHttpResponse,
+  parseKubeconfigYaml,
   parseNetshWinhttpProxy,
   parseNetstatListeningPid,
   parseWindowsProxyServerString,
   parseWindowsRegInternetSettings,
   parseWsFrames,
   resolveDockerConfigDir,
+  resolveK8sProxy,
   resolveOutboundProxy,
   sanitizeSpawnExtraEnv,
   scanWorkspaceDirs,
@@ -60,8 +64,8 @@ import {
   resolveInstallerOrigin,
 } from '../src/tools/build/agentInstallerScripts.ts'
 
-test('TC-AGENT-VER: version is 2.5.3 and strict origins/host/cloud-api/env guards work', () => {
-  assert.equal(AGENT_VERSION, '2.5.3')
+test('TC-AGENT-VER: version is 2.5.4 and strict origins/host/cloud-api/env guards work', () => {
+  assert.equal(AGENT_VERSION, '2.5.4')
   assert.equal(isAllowedOrigin('https://thangdo-note.pages.dev'), true)
   assert.equal(isAllowedOrigin('https://preview-123.thangdo-note.pages.dev'), false)
   assert.equal(isAllowedOrigin('tauri://localhost'), true)
@@ -1211,5 +1215,130 @@ test('TC-DOCKER-ISO: extracts docker --config login targets, guards default ~/.d
     assert.equal(fs.existsSync(path.join(tmpHome, '.docker', 'config.json')), false)
   } finally {
     fs.rmSync(tmpHome, { recursive: true, force: true })
+  }
+})
+
+test('TC-K8S-PROXY-01: parses kubeconfig proxy-url/tls-server-name, resolves precedence, decodes gzip over HTTP proxy, and tunnels IP-literal HTTPS via CONNECT', async () => {
+  const kubeYaml = [
+    'apiVersion: v1',
+    'kind: Config',
+    'current-context: corp-k8s',
+    'clusters:',
+    '- name: corp-cluster',
+    '  cluster:',
+    '    server: https://117.5.149.133:6443',
+    '    proxy-url: http://10.10.101.99:3128',
+    '    tls-server-name: k8s.internal.example',
+    '    insecure-skip-tls-verify: true',
+    'contexts:',
+    '- name: corp-k8s',
+    '  context:',
+    '    cluster: corp-cluster',
+    '    user: corp-user',
+    'users:',
+    '- name: corp-user',
+    '  user:',
+    '    token: test-token',
+  ].join('\n')
+
+  const parsed = parseKubeconfigYaml(kubeYaml, 'corp-k8s')
+  assert.equal(parsed.cluster?.server, 'https://117.5.149.133:6443')
+  assert.equal(parsed.cluster?.proxyUrl, 'http://10.10.101.99:3128')
+  assert.equal(parsed.cluster?.tlsServerName, 'k8s.internal.example')
+
+  // Precedence: kubeconfig proxy-url overrides env/system proxy
+  const fromKube = resolveK8sProxy('https://117.5.149.133:6443/api/v1/pods', 'http://10.10.101.99:3128', {
+    cliProxy: null,
+    env: { HTTPS_PROXY: 'http://other-proxy:8080' },
+    systemProxyResolver: () => ({ url: 'http://sys-proxy:3128', displayUrl: 'http://sys-proxy:3128', source: 'windows-system' }),
+  })
+  assert.equal(fromKube?.displayUrl, 'http://10.10.101.99:3128')
+  assert.equal(fromKube?.source, 'kubeconfig:proxy-url')
+
+  // direct/none disables proxy
+  assert.equal(resolveK8sProxy('https://117.5.149.133:6443/api/v1/pods', 'direct'), null)
+  assert.equal(resolveK8sProxy('https://117.5.149.133:6443/api/v1/pods', 'none'), null)
+
+  // Loopback always bypassed
+  assert.equal(resolveK8sProxy('https://127.0.0.1:6443/api/v1/pods', 'http://10.10.101.99:3128'), null)
+
+  // Unsupported scheme throws clear error
+  assert.throws(
+    () => resolveK8sProxy('https://117.5.149.133:6443/api/v1/pods', 'socks5://10.10.101.99:1080'),
+    /proxy-url/i,
+  )
+
+  // Empty proxy-url falls back to resolveOutboundProxy
+  const fallback = resolveK8sProxy('https://117.5.149.133:6443/api/v1/pods', '', {
+    cliProxy: null,
+    env: { HTTPS_PROXY: 'http://env-proxy:8080' },
+    systemProxyResolver: null,
+  })
+  assert.equal(fallback?.displayUrl, 'http://env-proxy:8080')
+  assert.equal(fallback?.source, 'env:HTTPS_PROXY')
+
+  // HTTP forward proxy + gzip JSON decoding + Proxy-Authorization + Authorization
+  let seenUrl = ''
+  let seenProxyAuth = ''
+  let seenAuth = ''
+  let seenAcceptEncoding = ''
+  const payload = { kind: 'PodList', items: [{ metadata: { name: 'api-0' } }] }
+  const gzBody = zlib.gzipSync(Buffer.from(JSON.stringify(payload), 'utf8'))
+  const forwardProxy = http.createServer((req, res) => {
+    seenUrl = req.url || ''
+    seenProxyAuth = req.headers['proxy-authorization'] || ''
+    seenAuth = req.headers.authorization || ''
+    seenAcceptEncoding = req.headers['accept-encoding'] || ''
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Encoding': 'gzip' })
+    res.end(gzBody)
+  })
+  await new Promise((resolve) => forwardProxy.listen(0, '127.0.0.1', resolve))
+  const forwardPort = forwardProxy.address().port
+  try {
+    const json = await fetchK8sResourceJson(
+      'http://k8s.example.invalid/api/v1/pods',
+      {},
+      'Bearer k8s-tok',
+      { proxyUrl: `http://alice:sec123@127.0.0.1:${forwardPort}`, timeoutMs: 3000 },
+    )
+    assert.deepEqual(json, payload)
+    assert.equal(seenUrl, 'http://k8s.example.invalid/api/v1/pods')
+    assert.equal(seenProxyAuth, `Basic ${Buffer.from('alice:sec123').toString('base64')}`)
+    assert.equal(seenAuth, 'Bearer k8s-tok')
+    assert.ok(seenAcceptEncoding.includes('gzip'))
+  } finally {
+    forwardProxy.close()
+  }
+
+  // IP-literal HTTPS K8s server via HTTP CONNECT tunnel (verifies zero proxy bypass + TLS ClientHello 0x16 inside tunnel)
+  let seenConnectAuthority = ''
+  let sawTlsClientHello = false
+  const connectProxy = http.createServer()
+  connectProxy.on('connect', (req, clientSocket) => {
+    seenConnectAuthority = req.url || ''
+    clientSocket.once('data', (chunk) => {
+      if (chunk && chunk.length > 0 && chunk[0] === 0x16) {
+        sawTlsClientHello = true
+      }
+      // Close after observing TLS ClientHello so test finishes quickly without real upstream
+      clientSocket.destroy()
+    })
+    clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n')
+  })
+  await new Promise((resolve) => connectProxy.listen(0, '127.0.0.1', resolve))
+  const connectPort = connectProxy.address().port
+  try {
+    await assert.rejects(() =>
+      fetchK8sResourceJson(
+        'https://117.5.149.133:6443/api/v1/pods',
+        { rejectUnauthorized: false },
+        'Bearer k8s-tok',
+        { proxyUrl: `http://127.0.0.1:${connectPort}`, timeoutMs: 1200 },
+      ),
+    )
+    assert.equal(seenConnectAuthority, '117.5.149.133:6443')
+    assert.equal(sawTlsClientHello, true)
+  } finally {
+    connectProxy.close()
   }
 })
