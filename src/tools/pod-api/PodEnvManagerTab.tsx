@@ -54,7 +54,7 @@ import {
 import type { K8sEnvConfig } from '@/tools/build/buildProfiles'
 import { extractCurlMethod } from '@/tools/build/curlParser'
 import { extractShortEndpointPath } from '@/tools/build/podApiTokenLinks'
-import { copyTextToClipboard } from './clipboardCopy'
+import { copyTextToClipboard } from '@/shared/utils/clipboard'
 import {
   ENV_SOURCE_ORDER,
   buildLogicalEnvPairs,

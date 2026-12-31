@@ -40,10 +40,6 @@ export function canDeleteRole(role: AccessRole): boolean {
   return role === 'owner'
 }
 
-export function canManageShareRole(role: AccessRole): boolean {
-  return role === 'owner'
-}
-
 function compareText(a: string, b: string): number {
   const al = a.toLowerCase()
   const bl = b.toLowerCase()

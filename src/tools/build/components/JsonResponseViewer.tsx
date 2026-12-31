@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { FloatingPopover } from '@/shared/ui'
+import { copyTextToClipboard } from '@/shared/utils/clipboard'
 import { cn } from '@/shared/utils/cn'
 
 export type ExtractedJsonResult =
@@ -176,10 +177,10 @@ function formatJsonPath(parent: string, key: string | number): string {
 }
 
 function copyText(text: string, label: string) {
-  void navigator.clipboard
-    .writeText(text)
-    .then(() => toast.success(`Đã copy ${label}!`))
-    .catch(() => toast.error('Không copy được'))
+  void copyTextToClipboard(text).then((ok) => {
+    if (ok) toast.success(`Đã copy ${label}!`)
+    else toast.error('Không copy được')
+  })
 }
 
 interface JsonRowContextPayload {

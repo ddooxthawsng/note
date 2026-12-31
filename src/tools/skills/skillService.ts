@@ -1,15 +1,19 @@
 import { apiRequest } from '@/shared/lib/apiClient'
-import { useUserPrefsStore } from '@/shared/store/userPrefsStore'
 import type { TrendingRepo } from '@/tools/trending/types'
-import { SEEDED_CUSTOM_SKILLS } from './customSeedSkills'
-import { DEFAULT_SKILLS } from './defaultSkills'
+import { STATIC_SKILLS_MANIFEST } from './staticSkillsManifest.generated'
 import type { GithubSkillPreview, SkillCategory, SkillItem, SkillPayload } from './types'
 
 const LOCAL_SKILLS_KEY = 'tool_skills_local_cache_v2'
-const DELETED_SEEDED_CUSTOM_KEY = 'tool_skills_deleted_custom_slugs_v1'
 const STATIC_MD_CACHE = new Map<string, string>()
-const SEEDED_CUSTOM_BY_SLUG = new Map(SEEDED_CUSTOM_SKILLS.map((s) => [s.slug, s]))
-const SEEDED_CUSTOM_BY_ID = new Map(SEEDED_CUSTOM_SKILLS.map((s) => [s.id, s]))
+
+const DEFAULT_SKILLS: SkillItem[] = STATIC_SKILLS_MANIFEST.map((entry) => ({
+  ...entry,
+  source: 'static',
+  cachedSkillMd: '',
+  cachedReferenceMd: '',
+  cachedScripts: {},
+  defaultSelected: true,
+}))
 
 const LEGACY_SEED_IDS = new Set([
   'skill-caveman',
@@ -65,12 +69,11 @@ function normalizeSkill(raw: Record<string, unknown>): SkillItem {
   const description = String(raw.description ?? '')
   const triggerRaw = raw.trigger ? String(raw.trigger).trim() : ''
   const slugVal = String(raw.slug ?? '')
-  const seedFallback = SEEDED_CUSTOM_BY_SLUG.get(slugVal)
 
   return {
     id: String(raw.id ?? raw.slug ?? crypto.randomUUID()),
     slug: slugVal,
-    scope: typeof raw.scope === 'string' ? raw.scope : seedFallback?.scope,
+    scope: typeof raw.scope === 'string' ? raw.scope : undefined,
     name: String(raw.name ?? raw.slug ?? 'Untitled Skill'),
     repoUrl: String(raw.repoUrl ?? raw.repo_url ?? ''),
     skillMdUrl: String(raw.skillMdUrl ?? raw.skill_md_url ?? ''),
@@ -78,15 +81,15 @@ function normalizeSkill(raw: Record<string, unknown>): SkillItem {
     profile:
       raw.profile === 'core' || raw.profile === 'stack-specific' || raw.profile === 'optional-style'
         ? raw.profile
-        : seedFallback?.profile,
-    stack: typeof raw.stack === 'string' ? raw.stack : seedFallback?.stack,
+        : undefined,
+    stack: typeof raw.stack === 'string' ? raw.stack : undefined,
     triggers: Array.isArray(raw.triggers)
       ? raw.triggers.filter((t): t is string => typeof t === 'string')
-      : seedFallback?.triggers,
+      : undefined,
     conflictsWith: Array.isArray(raw.conflictsWith)
       ? raw.conflictsWith.filter((t): t is string => typeof t === 'string')
-      : seedFallback?.conflictsWith,
-    summary: typeof raw.summary === 'string' ? raw.summary : seedFallback?.summary,
+      : undefined,
+    summary: typeof raw.summary === 'string' ? raw.summary : undefined,
     trigger: triggerRaw || description,
     staticPath: raw.staticPath ? String(raw.staticPath) : undefined,
     source: raw.source === 'static' ? 'static' : 'custom',
@@ -250,55 +253,11 @@ function writeLocalCache(skills: SkillItem[]) {
   }
 }
 
-function readDeletedSeededSlugs(): Set<string> {
-  const result = new Set<string>()
-  const remote = useUserPrefsStore.getState().prefs.skills?.deletedCustomSlugs
-  if (Array.isArray(remote)) {
-    for (const s of remote) {
-      if (typeof s === 'string') result.add(s)
-    }
-  }
-  try {
-    const raw = localStorage.getItem(DELETED_SEEDED_CUSTOM_KEY)
-    if (raw) {
-      const parsed = JSON.parse(raw)
-      if (Array.isArray(parsed)) {
-        for (const s of parsed) {
-          if (typeof s === 'string') result.add(s)
-        }
-      }
-    }
-  } catch {
-    // Ignore storage errors
-  }
-  return result
-}
-
-function writeDeletedSeededSlugs(slugs: Set<string>) {
-  const list = Array.from(slugs)
-  try {
-    localStorage.setItem(DELETED_SEEDED_CUSTOM_KEY, JSON.stringify(list))
-  } catch {
-    // Ignore storage errors
-  }
-  useUserPrefsStore.getState().patchPrefs('skills', { deletedCustomSlugs: list })
-}
-
-export function hasDeletedSeededCustomSkills(): boolean {
-  return readDeletedSeededSlugs().size > 0
-}
-
-export function restoreSeededCustomSkills(): SkillItem[] {
-  writeDeletedSeededSlugs(new Set())
-  return mergeStaticAndCustomSkills(readLocalCache()).skills
-}
-
 function mergeStaticAndCustomSkills(remoteOrCached: SkillItem[] | null): {
   skills: SkillItem[]
   customCount: number
 } {
   const staticSlugs = new Set(DEFAULT_SKILLS.map((s) => s.slug))
-  const deletedSeedSlugs = readDeletedSeededSlugs()
   const seenCustomSlugs = new Set<string>()
   const customSkills: SkillItem[] = []
 
@@ -306,20 +265,11 @@ function mergeStaticAndCustomSkills(remoteOrCached: SkillItem[] | null): {
     if (isLegacySeedSkill(item)) continue
     if (!item.slug || staticSlugs.has(item.slug) || seenCustomSlugs.has(item.slug)) continue
     seenCustomSlugs.add(item.slug)
-    const seedFallback = SEEDED_CUSTOM_BY_SLUG.get(item.slug)
     customSkills.push({
-      ...(seedFallback ?? {}),
       ...item,
       source: 'custom',
       trigger: item.trigger?.trim() || item.description,
     })
-  }
-
-  for (const seeded of SEEDED_CUSTOM_SKILLS) {
-    if (deletedSeedSlugs.has(seeded.slug)) continue
-    if (staticSlugs.has(seeded.slug) || seenCustomSlugs.has(seeded.slug)) continue
-    seenCustomSlugs.add(seeded.slug)
-    customSkills.push({ ...seeded, source: 'custom' })
   }
 
   return {
@@ -489,11 +439,6 @@ export async function listSkills(): Promise<{ skills: SkillItem[]; fromFallback:
 }
 
 export async function createSkill(payload: SkillPayload): Promise<SkillItem> {
-  const deleted = readDeletedSeededSlugs()
-  if (deleted.has(payload.slug)) {
-    deleted.delete(payload.slug)
-    writeDeletedSeededSlugs(deleted)
-  }
   try {
     const data = await apiRequest<
       { skill?: Record<string, unknown> } & Record<string, unknown>
@@ -514,17 +459,15 @@ export async function createSkill(payload: SkillPayload): Promise<SkillItem> {
     ])
     return created
   } catch {
-    const seedBase = SEEDED_CUSTOM_BY_SLUG.get(payload.slug)
-    const cleanStack = payload.stack?.trim().toLowerCase() || seedBase?.stack
+    const cleanStack = payload.stack?.trim().toLowerCase() || undefined
     const cleanConflicts =
       payload.conflictsWith && payload.conflictsWith.length > 0
         ? payload.conflictsWith
-        : seedBase?.conflictsWith
+        : undefined
     const localSkill: SkillItem = {
-      ...(seedBase ?? {}),
       ...payload,
       id: `local-${crypto.randomUUID()}`,
-      profile: cleanStack ? 'stack-specific' : seedBase?.profile,
+      profile: cleanStack ? 'stack-specific' : undefined,
       stack: cleanStack,
       conflictsWith: cleanConflicts,
       trigger: payload.trigger || payload.description,
@@ -564,10 +507,7 @@ export async function updateSkill(
     return updated
   } catch {
     const cached = readLocalCache() ?? []
-    const existing =
-      cached.find((s) => s.id === id) ??
-      SEEDED_CUSTOM_BY_ID.get(id) ??
-      (payload.slug ? SEEDED_CUSTOM_BY_SLUG.get(payload.slug) : undefined)
+    const existing = cached.find((s) => s.id === id)
     const fallbackSlug = payload.slug || existing?.slug || 'custom-skill'
     const nextStack =
       payload.stack !== undefined
@@ -605,18 +545,12 @@ export async function updateSkill(
 
 export async function deleteSkill(id: string): Promise<void> {
   const cached = readLocalCache() ?? []
-  const targetSlug =
-    cached.find((s) => s.id === id)?.slug ?? SEEDED_CUSTOM_BY_ID.get(id)?.slug
-  if (targetSlug && SEEDED_CUSTOM_BY_SLUG.has(targetSlug)) {
-    const deleted = readDeletedSeededSlugs()
-    deleted.add(targetSlug)
-    writeDeletedSeededSlugs(deleted)
-  }
+  const targetSlug = cached.find((s) => s.id === id)?.slug
   writeLocalCache(cached.filter((s) => s.id !== id && (!targetSlug || s.slug !== targetSlug)))
   try {
     await apiRequest(`/api/skills/${encodeURIComponent(id)}`, { method: 'DELETE' })
   } catch {
-    // Local/seeded custom skill may not exist in remote D1 table
+    // Local custom skill may not exist in remote D1 table
   }
 }
 

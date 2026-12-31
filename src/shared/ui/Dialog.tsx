@@ -9,30 +9,6 @@ import { X } from 'lucide-react'
 import { cn } from '@/shared/utils/cn'
 
 export const Dialog = RadixDialog.Root
-export const DialogTrigger = RadixDialog.Trigger
-export const DialogPortal = RadixDialog.Portal
-export const DialogClose = RadixDialog.Close
-
-export interface DialogOverlayProps
-  extends ComponentPropsWithoutRef<typeof RadixDialog.Overlay> {
-  zIndexClass?: string
-}
-
-export const DialogOverlay = forwardRef<
-  ElementRef<typeof RadixDialog.Overlay>,
-  DialogOverlayProps
->(({ className, zIndexClass = 'z-[60]', ...props }, ref) => (
-  <RadixDialog.Overlay
-    ref={ref}
-    className={cn(
-      'fixed inset-0 bg-black/45 backdrop-blur-[2px] animate-fade-in',
-      zIndexClass,
-      className,
-    )}
-    {...props}
-  />
-))
-DialogOverlay.displayName = 'DialogOverlay'
 
 const DIALOG_SIZE_CLASS = {
   sm: 'max-w-sm',
@@ -73,8 +49,14 @@ export const DialogContent = forwardRef<
     },
     ref,
   ) => (
-    <DialogPortal>
-      <DialogOverlay zIndexClass={zIndexClass} className={overlayClassName} />
+    <RadixDialog.Portal>
+      <RadixDialog.Overlay
+        className={cn(
+          'fixed inset-0 bg-black/45 backdrop-blur-[2px] animate-fade-in',
+          zIndexClass,
+          overlayClassName,
+        )}
+      />
       <RadixDialog.Content
         ref={ref}
         aria-describedby={ariaDescribedBy}
@@ -96,7 +78,7 @@ export const DialogContent = forwardRef<
           </RadixDialog.Close>
         )}
       </RadixDialog.Content>
-    </DialogPortal>
+    </RadixDialog.Portal>
   ),
 )
 DialogContent.displayName = 'DialogContent'

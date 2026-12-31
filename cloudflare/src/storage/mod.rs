@@ -5,9 +5,8 @@ pub use helpers::{
 };
 use helpers::{
     apply_file_response_headers, build_in_placeholders, decode_key_from_path, dedup_trim_ids,
-    delete_blob_object, delete_blob_objects_bulk, load_storage_compress_config,
-    resolve_telegram_threshold_bytes, store_uploaded_file, TgChunkDeleteRow, D1_IN_CHUNK,
-    MAX_TG_DELETE_PER_REQUEST,
+    delete_blob_object, delete_blob_objects_bulk, store_uploaded_file, TgChunkDeleteRow,
+    D1_IN_CHUNK, MAX_TG_DELETE_PER_REQUEST,
 };
 #[cfg(test)]
 use helpers::{get_cached_quota_stats, put_cached_quota_stats, CachedQuotaStats};
@@ -30,7 +29,7 @@ use crate::domain::{
 };
 use crate::error::AppError;
 use crate::http::{
-    apply_cors, d1_bool, d1_i64, d1_opt_i64, d1_opt_str, d1_str, decode_uri_component,
+    d1_bool, d1_i64, d1_opt_i64, d1_opt_str, d1_str, decode_uri_component,
     json_response, now_ms, read_json_body,
 };
 
@@ -126,17 +125,6 @@ struct TelegramUploadRefBody {
     upload_id: String,
     #[serde(default)]
     compressed_from_bytes: Option<i64>,
-}
-
-#[derive(Deserialize)]
-struct ChatAttachmentRoomRow {
-    room_id: String,
-}
-
-#[derive(Deserialize)]
-struct RoomMemberCheckRow {
-    #[allow(dead_code)]
-    room_id: String,
 }
 
 #[derive(Deserialize)]
@@ -1702,7 +1690,7 @@ pub async fn handle_storage_routes(
         let key = decode_key_from_path(raw_key);
 
         if method == Method::Get {
-            let user = authenticate(req, env, true, true, false).await?;
+            let user = authenticate(req, env, false, true, false).await?;
             check_windows_sync(req, &user)?;
 
             let file_row = db

@@ -5,7 +5,10 @@ use serde_json::Value;
 use worker::{Env, Fetch, Headers, Method, Request, RequestInit, Response};
 
 use crate::auth::authenticate;
-use crate::crypto::{decrypt_if_encrypted, encrypt_if_plaintext, get_app_enc_secret};
+use crate::crypto::{
+    decrypt_if_encrypted_with_aad, encrypt_if_plaintext_with_aad, get_app_enc_keys,
+    is_encrypted_secret,
+};
 use crate::domain::{safe_json_parse, AppConfigRow};
 use crate::error::AppError;
 use crate::http::{d1_i64, d1_str, json_response, now_ms, read_json_body};
@@ -124,9 +127,15 @@ async fn load_db_telegram_config(env: &Env) -> TelegramDbConfig {
         .and_then(|r| r.data_json)
         .map(|raw| safe_json_parse::<TelegramDbConfig>(Some(&raw), TelegramDbConfig::default()))
         .unwrap_or_default();
-    if cfg.bot_token.starts_with("v1:") {
-        if let Ok(enc_secret) = get_app_enc_secret(env) {
-            cfg.bot_token = decrypt_if_encrypted(&cfg.bot_token, &enc_secret).unwrap_or_default();
+    if is_encrypted_secret(&cfg.bot_token) {
+        if let Ok(enc_keys) = get_app_enc_keys(env) {
+            cfg.bot_token = decrypt_if_encrypted_with_aad(
+                &cfg.bot_token,
+                &enc_keys.current,
+                enc_keys.prev.as_deref(),
+                "app_config:telegram:bot_token",
+            )
+            .unwrap_or_default();
         }
     }
     TG_CFG_CACHE.with(|c| {
@@ -219,11 +228,16 @@ pub async fn handle_telegram_admin_routes(
             ));
         }
 
-        let enc_secret = get_app_enc_secret(env)?;
+        let enc_keys = get_app_enc_keys(env)?;
         let stored_token = if next_token.is_empty() {
             String::new()
         } else {
-            encrypt_if_plaintext(&next_token, &enc_secret)?
+            encrypt_if_plaintext_with_aad(
+                &next_token,
+                &enc_keys.current,
+                &enc_keys.kid,
+                "app_config:telegram:bot_token",
+            )?
         };
         let next_cfg = TelegramDbConfig {
             bot_token: stored_token,

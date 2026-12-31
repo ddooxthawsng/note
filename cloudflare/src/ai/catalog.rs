@@ -1,13 +1,9 @@
-use std::collections::HashSet;
-
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use worker::{Fetch, Headers, Method, Request, RequestInit};
 
 use crate::error::AppError;
-use super::providers::{
-    format_provider_http_error, normalize_provider_name, DEFAULT_CF_MODEL, VISION_CF_MODEL,
-};
+use super::providers::normalize_provider_name;
 use super::default_true_flag;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

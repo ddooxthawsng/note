@@ -2,7 +2,7 @@ import toast from 'react-hot-toast'
 import {
   AUTH_EXPIRED_EVENT,
   getAuthToken,
-  getWsUrl,
+  resolveWsUrl,
   invalidateApiCachePrefix,
 } from '@/shared/lib/apiClient'
 import { CLIENT_TAB_ID, notifyDataChanged } from '@/shared/lib/localCache'
@@ -178,55 +178,65 @@ function openSocket(): void {
     reconnectTimer = null
   }
 
-  let ws: WebSocket
-  try {
-    ws = new WebSocket(getWsUrl('/api/events/ws'))
-  } catch {
-    consecutiveFailures += 1
-    scheduleReconnect()
-    return
-  }
-
-  socket = ws
-
-  ws.onopen = () => {
-    if (socket !== ws) return
-    reconnectDelayMs = INITIAL_RECONNECT_MS
-    consecutiveFailures = 0
-    if (pingTimer !== null) clearInterval(pingTimer)
-    pingTimer = setInterval(() => {
+  void resolveWsUrl('/api/events/ws')
+    .then((wsUrl) => {
+      if (!activeUserId || socket) return
       if (typeof document !== 'undefined' && document.hidden) return
-      if (socket === ws && ws.readyState === WebSocket.OPEN) {
-        try {
-          ws.send(JSON.stringify({ type: 'ping' }))
-        } catch {
-          // Ignore send failures; onclose handles reconnect
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+      if (!getAuthToken()) return
+      let ws: WebSocket
+      try {
+        ws = new WebSocket(wsUrl)
+      } catch {
+        consecutiveFailures += 1
+        scheduleReconnect()
+        return
+      }
+      socket = ws
+
+      ws.onopen = () => {
+        if (socket !== ws) return
+        reconnectDelayMs = INITIAL_RECONNECT_MS
+        consecutiveFailures = 0
+        if (pingTimer !== null) clearInterval(pingTimer)
+        pingTimer = setInterval(() => {
+          if (typeof document !== 'undefined' && document.hidden) return
+          if (socket === ws && ws.readyState === WebSocket.OPEN) {
+            try {
+              ws.send(JSON.stringify({ type: 'ping' }))
+            } catch {
+              // Ignore send failures; onclose handles reconnect
+            }
+          }
+        }, HEARTBEAT_MS)
+      }
+
+      ws.onmessage = (msg) => {
+        if (socket !== ws) return
+        if (typeof msg.data === 'string') {
+          handleIncomingMessage(msg.data)
         }
       }
-    }, HEARTBEAT_MS)
-  }
 
-  ws.onmessage = (msg) => {
-    if (socket !== ws) return
-    if (typeof msg.data === 'string') {
-      handleIncomingMessage(msg.data)
-    }
-  }
+      ws.onerror = () => {
+        // onclose will trigger reconnect
+      }
 
-  ws.onerror = () => {
-    // onclose will trigger reconnect
-  }
-
-  ws.onclose = () => {
-    if (socket !== ws) return
-    socket = null
-    if (pingTimer !== null) {
-      clearInterval(pingTimer)
-      pingTimer = null
-    }
-    consecutiveFailures += 1
-    scheduleReconnect()
-  }
+      ws.onclose = () => {
+        if (socket !== ws) return
+        socket = null
+        if (pingTimer !== null) {
+          clearInterval(pingTimer)
+          pingTimer = null
+        }
+        consecutiveFailures += 1
+        scheduleReconnect()
+      }
+    })
+    .catch(() => {
+      consecutiveFailures += 1
+      scheduleReconnect()
+    })
 }
 
 function handleVisibilityChange(): void {

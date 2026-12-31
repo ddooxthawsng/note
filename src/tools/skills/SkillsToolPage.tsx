@@ -67,28 +67,28 @@ import {
   fetchStaticReferenceMarkdown,
   fetchStaticScriptFile,
   fetchStaticSkillMarkdown,
-  hasDeletedSeededCustomSkills,
   hydrateVaultSkills,
   importTrendingRepoAsSkill,
   loadStaticVaultSkills,
   normalizeRepoUrl,
-  restoreSeededCustomSkills,
   updateSkill,
 } from './skillService'
 import {
-  analyzeConflictTree,
   downloadStackZip,
-  EXPORT_STACK_PRESETS,
   exportStackToDirectory,
+  generateStackFiles,
+} from './stackExporter'
+import {
+  analyzeConflictTree,
+  EXPORT_STACK_PRESETS,
   filterCoarseCandidateSkills,
   filterSkillsForExport,
-  generateStackFiles,
   partitionSkillsForFeBe,
   STACK_DISPLAY_LABELS,
   STACK_GROUPS,
   type ConflictForkNode,
-} from './stackExporter'
-import type { StackPresetDefinition } from './vaultGenerator'
+  type StackPresetDefinition,
+} from './vaultGenerator'
 import {
   SKILL_CATEGORIES,
   type ExportStyleMode,
@@ -1149,7 +1149,7 @@ export default function SkillsToolPage() {
                   <Flame size={14} className="text-ink-muted" />
                   <span>Nhập từ GitHub Trending</span>
                 </DropdownMenuItem>
-                {(customSkills.length > 0 || hasDeletedSeededCustomSkills()) && (
+                {customSkills.length > 0 && (
                   <DropdownMenuItem onSelect={() => setCustomModalOpen(true)}>
                     <Wrench size={14} className="text-ink-muted" />
                     <span>Quản lý Skill tùy chỉnh ({customSkills.length})</span>
@@ -2252,12 +2252,7 @@ export default function SkillsToolPage() {
       <ManageCustomSkillsModal
         open={customModalOpen}
         customSkills={customSkills}
-        hasDeletedSeeded={hasDeletedSeededCustomSkills()}
         onClose={() => setCustomModalOpen(false)}
-        onRestoreSeeded={() => {
-          setSkills(restoreSeededCustomSkills())
-          toast.success('Đã khôi phục bộ Custom Skills mặc định')
-        }}
         onEdit={(skill) => {
           setCustomModalOpen(false)
           setEditingSkill(skill)

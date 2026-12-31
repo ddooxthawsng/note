@@ -5,7 +5,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use worker::{D1Database, Env, Method, Request, RequestInit, Response};
 
-use crate::auth::authenticate;
+use crate::auth::authenticate_ws;
 use crate::domain::normalize_email;
 use crate::error::AppError;
 use crate::http::d1_str;
@@ -148,7 +148,7 @@ pub async fn handle_events_routes(
     pathname: &str,
 ) -> Result<Option<Response>, AppError> {
     if pathname == "/api/events/ws" && req.method() == Method::Get {
-        let user = authenticate(req, env, true, true, false).await?;
+        let user = authenticate_ws(req, env, pathname, true).await?;
 
         let is_ws = req
             .headers()

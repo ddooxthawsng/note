@@ -1,33 +1,6 @@
+export type { K8sContainerStatusDto, K8sPodSummary } from '@/shared/agent/agentTransport'
+
 export type LogLevel = 'FATAL' | 'ERROR' | 'WARN' | 'INFO' | 'DEBUG' | 'TRACE' | 'UNKNOWN'
-
-export interface K8sContainerStatusDto {
-  name: string
-  image: string
-  ready: boolean
-  restartCount: number
-  state: 'running' | 'waiting' | 'terminated' | 'unknown' | string
-  reason: string
-  exitCode: number | null
-  lastTerminationReason: string
-  lastExitCode: number | null
-}
-
-export interface K8sPodSummary {
-  name: string
-  namespace: string
-  phase: string
-  podIP: string
-  nodeName: string
-  createdAt: string
-  ageSec: number
-  ownerWorkload: string
-  readyCount: number
-  totalContainers: number
-  restarts: number
-  statusReason: string
-  containers: K8sContainerStatusDto[]
-  initContainers: K8sContainerStatusDto[]
-}
 
 export interface K8sPodEventDto {
   type: 'Normal' | 'Warning' | string

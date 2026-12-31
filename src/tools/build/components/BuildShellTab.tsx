@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { useUserPrefsStore } from '@/shared/store/userPrefsStore'
 import {
   AlertTriangle,
@@ -8,14 +8,9 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
-  ChevronsDownUp,
-  ChevronsUpDown,
   ClipboardPaste,
-  Clock,
   Code2,
-  Columns2,
   Copy,
-  Edit3,
   Eye,
   EyeOff,
   FolderOpen,
@@ -23,31 +18,21 @@ import {
   KeyRound,
   Link2,
   Loader2,
-  Maximize2,
-  Minimize2,
   Monitor,
   MoreHorizontal,
-  Pin,
   Play,
   Plus,
   RefreshCw,
-  Rows2,
   Save,
-  Search,
   Server,
   Settings2,
-  SlidersHorizontal,
   Sparkles,
   Square,
   Terminal as TerminalIcon,
   Trash2,
-  User,
-  Users,
   Variable,
   Wifi,
   WifiOff,
-  WrapText,
-  X,
   Zap,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -60,14 +45,13 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  FloatingPopover,
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 import { confirmDialog, promptDialog } from '@/shared/utils/dialog'
-import { isAgentVersionAtLeast, type K8sLogSourceRef, type K8sLogTransport } from '@/tools/logs/k8sLogClient'
+import { isAgentVersionAtLeast, type AgentK8sSourceRef as K8sLogSourceRef, type AgentTransport as K8sLogTransport } from '@/shared/agent/agentTransport'
 import {
   createShellCommand,
   deleteShellCommand,
@@ -91,7 +75,7 @@ import {
   rewriteSelfServicePodHttpSpec,
   type PodHttpRequestSpec,
 } from '../podHttpValidator'
-import { copyTextToClipboard } from '@/tools/pod-api/clipboardCopy'
+import { copyTextToClipboard } from '@/shared/utils/clipboard'
 import { executePodHttpRequest } from '../podHttpClient'
 import {
   detectPresetEnv,
@@ -101,8 +85,9 @@ import {
   suggestTokenPresetsForCommand,
 } from '../podApiTokenLinks'
 import ApiTokenPresetBar, { type TokenPresetDraft } from './ApiTokenPresetBar'
-import JsonResponseViewer, { tryExtractJsonPayload } from './JsonResponseViewer'
-import PodApiSourceTreeView from './PodApiSourceTreeView'
+import { tryExtractJsonPayload } from './JsonResponseViewer'
+import ShellResponsePanel from './ShellResponsePanel'
+import ShellCommandSidebar from './ShellCommandSidebar'
 import PodApiTargetBar from './PodApiTargetBar'
 import StructuredHttpParamsEditor, {
   type StructuredRequestTab,
@@ -2403,555 +2388,59 @@ function BuildShellTabInner({
         )}
       >
         {/* Left Library Column */}
-        <aside
-          style={mode === 'api-only' ? ({ '--pod-sidebar-w': `${sidebarWidth}px` } as CSSProperties) : undefined}
-          className={cn(
-            'min-w-0 flex-col gap-2 rounded-2xl border border-line bg-panel p-2.5 shadow-sm',
-            mode === 'api-only'
-              ? 'lg:h-full lg:min-h-0 lg:w-[var(--pod-sidebar-w)] lg:shrink-0'
-              : 'p-3 lg:col-span-4 xl:col-span-3',
-            mobilePane === 'library' ? 'flex' : 'hidden lg:flex',
-          )}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div className="inline-flex min-w-0 rounded-lg border border-line bg-ground p-0.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setScopeFilter('personal')
-                  useUserPrefsStore.getState().patchPrefs('podApi', { scopeFilter: 'personal' })
-                }}
-                className={cn(
-                  'inline-flex min-h-[34px] items-center gap-1 rounded-md px-2 text-[11px] font-semibold transition sm:min-h-0 sm:py-1',
-                  scopeFilter === 'personal'
-                    ? 'bg-panel text-ink shadow-sm ring-1 ring-line'
-                    : 'text-ink-muted hover:text-ink',
-                )}
-              >
-                <User size={12} /> Cá nhân ({personalCount})
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setScopeFilter('shared')
-                  useUserPrefsStore.getState().patchPrefs('podApi', { scopeFilter: 'shared' })
-                }}
-                className={cn(
-                  'inline-flex min-h-[34px] items-center gap-1 rounded-md px-2 text-[11px] font-semibold transition sm:min-h-0 sm:py-1',
-                  scopeFilter === 'shared'
-                    ? 'bg-panel text-ink shadow-sm ring-1 ring-line'
-                    : 'text-ink-muted hover:text-ink',
-                )}
-              >
-                <Users size={12} /> Chung ({sharedCount})
-              </button>
-            </div>
-            <button
-              type="button"
-              onClick={() => handleNewDraft()}
-              className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border border-line bg-ground px-2.5 text-[11px] font-semibold text-ink transition hover:border-accent/50 hover:text-accent-text sm:h-8 sm:min-h-0"
-              title="Tạo lệnh API mới"
-            >
-              <Plus size={12} /> Mới
-            </button>
-          </div>
-
-          {mode === 'api-only' && controlledEnvFilter === undefined && (sitCount > 0 || uatCount > 0) && (
-            <div className="grid grid-cols-3 gap-1 rounded-xl border border-line bg-ground p-0.5">
-              {(
-                [
-                  { id: 'sit', label: `SIT (${sitCount})`, activeClass: 'bg-emerald-600 text-white shadow-sm' },
-                  { id: 'uat', label: `UAT (${uatCount})`, activeClass: 'bg-purple-600 text-white shadow-sm' },
-                  { id: 'ALL', label: `Tất cả (${scopeCommands.length})`, activeClass: 'bg-accent text-white shadow-sm' },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => {
-                    setEnvFilter(opt.id)
-                    useUserPrefsStore.getState().patchPrefs('podApi', { envFilter: opt.id })
-                  }}
-                  className={cn(
-                    'inline-flex min-h-[30px] items-center justify-center rounded-lg px-2 text-[10px] font-bold transition',
-                    envFilter === opt.id
-                      ? opt.activeClass
-                      : 'text-ink-muted hover:text-ink',
-                  )}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {mode === 'api-only' ? (
-            <div className="flex items-center gap-1.5">
-              <div className="flex min-w-0 flex-1 items-center gap-1.5 rounded-lg border border-line bg-ground px-2.5 py-1.5">
-                <Search size={13} className="shrink-0 text-ink-muted" />
-                <input
-                  type="text"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Tìm tên, lệnh, nhóm..."
-                  className="min-w-0 flex-1 bg-transparent text-xs outline-none"
-                />
-                {search && (
-                  <button
-                    type="button"
-                    onClick={() => setSearch('')}
-                    className="text-ink-muted hover:text-ink"
-                    title="Xoá tìm kiếm"
-                  >
-                    <X size={12} />
-                  </button>
-                )}
-              </div>
-
-              <Popover open={filterPopoverOpen} onOpenChange={setFilterPopoverOpen} modal={false}>
-                <PopoverTrigger asChild>
-                  <button
-                    type="button"
-                    className={cn(
-                      'relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border bg-ground text-ink-muted transition hover:border-accent/50 hover:text-accent-text',
-                      tokenFilter !== 'ALL' || treeMode === 'caller'
-                        ? 'border-amber-500/50 text-amber-600 dark:text-amber-300'
-                        : 'border-line',
-                    )}
-                    title="Bộ lọc cây & Token liên kết"
-                    aria-label="Bộ lọc cây & Token liên kết"
-                  >
-                    <SlidersHorizontal size={13} />
-                    {(tokenFilter !== 'ALL' || treeMode === 'caller') && (
-                      <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-amber-500" />
-                    )}
-                  </button>
-                </PopoverTrigger>
-                <PopoverContent align="end" className="w-72 space-y-3 p-3">
-                  <div className="space-y-1.5">
-                    <span className="block text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-                      Nhóm cây thư mục
-                    </span>
-                    <div className="grid grid-cols-2 rounded-lg border border-line bg-ground p-0.5 text-[11px]">
-                      {(
-                        [
-                          { id: 'source', label: 'Theo Source' },
-                          { id: 'caller', label: 'Theo App gọi' },
-                        ] as const
-                      ).map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => {
-                            setTreeMode(opt.id)
-                            setGroupFilter('ALL')
-                            try {
-                              window.localStorage.setItem('tool-note:pod-api-tree-mode', opt.id)
-                            } catch {
-                              // ignore storage errors
-                            }
-                          }}
-                          className={cn(
-                            'rounded-md px-2 py-1 font-semibold transition',
-                            treeMode === opt.id
-                              ? 'bg-panel text-ink shadow-sm ring-1 ring-line'
-                              : 'text-ink-muted hover:text-ink',
-                          )}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <span className="block text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-                      Lọc theo Token liên kết
-                    </span>
-                    <CustomSelect
-                      size="sm"
-                      ariaLabel="Lọc theo Token liên kết"
-                      value={tokenFilter}
-                      onChange={setTokenFilter}
-                      options={tokenFilterOptions}
-                      className="w-full min-w-0"
-                    />
-                  </div>
-
-                  {(tokenFilter !== 'ALL' || treeMode !== 'source') && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setTokenFilter('ALL')
-                        setTreeMode('source')
-                        setGroupFilter('ALL')
-                      }}
-                      className="inline-flex h-7 w-full items-center justify-center rounded-lg border border-line bg-ground text-[11px] font-semibold text-ink-muted hover:border-accent/50 hover:text-accent-text"
-                    >
-                      Đặt lại bộ lọc
-                    </button>
-                  )}
-                </PopoverContent>
-              </Popover>
-
-              <button
-                type="button"
-                onClick={() =>
-                  setTreeExpandCtrl((prev) => ({ epoch: prev.epoch + 1, open: !prev.open }))
-                }
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-ground text-ink-muted transition hover:border-accent/50 hover:text-accent-text"
-                title={treeExpandCtrl.open ? 'Thu gọn tất cả folder' : 'Mở hết tất cả folder'}
-                aria-label={treeExpandCtrl.open ? 'Thu gọn tất cả folder' : 'Mở hết tất cả folder'}
-              >
-                {treeExpandCtrl.open ? <ChevronsDownUp size={13} /> : <ChevronsUpDown size={13} />}
-              </button>
-            </div>
-          ) : (
-            <>
-              <div className="flex items-center gap-1.5 rounded-lg border border-line bg-ground px-2.5 py-2 sm:py-1.5">
-                <Search size={13} className="shrink-0 text-ink-muted" />
-                <input
-                  type="text"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Tìm tên, lệnh, nhóm..."
-                  className="min-w-0 flex-1 bg-transparent text-xs outline-none"
-                />
-              </div>
-              {availableGroups.length > 0 &&
-                (availableGroups.length > 6 ? (
-                  <CustomSelect
-                    size="sm"
-                    ariaLabel="Lọc theo nhóm API"
-                    value={groupFilter}
-                    onChange={setGroupFilter}
-                    options={[
-                      { value: 'ALL', label: `Tất cả nhóm (${envFilteredCommands.length})` },
-                      ...availableGroups.map((g) => ({
-                        value: g,
-                        label: `${g} (${groupCounts.get(g) ?? 0})`,
-                      })),
-                    ]}
-                    className="w-full"
-                  />
-                ) : (
-                  <div className="flex flex-wrap items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setGroupFilter('ALL')}
-                      className={cn(
-                        'rounded-md px-2 py-0.5 text-[10px] font-semibold transition',
-                        groupFilter === 'ALL'
-                          ? 'bg-accent text-white'
-                          : 'bg-ground text-ink-muted hover:text-ink',
-                      )}
-                    >
-                      Tất cả
-                    </button>
-                    {availableGroups.map((g) => (
-                      <button
-                        key={g}
-                        type="button"
-                        onClick={() => setGroupFilter(g)}
-                        className={cn(
-                          'rounded-md px-2 py-0.5 text-[10px] font-semibold uppercase transition',
-                          groupFilter === g
-                            ? 'bg-accent text-white'
-                            : 'bg-ground text-ink-muted hover:text-ink',
-                        )}
-                      >
-                        {g}
-                      </button>
-                    ))}
-                  </div>
-                ))}
-            </>
-          )}
-
-          {mode === 'api-only' && tokenFilter !== 'ALL' && (
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2 py-1 text-[10px] text-amber-900 dark:text-amber-200">
-              <span className="truncate font-semibold">
-                <Link2 size={10} className="mr-1 inline" />
-                {tokenFilter === '__WITH_TOKEN__'
-                  ? 'Đang lọc API có gắn Token'
-                  : tokenFilter === '__NO_TOKEN__'
-                    ? 'Đang lọc API không Token'
-                    : `Đang lọc Token: ${
-                        tokenPresetMap.get(tokenFilter)
-                          ? formatShortTokenPresetLabel(tokenPresetMap.get(tokenFilter)!)
-                          : tokenFilter
-                      }`}
-              </span>
-              <button
-                type="button"
-                onClick={() => setTokenFilter('ALL')}
-                className="inline-flex shrink-0 items-center gap-0.5 rounded px-1 font-semibold hover:bg-amber-500/20"
-              >
-                <X size={10} /> Bỏ
-              </button>
-            </div>
-          )}
-
-          <div
-            className={cn(
-              'space-y-1.5 overflow-y-auto pr-0.5',
-              mode === 'api-only' ? 'max-h-[60vh] lg:min-h-0 lg:max-h-none lg:flex-1' : 'max-h-[60vh]',
-            )}
-          >
-            {scopeCommands.length === 0 && !search.trim() ? (
-              <div className="space-y-3 rounded-xl border border-dashed border-line bg-ground p-3.5">
-                <div className="space-y-1 text-xs text-ink-muted">
-                  <p className="font-semibold text-ink">
-                    Ngăn {scopeFilter === 'shared' ? 'Dùng chung' : 'Cá nhân'} chưa có lệnh nào
-                  </p>
-                  <p className="text-[11px] leading-relaxed">
-                    1. Chọn chế độ <strong>Test API</strong> hoặc <strong>Lệnh Shell</strong><br />
-                    2. Dán lệnh &amp; chèn biến <code className="rounded bg-accent/10 px-1 text-accent-text">{'{{BIẾN}}'}</code><br />
-                    3. Bấm <strong>Chạy trên PC</strong> hoặc <strong>Lưu lệnh</strong>
-                  </p>
-                </div>
-                <div className="space-y-1.5 border-t border-line pt-2.5">
-                  <p className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-accent-text">
-                    <Sparkles size={11} /> Mẫu dùng thử 1-click
-                  </p>
-                  <div className="grid grid-cols-1 gap-1.5">
-                    {visibleQuickTemplates.map((tpl) => (
-                      <button
-                        key={tpl.label}
-                        type="button"
-                        onClick={() => handleApplyTemplate(tpl)}
-                        className="flex min-h-[38px] items-center justify-between gap-2 rounded-lg border border-line bg-panel px-2.5 py-1.5 text-left text-[11px] font-semibold text-ink transition hover:border-accent/50 hover:text-accent-text"
-                      >
-                        <span className="truncate">{tpl.label}</span>
-                        <span
-                          className={cn(
-                            'shrink-0 rounded px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase',
-                            tpl.kind === 'curl'
-                              ? METHOD_BADGE[extractCurlMethod(tpl.command)] || METHOD_BADGE.GET
-                              : 'bg-subtle text-ink-muted',
-                          )}
-                        >
-                          {tpl.kind === 'curl' ? extractCurlMethod(tpl.command) : 'SH'}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            ) : filteredList.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-line p-5 text-center text-xs text-ink-muted">
-                Không tìm thấy lệnh phù hợp bộ lọc.
-              </p>
-            ) : mode === 'api-only' ? (
-              <PodApiSourceTreeView
-                nodes={treeNodes}
-                treeMode={treeMode}
-                selectedId={selectedId}
-                running={running}
-                autoExpandAll={Boolean(search.trim()) || tokenFilter !== 'ALL'}
-                expandAllCtrl={treeExpandCtrl}
-                tokenPresetMap={tokenPresetMap}
-                tokenFilter={tokenFilter}
-                effectiveEnvFilter={effectiveEnvFilter}
-                currentUserId={currentUserId}
-                isAdmin={isAdmin}
-                onSelectCommand={(cmd) => loadCommandIntoEditor(cmd)}
-                onRunCommand={(cmd) => {
-                  loadCommandIntoEditor(cmd)
-                  void handleExecute(cmd)
-                }}
-                onDuplicateCommand={handleDuplicateCommand}
-                onTogglePin={(cmd) => void handleTogglePin(cmd)}
-                onDeleteCommand={(cmd) => void handleDelete(cmd)}
-                onFilterByPresetId={handleFilterByPresetId}
-                onCreateInSource={(defaultGroupTag, sourceLabel) =>
-                  handleNewDraft(defaultGroupTag, sourceLabel)
-                }
-                onRenameCommand={(cmd) => void handleRenameCommand(cmd)}
-                onCopyExternalCommand={(cmd, fmt) => void handleCopyExternalCommand(fmt, cmd)}
-              />
-            ) : (
-              filteredList.map((cmd) => {
-                const method = cmd.kind === 'curl' ? extractCurlMethod(cmd.command) : 'SH'
-                const isSelected = selectedId === cmd.id
-                const canEditItem =
-                  cmd.scope === 'personal'
-                    ? cmd.userId === currentUserId
-                    : cmd.userId === currentUserId || isAdmin
-                let displayName = cmd.name
-                if (effectiveEnvFilter !== 'ALL') {
-                  displayName = displayName.replace(/^\[(SIT|UAT)\]\s*/i, '')
-                }
-                if (groupFilter !== 'ALL') {
-                  const escGrp = groupFilter.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-                  displayName = displayName.replace(new RegExp(`^\\[${escGrp}\\]\\s*`, 'i'), '')
-                }
-                const isTokEndpoint = cmd.kind === 'curl' && isTokenEndpointCommand(cmd)
-                const linkedPreset =
-                  cmd.kind === 'curl' && cmd.meta?.tokenPresetId
-                    ? tokenPresetMap.get(cmd.meta.tokenPresetId) ?? null
-                    : null
-                return (
-                  <div
-                    key={cmd.id}
-                    onClick={() => loadCommandIntoEditor(cmd)}
-                    onContextMenu={(e) => {
-                      e.preventDefault()
-                      e.stopPropagation()
-                      setCardCtxMenu({ cmd, x: e.clientX, y: e.clientY })
-                    }}
-                    className={cn(
-                      'group/card flex cursor-pointer flex-col gap-1 rounded-xl border p-2.5 transition',
-                      isSelected
-                        ? 'border-accent bg-accent/5'
-                        : 'border-line bg-ground hover:border-accent/40',
-                    )}
-                  >
-                    <div className="flex items-start justify-between gap-1.5">
-                      <div className="flex min-w-0 flex-1 items-start gap-1.5">
-                        <span
-                          className={cn(
-                            'mt-0.5 shrink-0 rounded px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase',
-                            cmd.kind === 'curl'
-                              ? METHOD_BADGE[method] || METHOD_BADGE.GET
-                              : 'bg-subtle text-ink-muted',
-                          )}
-                        >
-                          {method}
-                        </span>
-                        <span
-                          className={cn(
-                            'min-w-0 flex-1 break-words text-[12.5px] font-semibold leading-snug text-ink',
-                            !isSelected && 'line-clamp-2',
-                          )}
-                          title={cmd.name}
-                        >
-                          {displayName}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={running}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          loadCommandIntoEditor(cmd)
-                          void handleExecute(cmd)
-                        }}
-                        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-emerald-600 hover:bg-emerald-500/15 disabled:opacity-40"
-                        title="Chạy ngay"
-                      >
-                        <Play size={13} />
-                      </button>
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5 text-[10px] text-ink-muted">
-                      <div className="flex min-w-0 flex-wrap items-center gap-1">
-                        {cmd.meta?.targetMode === 'pod' && effectiveEnvFilter === 'ALL' && (
-                          <span className="shrink-0 rounded bg-sky-500/15 px-1 py-0 font-mono text-[9px] font-bold uppercase text-sky-700 dark:text-sky-300">
-                            POD{cmd.meta.podTarget?.envId ? `·${cmd.meta.podTarget.envId.toUpperCase()}` : ''}
-                          </span>
-                        )}
-                        {groupFilter === 'ALL' && (
-                          <span className="shrink-0 rounded bg-panel px-1 py-0 font-semibold text-ink-muted">
-                            {cmd.groupTag}
-                          </span>
-                        )}
-                        {isTokEndpoint ? (
-                          <span className="inline-flex shrink-0 items-center gap-0.5 rounded border border-amber-500/35 bg-amber-500/15 px-1.5 py-0 font-semibold text-amber-800 dark:text-amber-200">
-                            🔑 API Cấp Token
-                          </span>
-                        ) : linkedPreset ? (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              handleFilterByPresetId(linkedPreset.id)
-                            }}
-                            className={cn(
-                              'inline-flex max-w-[190px] items-center gap-0.5 truncate rounded border px-1.5 py-0 font-semibold transition',
-                              tokenFilter === linkedPreset.id
-                                ? 'border-amber-500 bg-amber-500 text-white'
-                                : 'border-amber-500/30 bg-amber-500/10 text-amber-800 hover:bg-amber-500 hover:text-white dark:text-amber-200',
-                            )}
-                            title={`${linkedPreset.name} (${linkedPreset.senderApp} → ${linkedPreset.receiverApp}) — Bấm để lọc các API dùng chung Token này`}
-                          >
-                            <span className="truncate">🔑 {formatShortTokenPresetLabel(linkedPreset)}</span>
-                          </button>
-                        ) : null}
-                      </div>
-
-                      <div className="ml-auto flex shrink-0 items-center gap-1">
-                        {cmd.lastStatus && (
-                          <span className={cn('font-mono font-semibold', getStatusClass(cmd.lastStatus))}>
-                            {cmd.lastStatus}
-                            {cmd.lastDurationMs ? ` · ${cmd.lastDurationMs}ms` : ''}
-                          </span>
-                        )}
-                        <span
-                          className={cn(
-                            'items-center gap-0.5',
-                            isSelected ? 'inline-flex' : 'hidden group-hover/card:inline-flex',
-                          )}
-                        >
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              handleDuplicateCommand(cmd)
-                            }}
-                            className="inline-flex h-5 w-5 items-center justify-center rounded text-ink-muted hover:bg-accent/10 hover:text-accent-text"
-                            title="Nhân bản vào Cá nhân"
-                          >
-                            <Copy size={11} />
-                          </button>
-                          {canEditItem && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  void handleTogglePin(cmd)
-                                }}
-                                className={cn(
-                                  'inline-flex h-5 w-5 items-center justify-center rounded hover:text-accent-text',
-                                  cmd.isPinned ? 'text-accent-text' : 'text-ink-muted',
-                                )}
-                                title="Ghim"
-                              >
-                                <Pin size={11} />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  void handleDelete(cmd)
-                                }}
-                                className="inline-flex h-5 w-5 items-center justify-center rounded text-ink-muted hover:text-status-err"
-                                title="Xoá"
-                              >
-                                <Trash2 size={11} />
-                              </button>
-                            </>
-                          )}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                )
-              })
-            )}
-          </div>
-        </aside>
-
-        {mode === 'api-only' && (
-          <div
-            onPointerDown={handleStartSidebarResize}
-            title="Kéo để thay đổi độ rộng danh sách API"
-            className="hidden w-2.5 shrink-0 cursor-col-resize items-center justify-center transition hover:bg-accent/10 active:bg-accent/20 lg:flex"
-          >
-            <div className="h-12 w-0.5 rounded-full bg-line dark:bg-gray-700" />
-          </div>
-        )}
+        <ShellCommandSidebar
+          mode={mode}
+          sidebarWidth={sidebarWidth}
+          mobilePane={mobilePane}
+          scopeFilter={scopeFilter}
+          setScopeFilter={setScopeFilter}
+          personalCount={personalCount}
+          sharedCount={sharedCount}
+          handleNewDraft={handleNewDraft}
+          controlledEnvFilter={controlledEnvFilter}
+          sitCount={sitCount}
+          uatCount={uatCount}
+          scopeCommands={scopeCommands}
+          envFilter={envFilter}
+          setEnvFilter={setEnvFilter}
+          search={search}
+          setSearch={setSearch}
+          filterPopoverOpen={filterPopoverOpen}
+          setFilterPopoverOpen={setFilterPopoverOpen}
+          tokenFilter={tokenFilter}
+          setTokenFilter={setTokenFilter}
+          treeMode={treeMode}
+          setTreeMode={setTreeMode}
+          groupFilter={groupFilter}
+          setGroupFilter={setGroupFilter}
+          tokenFilterOptions={tokenFilterOptions}
+          treeExpandCtrl={treeExpandCtrl}
+          setTreeExpandCtrl={setTreeExpandCtrl}
+          availableGroups={availableGroups}
+          envFilteredCommands={envFilteredCommands}
+          groupCounts={groupCounts}
+          tokenPresetMap={tokenPresetMap}
+          visibleQuickTemplates={visibleQuickTemplates}
+          handleApplyTemplate={handleApplyTemplate}
+          filteredList={filteredList}
+          treeNodes={treeNodes}
+          selectedId={selectedId}
+          running={running}
+          effectiveEnvFilter={effectiveEnvFilter}
+          currentUserId={currentUserId}
+          isAdmin={isAdmin}
+          loadCommandIntoEditor={loadCommandIntoEditor}
+          handleExecute={handleExecute}
+          handleDuplicateCommand={handleDuplicateCommand}
+          handleTogglePin={handleTogglePin}
+          handleDelete={handleDelete}
+          handleFilterByPresetId={handleFilterByPresetId}
+          handleRenameCommand={handleRenameCommand}
+          handleCopyExternalCommand={handleCopyExternalCommand}
+          setCardCtxMenu={setCardCtxMenu}
+          getStatusClass={getStatusClass}
+          handleStartSidebarResize={handleStartSidebarResize}
+        />
 
         {/* Center Request + Right Response Area */}
         <section
@@ -4392,613 +3881,57 @@ function BuildShellTabInner({
           </div>
 
           {/* Output / Response Viewer */}
-          <div
-            ref={resultPanelRef}
-            className={cn(
-              'flex flex-col overflow-hidden rounded-2xl border border-gray-800 bg-[#0d1117] text-gray-100 shadow-lg',
-              isSideBySide &&
-                cn(
-                  'min-h-[320px] lg:h-full lg:min-h-0 lg:shrink-0',
-                  wideResponse ? 'lg:w-[50%] xl:w-[52%]' : 'lg:w-[37%] xl:w-[40%]',
-                ),
-            )}
-          >
-            {/* Response Panel Header (Row 1: Status + Trace Popover + Copy + More menu) */}
-            {(() => {
-              const formatSize = (bytes: number) =>
-                bytes >= 1024 ? `${(bytes / 1024).toFixed(1)}KB` : `${bytes}B`
-              const handleCopyResponse = () => {
-                const displayRaw = running ? streamedRaw : lastRaw
-                const text =
-                  activeResultKind === 'curl' && responseTab === 'body' && lastParsed
-                    ? lastParsed.prettyBody
-                    : activeResultKind === 'curl' && responseTab === 'headers' && lastParsed
-                      ? Object.entries(lastParsed.headers)
-                          .map(([k, v]) => `${k}: ${v}`)
-                          .join('\n')
-                      : displayRaw
-                void navigator.clipboard
-                  .writeText(text)
-                  .then(() => toast.success('Đã copy kết quả!'))
-              }
-              const availableTabs = (
-                [
-                  ...(activeResultKind === 'curl' || extractedJson.ok ? (['body'] as const) : []),
-                  ...(activeResultKind === 'curl' ? (['headers'] as const) : []),
-                  ...(activeResultKind === 'curl' || extractedJson.ok ? (['raw'] as const) : []),
-                  ...(lastStderr ? (['stderr'] as const) : []),
-                  ...(isSideBySide && responseTab === 'history' && selectedCmd?.history.length
-                    ? (['history'] as const)
-                    : []),
-                ] as Array<'body' | 'headers' | 'raw' | 'stderr' | 'history'>
-              )
-              const hasStepFailure = stepTimeline.some((s) => !s.ok)
-              const isJsonBodyActive =
-                !running && responseTab === 'body' && extractedJson.ok
-
-              const responseTabsSlot =
-                availableTabs.length > 0 ? (
-                  <div className="inline-flex flex-wrap items-center gap-0.5 rounded-md border border-gray-700/80 bg-[#0d1117] p-0.5">
-                    {availableTabs.map((tab) => (
-                      <button
-                        key={tab}
-                        type="button"
-                        onClick={() => setResponseTab(tab)}
-                        className={cn(
-                          'rounded px-2 py-0.5 text-[10px] font-semibold transition',
-                          responseTab === tab
-                            ? 'bg-gray-700 text-white'
-                            : 'text-gray-400 hover:text-gray-200',
-                        )}
-                      >
-                        {tab === 'body'
-                          ? 'Body'
-                          : tab === 'headers'
-                            ? `Hdr (${headerCount})`
-                            : tab === 'stderr'
-                              ? 'Stderr'
-                              : tab === 'history'
-                                ? `Lịch sử`
-                                : 'Raw'}
-                      </button>
-                    ))}
-                  </div>
-                ) : null
-
-              return (
-                <>
-                  <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-gray-800 bg-[#161b22] px-3 py-1.5">
-                    <div className="flex min-w-0 flex-wrap items-center gap-2">
-                      {running || testingToken ? (
-                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
-                          <Loader2 size={13} className="animate-spin" />
-                          <span className="truncate">
-                            {testingToken
-                              ? 'Đang test lấy Token...'
-                              : targetMode === 'pod' && draftKind === 'curl'
-                                ? 'Đang gọi trong Pod K8s...'
-                                : `Đang chạy trên ${targetLabel}...`}
-                          </span>
-                        </span>
-                      ) : activeResultKind === 'curl' && lastParsed && lastParsed.statusCode > 0 ? (
-                        <span
-                          className={cn(
-                            'rounded-full px-2 py-0.5 font-mono text-[11px] font-bold',
-                            lastParsed.statusCode >= 200 && lastParsed.statusCode < 300
-                              ? 'bg-emerald-500/20 text-emerald-300'
-                              : lastParsed.statusCode >= 400 && lastParsed.statusCode < 500
-                                ? 'bg-amber-500/20 text-amber-300'
-                                : 'bg-red-500/20 text-red-300',
-                          )}
-                        >
-                          {lastParsed.statusCode} {lastParsed.statusText}
-                        </span>
-                      ) : lastExitCode !== null ? (
-                        <span
-                          className={cn(
-                            'rounded-full px-2 py-0.5 font-mono text-[11px] font-bold',
-                            lastExitCode === 0
-                              ? 'bg-emerald-500/20 text-emerald-300'
-                              : lastExitCode === 130
-                                ? 'bg-amber-500/20 text-amber-300'
-                                : 'bg-red-500/20 text-red-300',
-                          )}
-                        >
-                          {lastExitCode === 130 ? 'Đã dừng (130)' : `exit ${lastExitCode}`}
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-300">
-                          {draftKind === 'curl' ? (
-                            <Globe size={13} className="text-sky-400" />
-                          ) : (
-                            <TerminalIcon size={13} />
-                          )}
-                          Kết quả
-                        </span>
-                      )}
-
-                      {!running && !testingToken && (lastDurationMs !== null || (activeResultKind === 'curl' && lastParsed && lastParsed.sizeBytes > 0)) && (
-                        <span className="truncate font-mono text-[10px] text-gray-400">
-                          {[
-                            lastDurationMs !== null ? `${lastDurationMs}ms` : null,
-                            activeResultKind === 'curl' && lastParsed && lastParsed.sizeBytes > 0
-                              ? formatSize(lastParsed.sizeBytes)
-                              : null,
-                          ]
-                            .filter(Boolean)
-                            .join(' · ')}
-                        </span>
-                      )}
-
-                      {!running && !testingToken && (stepTimeline.length > 0 || lastPodLabel) && (
-                        <Popover
-                          open={tracePopoverOpen}
-                          onOpenChange={setTracePopoverOpen}
-                          modal={false}
-                        >
-                          <PopoverTrigger asChild>
-                            <button
-                              type="button"
-                              className={cn(
-                                'inline-flex h-5 shrink-0 items-center gap-1 rounded-full border px-2 font-mono text-[10px] font-semibold transition',
-                                hasStepFailure
-                                  ? 'border-red-500/45 bg-red-500/15 text-red-300 hover:bg-red-500/25'
-                                  : 'border-gray-700 bg-[#0d1117] text-gray-300 hover:border-gray-500 hover:text-white',
-                              )}
-                              title="Xem chi tiết các bước thực thi & Pod đích"
-                            >
-                              <span
-                                className={cn(
-                                  'h-1.5 w-1.5 rounded-full',
-                                  hasStepFailure ? 'bg-red-400' : 'bg-emerald-400',
-                                )}
-                              />
-                              <span>
-                                {stepTimeline.length > 0
-                                  ? `${stepTimeline.length} bước`
-                                  : 'Chi tiết'}
-                              </span>
-                              <ChevronDown size={10} />
-                            </button>
-                          </PopoverTrigger>
-                          <PopoverContent align="start" className="w-80 space-y-2 p-3">
-                            {stepTimeline.length > 0 && (
-                              <div className="space-y-1.5">
-                                <span className="block text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-                                  Chi tiết các bước chạy
-                                </span>
-                                {stepTimeline.map((st) => (
-                                  <div
-                                    key={st.step}
-                                    className={cn(
-                                      'flex items-start justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[11px]',
-                                      st.ok
-                                        ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                                        : 'border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300',
-                                    )}
-                                  >
-                                    <span className="min-w-0 font-medium">
-                                      B{st.step}: {st.label}
-                                    </span>
-                                    <span className="shrink-0 font-mono text-[10px] font-semibold">
-                                      {st.status}
-                                      {st.durationMs > 0 ? ` · ${st.durationMs}ms` : ''}
-                                    </span>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                            {(lastPodLabel || lastMachineName) && (
-                              <div className="space-y-1 border-t border-line pt-2 text-[11px] text-ink-muted">
-                                {lastPodLabel && (
-                                  <p className="truncate font-mono">
-                                    Pod: <span className="text-ink">{lastPodLabel}</span>
-                                  </p>
-                                )}
-                                {lastMachineName && (
-                                  <p className="truncate">
-                                    Máy: <span className="text-ink">{lastMachineName}</span>
-                                  </p>
-                                )}
-                              </div>
-                            )}
-                          </PopoverContent>
-                        </Popover>
-                      )}
-                    </div>
-
-                    <div className="flex shrink-0 items-center gap-1">
-                      {hasResultContent && (
-                        <button
-                          type="button"
-                          onClick={handleCopyResponse}
-                          className="inline-flex h-7 items-center gap-1 rounded-md border border-gray-700 bg-[#0d1117] px-2 text-[10.5px] font-medium text-gray-300 transition hover:border-gray-500 hover:text-white"
-                          title="Copy kết quả"
-                        >
-                          <Copy size={11} />
-                          <span>Copy</span>
-                        </button>
-                      )}
-                      <DropdownMenu modal={false}>
-                        <DropdownMenuTrigger asChild>
-                          <button
-                            type="button"
-                            className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-gray-700 bg-[#0d1117] text-gray-300 transition hover:border-gray-500 hover:text-white"
-                            title="Tuỳ chọn hiển thị kết quả"
-                            aria-label="Tuỳ chọn hiển thị kết quả"
-                          >
-                            <MoreHorizontal size={13} />
-                          </button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-52">
-                          <DropdownMenuCheckboxItem
-                            checked={wrapOutput}
-                            onCheckedChange={(checked) => setWrapOutput(Boolean(checked))}
-                          >
-                            <WrapText size={12} className="mr-1.5 inline text-ink-muted" />
-                            Tự xuống dòng (Wrap)
-                          </DropdownMenuCheckboxItem>
-                          {isSideBySide && (
-                            <DropdownMenuCheckboxItem
-                              checked={wideResponse}
-                              onCheckedChange={(checked) => {
-                                const next = Boolean(checked)
-                                setWideResponse(next)
-                                useUserPrefsStore.getState().patchPrefs('podApi', { wideResponse: next })
-                              }}
-                            >
-                              {wideResponse ? (
-                                <Minimize2 size={12} className="mr-1.5 inline text-ink-muted" />
-                              ) : (
-                                <Maximize2 size={12} className="mr-1.5 inline text-ink-muted" />
-                              )}
-                              Mở rộng khung kết quả
-                            </DropdownMenuCheckboxItem>
-                          )}
-                          {mode === 'api-only' && (
-                            <DropdownMenuItem onSelect={toggleSplitLayout}>
-                              {isSideBySide ? (
-                                <Rows2 size={13} className="text-ink-muted" />
-                              ) : (
-                                <Columns2 size={13} className="text-ink-muted" />
-                              )}
-                              <span>
-                                {isSideBySide ? 'Bố cục Trên–Dưới' : 'Bố cục 3 cột cạnh nhau'}
-                              </span>
-                            </DropdownMenuItem>
-                          )}
-                          {isSideBySide && selectedCmd && selectedCmd.history.length > 0 && (
-                            <>
-                              <DropdownMenuSeparator />
-                              <DropdownMenuItem onSelect={() => setResponseTab('history')}>
-                                <Clock size={13} className="text-ink-muted" />
-                                <span>Lịch sử chạy ({selectedCmd.history.length})</span>
-                              </DropdownMenuItem>
-                            </>
-                          )}
-                          {lastStderr && (
-                            <DropdownMenuItem onSelect={() => setResponseTab('stderr')}>
-                              <AlertTriangle size={13} className="text-amber-500" />
-                              <span>Xem Stderr</span>
-                            </DropdownMenuItem>
-                          )}
-                          {hasResultContent && (
-                            <>
-                              <DropdownMenuSeparator />
-                              <DropdownMenuItem onSelect={clearResult}>
-                                <Trash2 size={13} className="text-ink-muted" />
-                                <span>Xoá kết quả đang xem</span>
-                              </DropdownMenuItem>
-                            </>
-                          )}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </div>
-                  </div>
-
-                  {/* Row 2 when NOT using compact JsonResponseViewer toolbar */}
-                  {!isJsonBodyActive && responseTabsSlot && (running || testingToken || lastRaw || responseTab === 'history') && (
-                    <div className="flex shrink-0 items-center justify-between gap-2 border-b border-gray-800/90 bg-[#12171f] px-3 py-1.5">
-                      {responseTabsSlot}
-                    </div>
-                  )}
-
-                  {isCurlNetworkError && responseTab !== 'history' && (
-                    <div className="flex shrink-0 items-center gap-2 border-b border-red-500/30 bg-red-500/10 px-3 py-2 text-[11px] text-red-200">
-                      <AlertTriangle size={13} className="shrink-0" />
-                      <span>
-                        cURL không nhận được phản hồi HTTP — hãy kiểm tra URL, Pod đích hoặc biến{' '}
-                        <code className="font-mono">{'{{...}}'}</code>.
-                      </span>
-                    </div>
-                  )}
-
-                  {responseTab === 'history' && isSideBySide && selectedCmd && selectedCmd.history.length > 0 ? (
-                    <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-3">
-                      {selectedCmd.history.slice(0, 10).map((entry, idx) => (
-                        <button
-                          key={`${entry.ranAt}-${idx}`}
-                          type="button"
-                          onClick={() => handleHistoryClick(entry, idx)}
-                          className={cn(
-                            'flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-[11px] transition',
-                            selectedHistoryIdx === idx
-                              ? 'border-accent bg-accent/15 text-white'
-                              : 'border-gray-800 bg-[#161b22] text-gray-300 hover:border-accent/50',
-                          )}
-                        >
-                          <span className="shrink-0 font-mono font-bold text-accent-text">{entry.status}</span>
-                          <span className="min-w-0 flex-1 truncate text-gray-400">
-                            {entry.machineName || entry.ranBy}
-                          </span>
-                          <span className="shrink-0 font-mono text-[10px] text-gray-400">
-                            {entry.durationMs}ms ·{' '}
-                            {new Date(entry.ranAt).toLocaleTimeString('vi-VN', { hour12: false })}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  ) : !running && !testingToken && !lastRaw && mode === 'api-only' ? (
-                    <div className="flex min-h-[220px] flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-                      <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-sky-500/30 bg-sky-500/10 text-sky-400">
-                        <Globe size={20} />
-                      </div>
-                      <div className="max-w-sm space-y-1">
-                        <p className="text-sm font-semibold text-gray-100">Kết quả gọi API sẽ hiển thị tại đây</p>
-                        <p className="text-[11px] leading-relaxed text-gray-400">
-                          Bấm nút <strong className="text-emerald-400">▷</strong> ở danh sách bên trái hoặc{' '}
-                          <strong className="text-sky-300">Chạy Pod</strong> (<code className="rounded bg-gray-800 px-1 text-gray-200">Ctrl+Enter</code>).
-                          HTTP Status, bước tự lấy IAM Token và cây JSON sẽ hiện ngay ở cột này.
-                        </p>
-                      </div>
-                      {draftCommand.trim() && hasActiveTarget && (
-                        <button
-                          type="button"
-                          onClick={() => void handleExecute()}
-                          className={cn(
-                            'inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-xs font-semibold text-white shadow-sm transition',
-                            targetMode === 'pod'
-                              ? 'bg-sky-600 hover:bg-sky-700'
-                              : 'bg-emerald-600 hover:bg-emerald-700',
-                          )}
-                        >
-                          <Play size={13} />
-                          <span>{targetMode === 'pod' ? 'Chạy trong Pod ngay' : 'Chạy trên PC ngay'}</span>
-                        </button>
-                      )}
-                    </div>
-                  ) : isJsonBodyActive ? (
-                    <JsonResponseViewer
-                      value={extractedJson.value}
-                      pretty={extractedJson.pretty}
-                      wrapOutput={wrapOutput}
-                      prefixNote={extractedJson.prefixNote}
-                      fillHeight={isSideBySide}
-                      compactToolbar={mode === 'api-only'}
-                      hideCopyButton={mode === 'api-only'}
-                      leadingSlot={responseTabsSlot}
-                    />
-                  ) : (
-                    <pre
-                      onContextMenu={(e) => {
-                        if (!hasResultContent) return
-                        e.preventDefault()
-                        e.stopPropagation()
-                        setRawCtxMenu({ x: e.clientX, y: e.clientY })
-                      }}
-                      className={cn(
-                        'overflow-auto p-3 font-mono text-xs leading-relaxed text-gray-200',
-                        isSideBySide ? 'min-h-0 flex-1' : 'min-h-[240px] max-h-[52vh] sm:min-h-[280px]',
-                        wrapOutput ? 'whitespace-pre-wrap break-all' : 'whitespace-pre',
-                      )}
-                    >
-                {running || testingToken
-                  ? streamedRaw ||
-                    (testingToken
-                      ? 'Đang gọi API lấy Token...'
-                      : targetMode === 'pod' && draftKind === 'curl'
-                        ? 'Đang gửi lệnh an toàn vào Pod K8s...'
-                        : 'Đang gửi lệnh tới PC Agent...')
-                  : responseTab === 'stderr'
-                    ? lastStderr || '(Không có stderr)'
-                    : !lastRaw
-                      ? hasActiveTarget
-                        ? `Đã sẵn sàng trên ${targetLabel}. Bấm "${draftKind === 'curl' && targetMode === 'pod' ? 'Chạy trong Pod' : 'Chạy trên PC'}" (hoặc Ctrl+Enter) để thực thi.`
-                        : 'Chưa kết nối PC Agent. Hãy bấm nút "Kết nối Agent / Chọn PC Online" ở phía trên rồi chạy lệnh.'
-                      : activeResultKind === 'curl' && responseTab === 'body' && lastParsed
-                        ? lastParsed.prettyBody
-                        : activeResultKind === 'curl' && responseTab === 'headers' && lastParsed
-                          ? Object.entries(lastParsed.headers)
-                              .map(([k, v]) => `${k}: ${v}`)
-                              .join('\n') || '(Không có headers)'
-                                : lastRaw}
-                    </pre>
-                  )}
-                </>
-              )
-            })()}
-          </div>
-
-          {/* Non-tree card right-click context menu */}
-          <FloatingPopover
-            open={Boolean(cardCtxMenu)}
-            onOpenChange={(open) => {
-              if (!open) setCardCtxMenu(null)
-            }}
-            point={cardCtxMenu ? { x: cardCtxMenu.x, y: cardCtxMenu.y } : null}
-            className="w-52 select-none p-1.5"
-            modal={false}
-          >
-            {cardCtxMenu && (() => {
-              const cmd = cardCtxMenu.cmd
-              const canEdit =
-                cmd.scope === 'personal'
-                  ? cmd.userId === currentUserId
-                  : cmd.userId === currentUserId || isAdmin
-              return (
-                <div className="flex flex-col gap-0.5 text-xs">
-                  <button
-                    type="button"
-                    disabled={running}
-                    onClick={() => {
-                      setCardCtxMenu(null)
-                      loadCommandIntoEditor(cmd)
-                      void handleExecute(cmd)
-                    }}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink disabled:opacity-45"
-                  >
-                    <Play size={13} className="text-emerald-500" />
-                    <span>Chạy ngay</span>
-                  </button>
-                  {canEdit && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCardCtxMenu(null)
-                        void handleRenameCommand(cmd)
-                      }}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
-                    >
-                      <Edit3 size={13} className="text-ink-muted" />
-                      <span>Đổi tên...</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCardCtxMenu(null)
-                      handleDuplicateCommand(cmd)
-                    }}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
-                  >
-                    <Copy size={13} className="text-ink-muted" />
-                    <span>Nhân bản vào Cá nhân</span>
-                  </button>
-                  {canEdit && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCardCtxMenu(null)
-                        void handleTogglePin(cmd)
-                      }}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
-                    >
-                      <Pin size={13} className={cmd.isPinned ? 'text-accent-text' : 'text-ink-muted'} />
-                      <span>{cmd.isPinned ? 'Bỏ ghim' : 'Ghim lên đầu'}</span>
-                    </button>
-                  )}
-                  {canEdit && (
-                    <>
-                      <div className="my-1 h-px bg-line dark:bg-gray-800" />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCardCtxMenu(null)
-                          void handleDelete(cmd)
-                        }}
-                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-red-600 transition hover:bg-red-500/10 dark:text-red-400"
-                      >
-                        <Trash2 size={13} />
-                        <span>Xoá lệnh...</span>
-                      </button>
-                    </>
-                  )}
-                </div>
-              )
-            })()}
-          </FloatingPopover>
-
-          {/* Raw response right-click context menu */}
-          <FloatingPopover
-            open={Boolean(rawCtxMenu)}
-            onOpenChange={(open) => {
-              if (!open) setRawCtxMenu(null)
-            }}
-            point={rawCtxMenu}
-            className="w-48 select-none p-1.5"
-            modal={false}
-          >
-            <div className="flex flex-col gap-0.5 text-xs">
-              <button
-                type="button"
-                onClick={() => {
-                  const displayRaw = running ? streamedRaw : lastRaw
-                  const text =
-                    activeResultKind === 'curl' && responseTab === 'body' && lastParsed
-                      ? lastParsed.prettyBody
-                      : activeResultKind === 'curl' && responseTab === 'headers' && lastParsed
-                        ? Object.entries(lastParsed.headers)
-                            .map(([k, v]) => `${k}: ${v}`)
-                            .join('\n')
-                        : displayRaw
-                  setRawCtxMenu(null)
-                  void navigator.clipboard
-                    .writeText(text)
-                    .then(() => toast.success('Đã copy kết quả!'))
-                }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
-              >
-                <Copy size={13} className="text-ink-muted" />
-                <span>Copy kết quả</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setRawCtxMenu(null)
-                  setWrapOutput((v) => !v)
-                }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
-              >
-                <WrapText size={13} className="text-ink-muted" />
-                <span>{wrapOutput ? 'Tắt tự xuống dòng' : 'Bật tự xuống dòng'}</span>
-              </button>
-              <div className="my-1 h-px bg-line dark:bg-gray-800" />
-              <button
-                type="button"
-                onClick={() => {
-                  setRawCtxMenu(null)
-                  clearResult()
-                }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-red-600 transition hover:bg-red-500/10 dark:text-red-400"
-              >
-                <Trash2 size={13} />
-                <span>Xoá kết quả</span>
-              </button>
-            </div>
-          </FloatingPopover>
-
-          {/* Last 10 Runs History (below response in stacked mode; tab inside response in side-by-side mode) */}
-          {!isSideBySide && selectedCmd && selectedCmd.history.length > 0 && (
-            <div className="rounded-xl border border-line bg-panel p-3">
-              <h4 className="mb-2 inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                <Clock size={12} /> Lịch sử gần nhất ({selectedCmd.history.length}/10)
-              </h4>
-              <div className="space-y-1">
-                {selectedCmd.history.slice(0, 10).map((entry, idx) => (
-                  <button
-                    key={`${entry.ranAt}-${idx}`}
-                    type="button"
-                    onClick={() => handleHistoryClick(entry, idx)}
-                    className={cn(
-                      'flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-[11px] transition',
-                      selectedHistoryIdx === idx
-                        ? 'border-accent bg-accent/10'
-                        : 'border-line bg-ground hover:border-accent/40',
-                    )}
-                  >
-                    <span className="shrink-0 font-mono font-semibold text-accent-text">{entry.status}</span>
-                    <span className="min-w-0 flex-1 truncate text-ink-muted">
-                      {entry.machineName || entry.ranBy}
-                    </span>
-                    <span className="shrink-0 font-mono text-[10px] text-ink-muted">
-                      {entry.durationMs}ms ·{' '}
-                      {new Date(entry.ranAt).toLocaleTimeString('vi-VN', { hour12: false })}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
+          <ShellResponsePanel
+            mode={mode}
+            isSideBySide={isSideBySide}
+            wideResponse={wideResponse}
+            setWideResponse={setWideResponse}
+            toggleSplitLayout={toggleSplitLayout}
+            resultPanelRef={resultPanelRef}
+            running={running}
+            testingToken={testingToken}
+            targetMode={targetMode}
+            draftKind={draftKind}
+            draftCommand={draftCommand}
+            targetLabel={targetLabel}
+            hasActiveTarget={hasActiveTarget}
+            activeResultKind={activeResultKind}
+            lastParsed={lastParsed}
+            lastRaw={lastRaw}
+            lastStderr={lastStderr}
+            lastExitCode={lastExitCode}
+            lastDurationMs={lastDurationMs}
+            lastPodLabel={lastPodLabel}
+            lastMachineName={lastMachineName}
+            streamedRaw={streamedRaw}
+            responseTab={responseTab}
+            setResponseTab={setResponseTab}
+            headerCount={headerCount}
+            extractedJson={extractedJson}
+            stepTimeline={stepTimeline}
+            tracePopoverOpen={tracePopoverOpen}
+            setTracePopoverOpen={setTracePopoverOpen}
+            hasResultContent={hasResultContent}
+            wrapOutput={wrapOutput}
+            setWrapOutput={setWrapOutput}
+            clearResult={clearResult}
+            isCurlNetworkError={isCurlNetworkError}
+            selectedCmd={selectedCmd}
+            selectedHistoryIdx={selectedHistoryIdx}
+            handleHistoryClick={handleHistoryClick}
+            handleExecute={handleExecute}
+            cardCtxMenu={cardCtxMenu}
+            setCardCtxMenu={setCardCtxMenu}
+            rawCtxMenu={rawCtxMenu}
+            setRawCtxMenu={setRawCtxMenu}
+            currentUserId={currentUserId}
+            isAdmin={isAdmin}
+            loadCommandIntoEditor={loadCommandIntoEditor}
+            handleRenameCommand={handleRenameCommand}
+            handleDuplicateCommand={handleDuplicateCommand}
+            handleTogglePin={handleTogglePin}
+            handleDelete={handleDelete}
+          />
         </section>
       </div>
     </div>

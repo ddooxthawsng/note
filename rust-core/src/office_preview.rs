@@ -92,9 +92,8 @@ pub(crate) fn extract_attr<'a>(tag_header: &'a str, attr_name: &str) -> Option<&
         let after_idx = idx + attr_name.len();
         if prev_ok && tag_header[after_idx..].starts_with('=') {
             let after_eq = &tag_header[after_idx + 1..];
-            let quote = after_eq.as_bytes().first().copied();
-            if quote == Some(b'"') || quote == Some(b'\'') {
-                let q_char = quote.unwrap() as char;
+            if let Some(q) = after_eq.as_bytes().first().copied().filter(|&b| b == b'"' || b == b'\'') {
+                let q_char = q as char;
                 if let Some(end_q) = after_eq[1..].find(q_char) {
                     return Some(&after_eq[1..1 + end_q]);
                 }

@@ -4,15 +4,18 @@ use std::collections::{BTreeMap, HashSet};
 use futures_util::future::join_all;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use worker::{D1Database, Env, Headers, Method, Request, RequestInit};
+use worker::{D1Database, Env, Method, Request, RequestInit};
 
-use crate::crypto::{constant_time_eq_hex, decrypt_secret, sha256_hex};
+use crate::crypto::{
+    constant_time_eq_hex, decrypt_secret_with_aad, get_app_enc_keys, is_encrypted_secret,
+    sha256_hex, AppEncKeys,
+};
 use crate::domain::{
     apply_permissions_map, require_feature_permission, resolve_access_role, safe_json_parse,
     AccessRole, AuthUser, FeaturePermission, UserPermissions,
 };
 use crate::error::AppError;
-use crate::http::{d1_bool, d1_i64, d1_opt_str, d1_str, make_weak_etag, now_ms};
+use crate::http::{d1_str, now_ms};
 use crate::notes::can_access_build_note_without_notes_perm;
 
 pub const SHARED_ENV_CACHE_TTL_MS: i64 = 60_000;
@@ -70,23 +73,6 @@ pub(super) fn set_cached_shared_env_at(items: Vec<SharedEnvDto>, now: i64) {
     });
 }
 
-pub(super) fn get_k8s_enc_secret(env: &Env) -> Result<String, AppError> {
-    let raw = env
-        .secret("BUILD_K8S_ENC_KEY")
-        .or_else(|_| env.var("BUILD_K8S_ENC_KEY"))
-        .or_else(|_| env.secret("JWT_SECRET"))
-        .or_else(|_| env.var("JWT_SECRET"))
-        .map(|s| s.to_string())
-        .unwrap_or_default();
-    let trimmed = raw.trim().to_string();
-    if trimmed.is_empty() {
-        return Err(AppError::Internal(
-            "Server misconfiguration: encryption secret is not set".to_string(),
-        ));
-    }
-    Ok(trimmed)
-}
-
 pub const FORBIDDEN_ENV_KEYS: &[&str] = &[
     "LD_PRELOAD", "LD_LIBRARY_PATH", "DYLD_INSERT_LIBRARIES", "DYLD_LIBRARY_PATH",
     "NODE_OPTIONS", "NODE_EXTRA_CA_CERTS", "BASH_ENV", "ENV", "PROMPT_COMMAND",
@@ -99,11 +85,6 @@ pub const FORBIDDEN_ENV_KEYS: &[&str] = &[
 pub fn is_forbidden_env_key(key: &str) -> bool {
     let upper = key.trim().to_ascii_uppercase();
     FORBIDDEN_ENV_KEYS.iter().any(|k| *k == upper)
-}
-
-#[derive(Deserialize)]
-pub(super) struct K8sEncOnlyRow {
-    pub(super) kubeconfig_enc: String,
 }
 
 pub fn is_valid_env_key(key: &str) -> bool {
@@ -322,12 +303,13 @@ pub struct SharedEnvDto {
     pub updated_at: i64,
 }
 
-pub(super) fn map_shared_env_row(row: SharedEnvRow, enc_secret: &str) -> SharedEnvDto {
+pub(super) fn map_shared_env_row(row: SharedEnvRow, enc_keys: &AppEncKeys) -> SharedEnvDto {
     let is_secret = row.is_secret.unwrap_or(0) != 0;
     let raw_val = row.env_value.unwrap_or_default();
     let has_value = !raw_val.is_empty();
-    let (decoded, has_decrypt_error) = if is_secret && raw_val.starts_with("v1:") {
-        match decrypt_secret(&raw_val, enc_secret) {
+    let aad = format!("build_shared_env:{}", row.env_key);
+    let (decoded, has_decrypt_error) = if is_secret && is_encrypted_secret(&raw_val) {
+        match decrypt_secret_with_aad(&raw_val, &enc_keys.current, enc_keys.prev.as_deref(), &aad) {
             Ok(v) => (v, false),
             Err(_) => (String::new(), true),
         }
@@ -538,11 +520,12 @@ pub(super) struct ApiTokenPresetDto {
     pub(super) updated_at: i64,
 }
 
-pub(super) fn map_token_preset_row(row: ApiTokenPresetRow, enc_secret: &str) -> ApiTokenPresetDto {
+pub(super) fn map_token_preset_row(row: ApiTokenPresetRow, enc_keys: &AppEncKeys) -> ApiTokenPresetDto {
     let raw_secret = row.secret_enc.unwrap_or_default();
     let has_secret = !raw_secret.trim().is_empty();
-    let (secret, has_decrypt_error) = if has_secret && raw_secret.starts_with("v1:") {
-        match decrypt_secret(&raw_secret, enc_secret) {
+    let aad = format!("build_api_token_presets:{}", row.id);
+    let (secret, has_decrypt_error) = if has_secret && is_encrypted_secret(&raw_secret) {
+        match decrypt_secret_with_aad(&raw_secret, &enc_keys.current, enc_keys.prev.as_deref(), &aad) {
             Ok(v) => (v, false),
             Err(_) => (String::new(), true),
         }
@@ -688,15 +671,6 @@ pub(super) async fn get_config_access_role_str(
     })
 }
 
-pub(super) async fn check_config_read_access(
-    db: &D1Database,
-    user: &AuthUser,
-    config_id: &str,
-) -> Result<(), AppError> {
-    let _ = get_config_access_role_str(db, user, config_id).await?;
-    Ok(())
-}
-
 pub(super) async fn check_config_material_access(
     db: &D1Database,
     user: &AuthUser,
@@ -740,7 +714,7 @@ pub(super) async fn load_shared_env_cached(db: &D1Database, env: &Env) -> Result
     if let Some(cached) = get_cached_shared_env_at(now) {
         return Ok(cached);
     }
-    let enc_secret = get_k8s_enc_secret(env)?;
+    let enc_keys = get_app_enc_keys(env)?;
     let res = db
         .prepare("SELECT * FROM build_shared_env ORDER BY env_key ASC")
         .all()
@@ -748,7 +722,7 @@ pub(super) async fn load_shared_env_cached(db: &D1Database, env: &Env) -> Result
     let rows: Vec<SharedEnvRow> = res.results()?;
     let items: Vec<SharedEnvDto> = rows
         .into_iter()
-        .map(|r| map_shared_env_row(r, &enc_secret))
+        .map(|r| map_shared_env_row(r, &enc_keys))
         .collect();
     set_cached_shared_env_at(items.clone(), now);
     Ok(items)
@@ -954,9 +928,10 @@ pub(super) async fn load_k8s_material_payload(
         .first::<K8sConfigFullRow>(None)
         .await?
         .ok_or_else(|| AppError::NotFound("Không tìm thấy cấu hình K8s dùng chung.".to_string()))?;
-    let enc_secret = get_k8s_enc_secret(env)?;
+    let enc_keys = get_app_enc_keys(env)?;
+    let aad = format!("build_k8s_configs:{config_id}:{env_id}");
     let decrypted = match row.file_content_enc.as_deref().filter(|s| !s.trim().is_empty()) {
-        Some(ct) => decrypt_secret(ct, &enc_secret)?,
+        Some(ct) => decrypt_secret_with_aad(ct, &enc_keys.current, enc_keys.prev.as_deref(), &aad)?,
         None => String::new(),
     };
     Ok(serde_json::json!({

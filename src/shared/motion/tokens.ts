@@ -1,10 +1,5 @@
 export const EASE_OUT = [0.22, 1, 0.36, 1] as const
-export const EASE_IN_OUT = [0.65, 0, 0.35, 1] as const
 export const EASE_EDITORIAL = [0.19, 1, 0.22, 1] as const
-
-/** Backward-compatible aliases */
-export const EASE_OUT_EXPO = EASE_EDITORIAL
-export const EASE_OUT_FAST = EASE_OUT
 
 export const DURATION = {
   instant: 0.1,

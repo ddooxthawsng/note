@@ -611,14 +611,3 @@ Do NOT return any other text, markdown backticks or explanation. Just return the
     throw new Error('Failed to parse AI response as JSON: ' + cleanJson)
   }
 }
-
-export async function askGeminiToFormatSpeech(speechText: string): Promise<string> {
-  const systemPrompt = `You are an expert note formatter.
-The user has spoken this text. Correct recognition errors, add appropriate punctuation (periods, commas, etc.), and organize into visually clean paragraphs.
-RULES:
-1. DO NOT delete, truncate, or change the core meaning of any spoken words. Preserve all information.
-2. Bold key terms or titles using <strong> to make the note scan-friendly.
-3. Use headers (<h2>, <h3>) if the speech mentions headings.
-4. Return ONLY the plain corrected text/paragraphs. Do NOT wrap in markdown backticks.`
-  return stripHtmlCodeFence(await callGemini(systemPrompt, speechText))
-}

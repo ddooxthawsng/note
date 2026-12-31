@@ -10,10 +10,7 @@ export {
 } from './primitives'
 export {
   EASE_OUT,
-  EASE_IN_OUT,
   EASE_EDITORIAL,
-  EASE_OUT_EXPO,
-  EASE_OUT_FAST,
   DURATION,
   SPRING,
 } from './tokens'

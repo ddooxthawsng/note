@@ -182,34 +182,6 @@ export async function updateDisplayName(displayName: string): Promise<AppUser> {
   return res.user
 }
 
-export async function updateGeminiApiKey(geminiApiKey: string): Promise<void> {
-  const res = await apiRequest<{ user: AppUser }>('/api/auth/profile', {
-    method: 'PATCH',
-    body: JSON.stringify({ geminiApiKey: geminiApiKey || null }),
-  })
-  notifyAuthListeners(res.user)
-}
-
-export async function saveSharedGeminiConfig(geminiApiKey: string, updatedBy?: string | null): Promise<void> {
-  const cleanKey = geminiApiKey.trim()
-  await apiRequest('/api/config/gemini', {
-    method: 'PUT',
-    body: JSON.stringify({
-      apiKey: cleanKey || null,
-      updatedBy: updatedBy ?? null,
-    }),
-  })
-  notifyDataChanged('config:gemini')
-}
-
-export function subscribeToSharedGeminiConfig(
-  _cb?: (apiKey: string) => void,
-  _options?: { skipInitial?: boolean },
-): () => void {
-  // Shared API keys are no longer distributed to browsers; AI runs server-side.
-  return () => {}
-}
-
 export async function bootstrapWorkspace(): Promise<BootstrapResponse | null> {
   if (!getAuthToken()) return null
   if (typeof navigator !== 'undefined' && !navigator.onLine) return null

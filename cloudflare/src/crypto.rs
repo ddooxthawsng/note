@@ -11,6 +11,7 @@ use crate::http::now_secs;
 pub const PRIMARY_ADMIN_EMAIL: &str = "ddooxthawsng@gmail.com";
 pub const PBKDF2_ITERATIONS: u32 = 100_000;
 pub const JWT_TTL_SECONDS: i64 = 60 * 60 * 24 * 7;
+pub const WS_TICKET_TTL_SECONDS: i64 = 30;
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -179,35 +180,102 @@ pub async fn verify_password_async(
     dk.ct_eq(expected.as_slice()).into()
 }
 
-pub fn get_app_enc_secret(env: &worker::Env) -> Result<String, AppError> {
-    let raw = env
+pub const DEFAULT_ENC_KEY_ID: &str = "k1";
+
+#[derive(Debug, Clone)]
+pub struct AppEncKeys {
+    pub current: String,
+    pub prev: Option<String>,
+    pub kid: String,
+}
+
+impl AppEncKeys {
+    #[cfg(test)]
+    pub fn from_single(secret: &str) -> Self {
+        Self {
+            current: secret.to_string(),
+            prev: None,
+            kid: DEFAULT_ENC_KEY_ID.to_string(),
+        }
+    }
+}
+
+pub fn is_encrypted_secret(value: &str) -> bool {
+    let trimmed = value.trim();
+    trimmed.starts_with("v1:") || trimmed.starts_with("v2:")
+}
+
+fn sanitize_key_id(raw: &str) -> String {
+    let cleaned: String = raw
+        .trim()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .take(16)
+        .collect();
+    if cleaned.is_empty() {
+        DEFAULT_ENC_KEY_ID.to_string()
+    } else {
+        cleaned
+    }
+}
+
+pub fn get_app_enc_keys(env: &worker::Env) -> Result<AppEncKeys, AppError> {
+    let current = env
         .secret("BUILD_K8S_ENC_KEY")
         .or_else(|_| env.var("BUILD_K8S_ENC_KEY"))
         .or_else(|_| env.secret("JWT_SECRET"))
         .or_else(|_| env.var("JWT_SECRET"))
         .map(|s| s.to_string())
-        .unwrap_or_default();
-    let trimmed = raw.trim().to_string();
-    if trimmed.is_empty() {
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    if current.is_empty() {
         return Err(AppError::Internal(
             "Server misconfiguration: encryption secret is not set".to_string(),
         ));
     }
-    Ok(trimmed)
+    let prev = env
+        .secret("BUILD_K8S_ENC_KEY_PREV")
+        .or_else(|_| env.var("BUILD_K8S_ENC_KEY_PREV"))
+        .ok()
+        .map(|s| s.to_string().trim().to_string())
+        .filter(|s| !s.is_empty());
+    let kid = env
+        .var("BUILD_K8S_ENC_KEY_ID")
+        .or_else(|_| env.secret("BUILD_K8S_ENC_KEY_ID"))
+        .ok()
+        .map(|s| sanitize_key_id(&s.to_string()))
+        .unwrap_or_else(|| DEFAULT_ENC_KEY_ID.to_string());
+    Ok(AppEncKeys { current, prev, kid })
 }
 
-pub fn encrypt_if_plaintext(value: &str, secret: &str) -> Result<String, AppError> {
+#[allow(dead_code)]
+pub fn get_app_enc_secret(env: &worker::Env) -> Result<String, AppError> {
+    get_app_enc_keys(env).map(|k| k.current)
+}
+
+pub fn encrypt_if_plaintext_with_aad(
+    value: &str,
+    secret: &str,
+    kid: &str,
+    aad: &str,
+) -> Result<String, AppError> {
     let trimmed = value.trim();
-    if trimmed.is_empty() || trimmed.starts_with("v1:") {
+    if trimmed.is_empty() || is_encrypted_secret(trimmed) {
         return Ok(trimmed.to_string());
     }
-    encrypt_secret(trimmed, secret)
+    encrypt_secret_with_aad(trimmed, secret, kid, aad)
 }
 
-pub fn decrypt_if_encrypted(value: &str, secret: &str) -> Result<String, AppError> {
+pub fn decrypt_if_encrypted_with_aad(
+    value: &str,
+    secret: &str,
+    prev_secret: Option<&str>,
+    aad: &str,
+) -> Result<String, AppError> {
     let trimmed = value.trim();
-    if trimmed.starts_with("v1:") {
-        decrypt_secret(trimmed, secret)
+    if is_encrypted_secret(trimmed) {
+        decrypt_secret_with_aad(trimmed, secret, prev_secret, aad)
     } else {
         Ok(trimmed.to_string())
     }
@@ -226,8 +294,16 @@ pub struct JwtClaims {
     pub display_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tv: Option<i64>,
+    #[serde(default = "default_none_opt", skip_serializing_if = "Option::is_none")]
+    pub purpose: Option<String>,
+    #[serde(default = "default_none_opt", skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
     pub iat: i64,
     pub exp: i64,
+}
+
+fn default_none_opt() -> Option<String> {
+    None
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -289,6 +365,8 @@ pub fn sign_jwt_at(
         can_upload,
         display_name,
         tv: token_version.map(|v| v.max(1)),
+        purpose: None,
+        scope: None,
         iat: now,
         exp: now + ttl_seconds,
     };
@@ -342,6 +420,125 @@ pub fn verify_jwt_at(token: &str, secret: &str, now: i64) -> Option<JwtClaims> {
     let payload_bytes = URL_SAFE_NO_PAD.decode(payload_b64).ok()?;
     let claims: JwtClaims = serde_json::from_slice(&payload_bytes).ok()?;
     if claims.uid.is_empty() || claims.email.is_empty() {
+        return None;
+    }
+    if claims.purpose.is_some() {
+        return None;
+    }
+    if claims.exp <= now {
+        return None;
+    }
+    Some(claims)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn sign_ws_ticket(
+    uid: &str,
+    email: &str,
+    role: &str,
+    status: &str,
+    can_upload: Option<bool>,
+    display_name: Option<String>,
+    token_version: Option<i64>,
+    path_scope: &str,
+    secret: &str,
+) -> Result<String, AppError> {
+    sign_ws_ticket_at(
+        uid,
+        email,
+        role,
+        status,
+        can_upload,
+        display_name,
+        token_version,
+        path_scope,
+        secret,
+        now_secs(),
+        WS_TICKET_TTL_SECONDS,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn sign_ws_ticket_at(
+    uid: &str,
+    email: &str,
+    role: &str,
+    status: &str,
+    can_upload: Option<bool>,
+    display_name: Option<String>,
+    token_version: Option<i64>,
+    path_scope: &str,
+    secret: &str,
+    now: i64,
+    ttl_seconds: i64,
+) -> Result<String, AppError> {
+    let claims = JwtClaims {
+        uid: uid.to_string(),
+        email: email.to_string(),
+        role: role.to_string(),
+        status: status.to_string(),
+        can_upload,
+        display_name,
+        tv: token_version.map(|v| v.max(1)),
+        purpose: Some("ws".to_string()),
+        scope: Some(path_scope.to_string()),
+        iat: now,
+        exp: now + ttl_seconds,
+    };
+    let header_json = serde_json::to_vec(&JwtHeader {
+        alg: "HS256",
+        typ: "JWT",
+    })?;
+    let payload_json = serde_json::to_vec(&claims)?;
+    let header_b64 = URL_SAFE_NO_PAD.encode(header_json);
+    let payload_b64 = URL_SAFE_NO_PAD.encode(payload_json);
+    let signing_input = format!("{header_b64}.{payload_b64}");
+    let mut mac = HmacSha256::new_from_slice(secret.as_bytes())
+        .map_err(|_| AppError::Internal("Invalid HMAC secret".to_string()))?;
+    mac.update(signing_input.as_bytes());
+    let sig = mac.finalize().into_bytes();
+    Ok(format!(
+        "{signing_input}.{}",
+        URL_SAFE_NO_PAD.encode(sig.as_slice())
+    ))
+}
+
+pub fn verify_ws_ticket(ticket: &str, secret: &str, expected_path: &str) -> Option<JwtClaims> {
+    verify_ws_ticket_at(ticket, secret, expected_path, now_secs())
+}
+
+pub fn verify_ws_ticket_at(
+    ticket: &str,
+    secret: &str,
+    expected_path: &str,
+    now: i64,
+) -> Option<JwtClaims> {
+    let mut parts = ticket.split('.');
+    let header_b64 = parts.next()?;
+    let payload_b64 = parts.next()?;
+    let sig_b64 = parts.next()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    let header_bytes = URL_SAFE_NO_PAD.decode(header_b64).ok()?;
+    let header: JwtHeaderOwned = serde_json::from_slice(&header_bytes).ok()?;
+    if header.alg.as_deref() != Some("HS256") {
+        return None;
+    }
+    let sig_bytes = URL_SAFE_NO_PAD.decode(sig_b64).ok()?;
+    let signing_input = format!("{header_b64}.{payload_b64}");
+    let mut mac = HmacSha256::new_from_slice(secret.as_bytes()).ok()?;
+    mac.update(signing_input.as_bytes());
+    mac.verify_slice(&sig_bytes).ok()?;
+    let payload_bytes = URL_SAFE_NO_PAD.decode(payload_b64).ok()?;
+    let claims: JwtClaims = serde_json::from_slice(&payload_bytes).ok()?;
+    if claims.uid.is_empty() || claims.email.is_empty() {
+        return None;
+    }
+    if claims.purpose.as_deref() != Some("ws") {
+        return None;
+    }
+    if claims.scope.as_deref() != Some(expected_path) {
         return None;
     }
     if claims.exp <= now {
@@ -434,6 +631,184 @@ pub fn encrypt_secret(plaintext: &str, key_material: &str) -> Result<String, App
     ))
 }
 
+/// RFC 5869 HKDF-SHA256 (Extract + Expand).
+pub fn hkdf_sha256(ikm: &[u8], salt: &[u8], info: &[u8], out: &mut [u8]) -> Result<(), AppError> {
+    if out.len() > 255 * 32 {
+        return Err(AppError::Internal("HKDF output length too large".to_string()));
+    }
+    let zero_salt = [0u8; 32];
+    let effective_salt = if salt.is_empty() { &zero_salt[..] } else { salt };
+    let mut extract = HmacSha256::new_from_slice(effective_salt)
+        .map_err(|_| AppError::Internal("HKDF extract init failed".to_string()))?;
+    extract.update(ikm);
+    let prk = extract.finalize().into_bytes();
+
+    let mut prev: Vec<u8> = Vec::new();
+    let mut written = 0usize;
+    let mut counter: u8 = 1;
+    while written < out.len() {
+        let mut expand = HmacSha256::new_from_slice(prk.as_slice())
+            .map_err(|_| AppError::Internal("HKDF expand init failed".to_string()))?;
+        if !prev.is_empty() {
+            expand.update(&prev);
+        }
+        expand.update(info);
+        expand.update(&[counter]);
+        let block = expand.finalize().into_bytes();
+        let take = (out.len() - written).min(block.len());
+        out[written..written + take].copy_from_slice(&block[..take]);
+        written += take;
+        prev = block.to_vec();
+        counter = counter
+            .checked_add(1)
+            .ok_or_else(|| AppError::Internal("HKDF counter overflow".to_string()))?;
+    }
+    Ok(())
+}
+
+fn derive_v2_subkeys(key_material: &str, kid: &str, aad: &str) -> Result<([u8; 32], [u8; 32]), AppError> {
+    let mut info = Vec::with_capacity(32 + kid.len() + aad.len());
+    info.extend_from_slice(b"tool-note:enc:v2:");
+    info.extend_from_slice(kid.as_bytes());
+    info.push(b':');
+    info.extend_from_slice(aad.as_bytes());
+    let mut okm = [0u8; 64];
+    hkdf_sha256(key_material.as_bytes(), b"tool-note-hkdf-v2", &info, &mut okm)?;
+    let mut enc_key = [0u8; 32];
+    let mut mac_key = [0u8; 32];
+    enc_key.copy_from_slice(&okm[..32]);
+    mac_key.copy_from_slice(&okm[32..64]);
+    Ok((enc_key, mac_key))
+}
+
+fn compute_etm_tag_v2(
+    mac_key: &[u8; 32],
+    kid: &str,
+    nonce: &[u8; 16],
+    aad: &str,
+    ciphertext: &[u8],
+) -> Result<[u8; 32], AppError> {
+    let mut mac = HmacSha256::new_from_slice(mac_key)
+        .map_err(|_| AppError::Internal("Invalid MAC key".to_string()))?;
+    mac.update(b"v2:");
+    mac.update(&(kid.len() as u32).to_be_bytes());
+    mac.update(kid.as_bytes());
+    mac.update(nonce);
+    mac.update(&(aad.len() as u32).to_be_bytes());
+    mac.update(aad.as_bytes());
+    mac.update(ciphertext);
+    let digest = mac.finalize().into_bytes();
+    let mut tag = [0u8; 32];
+    tag.copy_from_slice(&digest);
+    Ok(tag)
+}
+
+/// Authenticated encryption v2 using HKDF-SHA256 domain-separated subkeys, AAD binding,
+/// and key-rotation `kid`. Format: `v2:<kid>:<nonce_b64>:<ct_and_tag_b64>`.
+pub fn encrypt_secret_with_aad(
+    plaintext: &str,
+    key_material: &str,
+    kid: &str,
+    aad: &str,
+) -> Result<String, AppError> {
+    if key_material.trim().is_empty() {
+        return Err(AppError::Internal("Missing encryption key material".to_string()));
+    }
+    let clean_kid = sanitize_key_id(kid);
+    let mut nonce = [0u8; 16];
+    getrandom::getrandom(&mut nonce)
+        .map_err(|e| AppError::Internal(format!("RNG failure: {e}")))?;
+    let (enc_key, mac_key) = derive_v2_subkeys(key_material, &clean_kid, aad)?;
+    let ciphertext = apply_hmac_ctr_keystream(&enc_key, &nonce, plaintext.as_bytes())?;
+    let tag = compute_etm_tag_v2(&mac_key, &clean_kid, &nonce, aad, &ciphertext)?;
+
+    let mut payload = Vec::with_capacity(ciphertext.len() + 32);
+    payload.extend_from_slice(&ciphertext);
+    payload.extend_from_slice(&tag);
+    Ok(format!(
+        "v2:{clean_kid}:{}:{}",
+        URL_SAFE_NO_PAD.encode(nonce),
+        URL_SAFE_NO_PAD.encode(payload)
+    ))
+}
+
+fn decrypt_v2_with_key(
+    kid: &str,
+    nonce: &[u8; 16],
+    ciphertext: &[u8],
+    tag: &[u8],
+    key_material: &str,
+    aad: &str,
+) -> Result<String, AppError> {
+    let (enc_key, mac_key) = derive_v2_subkeys(key_material, kid, aad)?;
+    let expected_tag = compute_etm_tag_v2(&mac_key, kid, nonce, aad, ciphertext)?;
+    if !bool::from(expected_tag.ct_eq(tag)) {
+        return Err(AppError::Internal("Ciphertext authentication failed".to_string()));
+    }
+    let plaintext_bytes = apply_hmac_ctr_keystream(&enc_key, nonce, ciphertext)?;
+    String::from_utf8(plaintext_bytes)
+        .map_err(|_| AppError::Internal("Decrypted secret is not valid UTF-8".to_string()))
+}
+
+/// Decrypts `v2:` (with AAD & optional `prev_key` rotation fallback) or legacy `v1:` ciphertexts.
+pub fn decrypt_secret_with_aad(
+    encoded: &str,
+    key_material: &str,
+    prev_key_material: Option<&str>,
+    aad: &str,
+) -> Result<String, AppError> {
+    if key_material.trim().is_empty() {
+        return Err(AppError::Internal("Missing encryption key material".to_string()));
+    }
+    let trimmed = encoded.trim();
+    if trimmed.starts_with("v1:") {
+        if let Ok(plain) = decrypt_secret(trimmed, key_material) {
+            return Ok(plain);
+        }
+        if let Some(prev) = prev_key_material.map(str::trim).filter(|s| !s.is_empty()) {
+            return decrypt_secret(trimmed, prev);
+        }
+        return Err(AppError::Internal("Ciphertext authentication failed".to_string()));
+    }
+    let mut parts = trimmed.split(':');
+    let version = parts.next().unwrap_or("");
+    let kid = parts.next().unwrap_or("");
+    let nonce_b64 = parts.next().unwrap_or("");
+    let payload_b64 = parts.next().unwrap_or("");
+    if version != "v2"
+        || parts.next().is_some()
+        || kid.is_empty()
+        || nonce_b64.is_empty()
+        || payload_b64.is_empty()
+    {
+        return Err(AppError::Internal("Invalid ciphertext format".to_string()));
+    }
+    let nonce_vec = URL_SAFE_NO_PAD
+        .decode(nonce_b64)
+        .map_err(|_| AppError::Internal("Invalid ciphertext nonce".to_string()))?;
+    if nonce_vec.len() != 16 {
+        return Err(AppError::Internal("Invalid ciphertext nonce length".to_string()));
+    }
+    let mut nonce = [0u8; 16];
+    nonce.copy_from_slice(&nonce_vec);
+
+    let payload = URL_SAFE_NO_PAD
+        .decode(payload_b64)
+        .map_err(|_| AppError::Internal("Invalid ciphertext payload".to_string()))?;
+    if payload.len() < 32 {
+        return Err(AppError::Internal("Truncated ciphertext".to_string()));
+    }
+    let (ciphertext, tag) = payload.split_at(payload.len() - 32);
+    if let Ok(plain) = decrypt_v2_with_key(kid, &nonce, ciphertext, tag, key_material, aad) {
+        return Ok(plain);
+    }
+    if let Some(prev) = prev_key_material.map(str::trim).filter(|s| !s.is_empty()) {
+        return decrypt_v2_with_key(kid, &nonce, ciphertext, tag, prev, aad);
+    }
+    Err(AppError::Internal("Ciphertext authentication failed".to_string()))
+}
+
+/// Legacy v1 decryptor kept for backwards compatibility with pre-v2 D1 rows.
 pub fn decrypt_secret(encoded: &str, key_material: &str) -> Result<String, AppError> {
     if key_material.trim().is_empty() {
         return Err(AppError::Internal("Missing encryption key material".to_string()));
@@ -595,5 +970,88 @@ mod tests {
         chars[last] = if chars[last] == 'A' { 'B' } else { 'A' };
         let tampered: String = chars.into_iter().collect();
         assert!(decrypt_secret(&tampered, key).is_err());
+    }
+
+    #[test]
+    fn hkdf_sha256_matches_rfc5869_test_vector_1() {
+        let ikm = [0x0bu8; 22];
+        let salt: [u8; 13] = [
+            0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c,
+        ];
+        let info: [u8; 10] = [0xf0, 0xf1, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8, 0xf9];
+        let mut okm = [0u8; 42];
+        hkdf_sha256(&ikm, &salt, &info, &mut okm).unwrap();
+        assert_eq!(
+            hex::encode(okm),
+            "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865"
+        );
+    }
+
+    #[test]
+    fn v2_encrypt_decrypt_enforces_aad_supports_rotation_and_v1_compat() {
+        let old_key = "old-master-key-2025";
+        let new_key = "new-master-key-2026";
+        let plaintext = "super-sensitive-token-value";
+        let aad = "build_api_token_presets:tp-42";
+
+        let c_v2 = encrypt_secret_with_aad(plaintext, old_key, "k1", aad).unwrap();
+        assert!(c_v2.starts_with("v2:k1:"));
+        assert!(is_encrypted_secret(&c_v2));
+
+        // Decrypt with current key
+        assert_eq!(
+            decrypt_secret_with_aad(&c_v2, old_key, None, aad).unwrap(),
+            plaintext
+        );
+        // Reject swapped AAD (different row/table)
+        assert!(decrypt_secret_with_aad(&c_v2, old_key, None, "build_api_token_presets:tp-99").is_err());
+        assert!(decrypt_secret_with_aad(&c_v2, old_key, None, "build_shared_env:tp-42").is_err());
+        // Reject wrong key without prev
+        assert!(decrypt_secret_with_aad(&c_v2, new_key, None, aad).is_err());
+        // Key rotation succeeds with prev_key
+        assert_eq!(
+            decrypt_secret_with_aad(&c_v2, new_key, Some(old_key), aad).unwrap(),
+            plaintext
+        );
+        // Legacy v1 compatibility works with current or prev key
+        let c_v1 = encrypt_secret(plaintext, old_key).unwrap();
+        assert!(is_encrypted_secret(&c_v1));
+        assert_eq!(
+            decrypt_secret_with_aad(&c_v1, old_key, None, aad).unwrap(),
+            plaintext
+        );
+        assert_eq!(
+            decrypt_secret_with_aad(&c_v1, new_key, Some(old_key), aad).unwrap(),
+            plaintext
+        );
+    }
+
+    #[test]
+    fn ws_ticket_is_scoped_short_lived_and_rejected_by_http_verify() {
+        let secret = "test-ws-ticket-secret-key";
+        let now = 1_700_000_000;
+        let ticket = sign_ws_ticket_at(
+            "u-ws",
+            "ws@example.com",
+            "user",
+            "approved",
+            Some(true),
+            Some("WS User".to_string()),
+            Some(2),
+            "/api/events/ws",
+            secret,
+            now,
+            WS_TICKET_TTL_SECONDS,
+        )
+        .unwrap();
+
+        let claims = verify_ws_ticket_at(&ticket, secret, "/api/events/ws", now + 10).unwrap();
+        assert_eq!(claims.uid, "u-ws");
+        assert_eq!(claims.tv, Some(2));
+        assert!(verify_ws_ticket_at(&ticket, secret, "/api/build/ws", now + 10).is_none());
+        assert!(verify_ws_ticket_at(&ticket, secret, "/api/events/ws", now + 31).is_none());
+        assert!(verify_jwt_at(&ticket, secret, now + 10).is_none());
+        let jwt = sign_jwt_at("u-ws", "ws@example.com", "user", "approved", None, None, secret, now, 3600, Some(2)).unwrap();
+        assert!(verify_ws_ticket_at(&jwt, secret, "/api/events/ws", now + 10).is_none());
     }
 }

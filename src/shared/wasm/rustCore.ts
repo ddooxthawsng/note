@@ -63,10 +63,6 @@ export function initRustCore(): Promise<boolean> {
   return initPromise
 }
 
-export function isRustCoreReady(): boolean {
-  return ready
-}
-
 export async function rustPreviewOffice(
   bytes: Uint8Array,
   kind: 'xlsx' | 'docx',

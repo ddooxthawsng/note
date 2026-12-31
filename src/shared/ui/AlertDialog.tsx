@@ -1,12 +1,8 @@
 import {
-  forwardRef,
   useEffect,
   useRef,
   useState,
-  type ComponentPropsWithoutRef,
-  type ElementRef,
   type FormEvent,
-  type HTMLAttributes,
 } from 'react'
 import { AlertDialog as RadixAlertDialog } from 'radix-ui'
 import { cn } from '@/shared/utils/cn'
@@ -26,98 +22,6 @@ import {
 } from '@/shared/utils/dialog'
 
 export const AlertDialog = RadixAlertDialog.Root
-export const AlertDialogTrigger = RadixAlertDialog.Trigger
-export const AlertDialogPortal = RadixAlertDialog.Portal
-
-export const AlertDialogOverlay = forwardRef<
-  ElementRef<typeof RadixAlertDialog.Overlay>,
-  ComponentPropsWithoutRef<typeof RadixAlertDialog.Overlay>
->(({ className, ...props }, ref) => (
-  <RadixAlertDialog.Overlay
-    ref={ref}
-    className={cn(
-      'fixed inset-0 z-[90] bg-black/45 backdrop-blur-[2px] animate-fade-in',
-      className,
-    )}
-    {...props}
-  />
-))
-AlertDialogOverlay.displayName = 'AlertDialogOverlay'
-
-export const AlertDialogContent = forwardRef<
-  ElementRef<typeof RadixAlertDialog.Content>,
-  ComponentPropsWithoutRef<typeof RadixAlertDialog.Content>
->(({ className, 'aria-describedby': ariaDescribedBy, ...props }, ref) => (
-  <AlertDialogPortal>
-    <AlertDialogOverlay />
-    <RadixAlertDialog.Content
-      ref={ref}
-      aria-describedby={ariaDescribedBy}
-      className={cn(
-        'fixed left-1/2 top-1/2 z-[90] flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-xl border border-line bg-panel p-5 text-ink shadow-overlay outline-none animate-fade-in',
-        className,
-      )}
-      {...props}
-    />
-  </AlertDialogPortal>
-))
-AlertDialogContent.displayName = 'AlertDialogContent'
-
-export function AlertDialogHeader({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('flex flex-col gap-1.5', className)} {...props} />
-}
-
-export const AlertDialogTitle = forwardRef<
-  ElementRef<typeof RadixAlertDialog.Title>,
-  ComponentPropsWithoutRef<typeof RadixAlertDialog.Title>
->(({ className, ...props }, ref) => (
-  <RadixAlertDialog.Title
-    ref={ref}
-    className={cn('text-base font-semibold tracking-tight text-ink', className)}
-    {...props}
-  />
-))
-AlertDialogTitle.displayName = 'AlertDialogTitle'
-
-export const AlertDialogDescription = forwardRef<
-  ElementRef<typeof RadixAlertDialog.Description>,
-  ComponentPropsWithoutRef<typeof RadixAlertDialog.Description>
->(({ className, ...props }, ref) => (
-  <RadixAlertDialog.Description
-    ref={ref}
-    className={cn('whitespace-pre-wrap text-[13px] leading-relaxed text-ink-body', className)}
-    {...props}
-  />
-))
-AlertDialogDescription.displayName = 'AlertDialogDescription'
-
-export function AlertDialogFooter({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('mt-1 flex items-center justify-end gap-2', className)} {...props} />
-}
-
-export const AlertDialogAction = forwardRef<
-  ElementRef<typeof RadixAlertDialog.Action>,
-  ComponentPropsWithoutRef<typeof RadixAlertDialog.Action>
->(({ className, ...props }, ref) => (
-  <RadixAlertDialog.Action
-    ref={ref}
-    className={cn(buttonVariants({ variant: 'primary', size: 'md' }), className)}
-    {...props}
-  />
-))
-AlertDialogAction.displayName = 'AlertDialogAction'
-
-export const AlertDialogCancel = forwardRef<
-  ElementRef<typeof RadixAlertDialog.Cancel>,
-  ComponentPropsWithoutRef<typeof RadixAlertDialog.Cancel>
->(({ className, ...props }, ref) => (
-  <RadixAlertDialog.Cancel
-    ref={ref}
-    className={cn(buttonVariants({ variant: 'secondary', size: 'md' }), className)}
-    {...props}
-  />
-))
-AlertDialogCancel.displayName = 'AlertDialogCancel'
 
 /**
  * Global host mounted once in App.tsx to serve imperative confirmDialog() / promptDialog()
@@ -151,22 +55,38 @@ export function GlobalDialogHost() {
           if (!open) resolveActiveDialog(false)
         }}
       >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{request.title}</AlertDialogTitle>
-            {request.text ? (
-              <AlertDialogDescription>{request.text}</AlertDialogDescription>
-            ) : null}
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel onClick={() => resolveActiveDialog(false)}>
-              Cancel
-            </AlertDialogCancel>
-            <AlertDialogAction onClick={() => resolveActiveDialog(true)}>
-              {request.confirmText}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
+        <RadixAlertDialog.Portal>
+          <RadixAlertDialog.Overlay className="fixed inset-0 z-[90] bg-black/45 backdrop-blur-[2px] animate-fade-in" />
+          <RadixAlertDialog.Content
+            aria-describedby={undefined}
+            className="fixed left-1/2 top-1/2 z-[90] flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-xl border border-line bg-panel p-5 text-ink shadow-overlay outline-none animate-fade-in"
+          >
+            <div className="flex flex-col gap-1.5">
+              <RadixAlertDialog.Title className="text-base font-semibold tracking-tight text-ink">
+                {request.title}
+              </RadixAlertDialog.Title>
+              {request.text ? (
+                <RadixAlertDialog.Description className="whitespace-pre-wrap text-[13px] leading-relaxed text-ink-body">
+                  {request.text}
+                </RadixAlertDialog.Description>
+              ) : null}
+            </div>
+            <div className="mt-1 flex items-center justify-end gap-2">
+              <RadixAlertDialog.Cancel
+                onClick={() => resolveActiveDialog(false)}
+                className={cn(buttonVariants({ variant: 'secondary', size: 'md' }))}
+              >
+                Cancel
+              </RadixAlertDialog.Cancel>
+              <RadixAlertDialog.Action
+                onClick={() => resolveActiveDialog(true)}
+                className={cn(buttonVariants({ variant: 'primary', size: 'md' }))}
+              >
+                {request.confirmText}
+              </RadixAlertDialog.Action>
+            </div>
+          </RadixAlertDialog.Content>
+        </RadixAlertDialog.Portal>
       </AlertDialog>
     )
   }

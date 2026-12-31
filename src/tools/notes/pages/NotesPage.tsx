@@ -10,7 +10,7 @@ import NotesList from '@/tools/notes/components/NotesList'
 import { useEffect, useMemo } from 'react'
 import type { NoteViewMode } from '@/tools/notes/components/NoteCard'
 
-export default function DashboardPage() {
+export default function DashboardPage({ favoritesOnly = false }: { favoritesOnly?: boolean }) {
   const { folderId } = useParams<{ folderId?: string }>()
   const { user } = useAuth()
   const { viewMode, columns } = useOutletContext<{ viewMode: NoteViewMode; columns: number }>()
@@ -19,15 +19,20 @@ export default function DashboardPage() {
   const allVisibleNotes = useNoteStore(selectVisibleNotes)
   const folders = useFolderStore((s) => s.folders)
   const notes = useMemo(
-    () => (folderId ? allVisibleNotes.filter((n) => n.folderId === folderId) : allVisibleNotes),
-    [allVisibleNotes, folderId],
+    () =>
+      favoritesOnly
+        ? allVisibleNotes.filter((n) => n.isFavorite)
+        : folderId
+          ? allVisibleNotes.filter((n) => n.folderId === folderId)
+          : allVisibleNotes,
+    [allVisibleNotes, favoritesOnly, folderId],
   )
 
   const loading = useNoteStore((s) => s.loading)
 
   // Ctrl + V global listener for quick note creation
   useEffect(() => {
-    if (!user) return
+    if (favoritesOnly || !user) return
 
     async function handlePaste(e: ClipboardEvent) {
       if (useUiStore.getState().editingNoteId) return
@@ -90,7 +95,21 @@ export default function DashboardPage() {
     return () => {
       window.removeEventListener('paste', handlePaste)
     }
-  }, [user, folderId, folders, setEditingNoteId])
+  }, [favoritesOnly, user, folderId, folders, setEditingNoteId])
+
+  if (favoritesOnly) {
+    return (
+      <div className="mx-auto max-w-7xl p-5 animate-fade-in-up">
+        <NotesList
+          notes={notes}
+          loading={loading}
+          emptyHint="Star a note to see it here."
+          viewMode={viewMode}
+          columns={columns}
+        />
+      </div>
+    )
+  }
 
   return (
     <div className="mx-auto w-full max-w-[1600px] p-5 flex flex-col h-auto lg:h-full overflow-visible lg:overflow-hidden animate-fade-in-up">

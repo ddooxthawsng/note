@@ -5,7 +5,10 @@ use serde_json::Value;
 use worker::{D1Database, Env, Fetch, Headers, Method, Request, RequestInit, Response};
 
 use crate::auth::authenticate;
-use crate::crypto::{decrypt_if_encrypted, encrypt_if_plaintext, get_app_enc_secret};
+use crate::crypto::{
+    decrypt_if_encrypted_with_aad, encrypt_if_plaintext_with_aad, get_app_enc_keys,
+    is_encrypted_secret,
+};
 use crate::domain::{safe_json_parse, AppConfigRow, AI_DAILY_NEURONS_LIMIT};
 use crate::error::AppError;
 use crate::http::{d1_i64, d1_str, json_response, now_ms, read_json_body};
@@ -276,9 +279,15 @@ async fn load_cf_config(env: &Env, db: &D1Database) -> (CfAnalyticsDbConfig, &'s
         .and_then(|r| r.data_json)
         .map(|raw| safe_json_parse::<CfAnalyticsDbConfig>(Some(&raw), CfAnalyticsDbConfig::default()))
         .unwrap_or_default();
-    if cfg.api_token.starts_with("v1:") {
-        if let Ok(enc_secret) = get_app_enc_secret(env) {
-            cfg.api_token = decrypt_if_encrypted(&cfg.api_token, &enc_secret).unwrap_or_default();
+    if is_encrypted_secret(&cfg.api_token) {
+        if let Ok(enc_keys) = get_app_enc_keys(env) {
+            cfg.api_token = decrypt_if_encrypted_with_aad(
+                &cfg.api_token,
+                &enc_keys.current,
+                enc_keys.prev.as_deref(),
+                "app_config:cloudflare_analytics:api_token",
+            )
+            .unwrap_or_default();
         }
     }
 
@@ -398,12 +407,17 @@ pub async fn handle_analytics_routes(
                 .unwrap_or(existing.zone_id),
         };
 
-        let enc_secret = get_app_enc_secret(env)?;
+        let enc_keys = get_app_enc_keys(env)?;
         let stored_cfg = CfAnalyticsDbConfig {
             api_token: if next_cfg.api_token.trim().is_empty() {
                 String::new()
             } else {
-                encrypt_if_plaintext(&next_cfg.api_token, &enc_secret)?
+                encrypt_if_plaintext_with_aad(
+                    &next_cfg.api_token,
+                    &enc_keys.current,
+                    &enc_keys.kid,
+                    "app_config:cloudflare_analytics:api_token",
+                )?
             },
             ..next_cfg.clone()
         };

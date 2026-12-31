@@ -1,4 +1,10 @@
 import {
+  buildAgentAuthHeaders as buildAuthHeaders,
+  createTimeoutSignal,
+  normalizeAgentUrl,
+  parseAgentHttpErrorText as parseAgentError,
+} from '@/shared/agent/agentTransport'
+import {
   buildUnixInstallCommand,
   buildUnixInstallerShContent,
   buildWindowsInstallCommand,
@@ -196,13 +202,12 @@ export function isMobileOrTauriAndroid(): boolean {
 
 export async function fetchLatestAgentVersion(origin?: string): Promise<string | null> {
   const scriptUrl = resolveAgentScriptUrl(origin)
-  const controller = new AbortController()
-  const timeout = window.setTimeout(() => controller.abort(), 8000)
+  const { signal, cleanup } = createTimeoutSignal(8000)
   try {
     const res = await fetch(scriptUrl, {
       method: 'GET',
       cache: 'no-store',
-      signal: controller.signal,
+      signal,
     })
     if (!res.ok) return null
     const text = await res.text()
@@ -210,7 +215,7 @@ export async function fetchLatestAgentVersion(origin?: string): Promise<string |
   } catch {
     return null
   } finally {
-    window.clearTimeout(timeout)
+    cleanup()
   }
 }
 
@@ -415,78 +420,14 @@ export function saveBuildToolStore(state: BuildToolStoreState, userId?: string |
   }
 }
 
-export function loadBuildAgentConfig(): BuildAgentConfig {
-  const store = loadBuildToolStore()
-  const active: BuildMachineProfile =
-    store.profiles.find((p) => p.id === store.activeProfileId) ?? store.profiles[0]
-  return {
-    noteId: store.noteId,
-    agentUrl: active.agentUrl,
-    token: active.token,
-    workspaceRoot: active.workspaceRoot,
-    shell: active.shell,
-    versionStrategy: store.versionStrategy,
-    pathOverrides: active.pathOverrides,
-    buildkitPlain: active.buildkitPlain,
-  }
-}
-
-export function saveBuildAgentConfig(config: BuildAgentConfig): void {
-  const store = loadBuildToolStore()
-  const updatedProfiles = store.profiles.map((p) =>
-    p.id === store.activeProfileId
-      ? {
-          ...p,
-          agentUrl: config.agentUrl,
-          token: config.token,
-          workspaceRoot: config.workspaceRoot,
-          shell: config.shell,
-          pathOverrides: config.pathOverrides,
-          buildkitPlain: config.buildkitPlain,
-          updatedAt: Date.now(),
-        }
-      : p,
-  )
-  saveBuildToolStore({
-    ...store,
-    noteId: config.noteId,
-    versionStrategy: config.versionStrategy,
-    profiles: updatedProfiles,
-  })
-}
-
-function normalizeAgentUrl(agentUrl: string): string {
-  return (agentUrl || DEFAULT_BUILD_AGENT_CONFIG.agentUrl).trim().replace(/\/+$/, '')
-}
-
-function buildAuthHeaders(token: string, extra?: Record<string, string>): HeadersInit {
-  const headers: Record<string, string> = { ...(extra ?? {}) }
-  if (token.trim()) {
-    headers.Authorization = `Bearer ${token.trim()}`
-  }
-  return headers
-}
-
-async function parseAgentError(res: Response): Promise<string> {
-  try {
-    const text = await res.text()
-    if (!text) return `Agent error (${res.status})`
-    const parsed = JSON.parse(text) as { error?: string; message?: string }
-    return parsed.error || parsed.message || text
-  } catch {
-    return `Agent error (${res.status})`
-  }
-}
-
 export async function checkAgentHealth(config: Pick<BuildAgentConfig, 'agentUrl' | 'token'>): Promise<AgentHealthResponse> {
   const url = `${normalizeAgentUrl(config.agentUrl)}/api/health`
-  const controller = new AbortController()
-  const timeout = window.setTimeout(() => controller.abort(), 3500)
+  const { signal, cleanup } = createTimeoutSignal(3500)
   try {
     const res = await fetch(url, {
       method: 'GET',
       headers: buildAuthHeaders(config.token),
-      signal: controller.signal,
+      signal,
     })
     if (!res.ok) {
       const msg = await parseAgentError(res)
@@ -496,7 +437,7 @@ export async function checkAgentHealth(config: Pick<BuildAgentConfig, 'agentUrl'
     }
     return (await res.json()) as AgentHealthResponse
   } finally {
-    window.clearTimeout(timeout)
+    cleanup()
   }
 }
 
@@ -506,8 +447,7 @@ export async function autoPairAgent(
   const url = `${normalizeAgentUrl(agentUrl)}/api/pair`
   const userJwt = getAuthToken() || ''
   const cloudApiBase = getApiBaseUrl() || (typeof window !== 'undefined' ? window.location.origin : '')
-  const controller = new AbortController()
-  const timeout = window.setTimeout(() => controller.abort(), 15000)
+  const { signal, cleanup } = createTimeoutSignal(15000)
   try {
     const res = await fetch(url, {
       method: 'POST',
@@ -520,7 +460,7 @@ export async function autoPairAgent(
         cloudApiBase,
         ...(userJwt ? { userJwt } : {}),
       }),
-      signal: controller.signal,
+      signal,
     })
     if (!res.ok) {
       const msg = await parseAgentError(res)
@@ -534,7 +474,7 @@ export async function autoPairAgent(
     }
     return { ...data, token: data.token }
   } finally {
-    window.clearTimeout(timeout)
+    cleanup()
   }
 }
 

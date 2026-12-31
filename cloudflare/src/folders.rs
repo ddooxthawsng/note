@@ -62,8 +62,96 @@ struct FolderParentRow {
 pub const FOLDERS_ACCESSIBLE_SQL: &str = "SELECT * FROM (
     SELECT * FROM folders WHERE user_id = ?
     UNION ALL
+    SELECT * FROM folders WHERE user_id != ? AND id IN (SELECT folder_id FROM folder_shares WHERE email = ?)
+) ORDER BY COALESCE(sort_order, created_at) ASC";
+
+pub const FOLDERS_ACCESSIBLE_LEGACY_SQL: &str = "SELECT * FROM (
+    SELECT * FROM folders WHERE user_id = ?
+    UNION ALL
     SELECT * FROM folders WHERE user_id != ? AND shared_with_json IS NOT NULL AND shared_with_json != '[]' AND LOWER(shared_with_json) LIKE ? ESCAPE '\\'
 ) ORDER BY COALESCE(sort_order, created_at) ASC";
+
+async fn sync_folder_shares(
+    db: &worker::D1Database,
+    folder_id: &str,
+    shared_with: &[String],
+    shared_permissions: &std::collections::BTreeMap<String, String>,
+    now: i64,
+) {
+    let mut stmts = Vec::with_capacity(1 + shared_with.len());
+    if let Ok(del) = db
+        .prepare("DELETE FROM folder_shares WHERE folder_id = ?")
+        .bind(&[d1_str(folder_id)])
+    {
+        stmts.push(del);
+    }
+    for raw_email in shared_with {
+        let email = normalize_email(Some(raw_email));
+        if email.is_empty() {
+            continue;
+        }
+        let perm = shared_permissions
+            .get(&email)
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "view".to_string());
+        if let Ok(ins) = db
+            .prepare(
+                "INSERT OR REPLACE INTO folder_shares (folder_id, email, permission, created_at) VALUES (?, ?, ?, ?)",
+            )
+            .bind(&[d1_str(folder_id), d1_str(&email), d1_str(&perm), d1_i64(now)])
+        {
+            stmts.push(ins);
+        }
+    }
+    // Ignore pre-migration "no such table" errors during rolling deploys
+    let _ = db.batch(stmts).await;
+}
+
+async fn sync_folder_notes_shares(
+    db: &worker::D1Database,
+    folder_id: &str,
+    owner_uid: &str,
+    shared_with: &[String],
+    shared_permissions: &std::collections::BTreeMap<String, String>,
+    now: i64,
+) {
+    #[derive(Deserialize)]
+    struct NoteIdRow {
+        id: String,
+    }
+    let Ok(res) = db
+        .prepare("SELECT id FROM notes WHERE folder_id = ? AND user_id = ?")
+        .bind(&[d1_str(folder_id), d1_str(owner_uid)])
+    else {
+        return;
+    };
+    let Ok(all) = res.all().await else {
+        return;
+    };
+    let Ok(rows) = all.results::<NoteIdRow>() else {
+        return;
+    };
+    for row in rows {
+        crate::notes::sync_note_shares(db, &row.id, shared_with, shared_permissions, now).await;
+    }
+}
+
+async fn delete_folder_shares_batch(db: &worker::D1Database, folder_ids: &[String]) {
+    if folder_ids.is_empty() {
+        return;
+    }
+    let mut stmts = Vec::with_capacity(folder_ids.len());
+    for fid in folder_ids {
+        if let Ok(stmt) = db
+            .prepare("DELETE FROM folder_shares WHERE folder_id = ?")
+            .bind(&[d1_str(fid)])
+        {
+            stmts.push(stmt);
+        }
+    }
+    let _ = db.batch(stmts).await;
+}
 
 pub async fn handle_folders_routes(
     req: &mut Request,
@@ -75,16 +163,27 @@ pub async fn handle_folders_routes(
     if pathname == "/api/folders" && method == Method::Get {
         let user = authenticate(req, env, false, true, false).await?;
         require_feature_permission(&user, FeaturePermission::Notes)?;
-        let email_like = format!(
-            "%{}%",
-            crate::domain::escape_sql_like(&normalize_email(Some(&user.email)))
-        );
+        let normalized_email = normalize_email(Some(&user.email));
         let db = env.d1("DB")?;
-        let res = db
+        let res = match db
             .prepare(FOLDERS_ACCESSIBLE_SQL)
-            .bind(&[d1_str(&user.uid), d1_str(&user.uid), d1_str(&email_like)])?
+            .bind(&[d1_str(&user.uid), d1_str(&user.uid), d1_str(&normalized_email)])?
             .all()
-            .await?;
+            .await
+        {
+            Ok(r) => r,
+            Err(e) if crate::notes::is_missing_table_error(&e.to_string()) => {
+                let email_like = format!(
+                    "%{}%",
+                    crate::domain::escape_sql_like(&normalized_email)
+                );
+                db.prepare(FOLDERS_ACCESSIBLE_LEGACY_SQL)
+                    .bind(&[d1_str(&user.uid), d1_str(&user.uid), d1_str(&email_like)])?
+                    .all()
+                    .await?
+            }
+            Err(e) => return Err(e.into()),
+        };
 
         let folders: Vec<FolderDto> = res
             .results::<FolderRow>()?
@@ -170,6 +269,7 @@ pub async fn handle_folders_routes(
         .await?;
 
         if !shared_with.is_empty() {
+            sync_folder_shares(&db, &id, &shared_with, &shared_permissions, now).await;
             notify_users_by_emails(
                 env,
                 &db,
@@ -376,6 +476,20 @@ pub async fn handle_folders_routes(
 
             db.batch(stmts).await?;
 
+            if share_updated {
+                let share_now = now_ms();
+                sync_folder_shares(&db, &folder_id, &next_shared_with, &next_shared_permissions, share_now).await;
+                sync_folder_notes_shares(
+                    &db,
+                    &folder_id,
+                    &existing.user_id,
+                    &next_shared_with,
+                    &next_shared_permissions,
+                    share_now,
+                )
+                .await;
+            }
+
             let diff = diff_collaborator_emails(
                 &existing.shared_with,
                 &next_shared_with,
@@ -544,6 +658,7 @@ pub async fn handle_folders_routes(
                     .bind(&del_binds)?,
                 ])
                 .await?;
+                delete_folder_shares_batch(&db, chunk).await;
             }
 
             let folder_name = row.name.as_deref().unwrap_or("");

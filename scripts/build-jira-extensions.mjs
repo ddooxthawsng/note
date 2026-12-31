@@ -17,26 +17,6 @@ const SONAR_TOOL_VERSION = '1.0.0'
 const OUT_EXT_DIR = path.join(ROOT, 'public', 'extensions')
 const OUT_META_FILE = path.join(ROOT, 'src', 'tools', 'jira', 'extensionsMeta.generated.ts')
 
-const CRC_TABLE = (() => {
-  const table = new Uint32Array(256)
-  for (let i = 0; i < 256; i++) {
-    let c = i
-    for (let k = 0; k < 8; k++) {
-      c = (c & 1) !== 0 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
-    }
-    table[i] = c >>> 0
-  }
-  return table
-})()
-
-function crc32(buf) {
-  let crc = 0xffffffff
-  for (let i = 0; i < buf.length; i++) {
-    crc = CRC_TABLE[(crc ^ buf[i]) & 0xff] ^ (crc >>> 8)
-  }
-  return (crc ^ 0xffffffff) >>> 0
-}
-
 /**
  * Create a deterministic ZIP buffer with POSIX '/' entry names (required by Firefox on Windows).
  * @param {Array<{ name: string, data: Buffer }>} entries
@@ -58,7 +38,7 @@ export function createZipBuffer(entries) {
     }
     const nameBuf = Buffer.from(posixName, 'utf8')
     const raw = entry.data
-    const crc = crc32(raw)
+    const crc = zlib.crc32(raw)
     const deflated = zlib.deflateRawSync(raw, { level: 9 })
     const useDeflate = deflated.length < raw.length
     const compressed = useDeflate ? deflated : raw

@@ -1,4 +1,4 @@
-import { AUTH_EXPIRED_EVENT, getAuthToken, getWsUrl } from '@/shared/lib/apiClient'
+import { AUTH_EXPIRED_EVENT, getAuthToken, resolveWsUrl } from '@/shared/lib/apiClient'
 import { CLIENT_TAB_ID } from '@/shared/lib/localCache'
 import type { AgentStreamEvent } from './localBuildAgentClient'
 import type { OnlinePcAgent } from './buildApiClient'
@@ -233,14 +233,29 @@ function openHubSocket(): void {
   if (hubSocket && (hubSocket.readyState === WebSocket.OPEN || hubSocket.readyState === WebSocket.CONNECTING)) {
     return
   }
-  let ws: WebSocket
-  try {
-    ws = new WebSocket(getWsUrl('/api/build/ws'))
-  } catch {
-    scheduleHubReconnect()
-    return
-  }
-  hubSocket = ws
+  const targetUserId = hubUserId
+  void resolveWsUrl('/api/build/ws')
+    .then((wsUrl) => {
+      if (!targetUserId || hubUserId !== targetUserId || hubSocket) return
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+      if (typeof document !== 'undefined' && document.hidden) return
+      if (!getAuthToken()) return
+      let ws: WebSocket
+      try {
+        ws = new WebSocket(wsUrl)
+      } catch {
+        scheduleHubReconnect()
+        return
+      }
+      hubSocket = ws
+      attachHubSocketHandlers(ws)
+    })
+    .catch(() => {
+      if (hubUserId === targetUserId) scheduleHubReconnect()
+    })
+}
+
+function attachHubSocketHandlers(ws: WebSocket): void {
 
   ws.onopen = () => {
     if (hubSocket !== ws) return
@@ -770,14 +785,29 @@ function openTplSocket(): void {
   if (tplSocket && (tplSocket.readyState === WebSocket.OPEN || tplSocket.readyState === WebSocket.CONNECTING)) {
     return
   }
-  let ws: WebSocket
-  try {
-    ws = new WebSocket(getWsUrl(`/api/build/template/${encodeURIComponent(tplNoteId)}/ws`))
-  } catch {
-    scheduleTplReconnect()
-    return
-  }
-  tplSocket = ws
+  const targetNoteId = tplNoteId
+  void resolveWsUrl(`/api/build/template/${encodeURIComponent(targetNoteId)}/ws`)
+    .then((wsUrl) => {
+      if (!targetNoteId || tplNoteId !== targetNoteId || tplSocket) return
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+      if (typeof document !== 'undefined' && document.hidden) return
+      if (!getAuthToken()) return
+      let ws: WebSocket
+      try {
+        ws = new WebSocket(wsUrl)
+      } catch {
+        scheduleTplReconnect()
+        return
+      }
+      tplSocket = ws
+      attachTplSocketHandlers(ws)
+    })
+    .catch(() => {
+      if (tplNoteId === targetNoteId) scheduleTplReconnect()
+    })
+}
+
+function attachTplSocketHandlers(ws: WebSocket): void {
 
   ws.onopen = () => {
     if (tplSocket !== ws) return

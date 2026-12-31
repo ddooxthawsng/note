@@ -88,3 +88,16 @@ npm.cmd run build
 node --test scripts/design-system-guard.test.mjs
 npm.cmd run build
 ```
+
+## 5. Architecture, Security & Code-Hygiene Guardrails
+- **Authoritative rules:** `docs/wiki/conventions.md` (enforced by `scripts/architecture-security-guard.test.mjs`).
+- **Hard invariants:**
+  - **Auth & WS:** `/api/files/:key` is header-only (`allow_query_token = false`); browser WS routes use 30s path-scoped tickets from `POST /api/auth/ws-ticket` (`resolveWsUrl`), and `verify_jwt_at` rejects `purpose.is_some()`. `USER_CACHE_TTL_MS <= 5_000` with uncached bypass on privileged/auth-mutation routes. ETag responses set `Cache-Control: private, no-cache`.
+  - **Crypto & Rate Limit:** D1 secrets use `v2:<kid>:<nonce>:<ct+tag>` (HKDF-SHA256 + row AAD) with `prev_key` rotation & `v1:` fallback; always check via `is_encrypted_secret()`. Auth endpoints use distributed `ChatRoomDO` `POST /rate-limit`.
+  - **Rust & TS Hygiene:** Zero production `.unwrap()`/`.expect()` and zero compiler warnings in `cloudflare/src/` & `rust-core/src/`. Zero explicit `any` in `src/shared/`, zero bare `catch {}`, mandatory `rel="noopener noreferrer"` on `target="_blank"`.
+  - **Performance & Modularity:** Keep `MotionProvider` async (`./motionFeatures`), bound in-memory caches (`MAX_CACHE_ENTRIES`, `MAX_MEMORY_SNAPSHOTS`), keep shared helpers in `src/shared/agent/` & `src/shared/utils/`, zero circular `build -> logs` imports, target `<= 800` lines for new pages/tabs.
+- **Mandatory Verification After Any Arch/Security/Shared Change:**
+```powershell
+node --test scripts/architecture-security-guard.test.mjs
+npm.cmd run build
+```

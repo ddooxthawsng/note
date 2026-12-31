@@ -15,12 +15,13 @@ import { cn } from '@/shared/utils/cn'
 import type { CloudK8sConfigMeta, ShellCommandPodTarget } from '../buildApiClient'
 import type { K8sEnvConfig } from '../buildProfiles'
 import {
+  fetchK8sPods,
   K8sLogAgentError,
-  listK8sPods,
-  type K8sLogSourceRef,
-  type K8sLogTransport,
-} from '@/tools/logs/k8sLogClient'
-import type { K8sPodSummary } from '@/tools/logs/types'
+  type AgentK8sSourceRef as K8sLogSourceRef,
+  type AgentTransport as K8sLogTransport,
+  type K8sPodSummary,
+} from '@/shared/agent/agentTransport'
+import { sendBuildRpc } from '../buildHubSocket'
 
 interface PodApiTargetBarProps {
   activeTemplateId: string
@@ -196,10 +197,14 @@ function PodApiTargetBarInner({
     setLoadingPods(true)
     setPodsError(null)
     try {
-      const res = await listK8sPods(transport, {
-        ...sourceRef,
-        ...(overrideNs !== undefined ? { namespace: overrideNs } : {}),
-      })
+      const res = await fetchK8sPods(
+        transport,
+        {
+          ...sourceRef,
+          ...(overrideNs !== undefined ? { namespace: overrideNs } : {}),
+        },
+        sendBuildRpc,
+      )
       const nextPods = res.pods || []
       setPods(nextPods)
       if (res.namespaces?.length) setNamespaces(res.namespaces)

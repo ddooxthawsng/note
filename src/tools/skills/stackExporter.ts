@@ -3,38 +3,10 @@ import { buildZipBytes } from '@/shared/utils/zipArchive'
 import { saveBlob } from '@/shared/utils/download'
 import type { GeneratedStackFile, SkillItem, StackExportOptions } from './types'
 import {
-  ABSTRACT_ARCH_LAYERS,
-  analyzeConflictTree,
-  buildSkillsIndexMarkdown,
-  EXPORT_STACK_PRESETS,
-  filterCoarseCandidateSkills,
-  filterSkillsForExport,
   generateStackFiles as generateStackFilesPure,
-  partitionSkillsForFeBe,
   sanitizeRelativePathPure,
   sanitizeSlug,
-  STACK_DISPLAY_LABELS,
-  STACK_GROUPS,
-  type ConflictForkNode,
-  type ConflictModeOption,
-  type ConflictTreeAnalysis,
 } from './vaultGenerator'
-
-export {
-  ABSTRACT_ARCH_LAYERS,
-  analyzeConflictTree,
-  buildSkillsIndexMarkdown,
-  EXPORT_STACK_PRESETS,
-  filterCoarseCandidateSkills,
-  filterSkillsForExport,
-  partitionSkillsForFeBe,
-  sanitizeSlug,
-  STACK_DISPLAY_LABELS,
-  STACK_GROUPS,
-  type ConflictForkNode,
-  type ConflictModeOption,
-  type ConflictTreeAnalysis,
-}
 
 interface FileSystemWritableFileStreamLike {
   write: (data: string | BufferSource | Blob) => Promise<void>

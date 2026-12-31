@@ -5,9 +5,7 @@ import type { SkillItem } from '../types'
 interface ManageCustomSkillsModalProps {
   open: boolean
   customSkills: SkillItem[]
-  hasDeletedSeeded: boolean
   onClose: () => void
-  onRestoreSeeded: () => void
   onEdit: (skill: SkillItem) => void
   onDelete: (skill: SkillItem) => void
 }
@@ -15,9 +13,7 @@ interface ManageCustomSkillsModalProps {
 export default function ManageCustomSkillsModal({
   open,
   customSkills,
-  hasDeletedSeeded,
   onClose,
-  onRestoreSeeded,
   onEdit,
   onDelete,
 }: ManageCustomSkillsModalProps) {
@@ -37,15 +33,6 @@ export default function ManageCustomSkillsModal({
             </DialogTitle>
           </div>
           <div className="flex items-center gap-2">
-            {hasDeletedSeeded && (
-              <button
-                type="button"
-                onClick={onRestoreSeeded}
-                className="rounded-lg border border-accent/40 bg-accent/10 px-2.5 py-1 text-xs font-medium text-accent-text transition hover:bg-accent/20"
-              >
-                Khôi phục mẫu
-              </button>
-            )}
             <button
               type="button"
               aria-label="Đóng"

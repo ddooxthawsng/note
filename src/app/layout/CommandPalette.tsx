@@ -71,18 +71,6 @@ export default function CommandPalette() {
 
   const permittedToolIds = useMemo(() => getPermittedToolIds(user), [user])
 
-  // Global Ctrl+K / Cmd+K shortcut
-  useEffect(() => {
-    function onKeyDown(e: KeyboardEvent) {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault()
-        setCommandPaletteOpen(!useUiStore.getState().commandPaletteOpen)
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [setCommandPaletteOpen])
-
   useEffect(() => {
     if (commandPaletteOpen) {
       setQuery('')

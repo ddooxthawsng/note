@@ -36,16 +36,12 @@ import { cn } from '@/shared/utils/cn'
 import { getPermittedToolIds, TOOLS_BY_ID } from '@/app/navigation/toolsRegistry'
 import { prefetchRoute } from '@/app/navigation/routePrefetch'
 import {
+  isPathActive,
   MAX_GROUP_NAME_LENGTH,
   MAX_GROUPS,
   resolveVisibleWorkspace,
   type ToolId,
 } from '@/app/navigation/workspaceNavModel'
-
-function isPathActive(pathname: string, href: string): boolean {
-  if (href === '/') return pathname === '/'
-  return pathname === href || pathname.startsWith(`${href}/`)
-}
 
 function isEditableElement(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false

@@ -1,6 +1,13 @@
+import {
+  buildAgentAuthHeaders,
+  createTimeoutSignal,
+  normalizeAgentUrl,
+  parseAgentHttpErrorText,
+  type AgentK8sSourceRef as K8sLogSourceRef,
+  type AgentTransport as K8sLogTransport,
+} from '../../shared/agent/agentTransport.ts'
 import { sendBuildRpc } from './buildHubSocket'
 import type { PodHttpRequestSpec } from './podHttpValidator'
-import type { K8sLogSourceRef, K8sLogTransport } from '@/tools/logs/k8sLogClient'
 
 export interface PodHttpResponse {
   ok: boolean
@@ -26,16 +33,6 @@ export class PodHttpAgentError extends Error {
   }
 }
 
-function normalizeUrl(url: string): string {
-  return (url || 'http://127.0.0.1:17420').trim().replace(/\/+$/, '')
-}
-
-function authHeaders(token: string, extra?: Record<string, string>): Record<string, string> {
-  const headers: Record<string, string> = { ...(extra ?? {}) }
-  if (token.trim()) headers.Authorization = `Bearer ${token.trim()}`
-  return headers
-}
-
 async function parseError(res: Response): Promise<PodHttpAgentError> {
   if (res.status === 404) {
     return new PodHttpAgentError(
@@ -43,14 +40,7 @@ async function parseError(res: Response): Promise<PodHttpAgentError> {
       'AGENT_UPGRADE_REQUIRED',
     )
   }
-  try {
-    const text = await res.text()
-    if (!text) return new PodHttpAgentError(`Agent lỗi HTTP ${res.status}`)
-    const parsed = JSON.parse(text) as { error?: string; message?: string }
-    return new PodHttpAgentError(parsed.error || parsed.message || text)
-  } catch {
-    return new PodHttpAgentError(`Agent lỗi HTTP ${res.status}`)
-  }
+  return new PodHttpAgentError(await parseAgentHttpErrorText(res, 'Agent lỗi HTTP'))
 }
 
 export async function executePodHttpRequest(
@@ -93,24 +83,23 @@ export async function executePodHttpRequest(
     }
   }
 
-  const controller = new AbortController()
-  const timer = window.setTimeout(() => controller.abort(), 35_000)
+  const { signal, cleanup } = createTimeoutSignal(35_000)
   try {
-    const res = await fetch(`${normalizeUrl(transport.agentUrl)}/api/k8s/pod-http`, {
+    const res = await fetch(`${normalizeAgentUrl(transport.agentUrl)}/api/k8s/pod-http`, {
       method: 'POST',
-      headers: authHeaders(transport.token, { 'Content-Type': 'application/json' }),
+      headers: buildAgentAuthHeaders(transport.token, { 'Content-Type': 'application/json' }),
       body: JSON.stringify(payload),
-      signal: controller.signal,
+      signal,
     })
     if (!res.ok) throw await parseError(res)
     return (await res.json()) as PodHttpResponse
   } catch (err) {
     if (err instanceof PodHttpAgentError) throw err
-    if ((err as Error)?.name === 'AbortError') {
+    if ((err as Error)?.name === 'AbortError' || (err as Error)?.name === 'TimeoutError') {
       throw new PodHttpAgentError('Quá thời gian chờ phản hồi từ Local Agent (35s).')
     }
     throw new PodHttpAgentError((err as Error)?.message || String(err))
   } finally {
-    window.clearTimeout(timer)
+    cleanup()
   }
 }

@@ -24,7 +24,6 @@ import {
   loadCloudflareMonitorPage,
   loadDocumentToMarkdownPage,
   loadDownloadAppPage,
-  loadFavoritesPage,
   loadJiraToolsPage,
   loadLogAnalyzerPage,
   loadNotesPage,
@@ -42,7 +41,6 @@ import {
 
 const NotesToolLayout = lazy(loadNotesToolLayout)
 const NotesPage = lazy(loadNotesPage)
-const FavoritesPage = lazy(loadFavoritesPage)
 const TrashPage = lazy(loadTrashPage)
 const TasksPage = lazy(loadTasksPage)
 const CloudflareMonitorPage = lazy(loadCloudflareMonitorPage)
@@ -187,7 +185,7 @@ export default function App() {
           >
             <Route index element={<NotesPage />} />
             <Route path="folder/:folderId" element={<NotesPage />} />
-            <Route path="favorites" element={<FavoritesPage />} />
+            <Route path="favorites" element={<NotesPage favoritesOnly />} />
             <Route path="tasks" element={<TasksPage />} />
             <Route path="trash" element={<TrashPage />} />
           </Route>

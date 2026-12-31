@@ -8,7 +8,6 @@ import { Check, ChevronDown } from 'lucide-react'
 import { cn } from '@/shared/utils/cn'
 
 export const Select = RadixSelect.Root
-export const SelectGroup = RadixSelect.Group
 export const SelectValue = RadixSelect.Value
 
 export interface SelectTriggerProps
@@ -65,18 +64,6 @@ export const SelectContent = forwardRef<
 ))
 SelectContent.displayName = 'SelectContent'
 
-export const SelectLabel = forwardRef<
-  ElementRef<typeof RadixSelect.Label>,
-  ComponentPropsWithoutRef<typeof RadixSelect.Label>
->(({ className, ...props }, ref) => (
-  <RadixSelect.Label
-    ref={ref}
-    className={cn('px-2.5 py-1 text-[11px] font-semibold text-ink-muted', className)}
-    {...props}
-  />
-))
-SelectLabel.displayName = 'SelectLabel'
-
 export const SelectItem = forwardRef<
   ElementRef<typeof RadixSelect.Item>,
   ComponentPropsWithoutRef<typeof RadixSelect.Item>
@@ -98,15 +85,3 @@ export const SelectItem = forwardRef<
   </RadixSelect.Item>
 ))
 SelectItem.displayName = 'SelectItem'
-
-export const SelectSeparator = forwardRef<
-  ElementRef<typeof RadixSelect.Separator>,
-  ComponentPropsWithoutRef<typeof RadixSelect.Separator>
->(({ className, ...props }, ref) => (
-  <RadixSelect.Separator
-    ref={ref}
-    className={cn('my-1 h-px bg-line', className)}
-    {...props}
-  />
-))
-SelectSeparator.displayName = 'SelectSeparator'

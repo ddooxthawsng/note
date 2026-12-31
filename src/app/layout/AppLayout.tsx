@@ -1,16 +1,18 @@
-import { Suspense, useEffect, useRef } from 'react'
+import { Suspense, lazy, useEffect, useRef } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import AppSidebarRail from './AppSidebarRail'
 import TopCommandBar from './TopCommandBar'
-import CommandPalette from './CommandPalette'
 import MobileBottomBar from './MobileBottomBar'
-import WorkspaceNavConfigModal from '@/app/navigation/WorkspaceNavConfigModal'
 import { RouteStage } from '@/shared/motion'
 import { Skeleton } from '@/shared/ui'
 import { useAuth } from '@/shared/hooks/useAuth'
 import { connectRealtimeEvents } from '@/shared/lib/realtimeEvents'
-import { bootstrapWorkspace, subscribeToSharedGeminiConfig } from '@/shared/services/authService'
+import { bootstrapWorkspace } from '@/shared/services/authService'
+import { useUiStore } from '@/shared/store/uiStore'
 import { useWorkspaceNavStore } from '@/shared/store/workspaceNavStore'
+
+const CommandPalette = lazy(() => import('./CommandPalette'))
+const WorkspaceNavConfigModal = lazy(() => import('@/app/navigation/WorkspaceNavConfigModal'))
 
 function getRouteGroupKey(pathname: string): string {
   if (pathname === '/') return '/'
@@ -43,10 +45,25 @@ export default function AppLayout() {
   const uid = user?.uid
   const routeGroupKey = getRouteGroupKey(location.pathname)
   const hasMountedRouteRef = useRef(false)
+  const commandPaletteOpen = useUiStore((s) => s.commandPaletteOpen)
+  const setCommandPaletteOpen = useUiStore((s) => s.setCommandPaletteOpen)
+  const configModalOpen = useWorkspaceNavStore((s) => s.configModalOpen)
 
   useEffect(() => {
     hasMountedRouteRef.current = true
   }, [])
+
+  // Global Ctrl+K / Cmd+K shortcut to lazy-load CommandPalette on demand
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setCommandPaletteOpen(!useUiStore.getState().commandPaletteOpen)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [setCommandPaletteOpen])
 
   useEffect(() => {
     useWorkspaceNavStore.getState().syncForUser(uid ?? null)
@@ -64,11 +81,9 @@ export default function AppLayout() {
         void bootstrapWorkspace()
       }, 800)
     }
-    const unsubGemini = subscribeToSharedGeminiConfig(undefined, { skipInitial: true })
     const disconnectRealtime = connectRealtimeEvents(uid)
     return () => {
       if (deferTimer !== null) window.clearTimeout(deferTimer)
-      unsubGemini()
       disconnectRealtime()
     }
   }, [uid])
@@ -91,8 +106,16 @@ export default function AppLayout() {
         </main>
         <MobileBottomBar />
       </div>
-      <CommandPalette />
-      <WorkspaceNavConfigModal />
+      {commandPaletteOpen && (
+        <Suspense fallback={null}>
+          <CommandPalette />
+        </Suspense>
+      )}
+      {configModalOpen && (
+        <Suspense fallback={null}>
+          <WorkspaceNavConfigModal />
+        </Suspense>
+      )}
     </div>
   )
 }

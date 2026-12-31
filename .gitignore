@@ -13,6 +13,7 @@ vite.config.js
 vite.config.d.ts
 rust-core/target/
 src-tauri/target/
+src-tauri/gen/schemas/
 src-tauri/gen/android/build/
 src-tauri/gen/android/app/build/
 src-tauri/gen/android/.gradle/

@@ -12,10 +12,10 @@ pub use providers::{
     normalize_messages_for_model, normalize_provider_name, provider_chat_endpoint,
     DEFAULT_CF_MODEL, VISION_CF_MODEL,
 };
-pub(crate) use providers::{format_provider_http_error, run_configured_ai};
+pub(crate) use providers::run_configured_ai;
 use providers::{
     resolve_effective_chat_model, run_gemini_native, run_openai_compatible, run_workers_ai,
-    validate_chat_images, ChatImageInput, ChatTurnInput, MAX_CHAT_IMAGE_BASE64_LEN,
+    validate_chat_images, ChatTurnInput,
 };
 pub use search::{parse_ai_search_json, strip_html_to_text, ParsedAiSearchOutput, WorkspaceItemRef};
 use search::{char_snippet, collect_workspace_candidates};
@@ -27,10 +27,10 @@ use serde_json::Value;
 use worker::{D1Database, Env, Method, Request, Response};
 
 use crate::auth::authenticate;
-use crate::crypto::{decrypt_if_encrypted, get_app_enc_secret};
+use crate::crypto::{decrypt_if_encrypted_with_aad, get_app_enc_keys};
 use crate::domain::{
     compute_quota_status, generate_id, require_feature_permission, safe_json_parse, AppConfigRow,
-    AuthUser, FeaturePermission, AI_DAILY_NEURONS_LIMIT, QUOTA_BLOCK_PERCENT, QUOTA_WARN_PERCENT,
+    FeaturePermission, AI_DAILY_NEURONS_LIMIT, QUOTA_BLOCK_PERCENT, QUOTA_WARN_PERCENT,
 };
 use crate::error::AppError;
 use crate::http::{
@@ -237,22 +237,28 @@ async fn load_ai_config(env: &Env) -> Result<LoadedAiConfig, AppError> {
         .filter(|s| !s.is_empty())
         .unwrap_or(DEFAULT_CF_MODEL)
         .to_string();
-    let enc_secret = get_app_enc_secret(env).ok();
-    let decrypt_val = |raw: &str| -> String {
+    let enc_keys = get_app_enc_keys(env).ok();
+    let decrypt_val = |raw: &str, aad: &str| -> String {
         let trimmed = raw.trim();
         if trimmed.is_empty() {
             return String::new();
         }
-        if let Some(ref secret) = enc_secret {
-            decrypt_if_encrypted(trimmed, secret).unwrap_or_else(|_| String::new())
+        if let Some(ref keys) = enc_keys {
+            decrypt_if_encrypted_with_aad(trimmed, &keys.current, keys.prev.as_deref(), aad)
+                .unwrap_or_else(|_| String::new())
         } else {
             trimmed.to_string()
         }
     };
-    let api_key = cfg.api_key.as_deref().map(decrypt_val).unwrap_or_default();
+    let api_key = cfg
+        .api_key
+        .as_deref()
+        .map(|v| decrypt_val(v, "app_config:ai:apiKey"))
+        .unwrap_or_default();
     let mut provider_keys = HashMap::new();
     for (k, v) in cfg.provider_keys {
-        let decrypted = decrypt_val(&v);
+        let aad = format!("app_config:ai:providerKeys:{k}");
+        let decrypted = decrypt_val(&v, &aad);
         if !decrypted.is_empty() {
             provider_keys.insert(normalize_provider_name(&k), decrypted);
         }
@@ -1181,6 +1187,7 @@ pub async fn handle_ai_routes(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::providers::{format_provider_http_error, ChatImageInput, MAX_CHAT_IMAGE_BASE64_LEN};
 
     #[test]
     fn generate_body_accepts_simultaneous_user_content_prompt_and_content() {

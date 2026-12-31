@@ -3,7 +3,7 @@ const SHELL_PREFIX = 'tool-shell-'
 const SHELL_CACHE_NAME = SHELL_PREFIX + CACHE_VERSION
 const IMMUTABLE_ASSETS_PREFIX = 'tool-immutable-assets-'
 const IMMUTABLE_ASSETS_CACHE = IMMUTABLE_ASSETS_PREFIX + 'v2'
-const FALLBACK_SHELL = ['/', '/index.html', '/faro.svg', '/tool.svg', '/manifest.webmanifest']
+const FALLBACK_SHELL = ['/', '/index.html', '/faro.svg', '/manifest.webmanifest']
 const STATIC_ASSET_EXT_RE = /\.(?:js|mjs|css|wasm|json|svg|png|jpg|jpeg|webp|woff2?|ico)$/i
 
 function isCacheableStaticResponse(pathname, res) {

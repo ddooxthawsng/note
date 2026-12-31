@@ -12,6 +12,11 @@ export type ToolId =
   | 'trending'
   | 'android'
 
+export function isPathActive(pathname: string, href: string): boolean {
+  if (href === '/') return pathname === '/'
+  return pathname === href || pathname.startsWith(`${href}/`)
+}
+
 export const ALL_TOOL_IDS: readonly ToolId[] = [
   'notes',
   'chat',

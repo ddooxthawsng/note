@@ -5,9 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit && vite build",
     "preview": "vite preview",
-    "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0",
     "build-agent": "node public/tool-build-agent.mjs",
     "deploy:dry-run": "node scripts/deploy-production.mjs --dry-run",
     "deploy:verify": "node scripts/deploy-production.mjs --verify-only",
@@ -19,7 +18,6 @@
     "@tiptap/react": "^2.7.4",
     "@tiptap/starter-kit": "^2.7.4",
     "class-variance-authority": "^0.7.1",
-    "clsx": "^2.1.1",
     "dompurify": "^3.5.2",
     "lucide-react": "^0.441.0",
     "motion": "^15.0.3",

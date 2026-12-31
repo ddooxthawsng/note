@@ -1,16 +1,13 @@
 mod helpers;
 pub use helpers::*;
 
-use std::collections::BTreeMap;
-
 use serde_json::{Map, Value};
-use worker::{D1Database, Env, Headers, Method, Request, RequestInit, Response};
+use worker::{Env, Headers, Method, Request, RequestInit, Response};
 
 use crate::auth::{authenticate, try_authenticate};
-use crate::crypto::{constant_time_eq_hex, decrypt_secret, encrypt_secret, sha256_hex};
+use crate::crypto::{encrypt_secret_with_aad, get_app_enc_keys, is_encrypted_secret, sha256_hex};
 use crate::domain::{
-    generate_id, map_user_row, require_feature_permission, resolve_access_role, safe_json_parse,
-    AccessRole, AuthUser, FeaturePermission, UserRow,
+    generate_id, require_feature_permission, safe_json_parse, FeaturePermission,
 };
 use crate::error::AppError;
 use crate::http::{
@@ -18,7 +15,7 @@ use crate::http::{
     is_etag_match, json_response, json_response_with_headers, make_weak_etag, now_ms,
     read_json_body,
 };
-use crate::notes::{broadcast_build_template_event, can_access_build_note_without_notes_perm};
+use crate::notes::broadcast_build_template_event;
 
 pub async fn handle_build_routes(
     req: &mut Request,
@@ -36,7 +33,7 @@ pub async fn handle_build_routes(
     // 1. WebSocket Endpoints
     // ------------------------------------------------------------------------
     if pathname == "/api/build/ws" && method == Method::Get {
-        let user = authenticate(req, env, true, true, false).await?;
+        let user = crate::auth::authenticate_ws(req, env, pathname, true).await?;
         require_feature_permission(&user, FeaturePermission::BuildTool)?;
         let is_ws = req
             .headers()
@@ -115,7 +112,7 @@ pub async fn handle_build_routes(
     if let Some(rest) = pathname.strip_prefix("/api/build/template/") {
         if let Some(raw_note_id) = rest.strip_suffix("/ws") {
             if !raw_note_id.is_empty() && !raw_note_id.contains('/') && method == Method::Get {
-                let user = authenticate(req, env, true, true, false).await?;
+                let user = crate::auth::authenticate_ws(req, env, pathname, true).await?;
                 require_feature_permission(&user, FeaturePermission::BuildTool)?;
                 let is_ws = req
                     .headers()
@@ -259,7 +256,7 @@ pub async fn handle_build_routes(
     if pathname == "/api/build/bootstrap" && method == Method::Get {
         let user = authenticate(req, env, false, true, false).await?;
         require_feature_permission(&user, FeaturePermission::BuildTool)?;
-        let enc_secret = get_k8s_enc_secret(env)?;
+        let enc_keys = get_app_enc_keys(env)?;
         let now = now_ms();
         let cached_shared_env = get_cached_shared_env_at(now);
         let is_admin = user.role == "admin";
@@ -337,8 +334,8 @@ pub async fn handle_build_routes(
             .and_then(|r| r.results::<ApiTokenPresetRow>().ok())
             .unwrap_or_default();
 
-        // Auto-seal any plaintext secret rows seeded directly into D1 (non-`v1:`) at rest
-        if !enc_secret.is_empty() {
+        // Auto-seal any plaintext secret rows seeded directly into D1 (non-`v1:`/`v2:`) at rest
+        if !enc_keys.current.is_empty() {
             let mut seal_stmts = Vec::new();
             for row in &raw_shared_env_rows {
                 if seal_stmts.len() >= 64 {
@@ -346,8 +343,9 @@ pub async fn handle_build_routes(
                 }
                 if row.is_secret.unwrap_or(0) != 0 {
                     if let Some(val) = row.env_value.as_deref() {
-                        if !val.is_empty() && !val.starts_with("v1:") {
-                            if let Ok(sealed) = encrypt_secret(val, &enc_secret) {
+                        if !val.is_empty() && !is_encrypted_secret(val) {
+                            let aad = format!("build_shared_env:{}", row.env_key);
+                            if let Ok(sealed) = encrypt_secret_with_aad(val, &enc_keys.current, &enc_keys.kid, &aad) {
                                 if let Ok(stmt) = db
                                     .prepare("UPDATE build_shared_env SET env_value = ? WHERE env_key = ?")
                                     .bind(&[d1_str(&sealed), d1_str(&row.env_key)])
@@ -364,8 +362,9 @@ pub async fn handle_build_routes(
                     break;
                 }
                 if let Some(sec) = row.secret_enc.as_deref() {
-                    if !sec.is_empty() && !sec.starts_with("v1:") {
-                        if let Ok(sealed) = encrypt_secret(sec, &enc_secret) {
+                    if !sec.is_empty() && !is_encrypted_secret(sec) {
+                        let aad = format!("build_api_token_presets:{}", row.id);
+                        if let Ok(sealed) = encrypt_secret_with_aad(sec, &enc_keys.current, &enc_keys.kid, &aad) {
                             if let Ok(stmt) = db
                                 .prepare("UPDATE build_api_token_presets SET secret_enc = ? WHERE id = ?")
                                 .bind(&[d1_str(&sealed), d1_str(&row.id)])
@@ -386,7 +385,7 @@ pub async fn handle_build_routes(
         } else {
             let mapped: Vec<SharedEnvDto> = raw_shared_env_rows
                 .into_iter()
-                .map(|r| map_shared_env_row(r, &enc_secret))
+                .map(|r| map_shared_env_row(r, &enc_keys))
                 .collect();
             set_cached_shared_env_at(mapped.clone(), now);
             mapped
@@ -432,7 +431,7 @@ pub async fn handle_build_routes(
 
         let token_presets: Vec<ApiTokenPresetDto> = raw_token_preset_rows
             .into_iter()
-            .map(|r| map_token_preset_row(r, &enc_secret))
+            .map(|r| map_token_preset_row(r, &enc_keys))
             .collect();
 
         return Ok(Some(json_response_with_headers(
@@ -900,9 +899,10 @@ pub async fn handle_build_routes(
                             .unwrap_or(""),
                     )
                     .to_string();
-                let enc_secret = get_k8s_enc_secret(env)?;
+                let enc_keys = get_app_enc_keys(env)?;
                 let stored_value = if requested_is_secret {
-                    encrypt_secret(&raw_value, &enc_secret)?
+                    let aad = format!("build_shared_env:{env_key}");
+                    encrypt_secret_with_aad(&raw_value, &enc_keys.current, &enc_keys.kid, &aad)?
                 } else {
                     raw_value.clone()
                 };
@@ -1089,9 +1089,12 @@ pub async fn handle_build_routes(
                         .bind(&[d1_str(&config_id), d1_str(&env_id)])?
                         .first::<K8sConfigFullRow>(None)
                         .await?;
-                    let enc_secret = get_k8s_enc_secret(env)?;
+                    let enc_keys = get_app_enc_keys(env)?;
                     let file_content_enc = match raw_content {
-                        Some(c) if !c.trim().is_empty() => Some(encrypt_secret(c, &enc_secret)?),
+                        Some(c) if !c.trim().is_empty() => {
+                            let aad = format!("build_k8s_configs:{config_id}:{env_id}");
+                            Some(encrypt_secret_with_aad(c, &enc_keys.current, &enc_keys.kid, &aad)?)
+                        }
                         Some(_) => None,
                         None => existing.and_then(|r| r.file_content_enc),
                     };
@@ -1381,22 +1384,21 @@ pub async fn handle_build_routes(
                     .filter(|e| e.is_secret && !e.env_value.is_empty())
                     .map(|e| e.env_value)
                     .collect();
-                if let Ok(enc_secret) = get_k8s_enc_secret(env) {
-                    if let Ok(preset_res) = db
+                if let Ok(enc_keys) = get_app_enc_keys(env) {
+                    if let Ok(stmt) = db
                         .prepare(
                             "SELECT * FROM build_api_token_presets
                              WHERE scope = 'shared' OR (scope = 'personal' AND user_id = ?)",
                         )
                         .bind(&[d1_str(&user.uid)])
-                        .unwrap()
-                        .all()
-                        .await
                     {
-                        if let Ok(preset_rows) = preset_res.results::<ApiTokenPresetRow>() {
-                            for pr in preset_rows {
-                                let dto = map_token_preset_row(pr, &enc_secret);
-                                if dto.secret.len() >= 3 {
-                                    secret_values.push(dto.secret);
+                        if let Ok(preset_res) = stmt.all().await {
+                            if let Ok(preset_rows) = preset_res.results::<ApiTokenPresetRow>() {
+                                for pr in preset_rows {
+                                    let dto = map_token_preset_row(pr, &enc_keys);
+                                    if dto.secret.len() >= 3 {
+                                        secret_values.push(dto.secret);
+                                    }
                                 }
                             }
                         }
@@ -1621,7 +1623,7 @@ pub async fn handle_build_routes(
     if pathname == "/api/build/token-presets" && method == Method::Get {
         let user = authenticate(req, env, false, true, false).await?;
         require_feature_permission(&user, FeaturePermission::BuildTool)?;
-        let enc_secret = get_k8s_enc_secret(env)?;
+        let enc_keys = get_app_enc_keys(env)?;
         let res = db
             .prepare(
                 "SELECT * FROM (
@@ -1636,7 +1638,7 @@ pub async fn handle_build_routes(
         let presets: Vec<ApiTokenPresetDto> = res
             .results::<ApiTokenPresetRow>()?
             .into_iter()
-            .map(|r| map_token_preset_row(r, &enc_secret))
+            .map(|r| map_token_preset_row(r, &enc_keys))
             .collect();
         return Ok(Some(json_response_with_headers(
             &serde_json::json!({ "tokenPresets": presets }),
@@ -1648,7 +1650,7 @@ pub async fn handle_build_routes(
     if pathname == "/api/build/token-presets" && method == Method::Post {
         let user = authenticate(req, env, false, true, false).await?;
         require_feature_permission(&user, FeaturePermission::BuildTool)?;
-        let enc_secret = get_k8s_enc_secret(env)?;
+        let enc_keys = get_app_enc_keys(env)?;
         let body: Map<String, Value> = read_json_body(req).await?;
         let name = body
             .get("name")
@@ -1692,17 +1694,18 @@ pub async fn handle_build_routes(
                 "Secret vượt quá giới hạn 4 KB.".to_string(),
             ));
         }
+        let id = generate_id();
         let secret_enc = if raw_secret.is_empty() {
             String::new()
         } else {
-            encrypt_secret(raw_secret, &enc_secret)?
+            let aad = format!("build_api_token_presets:{id}");
+            encrypt_secret_with_aad(raw_secret, &enc_keys.current, &enc_keys.kid, &aad)?
         };
         let config_json = sanitize_json_object_string(
             body.get("config"),
             MAX_TOKEN_PRESET_CONFIG_BYTES,
             "Cấu hình endpoint token không hợp lệ hoặc vượt quá 8 KB.",
         )?;
-        let id = generate_id();
         let owner_name = user_display_name(&user);
         let now = now_ms();
 
@@ -1746,7 +1749,7 @@ pub async fn handle_build_routes(
             notify_user_build_hub(env, &user.uid, &preset_evt).await;
         }
         return Ok(Some(json_response_with_headers(
-            &serde_json::json!({ "preset": map_token_preset_row(row, &enc_secret) }),
+            &serde_json::json!({ "preset": map_token_preset_row(row, &enc_keys) }),
             201,
             &[("Cache-Control", "no-store")],
         )?));
@@ -1757,7 +1760,7 @@ pub async fn handle_build_routes(
             let preset_id = decode_uri_component(raw_id);
             let user = authenticate(req, env, false, true, false).await?;
             require_feature_permission(&user, FeaturePermission::BuildTool)?;
-            let enc_secret = get_k8s_enc_secret(env)?;
+            let enc_keys = get_app_enc_keys(env)?;
             let existing = db
                 .prepare("SELECT * FROM build_api_token_presets WHERE id = ?")
                 .bind(&[d1_str(&preset_id)])?
@@ -1841,7 +1844,8 @@ pub async fn handle_build_routes(
                             String::new()
                         }
                     } else {
-                        encrypt_secret(raw_secret, &enc_secret)?
+                        let aad = format!("build_api_token_presets:{preset_id}");
+                        encrypt_secret_with_aad(raw_secret, &enc_keys.current, &enc_keys.kid, &aad)?
                     }
                 } else {
                     existing.secret_enc.unwrap_or_default()
@@ -1881,7 +1885,7 @@ pub async fn handle_build_routes(
                     .bind(&[d1_str(&preset_id)])?
                     .first::<ApiTokenPresetRow>(None)
                     .await?
-                    .map(|r| map_token_preset_row(r, &enc_secret));
+                    .map(|r| map_token_preset_row(r, &enc_keys));
                 let preset_evt = serde_json::json!({
                     "type": "token_presets_changed",
                     "presetId": &preset_id,
@@ -2090,8 +2094,11 @@ mod tests {
     #[test]
     fn test_map_token_preset_row_roundtrip_and_shell_meta_json() {
         let key = "test-enc-key-2026-build-pod";
+        let enc_keys = crate::crypto::AppEncKeys::from_single(key);
         let secret_plain = "s3cr3t_app_value_#99";
-        let secret_enc = encrypt_secret(secret_plain, key).expect("encrypt");
+        let secret_enc =
+            encrypt_secret_with_aad(secret_plain, key, &enc_keys.kid, "build_api_token_presets:tp-1")
+                .expect("encrypt");
         let row = ApiTokenPresetRow {
             id: "tp-1".to_string(),
             scope: "personal".to_string(),
@@ -2105,7 +2112,7 @@ mod tests {
             created_at: Some(10),
             updated_at: Some(20),
         };
-        let dto = map_token_preset_row(row, key);
+        let dto = map_token_preset_row(row, &enc_keys);
         assert!(dto.has_secret);
         assert!(!dto.has_decrypt_error);
         assert_eq!(dto.secret, secret_plain);
@@ -2120,12 +2127,15 @@ mod tests {
                 name: "Bad key".to_string(),
                 sender_app: None,
                 receiver_app: None,
-                secret_enc: Some(encrypt_secret("secret", key).expect("enc")),
+                secret_enc: Some(
+                    encrypt_secret_with_aad("secret", key, &enc_keys.kid, "build_api_token_presets:tp-2")
+                        .expect("enc"),
+                ),
                 config_json: None,
                 created_at: None,
                 updated_at: None,
             },
-            "wrong-key",
+            &crate::crypto::AppEncKeys::from_single("wrong-key"),
         );
         assert!(wrong_key_dto.has_decrypt_error);
         assert_eq!(wrong_key_dto.secret, "");

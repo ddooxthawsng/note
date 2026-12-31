@@ -404,7 +404,7 @@ test('TC-LEAK-07: buildHubSocket ref-counts grace disconnect, rejects pending RP
   const hooks = registerHooks({
     resolve(specifier, context, nextResolve) {
       if (specifier === '@/shared/lib/apiClient') {
-        return { shortCircuit: true, url: 'data:text/javascript,export const AUTH_EXPIRED_EVENT="auth-expired";export const getAuthToken=()=>"tok";export const getWsUrl=(p)=>"wss://example.test"+p;' }
+        return { shortCircuit: true, url: 'data:text/javascript,export const AUTH_EXPIRED_EVENT="auth-expired";export const getAuthToken=()=>"tok";export const getWsUrl=(p)=>"wss://example.test"+p;export const resolveWsUrl=async(p)=>"wss://example.test"+p+"?ticket=mock";' }
       }
       if (specifier === '@/shared/lib/localCache') {
         return { shortCircuit: true, url: 'data:text/javascript,export const CLIENT_TAB_ID="tab-test-1";' }
@@ -418,6 +418,7 @@ test('TC-LEAK-07: buildHubSocket ref-counts grace disconnect, rejects pending RP
 
     // Rapid unmount/remount (StrictMode) keeps a single socket within 250ms grace window
     const u1 = hub.connectBuildHub('u1', {})
+    await new Promise((r) => setImmediate(r))
     assert.equal(createdSockets.length, 1)
     const ws = createdSockets[0]
     ws.open()
@@ -440,6 +441,7 @@ test('TC-LEAK-07: buildHubSocket ref-counts grace disconnect, rejects pending RP
 
     // Unsubscribe all + template live -> listeners detached after grace timer
     const ut = hub.connectBuildTemplateLive('note-1', {})
+    await new Promise((r) => setImmediate(r))
     assert.equal(createdSockets.length >= 2, true)
     u2()
     ut()
@@ -987,7 +989,7 @@ test('buildHubSocket replays cached snapshots, routes realtime events, cancels b
       if (specifier === '@/shared/lib/apiClient') {
         return {
           shortCircuit: true,
-          url: 'data:text/javascript,export const AUTH_EXPIRED_EVENT="auth-expired";export const getAuthToken=()=>"tok";export const getWsUrl=(p)=>"wss://example.test"+p;',
+          url: 'data:text/javascript,export const AUTH_EXPIRED_EVENT="auth-expired";export const getAuthToken=()=>"tok";export const getWsUrl=(p)=>"wss://example.test"+p;export const resolveWsUrl=async(p)=>"wss://example.test"+p+"?ticket=mock";',
         }
       }
       if (specifier === '@/shared/lib/localCache') {
@@ -1021,6 +1023,7 @@ test('buildHubSocket replays cached snapshots, routes realtime events, cancels b
       onShellCommandsChanged: (p) => shellEvents.push(p),
       onSharedEnvChanged: (p) => sharedEnvEvents.push(p),
     })
+    await new Promise((r) => setImmediate(r))
     const hubWs = sockets.find((s) => s.url.includes('/api/build/ws'))
     hubWs.open()
     hubWs.emit({
@@ -1072,6 +1075,7 @@ test('buildHubSocket replays cached snapshots, routes realtime events, cancels b
 
     // Template live socket caches active builds and injects actorClientId on send
     ut1 = hub.connectBuildTemplateLive('tpl-rt', {})
+    await new Promise((r) => setImmediate(r))
     const tplWs = sockets.find((s) => s.url.includes('/api/build/template/tpl-rt/ws'))
     tplWs.open()
     tplWs.emit({
@@ -1138,6 +1142,7 @@ test('buildHubSocket replays cached snapshots, routes realtime events, cancels b
     // online event cancels backoff timer and reconnects immediately
     const beforeCount = sockets.length
     for (const fn of winHandlers.get('online') || []) fn()
+    await new Promise((r) => setImmediate(r))
     assert.ok(sockets.length > beforeCount)
   } finally {
     stream?.stop()

@@ -7,7 +7,6 @@ import {
   getFileDownloadUrl,
 } from '@/shared/lib/apiClient'
 import {
-  evictCachedFileBlob,
   getCachedFileBlob,
   putCachedFileBlob,
 } from '@/shared/lib/localCache'
@@ -20,7 +19,6 @@ import type {
   BatchStorageAction,
   ImageCompressApiResult,
   StorageCompressionConfig,
-  StorageDriveViewMode,
   StorageFile,
   StorageFolder,
   StorageMachineSummary,
@@ -237,34 +235,6 @@ export async function mergeStorageMachine(
   })
 }
 
-export async function getStorageQuota(): Promise<StorageQuota> {
-  const res = await apiRequest<{ quota?: StorageQuota } | StorageQuota>('/api/storage/quota')
-  return 'quota' in res && res.quota ? res.quota : (res as StorageQuota)
-}
-
-export async function listStorageMachines(): Promise<StorageMachineSummary[]> {
-  const res = await apiRequest<{ machines?: StorageMachineSummary[] }>('/api/storage/machines')
-  return Array.isArray(res.machines) ? res.machines : []
-}
-
-export async function listStorageFolders(params?: {
-  scope?: 'manual' | 'sync' | 'all'
-  machineId?: string
-}): Promise<StorageFolder[]> {
-  const search = new URLSearchParams()
-  if (params?.scope && params.scope !== 'all') {
-    search.set('scope', params.scope)
-  }
-  if (params?.machineId) {
-    search.set('machineId', params.machineId)
-  }
-  const qs = search.toString()
-  const res = await apiRequest<{ folders?: StorageFolder[] } | StorageFolder[]>(
-    `/api/storage/folders${qs ? `?${qs}` : ''}`,
-  )
-  return Array.isArray(res) ? res : (res.folders ?? [])
-}
-
 export async function createStorageFolder(
   name: string,
   parentId: string | null = null,
@@ -364,35 +334,6 @@ export async function batchDeleteStorageFolders(
     affectedFiles,
     quota: latestQuota,
   }
-}
-
-export async function listStorageFiles(params?: {
-  folderId?: string | null
-  view?: StorageDriveViewMode
-  q?: string
-  scope?: 'manual' | 'sync' | 'all'
-  machineId?: string
-}): Promise<{ files: StorageFile[]; quota: StorageQuota }> {
-  const search = new URLSearchParams()
-  if (params?.view) {
-    search.set('view', params.view)
-  }
-  if (typeof params?.folderId === 'string' && params.folderId.length > 0) {
-    search.set('folderId', params.folderId)
-  }
-  if (params?.q && params.q.trim().length > 0) {
-    search.set('q', params.q.trim())
-  }
-  if (params?.scope && params.scope !== 'all') {
-    search.set('scope', params.scope)
-  }
-  if (params?.machineId) {
-    search.set('machineId', params.machineId)
-  }
-  const qs = search.toString()
-  return apiRequest<{ files: StorageFile[]; quota: StorageQuota }>(
-    `/api/storage/files${qs ? `?${qs}` : ''}`,
-  )
 }
 
 async function uploadViaTelegramChunks(
@@ -744,17 +685,6 @@ export async function compressImageViaApi(
   }
 }
 
-export async function getStorageConfig(): Promise<StorageCompressionConfig> {
-  try {
-    const res = await apiRequest<{ data?: Partial<StorageCompressionConfig> | null }>(
-      '/api/config/storage',
-    )
-    return normalizeCompressionConfig(res?.data)
-  } catch {
-    return { ...DEFAULT_STORAGE_CONFIG }
-  }
-}
-
 export async function saveStorageConfig(
   config: StorageCompressionConfig,
 ): Promise<StorageCompressionConfig> {
@@ -785,11 +715,6 @@ export async function fetchStorageBlob(file: StorageFile): Promise<Blob> {
     void putCachedFileBlob(cacheKey, blob)
   }
   return blob
-}
-
-export async function invalidateCachedFile(file: StorageFile): Promise<void> {
-  const cacheKey = `${file.fileKey || file.id}:${file.updatedAt || file.sizeBytes}`
-  await evictCachedFileBlob(cacheKey)
 }
 
 export async function downloadStorageFile(file: StorageFile): Promise<void> {

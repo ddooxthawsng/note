@@ -2,7 +2,7 @@ use serde_json::{Map, Value};
 use worker::{Env, Method, Request, Response};
 
 use crate::auth::authenticate;
-use crate::crypto::{encrypt_if_plaintext, get_app_enc_secret};
+use crate::crypto::{encrypt_if_plaintext_with_aad, get_app_enc_keys};
 use crate::domain::{safe_json_parse, AppConfigRow};
 use crate::error::AppError;
 use crate::http::{d1_i64, d1_str, decode_uri_component, json_response_with_headers, now_ms, read_json_body};
@@ -132,7 +132,7 @@ pub async fn handle_config_routes(
 
         let mut response_data = merged_data.clone();
         if doc_id == "ai" {
-            let enc_secret = get_app_enc_secret(env)?;
+            let enc_keys = get_app_enc_keys(env)?;
             let existing_data: Map<String, Value> = existing
                 .as_ref()
                 .map(|ex| safe_json_parse(ex.data_json.as_deref(), Map::new()))
@@ -153,7 +153,12 @@ pub async fn handle_config_routes(
 
             if let Some(Value::String(raw_k)) = merged_data.get("apiKey").cloned() {
                 if !raw_k.trim().is_empty() && !raw_k.contains("••••") {
-                    let enc = encrypt_if_plaintext(&raw_k, &enc_secret)?;
+                    let enc = encrypt_if_plaintext_with_aad(
+                        &raw_k,
+                        &enc_keys.current,
+                        &enc_keys.kid,
+                        "app_config:ai:apiKey",
+                    )?;
                     merged_data.insert("apiKey".to_string(), Value::String(enc));
                 } else if let Some(prev) = existing_data.get("apiKey").cloned() {
                     merged_data.insert("apiKey".to_string(), prev);
@@ -175,7 +180,13 @@ pub async fn handle_config_routes(
                     }
                     if let Value::String(raw_k) = v {
                         if !raw_k.trim().is_empty() && !raw_k.contains("••••") {
-                            let enc = encrypt_if_plaintext(&raw_k, &enc_secret)?;
+                            let aad = format!("app_config:ai:providerKeys:{k}");
+                            let enc = encrypt_if_plaintext_with_aad(
+                                &raw_k,
+                                &enc_keys.current,
+                                &enc_keys.kid,
+                                &aad,
+                            )?;
                             next_pk.insert(k, Value::String(enc));
                         }
                     }

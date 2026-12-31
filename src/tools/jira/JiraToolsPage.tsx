@@ -23,6 +23,7 @@ import {
   Wrench,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
+import { copyTextToClipboard } from '@/shared/utils/clipboard'
 import {
   Button,
   DropdownMenu,
@@ -84,12 +85,9 @@ function formatSizeKb(bytes: number): string {
 }
 
 async function copyText(text: string, label: string) {
-  try {
-    await navigator.clipboard.writeText(text)
-    toast.success(`Đã copy ${label}!`)
-  } catch {
-    toast.error('Không thể copy vào clipboard.')
-  }
+  const ok = await copyTextToClipboard(text)
+  if (ok) toast.success(`Đã copy ${label}!`)
+  else toast.error('Không thể copy vào clipboard.')
 }
 
 export default function JiraToolsPage() {

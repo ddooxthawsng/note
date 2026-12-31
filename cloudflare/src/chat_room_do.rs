@@ -12,6 +12,7 @@ use crate::http::now_ms;
 pub const MAX_WEB_SOCKETS_PER_USER: usize = 20;
 pub const ACTIVE_BUILD_TTL_MS: i64 = 30 * 60 * 1000;
 const ACTIVE_BUILDS_STORAGE_KEY: &str = "active_builds_v1";
+const RATE_LIMIT_STORAGE_KEY: &str = "rate_limit_v1";
 const MAX_WS_HUB_MSG_BYTES: usize = 1024 * 1024;
 const MAX_WS_OTHER_MSG_BYTES: usize = 64 * 1024;
 pub const WS_AUTO_PING_PAYLOAD: &str = r#"{"type":"ping"}"#;
@@ -154,6 +155,25 @@ pub fn select_web_sockets_to_evict(sockets: &[(usize, i64)], max_allowed: usize)
 const MAX_ACTIVE_BUILDS_PER_TEMPLATE: usize = 100;
 const MAX_BUILD_KEY_LEN: usize = 128;
 
+pub fn evaluate_sliding_window_rate_limit(
+    timestamps: &mut Vec<i64>,
+    now: i64,
+    max_attempts: usize,
+    window_ms: i64,
+) -> (bool, usize, i64) {
+    let safe_window = window_ms.max(1_000);
+    let safe_max = max_attempts.max(1);
+    timestamps.retain(|&ts| now.saturating_sub(ts) < safe_window);
+    if timestamps.len() >= safe_max {
+        let oldest = timestamps.iter().copied().min().unwrap_or(now);
+        let retry_after_ms = safe_window.saturating_sub(now.saturating_sub(oldest)).max(0);
+        return (false, 0, retry_after_ms);
+    }
+    timestamps.push(now);
+    let remaining = safe_max.saturating_sub(timestamps.len());
+    (true, remaining, 0)
+}
+
 pub fn can_mutate_build_template(access_role: Option<&str>) -> bool {
     matches!(access_role, Some("admin" | "owner" | "edit"))
 }
@@ -188,6 +208,42 @@ impl DurableObject for ChatRoomDO {
 
     async fn fetch(&self, mut req: Request) -> Result<Response> {
         let path = req.path();
+
+        if path == "/rate-limit" && req.method() == Method::Post {
+            let body = req.text().await.unwrap_or_default();
+            let parsed = serde_json::from_str::<Value>(&body).unwrap_or(Value::Null);
+            let max_attempts = parsed
+                .get("maxAttempts")
+                .and_then(|v| v.as_u64())
+                .map(|v| (v as usize).clamp(1, 1000))
+                .unwrap_or(10);
+            let window_ms = parsed
+                .get("windowMs")
+                .and_then(|v| v.as_i64())
+                .map(|v| v.clamp(1_000, 24 * 60 * 60 * 1000))
+                .unwrap_or(5 * 60 * 1000);
+            let now = now_ms();
+            let mut timestamps: Vec<i64> = self
+                .state
+                .storage()
+                .get(RATE_LIMIT_STORAGE_KEY)
+                .await
+                .ok()
+                .flatten()
+                .unwrap_or_default();
+            let (allowed, remaining, retry_after_ms) =
+                evaluate_sliding_window_rate_limit(&mut timestamps, now, max_attempts, window_ms);
+            let _ = self
+                .state
+                .storage()
+                .put(RATE_LIMIT_STORAGE_KEY, timestamps)
+                .await;
+            return Response::from_json(&serde_json::json!({
+                "allowed": allowed,
+                "remaining": remaining,
+                "retryAfterMs": retry_after_ms,
+            }));
+        }
 
         if path == "/broadcast" && req.method() == Method::Post {
             let payload = req.text().await?;
@@ -989,6 +1045,19 @@ mod tests {
     #[test]
     fn test_max_ws_hub_msg_bytes_is_one_mb() {
         assert_eq!(MAX_WS_HUB_MSG_BYTES, 1024 * 1024);
+    }
+
+    #[test]
+    fn test_evaluate_sliding_window_rate_limit() {
+        let mut ts = Vec::new();
+        assert_eq!(evaluate_sliding_window_rate_limit(&mut ts, 10_000, 2, 60_000), (true, 1, 0));
+        assert_eq!(evaluate_sliding_window_rate_limit(&mut ts, 20_000, 2, 60_000), (true, 0, 0));
+        let (allowed, rem, retry) = evaluate_sliding_window_rate_limit(&mut ts, 30_000, 2, 60_000);
+        assert!(!allowed);
+        assert_eq!(rem, 0);
+        assert_eq!(retry, 40_000);
+        // After oldest expires, next attempt succeeds
+        assert_eq!(evaluate_sliding_window_rate_limit(&mut ts, 70_001, 2, 60_000), (true, 0, 0));
     }
 
     #[test]

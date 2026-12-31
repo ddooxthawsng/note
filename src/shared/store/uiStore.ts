@@ -36,12 +36,21 @@ function clearLegacySeasonAttributes() {
   delete root.dataset.seasonDecor
 }
 
+export interface ContextMenuItemData {
+  userId?: string
+  name?: string
+  sharedWith?: string[]
+  sharedPermissions?: Record<string, 'view' | 'edit'>
+  isPinned?: boolean
+  isFavorite?: boolean
+}
+
 export interface ContextMenuConfig {
   x: number
   y: number
   type: 'note' | 'folder' | 'trash-note'
   targetId: string
-  data?: any
+  data?: ContextMenuItemData
 }
 
 interface UiState {

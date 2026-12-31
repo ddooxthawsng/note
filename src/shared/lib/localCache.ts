@@ -26,11 +26,21 @@ interface SnapshotRecord {
   updatedAt: number
 }
 
+const MAX_MEMORY_SNAPSHOTS = 100
 const memorySnapshots = new Map<string, SnapshotRecord>()
 let memoryOps: PendingOp[] = []
 let memoryNextId = 1
 
 let dbPromise: Promise<IDBDatabase | null> | null = null
+
+function setMemorySnapshot(key: string, rec: SnapshotRecord): void {
+  if (memorySnapshots.has(key)) memorySnapshots.delete(key)
+  memorySnapshots.set(key, rec)
+  if (memorySnapshots.size > MAX_MEMORY_SNAPSHOTS) {
+    const oldestKey = memorySnapshots.keys().next().value
+    if (oldestKey !== undefined) memorySnapshots.delete(oldestKey)
+  }
+}
 
 function openCacheDb(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === 'undefined') return Promise.resolve(null)
@@ -76,7 +86,7 @@ export async function getSnapshot<T>(key: string): Promise<T | null> {
     const tx = db.transaction(SNAPSHOTS_STORE, 'readonly')
     const rec = (await idbReq(tx.objectStore(SNAPSHOTS_STORE).get(key))) as SnapshotRecord | undefined
     if (rec) {
-      memorySnapshots.set(key, rec)
+      setMemorySnapshot(key, rec)
       return rec.data as T
     }
     return null
@@ -87,7 +97,7 @@ export async function getSnapshot<T>(key: string): Promise<T | null> {
 
 export async function setSnapshot<T>(key: string, data: T): Promise<void> {
   const rec: SnapshotRecord = { key, data, updatedAt: Date.now() }
-  memorySnapshots.set(key, rec)
+  setMemorySnapshot(key, rec)
   const db = await openCacheDb()
   if (db) {
     try {
@@ -433,7 +443,7 @@ export async function getFreshSnapshot<T>(key: string, maxAgeMs: number): Promis
     const tx = db.transaction(SNAPSHOTS_STORE, 'readonly')
     const rec = (await idbReq(tx.objectStore(SNAPSHOTS_STORE).get(key))) as SnapshotRecord | undefined
     if (rec && Date.now() - rec.updatedAt <= maxAgeMs) {
-      memorySnapshots.set(key, rec)
+      setMemorySnapshot(key, rec)
       return rec.data as T
     }
     return null

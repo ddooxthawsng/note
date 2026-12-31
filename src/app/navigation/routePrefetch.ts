@@ -1,6 +1,5 @@
 export const loadNotesToolLayout = () => import('@/tools/notes/NotesToolLayout')
 export const loadNotesPage = () => import('@/tools/notes/pages/NotesPage')
-export const loadFavoritesPage = () => import('@/tools/notes/pages/FavoritesPage')
 export const loadTrashPage = () => import('@/tools/notes/pages/TrashPage')
 export const loadTasksPage = () => import('@/tools/notes/tasks/pages/TasksPage')
 export const loadCloudflareMonitorPage = () => import('@/app/pages/CloudflareMonitorPage')

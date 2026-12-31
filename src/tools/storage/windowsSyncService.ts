@@ -496,13 +496,6 @@ export async function pickOrCreateWindowsSyncFolder(
   return { handle: targetHandle, name: targetHandle.name }
 }
 
-export async function saveWindowsSyncFolder(
-  userId: string,
-  handle: WinDirectoryHandle,
-): Promise<void> {
-  await idbSetHandle(getStorageKey(userId), handle)
-}
-
 export async function getSavedWindowsSyncFolder(
   userId: string,
 ): Promise<{ handle: WinDirectoryHandle; name: string } | null> {
@@ -1346,96 +1339,4 @@ Write-Host "Hoan tat! Da tai: $downloaded | Da day: $uploaded | Bo qua: $skipped
   const encoded = new TextEncoder().encode(script)
   const blob = new Blob([bom, encoded], { type: 'text/plain;charset=utf-8' })
   saveStorageBlob(blob, `sync-kho-luu-tru-${slug}.ps1`)
-}
-
-export interface LocalDocumentEntry {
-  relPath: string
-  folderPath: string
-  name: string
-  sizeBytes: number
-  lastModified: number
-  mimeType: string
-  handle: WinFileHandle
-}
-
-const DOC_SYNC_EXTS = /\.(md|txt|pdf|docx|pptx|xlsx|xls|csv|html?|xml|json)$/i
-
-export async function listLocalDocumentFiles(
-  rootHandle: WinDirectoryHandle,
-  maxFiles = 500,
-): Promise<LocalDocumentEntry[]> {
-  const permitted = await ensureDirPermission(rootHandle, 'read')
-  if (!permitted) {
-    throw new Error('Cần cấp quyền đọc thư mục Windows để đọc tài liệu.')
-  }
-  const results: LocalDocumentEntry[] = []
-
-  async function walk(dir: WinDirectoryHandle, prefix: string[]) {
-    for await (const [name, entry] of dir.entries()) {
-      if (results.length >= maxFiles) return
-      const lower = name.toLowerCase()
-      if (entry.kind === 'directory') {
-        if (IGNORED_WIN_DIRS.has(lower) || name.startsWith('.')) continue
-        await walk(entry, [...prefix, name])
-      } else {
-        if (IGNORED_WIN_FILES.has(lower) || name.startsWith('~$') || !DOC_SYNC_EXTS.test(name)) {
-          continue
-        }
-        try {
-          const f = await entry.getFile()
-          if (f.size <= 0) continue
-          const folderPath = prefix.join('/')
-          results.push({
-            relPath: folderPath ? `${folderPath}/${name}` : name,
-            folderPath,
-            name,
-            sizeBytes: f.size,
-            lastModified: f.lastModified,
-            mimeType: f.type || 'application/octet-stream',
-            handle: entry,
-          })
-        } catch {
-          // Skip unreadable handles
-        }
-      }
-    }
-  }
-
-  await walk(rootHandle, [])
-  results.sort((a, b) => a.relPath.localeCompare(b.relPath))
-  return results
-}
-
-export async function writeLocalFileAtRelativePath(
-  rootHandle: WinDirectoryHandle,
-  relDir: string,
-  fileName: string,
-  content: string | Blob,
-): Promise<string> {
-  const permitted = await ensureDirPermission(rootHandle, 'readwrite')
-  if (!permitted) {
-    throw new Error('Cần cấp quyền Ghi (readwrite) thư mục Windows để lưu tệp vào ổ đĩa.')
-  }
-  const segments = relDir
-    .replace(/\\/g, '/')
-    .split('/')
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .map((s) => sanitizeWindowsSegment(s))
-
-  let currentDir = rootHandle
-  for (const seg of segments) {
-    currentDir = await currentDir.getDirectoryHandle(seg, { create: true })
-  }
-
-  const safeName = sanitizeWindowsSegment(fileName)
-  const fileHandle = await currentDir.getFileHandle(safeName, { create: true })
-  const writable = await fileHandle.createWritable()
-  try {
-    await writable.write(content)
-  } finally {
-    await writable.close()
-  }
-
-  return segments.length > 0 ? `${segments.join('/')}/${safeName}` : safeName
 }

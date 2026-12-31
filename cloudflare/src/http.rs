@@ -178,12 +178,17 @@ pub fn etag_json_response<T: Serialize>(
         let headers = Headers::new();
         apply_cors(&headers)?;
         headers.set("ETag", &etag)?;
+        headers.set("Cache-Control", "private, no-cache")?;
         return Ok(Response::builder()
             .with_status(304)
             .with_headers(headers)
             .empty());
     }
-    json_response_with_headers(data, status, &[("ETag", &etag)])
+    json_response_with_headers(
+        data,
+        status,
+        &[("ETag", &etag), ("Cache-Control", "private, no-cache")],
+    )
 }
 
 pub fn now_ms() -> i64 {

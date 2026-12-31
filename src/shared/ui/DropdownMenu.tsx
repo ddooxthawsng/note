@@ -4,14 +4,11 @@ import {
   type ElementRef,
 } from 'react'
 import { DropdownMenu as RadixDropdownMenu } from 'radix-ui'
-import { Check, ChevronRight } from 'lucide-react'
+import { Check } from 'lucide-react'
 import { cn } from '@/shared/utils/cn'
 
 export const DropdownMenu = RadixDropdownMenu.Root
 export const DropdownMenuTrigger = RadixDropdownMenu.Trigger
-export const DropdownMenuGroup = RadixDropdownMenu.Group
-export const DropdownMenuPortal = RadixDropdownMenu.Portal
-export const DropdownMenuSub = RadixDropdownMenu.Sub
 
 export const DropdownMenuContent = forwardRef<
   ElementRef<typeof RadixDropdownMenu.Content>,
@@ -97,40 +94,3 @@ export const DropdownMenuSeparator = forwardRef<
   />
 ))
 DropdownMenuSeparator.displayName = 'DropdownMenuSeparator'
-
-export const DropdownMenuSubTrigger = forwardRef<
-  ElementRef<typeof RadixDropdownMenu.SubTrigger>,
-  ComponentPropsWithoutRef<typeof RadixDropdownMenu.SubTrigger>
->(({ className, children, ...props }, ref) => (
-  <RadixDropdownMenu.SubTrigger
-    ref={ref}
-    className={cn(
-      'flex cursor-pointer select-none items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-[13px] font-medium text-ink-body outline-none transition-colors duration-100 data-[highlighted]:bg-subtle data-[highlighted]:text-ink data-[state=open]:bg-subtle',
-      className,
-    )}
-    {...props}
-  >
-    <span className="flex min-w-0 items-center gap-2">{children}</span>
-    <ChevronRight size={14} className="shrink-0 text-ink-muted" />
-  </RadixDropdownMenu.SubTrigger>
-))
-DropdownMenuSubTrigger.displayName = 'DropdownMenuSubTrigger'
-
-export const DropdownMenuSubContent = forwardRef<
-  ElementRef<typeof RadixDropdownMenu.SubContent>,
-  ComponentPropsWithoutRef<typeof RadixDropdownMenu.SubContent>
->(({ className, sideOffset = 6, collisionPadding = 8, ...props }, ref) => (
-  <RadixDropdownMenu.Portal>
-    <RadixDropdownMenu.SubContent
-      ref={ref}
-      sideOffset={sideOffset}
-      collisionPadding={collisionPadding}
-      className={cn(
-        'z-[70] min-w-[170px] overflow-hidden rounded-lg border border-line bg-panel p-1 text-ink shadow-popover outline-none animate-pop-in',
-        className,
-      )}
-      {...props}
-    />
-  </RadixDropdownMenu.Portal>
-))
-DropdownMenuSubContent.displayName = 'DropdownMenuSubContent'

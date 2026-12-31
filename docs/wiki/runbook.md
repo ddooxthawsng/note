@@ -1,7 +1,7 @@
 ---
 status: active
 tags: [runbook, ops, cloudflare, rust]
-updated: 2026-12-26
+updated: 2026-12-31
 ---
 
 # Runbook, Reusable Scripts & Gotchas
@@ -9,7 +9,7 @@ updated: 2026-12-26
 ## Frontend Commands (Windows PowerShell: use `.cmd`)
 - **Install:** `npm.cmd install`
 - **Dev server:** `npm.cmd run dev`
-- **Build:** `npm.cmd run build` (`tsc -b && vite build`)
+- **Build:** `npm.cmd run build` (`tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit && vite build`)
 - **Deploy Pages:** `.\cloudflare\node_modules\.bin\wrangler.cmd pages deploy dist --project-name thangdo-note --branch main`
 
 ## Rust Client WASM Core (`rust-core/`)
@@ -26,10 +26,12 @@ updated: 2026-12-26
 - **Apply Build Tool v2 accounts/env/K8s/shell (`0012`):** `Push-Location cloudflare; .\node_modules\.bin\wrangler.cmd d1 execute tool-note-db --remote --file=migrations/0012_build_tool_accounts_env_shell.sql; Pop-Location`
 - **Apply Security Hardening (`0013` — `users.token_version` & file/chunk indexes):** `Push-Location cloudflare; .\node_modules\.bin\wrangler.cmd d1 execute tool-note-db --remote --file=migrations/0013_security_token_version_and_indexes.sql; Pop-Location`
 - **Apply Pod API & Token Presets DDL (`0014`):** `Push-Location cloudflare; npx.cmd wrangler d1 execute tool-note-db --remote --yes --file=migrations/0014_build_pod_api_and_token_presets.sql; Pop-Location`
+- **Apply Normalized Share Tables (`0016` — `note_shares`, `folder_shares`, idempotent backfill):** `Push-Location cloudflare; npx.cmd wrangler d1 execute tool-note-db --remote --yes --file=migrations/0016_note_shares_and_perf.sql; Pop-Location`
 - **Seed 8-Project CDT Integration Pod APIs (SIT + UAT split, live K8s configs/secrets, auto-sealed to `v1:` on first bootstrap):** `node scripts/seed-cdt-pod-apis.mjs --remote --from-k8s` (offline synthetic check: `--dry-run`)
-- **Dedicated At-Rest Encryption Key (`BUILD_K8S_ENC_KEY`) & Extra CORS (`ALLOWED_ORIGINS`):**
+- **Dedicated At-Rest Encryption Key (`BUILD_K8S_ENC_KEY`) & `v2:` Key Rotation (`BUILD_K8S_ENC_KEY_PREV`, `BUILD_K8S_ENC_KEY_ID`, `PRIMARY_ADMIN_EMAIL`):**
   - `Push-Location cloudflare; .\node_modules\.bin\wrangler.cmd secret put BUILD_K8S_ENC_KEY; Pop-Location` *(set before re-saving encrypted secrets; existing `v1:` data encrypted under `JWT_SECRET` should be migrated before rotating `JWT_SECRET`)*
-  - Optional: add `ALLOWED_ORIGINS = "https://custom.domain"` in `cloudflare/wrangler.toml` `[vars]` if serving extra domains.
+  - Zero-downtime rotation: copy old key to `BUILD_K8S_ENC_KEY_PREV`, set new key in `BUILD_K8S_ENC_KEY`, bump `BUILD_K8S_ENC_KEY_ID` (e.g. `k2`), deploy Worker; `decrypt_secret_with_aad` tries current key then `prev_key` and transparently decrypts legacy `v1:` rows.
+  - Optional: set `PRIMARY_ADMIN_EMAIL` env/var to override the default bootstrap admin email; set `ALLOWED_ORIGINS = "https://custom.domain"` in `cloudflare/wrangler.toml` `[vars]` if serving extra domains.
 - **Zero-Downtime Security Deploy Order (automated via `scripts/deploy-production.mjs`, skill `.agents/skills/production-deploy/SKILL.md`, and `build-commit-push.bat`):**
   `1) verify (Rust tests + WASM check + Node tests + frontend build)` → `2) d1 execute pending DDL --remote (explicit --file, never 0003_*)` → `3) secret list audit (JWT_SECRET required, BUILD_K8S_ENC_KEY advisory)` → `4) wrangler deploy` (Worker) → `5) wrangler pages deploy dist` (Pages) → `6) GET /api/health` + Local Build Agent update checklist.
   - Preview safely: `node scripts/deploy-production.mjs --dry-run` (or `npm.cmd run deploy:dry-run`)
@@ -60,6 +62,7 @@ updated: 2026-12-26
 - **Verify Dev Toolkit archives:** `node scripts/jira-extensions.test.mjs` (verifies POSIX ZIP paths, Chrome/Edge + Firefox MV3 manifests, guarded `sidePanel` / `showDirectoryPicker`, sanitized `sonar-pull-tool.zip`, and metadata SHA-256/size match)
 - **Verify Build Tool v2 (Agent, Sync Engine, Shell/API Parser, Socket Lifecycle, Realtime):** `node --test scripts/build-tool-v2-agent.test.mjs scripts/build-tool-v2-sync.test.mjs scripts/build-profiles.test.mjs scripts/build-template-schema.test.mjs scripts/build-tool-parser.test.mjs scripts/k8s-version-check.test.mjs scripts/realtime-events.test.mjs`
 - **Verify K8s Log & Stack Trace Analyzer AI (Parser, Redactor, Prompt Builder, Agent K8s Pod/Log Helpers):** `node --test scripts/log-analyzer.test.mjs scripts/build-tool-v2-agent.test.mjs scripts/build-tool-v2-sync.test.mjs scripts/k8s-version-check.test.mjs`
+- **Verify Architecture, Security & Code Hygiene Guardrails (12 checks):** `node --test scripts/architecture-security-guard.test.mjs`
 
 ## Rust Android APK (`src-tauri/`, Tauri v2)
 - **Prerequisite:** `rustup target add aarch64-linux-android` + `ANDROID_HOME`, `NDK_HOME`, `JAVA_HOME`.

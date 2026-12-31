@@ -6,7 +6,6 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { SEEDED_CUSTOM_SKILLS } from '../src/tools/skills/customSeedSkills.ts'
 import {
   STATIC_SKILLS_MANIFEST,
 } from '../src/tools/skills/staticSkillsManifest.generated.ts'
@@ -715,35 +714,20 @@ test('co-located _scripts/route-skill.mjs and _scripts/scaffold-skill.mjs auto-d
     'always_on skills must not be duplicated inside selected_skills',
   )
 
-  // Verify 0 pre-seeded custom skills (replaced by upstream Java/Hibernate/Oracle static skills) + grouped stacks + Java/Angular/React presets
-  assert.equal(SEEDED_CUSTOM_SKILLS.length, 0)
-  const staticTriggers = new Set(STATIC_SKILLS_MANIFEST.flatMap((s) => s.triggers))
-  for (const cs of SEEDED_CUSTOM_SKILLS) {
-    assert.equal(cs.source, 'custom')
-    assert.ok(Buffer.byteLength(cs.cachedSkillMd, 'utf8') <= 4_096, `${cs.slug} should stay <= 4KB`)
-    for (const tr of cs.triggers ?? []) {
-      assert.ok(!staticTriggers.has(tr), `Custom trigger "${tr}" collides with static catalog`)
-      staticTriggers.add(tr)
-    }
-  }
-
   const groupedStacks = STACK_GROUPS.flatMap((g) => g.stacks)
   assert.equal(new Set(groupedStacks).size, groupedStacks.length, 'Duplicate stack across STACK_GROUPS')
-  for (const s of [...STATIC_SKILLS_MANIFEST, ...SEEDED_CUSTOM_SKILLS]) {
+  for (const s of STATIC_SKILLS_MANIFEST) {
     if (s.profile === 'stack-specific' && s.stack) {
       assert.ok(groupedStacks.includes(s.stack), `Stack "${s.stack}" (${s.slug}) missing from STACK_GROUPS`)
     }
   }
 
-  const fullWithSeededCustom = [
-    ...STATIC_SKILLS_MANIFEST.map((s) => ({
-      ...s,
-      source: 'static',
-      cachedSkillMd: `# ${s.name}\n`,
-      defaultSelected: true,
-    })),
-    ...SEEDED_CUSTOM_SKILLS,
-  ]
+  const fullWithSeededCustom = STATIC_SKILLS_MANIFEST.map((s) => ({
+    ...s,
+    source: 'static',
+    cachedSkillMd: `# ${s.name}\n`,
+    defaultSelected: true,
+  }))
   const rootManifest = buildRootManifestJson(fullWithSeededCustom)
   assert.ok(Buffer.byteLength(rootManifest, 'utf8') <= 2_560, 'Root manifest must stay <= 2560B')
   for (const bf of buildBranchManifestFiles(fullWithSeededCustom)) {
@@ -922,15 +906,12 @@ test('root AGENTS.md exists and documents flat + 2-tier Skills Vault maintenance
 })
 
 test('abstract conflict tree partitions vault into 5 layers + 2 forks and MWIS solver guarantees 0 conflicts', () => {
-  const allVaultSkills = [
-    ...STATIC_SKILLS_MANIFEST.map((s) => ({
-      ...s,
-      source: 'static',
-      cachedSkillMd: `# ${s.name}\n`,
-      defaultSelected: true,
-    })),
-    ...SEEDED_CUSTOM_SKILLS,
-  ]
+  const allVaultSkills = STATIC_SKILLS_MANIFEST.map((s) => ({
+    ...s,
+    source: 'static',
+    cachedSkillMd: `# ${s.name}\n`,
+    defaultSelected: true,
+  }))
 
   // Raw full vault check: 5 abstract layers, 2 conflict forks (plan-exec + frontend-fw), 4 undirected conflict edges
   const rawTree = analyzeConflictTree(allVaultSkills, allVaultSkills, allVaultSkills)

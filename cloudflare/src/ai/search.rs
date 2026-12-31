@@ -1,13 +1,13 @@
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::Value;
 use worker::D1Database;
 
 use crate::domain::{
-    map_note_row, normalize_email, require_feature_permission, resolve_access_role, safe_json_parse,
+    map_note_row, normalize_email, require_feature_permission, resolve_access_role,
     AccessRole, AuthUser, FeaturePermission, NoteRow, SkillRow, StorageFileRow,
 };
 use crate::error::AppError;
-use crate::http::{d1_opt_i64, d1_opt_str, d1_str};
+use crate::http::d1_str;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]

@@ -1,4 +1,4 @@
-import { getAuthToken, getWsUrl } from '@/shared/lib/apiClient'
+import { getAuthToken, resolveWsUrl } from '@/shared/lib/apiClient'
 import { CLIENT_TAB_ID } from '@/shared/lib/localCache'
 
 const HEARTBEAT_MS = 50_000
@@ -259,52 +259,65 @@ export function connectNoteLiveRoom(
     }
 
     callbacks.onStatusChange?.('connecting')
-    let ws: WebSocket
-    try {
-      ws = new WebSocket(getWsUrl(`/api/notes/${encodeURIComponent(noteId)}/ws`))
-    } catch {
-      scheduleReconnect()
-      return
-    }
-    socket = ws
-
-    ws.onopen = () => {
-      if (socket !== ws || destroyed) return
-      reconnectDelayMs = INITIAL_RECONNECT_MS
-      callbacks.onStatusChange?.('connected')
-      if (pingTimer !== null) clearInterval(pingTimer)
-      pingTimer = setInterval(() => {
+    void resolveWsUrl(`/api/notes/${encodeURIComponent(noteId)}/ws`)
+      .then((wsUrl) => {
+        if (destroyed || socket) return
         if (typeof document !== 'undefined' && document.hidden) return
-        if (socket === ws && ws.readyState === WebSocket.OPEN) {
-          sendJson({ type: 'ping' })
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          callbacks.onStatusChange?.('offline')
+          return
         }
-      }, HEARTBEAT_MS)
-    }
+        if (!getAuthToken()) return
+        let ws: WebSocket
+        try {
+          ws = new WebSocket(wsUrl)
+        } catch {
+          scheduleReconnect()
+          return
+        }
+        socket = ws
 
-    ws.onmessage = (msg) => {
-      if (socket !== ws || destroyed) return
-      if (typeof msg.data === 'string') {
-        handleMessage(msg.data)
-      }
-    }
+        ws.onopen = () => {
+          if (socket !== ws || destroyed) return
+          reconnectDelayMs = INITIAL_RECONNECT_MS
+          callbacks.onStatusChange?.('connected')
+          if (pingTimer !== null) clearInterval(pingTimer)
+          pingTimer = setInterval(() => {
+            if (typeof document !== 'undefined' && document.hidden) return
+            if (socket === ws && ws.readyState === WebSocket.OPEN) {
+              sendJson({ type: 'ping' })
+            }
+          }, HEARTBEAT_MS)
+        }
 
-    ws.onerror = () => {
-      // onclose triggers reconnect
-    }
+        ws.onmessage = (msg) => {
+          if (socket !== ws || destroyed) return
+          if (typeof msg.data === 'string') {
+            handleMessage(msg.data)
+          }
+        }
 
-    ws.onclose = () => {
-      if (socket !== ws) return
-      socket = null
-      if (pingTimer !== null) {
-        clearInterval(pingTimer)
-        pingTimer = null
-      }
-      clearRemoteEditing()
-      if (!destroyed) {
-        callbacks.onStatusChange?.('offline')
-        scheduleReconnect()
-      }
-    }
+        ws.onerror = () => {
+          // onclose triggers reconnect
+        }
+
+        ws.onclose = () => {
+          if (socket !== ws) return
+          socket = null
+          if (pingTimer !== null) {
+            clearInterval(pingTimer)
+            pingTimer = null
+          }
+          clearRemoteEditing()
+          if (!destroyed) {
+            callbacks.onStatusChange?.('offline')
+            scheduleReconnect()
+          }
+        }
+      })
+      .catch(() => {
+        if (!destroyed) scheduleReconnect()
+      })
   }
 
   const handleOnline = () => {

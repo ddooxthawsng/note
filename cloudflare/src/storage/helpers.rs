@@ -10,7 +10,7 @@ use crate::domain::{
     build_storage_quota_dto, generate_id, map_storage_file_row, safe_json_parse, sanitize_filename,
     AppConfigRow, AuthUser, StorageFileDto, StorageFileRow, StorageQuotaDto, D1_CHUNK_BYTES,
     DEFAULT_TELEGRAM_THRESHOLD_BYTES, MAX_D1_FALLBACK_BYTES, MAX_R2_UPLOAD_BYTES,
-    QUOTA_BLOCK_PERCENT, TELEGRAM_CHUNK_BYTES,
+    QUOTA_BLOCK_PERCENT,
 };
 use crate::error::AppError;
 use crate::http::{apply_cors, d1_i64, d1_opt_i64, d1_opt_str, d1_str, now_ms};

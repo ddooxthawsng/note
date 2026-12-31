@@ -1348,7 +1348,7 @@ pub async fn handle_chat_routes(
         if let Some(raw_room_id) = rest.strip_suffix("/ws") {
             if !raw_room_id.is_empty() && !raw_room_id.contains('/') && method == Method::Get {
                 let room_id = decode_uri_component(raw_room_id);
-                let user = authenticate(req, env, true, true, false).await?;
+                let user = crate::auth::authenticate_ws(req, env, pathname, true).await?;
                 require_feature_permission(&user, FeaturePermission::Chat)?;
                 let _room = load_room_for_access(&db, &room_id, &user).await?;
 

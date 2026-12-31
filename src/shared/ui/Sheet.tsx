@@ -2,32 +2,12 @@ import {
   forwardRef,
   type ComponentPropsWithoutRef,
   type ElementRef,
-  type HTMLAttributes,
 } from 'react'
 import { Dialog as RadixDialog } from 'radix-ui'
 import { X } from 'lucide-react'
 import { cn } from '@/shared/utils/cn'
 
 export const Sheet = RadixDialog.Root
-export const SheetTrigger = RadixDialog.Trigger
-export const SheetClose = RadixDialog.Close
-export const SheetPortal = RadixDialog.Portal
-
-export const SheetOverlay = forwardRef<
-  ElementRef<typeof RadixDialog.Overlay>,
-  ComponentPropsWithoutRef<typeof RadixDialog.Overlay> & { zIndexClass?: string }
->(({ className, zIndexClass = 'z-[60]', ...props }, ref) => (
-  <RadixDialog.Overlay
-    ref={ref}
-    className={cn(
-      'fixed inset-0 bg-black/45 backdrop-blur-[2px] animate-fade-in',
-      zIndexClass,
-      className,
-    )}
-    {...props}
-  />
-))
-SheetOverlay.displayName = 'SheetOverlay'
 
 export type SheetSide = 'right' | 'left' | 'bottom'
 
@@ -68,8 +48,14 @@ export const SheetContent = forwardRef<
     },
     ref,
   ) => (
-    <SheetPortal>
-      <SheetOverlay zIndexClass={zIndexClass} className={overlayClassName} />
+    <RadixDialog.Portal>
+      <RadixDialog.Overlay
+        className={cn(
+          'fixed inset-0 bg-black/45 backdrop-blur-[2px] animate-fade-in',
+          zIndexClass,
+          overlayClassName,
+        )}
+      />
       <RadixDialog.Content
         ref={ref}
         aria-describedby={ariaDescribedBy}
@@ -93,22 +79,10 @@ export const SheetContent = forwardRef<
           </RadixDialog.Close>
         )}
       </RadixDialog.Content>
-    </SheetPortal>
+    </RadixDialog.Portal>
   ),
 )
 SheetContent.displayName = 'SheetContent'
-
-export function SheetHeader({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return (
-    <div
-      className={cn(
-        'flex shrink-0 items-center justify-between gap-2 border-b border-line px-4 py-3',
-        className,
-      )}
-      {...props}
-    />
-  )
-}
 
 export const SheetTitle = forwardRef<
   ElementRef<typeof RadixDialog.Title>,
@@ -133,15 +107,3 @@ export const SheetDescription = forwardRef<
   />
 ))
 SheetDescription.displayName = 'SheetDescription'
-
-export function SheetFooter({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return (
-    <div
-      className={cn(
-        'flex shrink-0 items-center justify-end gap-2 border-t border-line bg-rail px-4 py-3',
-        className,
-      )}
-      {...props}
-    />
-  )
-}

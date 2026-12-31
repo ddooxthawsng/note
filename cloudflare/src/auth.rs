@@ -6,8 +6,9 @@ use serde_json::{Map, Value};
 use worker::{D1Database, Env, Method, Request, RequestInit, Response};
 
 use crate::crypto::{
-    encrypt_if_plaintext, generate_temp_password, get_app_enc_secret, hash_password_async,
-    sign_jwt, verify_jwt, verify_password_async, PRIMARY_ADMIN_EMAIL,
+    encrypt_if_plaintext_with_aad, generate_temp_password, get_app_enc_keys, hash_password_async,
+    sign_jwt, sign_ws_ticket, verify_jwt, verify_password_async, verify_ws_ticket,
+    PRIMARY_ADMIN_EMAIL, WS_TICKET_TTL_SECONDS,
 };
 use crate::domain::{
     apply_permissions_map, generate_id, is_valid_signup_email, map_user_row, normalize_email,
@@ -20,7 +21,7 @@ use crate::http::{
 };
 use crate::storage::compute_storage_quota;
 
-pub const USER_CACHE_TTL_MS: i64 = 60_000;
+pub const USER_CACHE_TTL_MS: i64 = 5_000;
 const MAX_PASSWORD_BYTES: usize = 256;
 const MIN_PASSWORD_CHARS: usize = 8;
 const MAX_PREFERENCES_BYTES: usize = 65_536;
@@ -135,6 +136,51 @@ fn check_rate_limit(key: &str, max_attempts: usize, window_ms: i64) -> Result<()
         ));
     }
     Ok(())
+}
+
+async fn check_rate_limit_distributed(
+    env: &Env,
+    key: &str,
+    max_attempts: usize,
+    window_ms: i64,
+) -> Result<(), AppError> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        if let Ok(ns) = env.durable_object("CHAT_ROOM") {
+            let room_name = format!("rate-limit:{key}");
+            if let Ok(stub) = ns.get_by_name(&room_name) {
+                let mut init = RequestInit::new();
+                init.with_method(Method::Post);
+                let payload = serde_json::json!({
+                    "maxAttempts": max_attempts,
+                    "windowMs": window_ms,
+                })
+                .to_string();
+                init.with_body(Some(worker::wasm_bindgen::JsValue::from_str(&payload)));
+                if let Ok(do_req) = Request::new_with_init("https://do/rate-limit", &init) {
+                    if let Ok(mut resp) = stub.fetch_with_request(do_req).await {
+                        if resp.status_code() == 200 {
+                            if let Ok(val) = resp.json::<Value>().await {
+                                let allowed = val
+                                    .get("allowed")
+                                    .and_then(|v| v.as_bool())
+                                    .unwrap_or(true);
+                                if !allowed {
+                                    return Err(AppError::TooManyRequests(
+                                        "Quá nhiều lần thử. Vui lòng chờ vài phút rồi thử lại."
+                                            .to_string(),
+                                    ));
+                                }
+                                return Ok(());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let _ = env;
+    check_rate_limit(key, max_attempts, window_ms)
 }
 
 fn client_ip(req: &Request) -> String {
@@ -271,6 +317,47 @@ pub async fn load_cached_user_by_uid(
     Ok(Some(mapped))
 }
 
+fn resolve_primary_admin_email(env: &Env) -> String {
+    env.var("PRIMARY_ADMIN_EMAIL")
+        .ok()
+        .map(|v| normalize_email(Some(&v.to_string())))
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| PRIMARY_ADMIN_EMAIL.to_string())
+}
+
+pub fn extract_query_param(req: &Request, name: &str) -> Option<String> {
+    let url = req.url().ok()?;
+    for (k, v) in url.query_pairs() {
+        if k == name {
+            let trimmed = v.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
+}
+
+async fn load_user_uncached(env: &Env, uid: &str) -> Result<Option<AuthUser>, AppError> {
+    let db = env.d1("DB")?;
+    let Some(row) = db
+        .prepare("SELECT * FROM users WHERE uid = ?")
+        .bind(&[d1_str(uid)])?
+        .first::<UserRow>(None)
+        .await?
+    else {
+        return Ok(None);
+    };
+    Ok(Some(map_user_row(row)))
+}
+
+fn should_bypass_user_cache(pathname: &str, require_admin: bool) -> bool {
+    require_admin
+        || pathname.starts_with("/api/admin/")
+        || pathname == "/api/auth/change-password"
+        || pathname == "/api/auth/logout"
+}
+
 pub async fn authenticate(
     req: &Request,
     env: &Env,
@@ -285,21 +372,22 @@ pub async fn authenticate(
     let claims = verify_jwt(&token, &secret)
         .ok_or_else(|| AppError::Unauthorized("Invalid or expired token".to_string()))?;
 
-    let user = load_cached_user_by_uid(env, &claims.uid)
-        .await?
-        .ok_or_else(|| AppError::Unauthorized("User not found".to_string()))?;
+    let req_path = req.path();
+    let user = if should_bypass_user_cache(&req_path, require_admin) {
+        load_user_uncached(env, &claims.uid).await?
+    } else {
+        load_cached_user_by_uid(env, &claims.uid).await?
+    }
+    .ok_or_else(|| AppError::Unauthorized("User not found".to_string()))?;
 
     if claims.tv.unwrap_or(1) != user.token_version {
         return Err(AppError::Unauthorized("Session expired or revoked".to_string()));
     }
 
-    if user.must_change_password {
-        let req_path = req.path();
-        if !is_allowed_while_must_change_password(&req_path) {
-            return Err(AppError::Forbidden(
-                "Vui lòng đổi mật khẩu tạm thời trước khi tiếp tục.".to_string(),
-            ));
-        }
+    if user.must_change_password && !is_allowed_while_must_change_password(&req_path) {
+        return Err(AppError::Forbidden(
+            "Vui lòng đổi mật khẩu tạm thời trước khi tiếp tục.".to_string(),
+        ));
     }
 
     if require_approved && user.status != "approved" {
@@ -307,6 +395,47 @@ pub async fn authenticate(
     }
     if require_admin && user.role != "admin" {
         return Err(AppError::Forbidden("Admin access required".to_string()));
+    }
+    Ok(user)
+}
+
+/// Authenticate a browser WebSocket upgrade: prefers Authorization header,
+/// then short-lived `?ticket=` bound to `pathname`, with temporary `?token=`
+/// fallback for zero-downtime rolling deploy.
+pub async fn authenticate_ws(
+    req: &Request,
+    env: &Env,
+    pathname: &str,
+    require_approved: bool,
+) -> Result<AuthUser, AppError> {
+    let secret = get_jwt_secret(env)?;
+    let claims = if let Some(bearer) = extract_bearer_token(req, false) {
+        verify_jwt(&bearer, &secret)
+            .ok_or_else(|| AppError::Unauthorized("Invalid or expired token".to_string()))?
+    } else if let Some(ticket) = extract_query_param(req, "ticket") {
+        verify_ws_ticket(&ticket, &secret, pathname)
+            .ok_or_else(|| AppError::Unauthorized("Invalid or expired WebSocket ticket".to_string()))?
+    } else if let Some(legacy_token) = extract_query_param(req, "token") {
+        verify_jwt(&legacy_token, &secret)
+            .ok_or_else(|| AppError::Unauthorized("Invalid or expired token".to_string()))?
+    } else {
+        return Err(AppError::Unauthorized("Missing authentication token".to_string()));
+    };
+
+    let user = load_cached_user_by_uid(env, &claims.uid)
+        .await?
+        .ok_or_else(|| AppError::Unauthorized("User not found".to_string()))?;
+
+    if claims.tv.unwrap_or(1) != user.token_version {
+        return Err(AppError::Unauthorized("Session expired or revoked".to_string()));
+    }
+    if user.must_change_password {
+        return Err(AppError::Forbidden(
+            "Vui lòng đổi mật khẩu tạm thời trước khi tiếp tục.".to_string(),
+        ));
+    }
+    if require_approved && user.status != "approved" {
+        return Err(AppError::Forbidden("Account is not approved".to_string()));
     }
     Ok(user)
 }
@@ -451,8 +580,8 @@ pub async fn handle_auth_routes(
             return Err(AppError::BadRequest("Invalid password length".to_string()));
         }
         let ip = client_ip(req);
-        check_rate_limit(&format!("login-ip:{ip}"), 30, 5 * 60 * 1000)?;
-        check_rate_limit(&format!("login:{ip}:{email}"), 10, 5 * 60 * 1000)?;
+        check_rate_limit_distributed(env, &format!("login-ip:{ip}"), 30, 5 * 60 * 1000).await?;
+        check_rate_limit_distributed(env, &format!("login:{ip}:{email}"), 10, 5 * 60 * 1000).await?;
 
         let db = env.d1("DB")?;
         let Some(row) = db
@@ -494,6 +623,46 @@ pub async fn handle_auth_routes(
         )?));
     }
 
+    if pathname == "/api/auth/ws-ticket" && method == Method::Post {
+        let user = authenticate(req, env, false, true, false).await?;
+        let body: Map<String, Value> = read_json_body(req).await?;
+        let ws_path = body
+            .get("path")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .unwrap_or("");
+        if ws_path.is_empty()
+            || ws_path.len() > 200
+            || !ws_path.starts_with("/api/")
+            || !ws_path.ends_with("/ws")
+            || ws_path.contains('?')
+            || ws_path.contains('#')
+            || ws_path.contains("..")
+        {
+            return Err(AppError::BadRequest("Invalid WebSocket path".to_string()));
+        }
+        let secret = get_jwt_secret(env)?;
+        let ticket = sign_ws_ticket(
+            &user.uid,
+            &user.email,
+            &user.role,
+            &user.status,
+            Some(user.can_upload),
+            user.display_name.clone(),
+            Some(user.token_version),
+            ws_path,
+            &secret,
+        )?;
+        return Ok(Some(json_response_with_headers(
+            &serde_json::json!({
+                "ticket": ticket,
+                "expiresIn": WS_TICKET_TTL_SECONDS,
+            }),
+            200,
+            &[("Cache-Control", "no-store")],
+        )?));
+    }
+
     if pathname == "/api/auth/logout" && method == Method::Post {
         let user = authenticate(req, env, false, false, false).await?;
         let db = env.d1("DB")?;
@@ -515,7 +684,7 @@ pub async fn handle_auth_routes(
 
     if pathname == "/api/auth/signup" && method == Method::Post {
         let ip = client_ip(req);
-        check_rate_limit(&format!("signup:{ip}"), 5, 10 * 60 * 1000)?;
+        check_rate_limit_distributed(env, &format!("signup:{ip}"), 5, 10 * 60 * 1000).await?;
         let body: SignupBody = read_json_body(req).await.unwrap_or(SignupBody {
             email: None,
             password: None,
@@ -551,7 +720,7 @@ pub async fn handle_auth_routes(
 
         let now = now_ms();
         let uid = generate_id();
-        let is_primary = email == PRIMARY_ADMIN_EMAIL;
+        let is_primary = email == resolve_primary_admin_email(env);
         let role = if is_primary { "admin" } else { "user" };
         let status = if is_primary { "approved" } else { "pending" };
         let final_name = if !display_name.is_empty() {
@@ -697,7 +866,7 @@ pub async fn handle_auth_routes(
         if auth_user.status == "rejected" {
             return Err(AppError::Forbidden("Account is rejected".to_string()));
         }
-        check_rate_limit(&format!("chgpw:{}", auth_user.uid), 8, 5 * 60 * 1000)?;
+        check_rate_limit_distributed(env, &format!("chgpw:{}", auth_user.uid), 8, 5 * 60 * 1000).await?;
         let body: ChangePasswordBody = read_json_body(req).await.unwrap_or(ChangePasswordBody {
             current_password: None,
             new_password: None,
@@ -781,8 +950,9 @@ pub async fn handle_auth_routes(
         }
         let gemini_api_key = match opt_trimmed_str(&body, "geminiApiKey") {
             Some(Some(raw_k)) => {
-                let enc_secret = get_app_enc_secret(env)?;
-                Some(encrypt_if_plaintext(&raw_k, &enc_secret)?)
+                let enc_keys = get_app_enc_keys(env)?;
+                let aad = format!("users:{}:gemini_api_key", row.uid);
+                Some(encrypt_if_plaintext_with_aad(&raw_k, &enc_keys.current, &enc_keys.kid, &aad)?)
             }
             Some(None) => None,
             None => row.gemini_api_key,

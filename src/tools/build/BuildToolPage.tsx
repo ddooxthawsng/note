@@ -30,8 +30,7 @@ import { Sheet, SheetContent, SheetTitle } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 import { callGemini } from '@/shared/utils/ai'
 import { confirmDialog } from '@/shared/utils/dialog'
-import CollaboratorPicker, { type ShareSelectionChange } from '@/tools/notes/components/CollaboratorPicker'
-import ShareModal from '@/tools/notes/components/ShareModal'
+import type { ShareSelectionChange } from '@/tools/notes/components/CollaboratorPicker'
 import { createNote, getNote, softDeleteNote, updateNote } from '@/tools/notes/services/noteService'
 import { useNoteStore } from '@/tools/notes/store/noteStore'
 import { canEditRole, resolveAccessRole } from '@/tools/notes/utils/noteCore'
@@ -42,16 +41,13 @@ import {
   extractNoteIdFromInput,
   incrementNumericString,
   isBuildTemplateNote,
-  maskSecretCommand,
   renameNoteEnvVarKey,
   sanitizeEnvKey,
   type BuildCommandStep,
 } from './buildNoteParser'
 import {
-  buildStepsForSchemaCombo,
   buildStepsForSchemaEnv,
   createStarterSchema,
-  interpolateCommandVars,
   isStructuredTemplateContent,
   isVisibleOnHome,
   loadTemplateSchemaFromContent,
@@ -64,7 +60,6 @@ import {
   resolveTemplateVariablesMap,
   serializeBuildTemplateSchema,
   type BuildTemplateSchema,
-  type TemplateComboBuild,
   type TemplateProject,
 } from './buildTemplateSchema'
 import { ENV_COLOR_STYLES } from './buildEnvColors'
@@ -76,8 +71,6 @@ import {
   checkAgentHealth,
   checkWorkspacePaths,
   cloudPairLocalAgent,
-  collectK8sImages,
-  collectK8sImagesFromWebApi,
   connectOrAutoPairAgent,
   createProfile,
   deleteProfile,
@@ -90,11 +83,9 @@ import {
   loadBuildToolStore,
   renameProfile,
   resolveTargetCwd,
-  revertNoteEnvVarSafely,
   saveAgentEnabled,
   saveBuildToolStore,
   startBuildRun,
-  stopBuildRun,
   triggerAgentSelfUpdate,
   triggerLocalAgentProtocol,
   updateK8sWorkloadImage,
@@ -105,7 +96,6 @@ import {
   type AgentStreamEvent,
   type BuildMachineProfile,
   type BuildToolStoreState,
-  type K8sEnvConfig,
   type ProfileConfigBinding,
 } from './localBuildAgentClient'
 import {
@@ -142,7 +132,6 @@ import {
 } from './buildHubSocket'
 import {
   buildCloudProfilePayload,
-  evaluatePendingDeployGuard,
   isAgentVersionAtLeast,
   isAgentVersionNewer,
   mapLegacyLocalStoreToCloudPayload,
@@ -157,21 +146,14 @@ import {
   shouldAcceptLoadedNote,
   shouldOwnRunSideEffects,
   shouldTriggerAutoCloudPair,
-  sliceStepsForRetry,
 } from './buildSyncEngine'
 import {
-  appendK8sVersionLog,
   applyOptimisticK8sImageUpdate,
-  buildKubectlSetImageCommand,
-  buildPreOverwriteLogEntry,
-  buildRollbackPatchFromLog,
-  clearK8sVersionLogs,
   clearRecentBuild,
   compareSchemaWithK8sImages,
   isLikelyKubeconfigContent,
   loadK8sVersionLogs,
   loadRecentBuilds,
-  parseYamlImagesFromText,
   recordRecentBuilds,
   type K8sDiscoveredImage,
   type K8sDriftItem,
@@ -182,8 +164,10 @@ import AnsiTerminalPanel, {
   type TerminalRunSession,
 } from './components/AnsiTerminalPanel'
 import BuildSetupDrawer from './components/BuildSetupDrawer'
-import BuildPendingGuardModal, { type PendingGuardState } from './components/BuildPendingGuardModal'
-import MobileLiveRunBar from './components/MobileLiveRunBar'
+import { type PendingGuardState } from './components/BuildPendingGuardModal'
+import BuildModalsHost from './components/BuildModalsHost'
+import { useBuildK8sManager } from './hooks/useBuildK8sManager'
+import { useBuildRunOrchestrator } from './hooks/useBuildRunOrchestrator'
 import {
   UI_PREFS_STORAGE_KEY,
   appendLinesWithCap,
@@ -200,9 +184,7 @@ import BuildTopControlStrip, {
   type BuildCardDensity,
   type BuildLayoutMode,
 } from './components/BuildTopControlStrip'
-import AiPathDetectModal from './components/AiPathDetectModal'
 import K8sCheckPanel, { type K8sEnvScanStatus } from './components/K8sCheckPanel'
-import OnlinePcPickerModal from './components/OnlinePcPickerModal'
 import {
   detectWorkspacePathsWithAi,
   type PathMatchSuggestion,
@@ -1909,640 +1891,54 @@ export default function BuildToolPage() {
     [cloudK8sByEnv, effectiveProfile.k8sConfigs, schema.environments],
   )
 
-  const handleUpdateK8sEnvConfig = useCallback(
-    (envId: string, patch: Partial<K8sEnvConfig>) => {
-      const current = effectiveProfile.k8sConfigs?.[envId] ?? { path: '', sourceType: 'auto' as const }
-      const nextConfigs: Record<string, K8sEnvConfig> = {
-        ...(effectiveProfile.k8sConfigs ?? {}),
-        [envId]: {
-          ...current,
-          ...patch,
-        },
-      }
-      updateActiveConfigBinding({ k8sConfigs: nextConfigs })
-    },
-    [effectiveProfile.k8sConfigs, updateActiveConfigBinding],
-  )
-
-  const handleSaveK8sFiles = useCallback(
-    async (envId: string, files: FileList) => {
-      const fileArr = Array.from(files)
-      if (fileArr.length === 0) return
-      try {
-        const parts: string[] = []
-        let totalSize = 0
-        for (const file of fileArr) {
-          totalSize += file.size
-          if (totalSize > 512 * 1024) {
-            toast.error('File quá lớn (giới hạn 512 KB để lưu trong trình duyệt).')
-            return
-          }
-          parts.push(await file.text())
-        }
-        const fileContent = parts.join('\n---\n')
-        const fileName =
-          fileArr.length === 1
-            ? fileArr[0].name
-            : `${fileArr.length} files (${fileArr[0].name}...)`
-        handleUpdateK8sEnvConfig(envId, {
-          fileName,
-          fileContent,
-          sourceType: 'auto',
-        })
-        const isKube = isLikelyKubeconfigContent(fileContent)
-        const envLabel = schema.environments.find((e) => e.id === envId)?.label || envId
-        toast.success(
-          `Đã lưu ${isKube ? 'Kubeconfig' : 'Manifest YAML'} "${fileName}" cho ${envLabel} (chỉ lưu local).`,
-        )
-      } catch (err) {
-        toast.error(err instanceof Error ? err.message : 'Không đọc được file')
-      }
-    },
-    [handleUpdateK8sEnvConfig, schema.environments],
-  )
-
-  const handleClearK8sFile = useCallback(
-    (envId: string) => {
-      handleUpdateK8sEnvConfig(envId, { fileName: undefined, fileContent: undefined })
-      toast.success('Đã xoá file đã lưu.')
-    },
-    [handleUpdateK8sEnvConfig],
-  )
-
-  const handleScanK8s = useCallback(
-    async (
-      onlyEnvIds?: string | string[],
-      opts?: { openModal?: boolean; silent?: boolean; showLoading?: boolean },
-    ): Promise<Record<string, K8sDiscoveredImage[]>> => {
-      const openModal = opts?.openModal !== false
-      const silent = Boolean(opts?.silent)
-      const showLoading = opts?.showLoading ?? !silent
-      const requestedEnvIdList =
-        onlyEnvIds === undefined
-          ? null
-          : Array.from(new Set((Array.isArray(onlyEnvIds) ? onlyEnvIds : [onlyEnvIds]).filter(Boolean)))
-      const requestedEnvIdSet = requestedEnvIdList ? new Set(requestedEnvIdList) : null
-      const targetEnvs = requestedEnvIdSet
-        ? schema.environments.filter((e) => requestedEnvIdSet.has(e.id))
-        : schema.environments
-      const configured = targetEnvs.filter((e) => {
-        const cfg = effectiveProfile.k8sConfigs?.[e.id]
-        const cloud = cloudK8sByEnv[e.id]
-        return Boolean((cfg?.fileContent || '').trim() || (cfg?.path || '').trim() || cloud?.hasContent)
-      })
-      if (configured.length === 0) {
-        if (!silent) {
-          setK8sDrawerOpen(true)
-          toast('Hãy nhập file .kubeconfig / .yml cho môi trường trước khi quét.', {
-            icon: '📌',
-          })
-        }
-        return {}
-      }
-
-      if (openModal) {
-        setK8sDrawerOpen(true)
-        setK8sModalTab(
-          requestedEnvIdList && requestedEnvIdList.length === 1 ? requestedEnvIdList[0] : 'all',
-        )
-        setK8sModalOpen(true)
-      }
-
-      const seqByEnv: Record<string, number> = {}
-      for (const env of configured) {
-        const nextSeq = (k8sScanSeqRef.current[env.id] ?? 0) + 1
-        k8sScanSeqRef.current[env.id] = nextSeq
-        seqByEnv[env.id] = nextSeq
-      }
-
-      if (showLoading) {
-        setK8sScanStatuses((prev) => {
-          const next = { ...prev }
-          for (const env of configured) {
-            next[env.id] = {
-              ...(prev[env.id] ?? {}),
-              loading: true,
-              ...(!silent ? { error: undefined } : {}),
-            }
-          }
-          return next
-        })
-      }
-
-      const markEnvFailed = (envId: string, envSeq: number, msg: string) => {
-        if (k8sScanSeqRef.current[envId] !== envSeq) return
-        if (!silent) {
-          setK8sScanStatuses((prev) => ({
-            ...prev,
-            [envId]: { ...(prev[envId] ?? {}), loading: false, error: msg },
-          }))
-        } else if (showLoading) {
-          setK8sScanStatuses((prev) => ({
-            ...prev,
-            [envId]: { ...(prev[envId] ?? {}), loading: false },
-          }))
-        }
-      }
-
-      const collectedByEnv: Record<string, K8sDiscoveredImage[]> = {}
-      let okEnvs = 0
-      await Promise.all(
-        configured.map(async (env) => {
-          const envSeq = seqByEnv[env.id]
-          const cfg: K8sEnvConfig = effectiveProfile.k8sConfigs?.[env.id] ?? { path: '', sourceType: 'auto' }
-          const cloudMeta = cloudK8sByEnv[env.id]
-          const hasLocalFile = Boolean((cfg.fileContent || '').trim())
-          const hasLocalPath = Boolean((cfg.path || '').trim())
-          const isCfgLocalManifestFile =
-            hasLocalFile &&
-            cfg.sourceType !== 'kubeconfig' &&
-            cfg.sourceType !== 'web-api' &&
-            !isLikelyKubeconfigContent(cfg.fileContent || '')
-
-          // Remote PC Online direct-pull path (cloud kubeconfig or remote local kubeconfig/path)
-          const shouldUseRemoteCloud = Boolean(
-            selectedRemoteProfileId &&
-              isBuildHubConnected() &&
-              !hasLocalFile &&
-              !hasLocalPath &&
-              cloudMeta?.hasContent,
-          )
-          const shouldUseRemoteLocal = Boolean(
-            selectedRemoteProfileId &&
-              isBuildHubConnected() &&
-              !agentHealth &&
-              (hasLocalFile || hasLocalPath) &&
-              !isCfgLocalManifestFile &&
-              cfg.sourceType !== 'web-api',
-          )
-          if (shouldUseRemoteCloud || shouldUseRemoteLocal) {
-            try {
-              const res = await sendBuildRpc<{
-                detectedSourceType: 'kubeconfig' | 'manifest' | 'web-api'
-                transport?: string
-                resolvedPath: string
-                contexts?: string[]
-                images: K8sDiscoveredImage[]
-              }>(selectedRemoteProfileId!, {
-                type: 'k8s_collect',
-                ...cfg,
-                envCfg: cfg,
-                ...(shouldUseRemoteCloud ? { cloudK8sRef: { configId: activeNoteId, envId: env.id } } : {}),
-              })
-              const images = res.images || []
-              okEnvs += 1
-              collectedByEnv[env.id] = images
-              if (k8sScanSeqRef.current[env.id] === envSeq) {
-                setK8sImagesByEnv((prev) => ({ ...prev, [env.id]: images }))
-                setK8sScanStatuses((prev) => ({
-                  ...prev,
-                  [env.id]: {
-                    loading: false,
-                    detectedSourceType: res.detectedSourceType,
-                    transport: res.transport,
-                    resolvedPath: res.resolvedPath,
-                    imageCount: images.length,
-                    contexts: res.contexts,
-                    scannedAt: Date.now(),
-                  },
-                }))
-              }
-              return
-            } catch (err) {
-              const msg = err instanceof Error ? err.message : 'Lỗi quét K8s từ xa'
-              markEnvFailed(env.id, envSeq, msg)
-              return
-            }
-          }
-
-          let effectiveCfg = cfg
-          if (!hasLocalFile && !hasLocalPath && cloudMeta?.hasContent && agentHealth) {
-            try {
-              const mat = await fetchCloudK8sMaterialFallback(activeNoteId, env.id)
-              effectiveCfg = {
-                path: mat.sourceType === 'web-api' ? mat.filePathHint || '' : '',
-                sourceType: mat.sourceType,
-                fileName: mat.fileName || undefined,
-                fileContent: mat.fileContent,
-                namespace: mat.namespace || undefined,
-                context: mat.context || undefined,
-              }
-            } catch (err) {
-              markEnvFailed(
-                env.id,
-                envSeq,
-                err instanceof Error ? err.message : 'Không tải được kubeconfig cloud',
-              )
-              return
-            }
-          }
-
-          const hasFile = Boolean((effectiveCfg.fileContent || '').trim())
-          const isLocalManifestFile =
-            hasFile &&
-            effectiveCfg.sourceType !== 'kubeconfig' &&
-            effectiveCfg.sourceType !== 'web-api' &&
-            !isLikelyKubeconfigContent(effectiveCfg.fileContent || '')
-
-          if (isLocalManifestFile) {
-            try {
-              const images = parseYamlImagesFromText(effectiveCfg.fileContent || '', effectiveCfg.fileName || 'saved.yml')
-              okEnvs += 1
-              collectedByEnv[env.id] = images
-              if (k8sScanSeqRef.current[env.id] === envSeq) {
-                setK8sImagesByEnv((prev) => ({ ...prev, [env.id]: images }))
-                setK8sScanStatuses((prev) => ({
-                  ...prev,
-                  [env.id]: {
-                    loading: false,
-                    detectedSourceType: 'web-file',
-                    transport: 'saved-file',
-                    resolvedPath: effectiveCfg.fileName || 'saved.yml',
-                    imageCount: images.length,
-                    scannedAt: Date.now(),
-                  },
-                }))
-              }
-            } catch (err) {
-              const msg = err instanceof Error ? err.message : 'Không đọc được file YAML đã lưu'
-              markEnvFailed(env.id, envSeq, msg)
-            }
-            return
-          }
-
-          if (effectiveCfg.sourceType !== 'web-api' && !agentHealth) {
-            markEnvFailed(
-              env.id,
-              envSeq,
-              'Local Agent đang Offline. Hãy bấm "Mở Terminal" hoặc chọn PC Online để quét kubeconfig nội bộ.',
-            )
-            return
-          }
-
-          try {
-            const res =
-              effectiveCfg.sourceType === 'web-api'
-                ? await collectK8sImagesFromWebApi(effectiveCfg)
-                : await collectK8sImages(effectiveProfile, effectiveCfg)
-            const images = res.images || []
-            okEnvs += 1
-            collectedByEnv[env.id] = images
-            if (k8sScanSeqRef.current[env.id] === envSeq) {
-              setK8sImagesByEnv((prev) => ({ ...prev, [env.id]: images }))
-              setK8sScanStatuses((prev) => ({
-                ...prev,
-                [env.id]: {
-                  loading: false,
-                  detectedSourceType: res.detectedSourceType,
-                  transport: res.transport,
-                  resolvedPath: res.resolvedPath,
-                  imageCount: images.length,
-                  contexts: res.contexts,
-                  scannedAt: Date.now(),
-                },
-              }))
-            }
-          } catch (err) {
-            const msg = err instanceof Error ? err.message : 'Lỗi quét K8s'
-            markEnvFailed(env.id, envSeq, msg)
-          }
-        }),
-      )
-
-      if (!silent) {
-        if (okEnvs > 0) {
-          toast.success(`Đã quét K8s xong (${okEnvs}/${configured.length} môi trường)`)
-        } else {
-          toast.error('Không quét được môi trường K8s nào — xem chi tiết lỗi trong modal.')
-        }
-      }
-      return collectedByEnv
-    },
-    [activeNoteId, agentHealth, cloudK8sByEnv, effectiveProfile, schema.environments, selectedRemoteProfileId],
-  )
-  handleScanK8sRef.current = handleScanK8s
-
-  const handleOverwriteFromK8s = useCallback(
-    async (items: K8sDriftItem[]): Promise<boolean> => {
-      if (!canEditNote) {
-        toast.error('Bạn chỉ có quyền xem template này.')
-        return false
-      }
-      const valid = items.filter((i) => i.k8sExtractedValue && i.status !== 'match' && i.status !== 'not-found')
-      if (valid.length === 0) return false
-
-      const revertOrPendingItems = valid.filter((i) => i.isRevertRisk || i.status === 'pending-deploy')
-      if (revertOrPendingItems.length > 0) {
-        const preview = revertOrPendingItems
-          .map((i) => `${i.varKey}: ${i.templateValue} → ${i.k8sExtractedValue}`)
-          .join(', ')
-        const hasPendingOnly = revertOrPendingItems.every((i) => i.status === 'pending-deploy')
-        const confirmed = await confirmDialog(
-          hasPendingOnly
-            ? 'Xác nhận ghi đè bản vừa build?'
-            : 'Cảnh báo: Nguy cơ K8s bị rollback/revert!',
-          hasPendingOnly
-            ? `Có ${revertOrPendingItems.length} mục vừa build xong, chưa đẩy lên K8s (${preview}). Ghi đè sẽ đưa version về bản cũ đang chạy trên K8s (hệ thống vẫn lưu snapshot log). Bạn vẫn muốn tiếp tục?`
-            : `Có ${revertOrPendingItems.length} mục template đang cao hơn K8s (${preview}). Hệ thống sẽ lưu snapshot log version cũ trước khi ghi đè. Bạn vẫn muốn tiếp tục?`,
-          'Vẫn ghi đè',
-        )
-        if (!confirmed) return false
-      }
-
-      const sources = Array.from(
-        new Set(
-          valid
-            .map((i) => k8sScanStatuses[i.envId]?.resolvedPath || effectiveProfile.k8sConfigs?.[i.envId]?.path || '')
-            .filter(Boolean),
-        ),
-      )
-
-      // Mandatory: persist pre-overwrite snapshot log BEFORE calling updateNoteEnvVarsSafely
-      const logEntry = buildPreOverwriteLogEntry({
-        action: 'k8s-overwrite',
-        profileId: effectiveProfile.id,
-        profileName: effectiveProfile.name,
-        noteId: activeNoteId,
-        sources,
-        items: valid,
-      })
-      const nextLogs = appendK8sVersionLog(logEntry)
-      setK8sLogs(nextLogs)
-
-      const updates: Record<string, string> = {}
-      for (const item of valid) {
-        if (item.k8sExtractedValue) updates[item.varKey] = item.k8sExtractedValue
-      }
-
-      setSavingK8sOverwrite(true)
-      try {
-        const res = await updateNoteEnvVarsSafely(
-          activeNoteId,
-          updates,
-          user?.email ?? user?.displayName ?? null,
-        )
-        for (const k of Object.keys(updates)) {
-          clearRecentBuild(activeNoteId, k)
-        }
-        setRecentBuilds(loadRecentBuilds(activeNoteId))
-        setVarOverrides((prev) => {
-          const next = { ...prev }
-          for (const k of Object.keys(updates)) delete next[k]
-          return next
-        })
-        await loadNote(activeNoteId, true)
-        toast.success(
-          `Đã lưu log ver trước & ghi đè ${res.changedCount} biến từ K8s${res.linkedSynced ? ' (+ đồng bộ Note gốc)' : ''}!`,
-        )
-        return true
-      } catch (err) {
-        toast.error(err instanceof Error ? err.message : 'Lỗi ghi đè version từ K8s (đã giữ snapshot log)')
-        return false
-      } finally {
-        setSavingK8sOverwrite(false)
-      }
-    },
-    [
-      activeNoteId,
-      canEditNote,
-      effectiveProfile.id,
-      effectiveProfile.k8sConfigs,
-      effectiveProfile.name,
-      k8sScanStatuses,
-      loadNote,
-      user?.displayName,
-      user?.email,
-    ],
-  )
-
-  const handleRestoreK8sLog = useCallback(
-    async (entry: K8sVersionLogEntry) => {
-      if (!canEditNote) {
-        toast.error('Bạn chỉ có quyền xem template này.')
-        return
-      }
-      const patch = buildRollbackPatchFromLog(entry)
-      const keys = Object.keys(patch)
-      if (keys.length === 0) return
-
-      const confirmed = await confirmDialog(
-        'Khôi phục version trước?',
-        `Khôi phục ${keys.length} biến về giá trị trước bản ghi lúc ${new Date(entry.createdAt).toLocaleString('vi-VN')}? Hệ thống sẽ lưu thêm 1 bản ghi rollback trước khi ghi lại.`,
-        'Khôi phục',
-      )
-      if (!confirmed) return
-
-      // Mandatory: persist rollback snapshot log BEFORE calling updateNoteEnvVarsSafely
-      const restoreLog = buildPreOverwriteLogEntry({
-        action: 'rollback-restore',
-        profileId: activeProfile.id,
-        profileName: activeProfile.name,
-        noteId: activeNoteId,
-        sources: entry.sources,
-        changes: entry.changes.map((ch) => ({
-          varKey: ch.varKey,
-          projectName: ch.projectName,
-          envId: ch.envId,
-          envLabel: ch.envLabel,
-          previousValue: templateCurrentVars[ch.varKey] ?? ch.nextValue,
-          nextValue: ch.previousValue,
-          wasRevertRisk: false,
-        })),
-      })
-      setK8sLogs(appendK8sVersionLog(restoreLog))
-
-      setSavingK8sOverwrite(true)
-      try {
-        const res = await updateNoteEnvVarsSafely(
-          activeNoteId,
-          patch,
-          user?.email ?? user?.displayName ?? null,
-        )
-        await loadNote(activeNoteId, true)
-        toast.success(
-          `Đã khôi phục ${res.changedCount} biến về version trước${res.linkedSynced ? ' (+ đồng bộ Note gốc)' : ''}!`,
-        )
-      } catch (err) {
-        toast.error(err instanceof Error ? err.message : 'Lỗi khôi phục version trước')
-      } finally {
-        setSavingK8sOverwrite(false)
-      }
-    },
-    [
-      activeNoteId,
-      activeProfile.id,
-      activeProfile.name,
-      canEditNote,
-      loadNote,
-      templateCurrentVars,
-      user?.displayName,
-      user?.email,
-    ],
-  )
-
-  const handleClearK8sLogs = useCallback(() => {
-    clearK8sVersionLogs()
-    setK8sLogs([])
-    toast.success('Đã xoá lịch sử log K8s trên trình duyệt này.')
+  const copyTextStable = useCallback(async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      toast.success(`Đã copy ${label}!`)
+    } catch {
+      toast.error('Không thể copy tự động')
+    }
   }, [])
 
-  const handleDeployK8sImage = useCallback(
-    async (item: K8sDriftItem) => {
-      if (!item.workload || !item.targetImage) {
-        toast.error('Thiếu thông tin workload hoặc image đích.')
-        return
-      }
-      const envCfg = effectiveProfile.k8sConfigs?.[item.envId] ?? { path: '', sourceType: 'auto' as const }
-      const cloudMeta = cloudK8sByEnv[item.envId]
-      const hasKubeFile = Boolean(envCfg.fileContent?.trim() && isLikelyKubeconfigContent(envCfg.fileContent))
-      const hasLocalSource = Boolean((envCfg.sourceType === 'web-api' && envCfg.path?.trim()) || envCfg.path?.trim() || hasKubeFile)
-      const canDeploy = hasLocalSource || Boolean(cloudMeta?.hasContent)
-      if (!canDeploy) {
-        toast.error(`Môi trường ${item.envLabel} chưa nhập kubeconfig hoặc URL K8s API để cập nhật trực tiếp.`)
-        return
-      }
-      const useRemote = Boolean(selectedRemoteProfileId && isBuildHubConnected() && (!hasLocalSource || isMobileMode))
-      if (!useRemote && envCfg.sourceType !== 'web-api' && !agentHealth) {
-        toast.error('Local Agent đang Offline. Hãy mở Local Agent, chọn PC Online hoặc copy lệnh kubectl.')
-        return
-      }
-
-      const nsDisplay = item.namespace || envCfg.namespace || 'default'
-      const containerDisplay = item.container || '(container đầu tiên)'
-      const confirmed = await confirmDialog(
-        'Cập nhật K8s Deployment?',
-        `Cập nhật ${item.workload} (ns: ${nsDisplay}, container: ${containerDisplay})\ntừ: ${item.k8sImage || item.k8sTag || '?'}\nlên: ${item.targetImage}`,
-        'Update K8s',
-      )
-      if (!confirmed) return
-
-      const key = `${item.projectId}::${item.envId}::${item.varKey}`
-      setDeployingK8sKeys((prev) => {
-        const next = new Set(prev)
-        next.add(key)
-        return next
-      })
-      try {
-        let res: {
-          ok: boolean
-          alreadySynced?: boolean
-          syncState?: string
-          transport: string
-          workload: string
-          image: string
-        }
-        if (useRemote && selectedRemoteProfileId) {
-          const effectiveCfg = hasLocalSource ? envCfg : { path: '', sourceType: 'auto' as const }
-          res = await sendBuildRpc(selectedRemoteProfileId, {
-            type: 'k8s_set_image',
-            ...effectiveCfg,
-            envCfg: effectiveCfg,
-            cloudK8sRef: !hasLocalSource && cloudMeta?.hasContent ? { configId: activeNoteId, envId: item.envId } : undefined,
-            workload: item.workload,
-            namespace: item.namespace || envCfg.namespace,
-            container: item.container,
-            image: item.targetImage,
-          })
-        } else {
-          let deployCfg = envCfg
-          if (!hasLocalSource && cloudMeta?.hasContent) {
-            const mat = await fetchCloudK8sMaterialFallback(activeNoteId, item.envId)
-            deployCfg = {
-              path: mat.sourceType === 'web-api' ? mat.filePathHint || '' : '',
-              sourceType: mat.sourceType,
-              fileName: mat.fileName || undefined,
-              fileContent: mat.fileContent,
-              namespace: mat.namespace || undefined,
-              context: mat.context || undefined,
-            }
-          }
-          res = await updateK8sWorkloadImage(effectiveProfile, deployCfg, {
-            workload: item.workload,
-            namespace: item.namespace || deployCfg.namespace,
-            container: item.container,
-            image: item.targetImage,
-          })
-        }
-        const syncState = res.syncState || (res.alreadySynced ? 'already-synced' : 'updated')
-        if (syncState === 'already-synced') {
-          toast.success(`Ver ${item.templateFullTag} đã đồng bộ K8s ✓ (không patch lại)`)
-        } else if (syncState === 'cluster-ahead') {
-          toast(`K8s đang chạy bản mới hơn (${res.image}), bỏ qua để tránh hạ ver.`, { icon: '⚠️' })
-        } else {
-          const deployLog = buildPreOverwriteLogEntry({
-            action: 'k8s-deploy',
-            profileId: effectiveProfile.id,
-            profileName: effectiveProfile.name,
-            noteId: activeNoteId,
-            sources: [envCfg.path || envCfg.fileName || cloudMeta?.fileName || ''],
-            changes: [
-              {
-                varKey: item.varKey,
-                projectName: item.projectName,
-                envId: item.envId,
-                envLabel: item.envLabel,
-                previousValue: item.k8sTag || item.k8sExtractedValue || '?',
-                nextValue: item.templateFullTag,
-                k8sTag: item.templateFullTag,
-                wasRevertRisk: false,
-              },
-            ],
-          })
-          setK8sLogs(appendK8sVersionLog(deployLog))
-          toast.success(`Đã cập nhật ${res.workload} → ${item.templateFullTag} (${res.transport})!`)
-        }
-        sendTemplateLiveMessage({
-          type: 'k8s_synced',
-          projectId: item.projectId,
-          envId: item.envId,
-          versionTag: item.templateFullTag,
-          syncState,
-          machineName: effectiveProfile.name,
-        })
-        clearRecentBuild(activeNoteId, item.varKey)
-        setRecentBuilds(loadRecentBuilds(activeNoteId))
-        // Optimistically update in-memory K8s image tag so UI reflects success immediately
-        setK8sImagesByEnv((prev) => ({
-          ...prev,
-          [item.envId]: applyOptimisticK8sImageUpdate(prev[item.envId] ?? [], {
-            workload: item.workload!,
-            namespace: item.namespace || envCfg.namespace,
-            container: item.container,
-            image: res.image || item.targetImage!,
-          }),
-        }))
-        // Silent background reconcile without forcing modal open or flickering loading state
-        void handleScanK8s(item.envId, { openModal: false, silent: true })
-      } catch (err) {
-        toast.error(err instanceof Error ? err.message : 'Lỗi cập nhật image trên K8s')
-      } finally {
-        setDeployingK8sKeys((prev) => {
-          if (!prev.has(key)) return prev
-          const next = new Set(prev)
-          next.delete(key)
-          return next
-        })
-      }
-    },
-    [activeNoteId, agentHealth, cloudK8sByEnv, effectiveProfile, handleScanK8s, isMobileMode, selectedRemoteProfileId],
-  )
-
-  const handleCopyKubectlCommand = useCallback(
-    (item: K8sDriftItem) => {
-      if (!item.workload || !item.targetImage) return
-      const envCfg = effectiveProfile.k8sConfigs?.[item.envId]
-      const cmd = buildKubectlSetImageCommand({
-        workload: item.workload,
-        container: item.container,
-        image: item.targetImage,
-        namespace: item.namespace || envCfg?.namespace,
-        kubeconfigPath: envCfg && envCfg.sourceType !== 'web-api' && envCfg.sourceType !== 'web-file' ? envCfg.path : undefined,
-        context: envCfg?.context,
-      })
-      void handleCopyText(cmd, `lệnh kubectl ${item.projectName}`)
-    },
-    [effectiveProfile.k8sConfigs],
-  )
+  const {
+    handleUpdateK8sEnvConfig,
+    handleSaveK8sFiles,
+    handleClearK8sFile,
+    handleScanK8s,
+    handleOverwriteFromK8s,
+    handleRestoreK8sLog,
+    handleClearK8sLogs,
+    handleDeployK8sImage,
+    handleCopyKubectlCommand,
+  } = useBuildK8sManager({
+    activeNoteId,
+    activeProfile,
+    effectiveProfile,
+    schema,
+    cloudK8sByEnv,
+    agentHealth,
+    selectedRemoteProfileId,
+    isMobileMode,
+    canEditNote,
+    user,
+    templateCurrentVars,
+    k8sScanStatuses,
+    k8sScanSeqRef,
+    handleScanK8sRef,
+    updateActiveConfigBinding,
+    setK8sDrawerOpen,
+    setK8sModalTab,
+    setK8sModalOpen,
+    setK8sScanStatuses,
+    setK8sImagesByEnv,
+    setK8sLogs,
+    setSavingK8sOverwrite,
+    setRecentBuilds,
+    setVarOverrides,
+    setDeployingK8sKeys,
+    loadNote,
+    handleCopyText: copyTextStable,
+  })
 
   const handleSelectProfile = useCallback(
     (profileId: string) => {
@@ -3842,477 +3238,70 @@ export default function BuildToolPage() {
     [activeNoteId, applyPreBuildK8sCheck, effectiveProfile.envVars, effectiveProfile.pathOverrides, effectiveProfile.workspaceRoot, effectiveTerminalEnvVars, getScannableK8sEnvIds, isStructured, launchRun, loadNote, plannedVarsMap, profilePathEnvMap, resolvedBuildVars, schema, storeState.versionStrategy, templateCurrentVars, userId, varOverrides],
   )
 
-  const handleRunProjectEnv = useCallback(
-    async (project: TemplateProject, envId: string) => {
-      const envSpec = project.envs.find((pe) => pe.envId === envId)
-      if (envSpec?.versionVarKey) {
-        const guard = evaluatePendingDeployGuard({
-          projectId: project.id,
-          envId,
-          varKey: envSpec.versionVarKey,
-          recentBuild: recentBuilds[envSpec.versionVarKey],
-          drift: k8sDriftByProject[project.id]?.[envId],
-        })
-        if (guard.shouldPrompt && guard.builtValue) {
-          setPendingGuard({
-            project,
-            envId,
-            varKey: envSpec.versionVarKey,
-            previousValue: guard.previousValue,
-            builtValue: guard.builtValue,
-            k8sTag: guard.k8sTag,
-          })
-          return
-        }
-      }
-      await executeRunProjectEnvDirect(project, envId)
-    },
-    [executeRunProjectEnvDirect, k8sDriftByProject, recentBuilds],
-  )
-
-  const handleRevertPendingBuild = useCallback(
-    async (project: TemplateProject, envId: string, varKey: string) => {
-      if (!canEditNote) {
-        toast.error('Bạn chỉ có quyền xem cấu hình này.')
-        return
-      }
-      const recent = recentBuilds[varKey]
-      const prevVal = recent?.previousValue
-      if (!prevVal) {
-        toast.error('Không tìm thấy version trước đó để hoàn tác.')
-        return
-      }
-      const ok = await confirmDialog(
-        'Hoàn tác version vừa build?',
-        `Đưa ${varKey} từ ${templateCurrentVars[varKey] ?? '?'} về lại ${prevVal}? Hệ thống sẽ lưu snapshot log trước khi hoàn tác và đồng bộ cho các máy khác.`,
-        'Hoàn tác ver',
-      )
-      if (!ok) return
-      const envLabel = schema.environments.find((e) => e.id === envId)?.label || envId
-      setK8sLogs(
-        appendK8sVersionLog(
-          buildPreOverwriteLogEntry({
-            action: 'build-cancel-revert',
-            profileId: effectiveProfile.id,
-            profileName: effectiveProfile.name,
-            noteId: activeNoteId,
-            sources: ['manual-cancel-revert'],
-            changes: [
-              {
-                varKey,
-                projectName: project.name,
-                envId,
-                envLabel,
-                previousValue: templateCurrentVars[varKey] ?? '?',
-                nextValue: prevVal,
-                wasRevertRisk: false,
-              },
-            ],
-          }),
-        ),
-      )
-      try {
-        await revertNoteEnvVarSafely(
-          activeNoteId,
-          varKey,
-          prevVal,
-          user?.email ?? user?.displayName ?? null,
-        )
-        clearRecentBuild(activeNoteId, varKey)
-        setRecentBuilds(loadRecentBuilds(activeNoteId))
-        setVarOverrides((prev) => {
-          const next = { ...prev }
-          delete next[varKey]
-          return next
-        })
-        versionsEtagRef.current = null
-        await loadNote(activeNoteId, true, true)
-        toast.success(`Đã hoàn tác ${varKey} → ${prevVal} ✓`)
-      } catch (err) {
-        toast.error(err instanceof Error ? err.message : 'Lỗi hoàn tác version')
-      }
-    },
-    [activeNoteId, effectiveProfile.id, effectiveProfile.name, loadNote, recentBuilds, schema.environments, templateCurrentVars, user?.displayName, user?.email],
-  )
-
-  const handleRunProjectCombo = useCallback(
-    async (project: TemplateProject, combo: TemplateComboBuild) => {
-      let freshStrategy = storeState.versionStrategy
-      let freshPlannedMap: Record<string, PlannedVarInfo> = { ...plannedVarsMap }
-      let freshResolvedBuildVars: Record<string, string> = { ...resolvedBuildVars }
-      let freshTerminalEnvVars: Record<string, string> = effectiveTerminalEnvVars
-      let freshSecretValues: string[] | undefined
-
-      const scannableEnvIds = getScannableK8sEnvIds(combo.envIds)
-      setPreBuildCheckingProjectIds((prev) => {
-        const next = new Set(prev)
-        next.add(project.id)
-        return next
-      })
-      let k8sImagesResult: Record<string, K8sDiscoveredImage[]> = {}
-      let versionsResult: PromiseSettledResult<Awaited<ReturnType<typeof fetchTemplateVersionsFast>>>
-      let sharedEnvResult: PromiseSettledResult<Awaited<ReturnType<typeof fetchSharedEnvFast>> | null>
-      try {
-        const [vRes, sRes, kRes] = await Promise.allSettled([
-          fetchTemplateVersionsFast(activeNoteId, versionsEtagRef.current),
-          userId ? fetchSharedEnvFast(userId, sharedEnvEtagRef.current) : Promise.resolve(null),
-          scannableEnvIds.length > 0
-            ? handleScanK8sRef.current(scannableEnvIds, {
-                openModal: false,
-                silent: true,
-                showLoading: true,
-              })
-            : Promise.resolve({} as Record<string, K8sDiscoveredImage[]>),
-        ])
-        versionsResult = vRes
-        sharedEnvResult = sRes
-        if (kRes.status === 'fulfilled' && kRes.value) {
-          k8sImagesResult = kRes.value
-        }
-      } finally {
-        setPreBuildCheckingProjectIds((prev) => {
-          if (!prev.has(project.id)) return prev
-          const next = new Set(prev)
-          next.delete(project.id)
-          return next
-        })
-      }
-
-      if (sharedEnvResult.status === 'fulfilled' && sharedEnvResult.value && !sharedEnvResult.value.notModified) {
-        const freshSharedItems = sharedEnvResult.value.sharedEnv
-        sharedEnvEtagRef.current = sharedEnvResult.value.etag
-        setCloudSharedEnv(freshSharedItems)
-        const freshSharedMap: Record<string, string> = {}
-        for (const item of freshSharedItems) {
-          if (item.isSecret && !item.envValue) continue
-          freshSharedMap[item.envKey] = item.envValue
-        }
-        freshSecretValues = freshSharedItems
-          .filter((e) => e.isSecret && e.envValue.length >= 3)
-          .map((e) => e.envValue)
-        freshTerminalEnvVars = {
-          ...freshSharedMap,
-          ...profilePathEnvMap,
-          ...(effectiveProfile.envVars ?? {}),
-        }
-        const baseTemplate = resolveTemplateVariablesMap(schema)
-        const plannedOverrides: Record<string, string> = {}
-        for (const [k, info] of Object.entries(freshPlannedMap)) {
-          plannedOverrides[k] = info.buildValue
-        }
-        freshResolvedBuildVars = {
-          ...freshSharedMap,
-          ...baseTemplate,
-          ...profilePathEnvMap,
-          ...(effectiveProfile.envVars ?? {}),
-          ...plannedOverrides,
-        }
-      }
-
-      if (versionsResult.status === 'fulfilled' && !versionsResult.value.notModified) {
-        const fast = versionsResult.value
-        versionsEtagRef.current = fast.etag
-        freshStrategy = fast.versionStrategy ?? storeState.versionStrategy
-        let freshServerVars = fast.variables
-        if (
-          !isStructured &&
-          Object.keys(freshServerVars).length === 0 &&
-          fast.updatedAt > (noteRef.current?.updatedAt ?? 0)
-        ) {
-          const freshNote = await getNote(activeNoteId, { bypassCache: true }).catch(() => null)
-          if (freshNote) {
-            freshServerVars = resolveTemplateVariablesMap(
-              loadTemplateSchemaFromContent(freshNote.content || '', freshNote.id).schema,
-            )
-          }
-        }
-        const rec = reconcilePreBuildVersions({
-          templateVars: templateCurrentVars,
-          freshServerVars,
-          varOverrides,
-          versionStrategy: freshStrategy,
-        })
-        const conflictKeySet = new Set(rec.overrideConflicts.map((c) => c.key))
-        if (rec.overrideConflicts.length > 0) {
-          toast(
-            `Lưu ý: Server vừa nâng ${rec.overrideConflicts.map((c) => `${c.key}=${c.serverValue}`).join(', ')}, đang dùng override tay của bạn.`,
-            { icon: '⚠️' },
-          )
-        }
-        const nonConflictingUpdated = rec.updatedKeys.filter((k) => !conflictKeySet.has(k))
-        if (nonConflictingUpdated.length > 0) {
-          for (const key of nonConflictingUpdated) {
-            const existing = freshPlannedMap[key]
-            const freshVal = rec.effectiveVars[key]
-            if (existing && freshVal !== undefined) {
-              const isNum = /^\d+$/.test(freshVal.trim())
-              const nextVal = isNum ? (incrementNumericString(freshVal) ?? freshVal) : freshVal
-              const buildVal = freshStrategy === 'bump-then-build' ? nextVal : freshVal
-              const savedVal = freshStrategy === 'bump-then-build' ? buildVal : nextVal
-              freshPlannedMap[key] = {
-                ...existing,
-                currentValue: freshVal,
-                buildValue: buildVal,
-                savedValue: savedVal,
-                isNumeric: isNum,
-              }
-              freshResolvedBuildVars[key] = buildVal
-            }
-          }
-          toast(`Đã tự cập nhật config mới nhất trước khi build (${nonConflictingUpdated.join(', ')})`, { icon: '🔄' })
-          void loadNote(activeNoteId, true, true)
-        }
-      }
-
-      applyPreBuildK8sCheck({
-        project,
-        targetEnvIds: combo.envIds,
-        scannableEnvIds,
-        k8sImagesResult,
-        freshStrategy,
-        freshPlannedMap,
-        freshResolvedBuildVars,
-        manualOverrideKeys: new Set<string>(Object.keys(varOverrides)),
-      })
-
-      const cwd = resolveTargetCwd(
-        effectiveProfile.workspaceRoot,
-        project.relativePath,
-        effectiveProfile.pathOverrides[project.id],
-        effectiveProfile.envVars,
-      )
-      if (!cwd && !effectiveProfile.workspaceRoot.trim()) {
-        toast.error('Vui lòng nhập Workspace Root hoặc đường dẫn riêng cho dự án.')
-        return
-      }
-      const steps = buildStepsForSchemaCombo(schema, project, combo, freshResolvedBuildVars)
-      await launchRun({
-        title: `${project.name} · ${combo.label}`,
-        cwd: cwd || effectiveProfile.workspaceRoot.trim(),
-        allowHomeFallback: !cwd && !effectiveProfile.workspaceRoot.trim(),
-        steps,
-        projectId: project.id,
-        envId: combo.envIds.join('+'),
-        overrideEnvVars: freshTerminalEnvVars,
-        overrideSecretValues: freshSecretValues,
-        onCompletedEnvs: (envs) => syncCompletedProjectEnvsRef.current(project, envs, freshPlannedMap),
-      })
-    },
-    [activeNoteId, applyPreBuildK8sCheck, effectiveProfile.envVars, effectiveProfile.pathOverrides, effectiveProfile.workspaceRoot, effectiveTerminalEnvVars, getScannableK8sEnvIds, isStructured, launchRun, loadNote, plannedVarsMap, profilePathEnvMap, resolvedBuildVars, schema, storeState.versionStrategy, templateCurrentVars, userId, varOverrides],
-  )
-
-  const handleRetryRunStep = useCallback(
-    async (run: TerminalRunSession, startIndex: number, mode: 'from-step' | 'single-step') => {
-      if (run.status === 'running' || run.status === 'queued') return
-      const meta = runRetryMetaRef.current.get(run.id)
-      if (!meta) {
-        toast.error('Không tìm thấy thông tin bước để thử lại.')
-        return
-      }
-      const nextSteps = sliceStepsForRetry(meta.steps, startIndex, mode)
-      if (nextSteps.length === 0) return
-      const stepLabel = meta.steps[startIndex]?.label || `Bước ${startIndex + 1}`
-      const retryLabel =
-        mode === 'single-step'
-          ? `Chạy lại bước #${startIndex + 1}: ${stepLabel}`
-          : `Chạy tiếp từ bước #${startIndex + 1}/${meta.steps.length}: ${stepLabel}`
-      await launchRun({
-        ...meta,
-        title: run.title,
-        baseTitle: meta.baseTitle,
-        steps: nextSteps,
-        reuseSession: {
-          sessionId: run.id,
-          startIndex,
-          mode,
-          retryLabel,
-        },
-      })
-    },
-    [launchRun],
-  )
-
-  const handleRunSetup = useCallback(
-    async (name: string, rawCommands: string[], cwd: string, allowHomeFallback: boolean) => {
-      const steps: BuildCommandStep[] = rawCommands
-        .map((c) => interpolateCommandVars(c.trim(), resolvedBuildVars))
-        .filter(Boolean)
-        .map((cmd, i) => ({
-          id: `setup-${i + 1}`,
-          label: maskSecretCommand(cmd).slice(0, 42),
-          command: cmd,
-        }))
-      await launchRun({ title: name, cwd, allowHomeFallback, steps })
-    },
-    [launchRun, resolvedBuildVars],
-  )
-
-  const handleRunQuickCommand = useCallback(
-    async (command: string, cwd: string, overrideRemoteProfileId?: string | null) => {
-      const targetRemoteId =
-        overrideRemoteProfileId !== undefined
-          ? overrideRemoteProfileId
-          : selectedRemoteProfileIdRef.current
-      const liveOnlineAgents = onlineAgentsRef.current
-      const remoteIsOnline = Boolean(
-        targetRemoteId && liveOnlineAgents.some((a) => a.profileId === targetRemoteId),
-      )
-      const useRemote = Boolean(remoteIsOnline && isBuildHubConnected())
-      if (!useRemote && !agentHealthRef.current) {
-        if (isMobileMode || liveOnlineAgents.length > 0) {
-          pendingBuildActionRef.current = (pickedRemoteId) => {
-            void handleRunQuickCommand(command, cwd, pickedRemoteId)
-          }
-          setPcPickerOpen(true)
-          return
-        }
-        void handleOpenLocalAgent()
-        return
-      }
-
-      const sessionId = crypto.randomUUID()
-      const title = command.slice(0, 24)
-      const secretValues = cloudSharedEnv
-        .filter((e) => e.isSecret && e.envValue.length >= 3)
-        .map((e) => e.envValue)
-
-      if (useRemote && targetRemoteId) {
-        const machineName =
-          liveOnlineAgents.find((a) => a.profileId === targetRemoteId)?.machineName || 'PC Remote'
-        const session: TerminalRunSession = {
-          id: sessionId,
-          agentRunId: sessionId,
-          title,
-          cwd,
-          status: 'running',
-          startedAt: Date.now(),
-          remoteLabel: machineName,
-          lines: [
-            {
-              id: lineSeqRef.current++,
-              stream: 'meta',
-              text: `→ Gửi lệnh nhanh tới PC (${machineName})...\n`,
-            },
-          ],
-          steps: [{ id: 'exec', label: command.slice(0, 36), status: 'running' }],
-        }
-        remoteRunCallbacksRef.current.set(sessionId, {
-          sessionId,
-          isExec: false,
-          rawOutput: '',
-        })
-        activeRemoteRunsRef.current.set(sessionId, { profileId: targetRemoteId, sessionId })
-        setRuns((prev) => appendSessionWithCap(prev, session))
-        setTerminalOpen(true)
-        setTerminalCollapsed(false)
-        setActiveRunId(sessionId)
-        const sent = sendHubMessage({
-          type: 'build_exec',
-          targetProfileId: targetRemoteId,
-          runId: sessionId,
-          title,
-          cwd,
-          shell: effectiveProfile.shell || 'auto',
-          command,
-          maskedValues: secretValues,
-          env: effectiveTerminalEnvVars,
-        })
-        if (!sent) {
-          remoteRunCallbacksRef.current.delete(sessionId)
-          activeRemoteRunsRef.current.delete(sessionId)
-          toast.error('Mất kết nối Build Hub WebSocket.')
-        }
-        return
-      }
-
-      const willQueue = activeRunningIdsRef.current.size >= maxConcurrentRunsRef.current
-      const session: TerminalRunSession = {
-        id: sessionId,
-        agentRunId: null,
-        title,
-        cwd,
-        status: willQueue ? 'queued' : 'running',
-        startedAt: Date.now(),
-        lines: willQueue
-          ? [
-              {
-                id: lineSeqRef.current++,
-                stream: 'meta',
-                text: `⏳ Đang chờ hàng đợi (tối đa ${maxConcurrentRunsRef.current} terminal chạy cùng lúc)...\n`,
-              },
-            ]
-          : [],
-        steps: [{ id: 'exec', label: command.slice(0, 36), status: willQueue ? 'pending' : 'running' }],
-      }
-      queuedJobsRef.current.push({
-        sessionId,
-        kind: 'exec',
-        title: session.title,
-        cwd,
-        command,
-        waitedInQueue: willQueue,
-        profileSnapshot: { ...effectiveProfile, envVars: effectiveTerminalEnvVars },
-      })
-      setRuns((prev) => appendSessionWithCap(prev, session))
-      setTerminalOpen(true)
-      setTerminalCollapsed(false)
-      if (!willQueue) {
-        setActiveRunId(sessionId)
-      } else {
-        const queuePos = queuedJobsRef.current.length
-        toast(`Đã xếp hàng chờ (#${queuePos}): ${session.title}`, { icon: '⏳' })
-      }
-      drainRunQueue()
-    },
-    [agentHealth, cloudSharedEnv, drainRunQueue, effectiveProfile, effectiveTerminalEnvVars, handleOpenLocalAgent, isMobileMode, onlineAgents, selectedRemoteProfileId],
-  )
-
-  const handleStopRun = useCallback(
-    async (run: TerminalRunSession) => {
-      if (run.status === 'queued') {
-        queuedJobsRef.current = queuedJobsRef.current.filter((j) => j.sessionId !== run.id)
-        setRuns((prev) =>
-          prev.map((r) =>
-            r.id === run.id
-              ? {
-                  ...r,
-                  status: 'aborted',
-                  durationMs: 0,
-                  lines: appendLinesWithCap(r.lines, [
-                    { id: lineSeqRef.current++, stream: 'meta', text: '⊘ Đã huỷ khỏi hàng đợi.\n' },
-                  ]),
-                }
-              : r,
-          ),
-        )
-        toast('Đã huỷ lệnh đang chờ')
-        return
-      }
-      const activeRemote =
-        (run.agentRunId ? activeRemoteRunsRef.current.get(run.agentRunId) : undefined) ??
-        activeRemoteRunsRef.current.get(run.id)
-      if (activeRemote && isBuildHubConnected() && run.agentRunId) {
-        sendHubMessage({
-          type: 'build_stop',
-          targetProfileId: activeRemote.profileId,
-          runId: run.agentRunId,
-        })
-        toast('Đã gửi tín hiệu dừng lệnh tới PC Remote')
-        return
-      }
-      if (run.agentRunId) {
-        try {
-          await stopBuildRun(activeProfile, run.agentRunId)
-          toast('Đã gửi tín hiệu dừng lệnh (Ctrl+C)')
-        } catch (err) {
-          toast.error(err instanceof Error ? err.message : 'Không thể dừng tiến trình')
-        }
-      } else {
-        abortControllersRef.current.get(run.id)?.abort()
-      }
-    },
-    [activeProfile, selectedRemoteProfileId],
-  )
+  const {
+    handleRunProjectEnv,
+    handleRevertPendingBuild,
+    handleRunProjectCombo,
+    handleRetryRunStep,
+    handleRunSetup,
+    handleRunQuickCommand,
+    handleStopRun,
+  } = useBuildRunOrchestrator({
+    activeNoteId,
+    activeProfile,
+    effectiveProfile,
+    schema,
+    storeState,
+    isStructured,
+    canEditNote,
+    user,
+    userId,
+    recentBuilds,
+    k8sDriftByProject,
+    templateCurrentVars,
+    varOverrides,
+    plannedVarsMap,
+    resolvedBuildVars,
+    effectiveTerminalEnvVars,
+    profilePathEnvMap,
+    cloudSharedEnv,
+    isMobileMode,
+    noteRef,
+    versionsEtagRef,
+    sharedEnvEtagRef,
+    handleScanK8sRef,
+    syncCompletedProjectEnvsRef,
+    runRetryMetaRef,
+    selectedRemoteProfileIdRef,
+    onlineAgentsRef,
+    agentHealthRef,
+    pendingBuildActionRef,
+    lineSeqRef,
+    remoteRunCallbacksRef,
+    activeRemoteRunsRef,
+    activeRunningIdsRef,
+    maxConcurrentRunsRef,
+    queuedJobsRef,
+    abortControllersRef,
+    executeRunProjectEnvDirect,
+    getScannableK8sEnvIds,
+    applyPreBuildK8sCheck,
+    launchRun,
+    loadNote,
+    handleOpenLocalAgent,
+    drainRunQueue,
+    setPendingGuard,
+    setK8sLogs,
+    setRecentBuilds,
+    setVarOverrides,
+    setPreBuildCheckingProjectIds,
+    setCloudSharedEnv,
+    setPcPickerOpen,
+    setRuns,
+    setTerminalOpen,
+    setTerminalCollapsed,
+    setActiveRunId,
+  })
 
   async function handleSaveEnvUpdates(updates: Record<string, string>) {
     if (!canEditNote) {
@@ -5762,119 +4751,47 @@ export default function BuildToolPage() {
         }
       />
 
-      {/* 3-Option Pre-Build Pending-Deploy Guard Modal */}
-      <BuildPendingGuardModal
+      {/* Modals, Mobile Live Run Bar & Share Sheet */}
+      <BuildModalsHost
         pendingGuard={pendingGuard}
-        drift={
-          pendingGuard
-            ? k8sDriftByProject[pendingGuard.project.id]?.[pendingGuard.envId]
-            : undefined
-        }
-        onClose={() => setPendingGuard(null)}
-        onDeployBuilt={(drift) => void handleDeployK8sImage(drift)}
-        onBuildNext={(g) => void executeRunProjectEnvDirect(g.project, g.envId)}
-        onRevertAndRebuild={async (g) => {
-          if (!canEditNote) {
-            toast.error('Bạn chỉ có quyền xem cấu hình này.')
-            return
-          }
-          try {
-            const envLabel = schema.environments.find((e) => e.id === g.envId)?.label || g.envId
-            setK8sLogs(
-              appendK8sVersionLog(
-                buildPreOverwriteLogEntry({
-                  action: 'build-cancel-revert',
-                  profileId: effectiveProfile.id,
-                  profileName: effectiveProfile.name,
-                  noteId: activeNoteId,
-                  sources: ['pending-guard-rebuild'],
-                  changes: [
-                    {
-                      varKey: g.varKey,
-                      projectName: g.project.name,
-                      envId: g.envId,
-                      envLabel,
-                      previousValue: templateCurrentVars[g.varKey] ?? g.builtValue,
-                      nextValue: g.previousValue!,
-                      wasRevertRisk: false,
-                    },
-                  ],
-                }),
-              ),
-            )
-            await revertNoteEnvVarSafely(
-              activeNoteId,
-              g.varKey,
-              g.previousValue!,
-              user?.email ?? user?.displayName ?? null,
-            )
-            clearRecentBuild(activeNoteId, g.varKey)
-            setRecentBuilds(loadRecentBuilds(activeNoteId))
-            sendTemplateLiveMessage({
-              type: 'template_version_updated',
-              noteId: activeNoteId,
-              reason: 'revert',
-              varKey: g.varKey,
-              previousValue: g.builtValue,
-              nextValue: g.previousValue,
-            })
-            await loadNote(activeNoteId, true, true)
-            await executeRunProjectEnvDirect(
-              g.project,
-              g.envId,
-              { [g.varKey]: g.builtValue },
-              { [g.varKey]: g.builtValue },
-            )
-          } catch (err) {
-            toast.error(err instanceof Error ? err.message : 'Lỗi hoàn tác & build lại')
-          }
-        }}
-      />
-
-      {/* Online PC Picker Modal (for Android & Remote Build) */}
-      {aiPathModal && (
-        <AiPathDetectModal
-          open={aiPathModal.open}
-          workspaceRoot={aiPathModal.workspaceRoot}
-          usedAi={aiPathModal.usedAi}
-          aiError={aiPathModal.aiError}
-          projects={schema.projects.map((p) => ({
-            id: p.id,
-            name: p.name,
-            kind: p.kind,
-            group: p.group || '',
-            currentPath: effectiveProfile.pathOverrides[p.id] || p.relativePath || '',
-          }))}
-          suggestions={aiPathModal.suggestions}
-          scannedDirs={aiPathModal.scannedDirs}
-          onApply={handleApplyAiDetectedPaths}
-          onClose={() => setAiPathModal(null)}
-        />
-      )}
-      {/* Mobile Sticky Floating Live Bar (shown when terminal sheet is minimized) */}
-      <MobileLiveRunBar
-        visible={subTab === 'deploy' && (!terminalOpen || terminalCollapsed)}
+        setPendingGuard={setPendingGuard}
+        k8sDriftByProject={k8sDriftByProject}
+        handleDeployK8sImage={handleDeployK8sImage}
+        executeRunProjectEnvDirect={executeRunProjectEnvDirect}
+        canEditNote={canEditNote}
+        schema={schema}
+        setK8sLogs={setK8sLogs}
+        effectiveProfile={effectiveProfile}
+        activeNoteId={activeNoteId}
+        templateCurrentVars={templateCurrentVars}
+        user={user}
+        setRecentBuilds={setRecentBuilds}
+        sendTemplateLiveMessage={sendTemplateLiveMessage}
+        loadNote={loadNote}
+        aiPathModal={aiPathModal}
+        setAiPathModal={setAiPathModal}
+        handleApplyAiDetectedPaths={handleApplyAiDetectedPaths}
+        subTab={subTab}
+        terminalOpen={terminalOpen}
+        terminalCollapsed={terminalCollapsed}
         runs={runs}
         activeRunId={activeRunId}
         runningCount={runningCount}
         queuedCount={queuedCount}
-        onOpenRun={(runId) => {
-          setActiveRunId(runId)
-          setTerminalOpen(true)
-          setTerminalCollapsed(false)
-        }}
-        onStopRun={(run) => void handleStopRun(run)}
-      />
-
-      <OnlinePcPickerModal
-        open={pcPickerOpen}
+        setActiveRunId={setActiveRunId}
+        setTerminalOpen={setTerminalOpen}
+        setTerminalCollapsed={setTerminalCollapsed}
+        handleStopRun={handleStopRun}
+        pcPickerOpen={pcPickerOpen}
+        setPcPickerOpen={setPcPickerOpen}
         onlineAgents={onlineAgents}
-        allProfiles={cloudProfiles}
-        refreshing={refreshingAgents}
-        onRefresh={() => void handleRefreshOnlineAgents()}
-        selectedProfileId={selectedRemoteProfileId}
-        localAgentAvailable={Boolean(agentHealth) && !isMobileMode}
-        onSelectLocal={() => {
+        cloudProfiles={cloudProfiles}
+        refreshingAgents={refreshingAgents}
+        handleRefreshOnlineAgents={handleRefreshOnlineAgents}
+        selectedRemoteProfileId={selectedRemoteProfileId}
+        agentHealthAvailable={Boolean(agentHealth)}
+        isMobileMode={isMobileMode}
+        onSelectLocalAgent={() => {
           lastPreferredRemoteProfileIdRef.current = null
           selectedRemoteProfileIdRef.current = null
           setSelectedRemoteProfileId(null)
@@ -5882,7 +4799,7 @@ export default function BuildToolPage() {
           pendingBuildActionRef.current = null
           pending?.(null)
         }}
-        onSelectRemote={(agent) => {
+        onSelectRemoteAgent={(agent) => {
           selectRemotePc(agent)
           toast.success(`Đã chọn PC: ${agent.machineName}`)
           const pending = pendingBuildActionRef.current
@@ -5891,47 +4808,17 @@ export default function BuildToolPage() {
             window.setTimeout(() => pending(agent.profileId), 50)
           }
         }}
-        onClose={() => {
+        onClosePcPicker={() => {
           pendingBuildActionRef.current = null
           setPcPickerOpen(false)
         }}
+        shareModalOpen={shareModalOpen}
+        setShareModalOpen={setShareModalOpen}
+        note={note}
+        isOwner={isOwner}
+        handleTogglePublicShare={handleTogglePublicShare}
+        handleUpdateShare={handleUpdateShare}
       />
-
-      <ShareModal
-        open={shareModalOpen && Boolean(note)}
-        title="Chia sẻ Build Template"
-        subtitle={
-          isOwner
-            ? 'Chọn đồng nghiệp được xem hoặc cùng chỉnh sửa template build này.'
-            : 'Danh sách thành viên đang dùng chung template build này.'
-        }
-        onClose={() => setShareModalOpen(false)}
-        footer={
-          isOwner && note ? (
-            <button
-              type="button"
-              onClick={() => void handleTogglePublicShare()}
-              className={cn(
-                'flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition',
-                note.isShared
-                  ? 'bg-status-ok/15 text-status-ok hover:bg-status-ok/20'
-                  : 'border border-line bg-ground text-ink-body hover:border-accent hover:text-accent-text',
-              )}
-            >
-              <Link2 size={14} />
-              {note.isShared ? 'Đang bật Link công khai (Tắt)' : 'Tạo Link xem công khai'}
-            </button>
-          ) : null
-        }
-      >
-        <CollaboratorPicker
-          sharedWith={note?.sharedWith ?? []}
-          sharedPermissions={note?.sharedPermissions ?? {}}
-          canEdit={isOwner}
-          onChange={(next) => void handleUpdateShare(next)}
-          emptyText="Chưa chia sẻ với ai. Chọn tài khoản đã duyệt để cấp quyền xem hoặc sửa."
-        />
-      </ShareModal>
     </div>
   )
 }

@@ -1,4 +1,4 @@
-import { apiRequest, apiUpload } from '@/shared/lib/apiClient'
+import { apiUpload } from '@/shared/lib/apiClient'
 import { rustConvertDocumentToMarkdown } from '@/shared/wasm/rustCore'
 
 export const MAX_SERVER_MARKDOWN_BYTES = 10 * 1024 * 1024
@@ -66,19 +66,6 @@ export interface MarkdownConversionResult {
   truncated?: boolean
 }
 
-export interface MarkdownCapabilities {
-  ok: boolean
-  maxServerFileBytes: number
-  markitdownNotice: string
-  engines: Array<{
-    id: string
-    label: string
-    tier: string
-    formats: string[]
-    isOfficialMarkItDown: boolean
-  }>
-}
-
 export function getExtension(fileName: string): string {
   return (fileName.split('.').pop() || '').trim().toLowerCase()
 }
@@ -105,10 +92,6 @@ export function validateMarkdownInputFile(file: File): string | null {
     return `Tệp vượt quá giới hạn tối đa ${(MAX_SERVER_MARKDOWN_BYTES / 1024 / 1024).toFixed(0)} MB trên Cloudflare Worker.`
   }
   return null
-}
-
-export async function getMarkdownCapabilities(): Promise<MarkdownCapabilities> {
-  return apiRequest<MarkdownCapabilities>('/api/markdown/capabilities')
 }
 
 export async function convertFileToMarkdown(

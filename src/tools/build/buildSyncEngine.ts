@@ -684,25 +684,8 @@ export function resolveAutoCloudPairProfileId(opts: {
   }
 }
 
-export function isAgentVersionAtLeast(version: string | undefined, minVersion: string): boolean {
-  if (!version || typeof version !== 'string') return false
-  const parse = (raw: string): number[] | null => {
-    const clean = raw.trim().replace(/^v/i, '')
-    if (!/^\d+(?:\.\d+)*$/.test(clean)) return null
-    return clean.split('.').map((n) => Number.parseInt(n, 10))
-  }
-  const a = parse(version)
-  const b = parse(minVersion)
-  if (!a || !b) return false
-  const len = Math.max(a.length, b.length)
-  for (let i = 0; i < len; i += 1) {
-    const na = a[i] ?? 0
-    const nb = b[i] ?? 0
-    if (na > nb) return true
-    if (na < nb) return false
-  }
-  return true
-}
+import { isAgentVersionAtLeast } from '../../shared/agent/agentTransport.ts'
+export { isAgentVersionAtLeast }
 
 export function isCloudAuthError(cloudError?: string | null): boolean {
   if (!cloudError || typeof cloudError !== 'string') return false

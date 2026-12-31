@@ -1,9 +1,19 @@
 const TOKEN_KEY = 'tool_auth_token'
 export const AUTH_EXPIRED_EVENT = 'tool:auth-expired'
 
+const MAX_CACHE_ENTRIES = 120
 const inflightGets = new Map<string, Promise<unknown>>()
 const etagCache = new Map<string, { etag: string; data: unknown }>()
 const responseCache = new Map<string, { expiresAt: number; data: unknown }>()
+
+function setBoundedCache<V>(map: Map<string, V>, key: string, value: V): void {
+  if (map.has(key)) map.delete(key)
+  map.set(key, value)
+  if (map.size > MAX_CACHE_ENTRIES) {
+    const oldestKey = map.keys().next().value
+    if (oldestKey !== undefined) map.delete(oldestKey)
+  }
+}
 
 function clearApiCaches(): void {
   inflightGets.clear()
@@ -224,7 +234,7 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
 
     if (isGet && response.status === 304 && cached) {
       if (ttlMs > 0) {
-        responseCache.set(cacheKey, { expiresAt: Date.now() + ttlMs, data: cached.data })
+        setBoundedCache(responseCache, cacheKey, { expiresAt: Date.now() + ttlMs, data: cached.data })
       }
       return cached.data as T
     }
@@ -245,10 +255,10 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
     if (isGet) {
       const etag = response.headers.get('ETag')
       if (etag) {
-        etagCache.set(cacheKey, { etag, data })
+        setBoundedCache(etagCache, cacheKey, { etag, data })
       }
       if (ttlMs > 0) {
-        responseCache.set(cacheKey, { expiresAt: Date.now() + ttlMs, data })
+        setBoundedCache(responseCache, cacheKey, { expiresAt: Date.now() + ttlMs, data })
       }
     } else {
       invalidateApiCacheForPath(path)
@@ -323,7 +333,7 @@ export function getFileDownloadUrl(
   options?: { includeTokenQuery?: boolean },
 ): string {
   const base = buildUrl(`/api/files/${encodeURIComponent(key)}`)
-  if (options?.includeTokenQuery === false) return base
+  if (options?.includeTokenQuery !== true) return base
   const token = getAuthToken()
   return token ? `${base}?token=${encodeURIComponent(token)}` : base
 }
@@ -336,4 +346,32 @@ export function getWsUrl(path: string): string {
   if (!token) return `${wsBase}${normalizedPath}`
   const sep = normalizedPath.includes('?') ? '&' : '?'
   return `${wsBase}${normalizedPath}${sep}token=${encodeURIComponent(token)}`
+}
+
+/**
+ * Exchange Bearer JWT for a short-lived (30s), path-scoped WebSocket ticket so
+ * 7-day JWTs are never placed in WebSocket URL query strings.
+ * Falls back to getWsUrl(path) only on 404 (rolling deploy compatibility).
+ */
+export async function resolveWsUrl(path: string): Promise<string> {
+  const base = getApiBaseUrl() || (typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1:8787')
+  const wsBase = base.replace(/^https:\/\//i, 'wss://').replace(/^http:\/\//i, 'ws://').replace(/\/+$/, '')
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`
+  if (!getAuthToken()) return `${wsBase}${normalizedPath}`
+  try {
+    const res = await apiRequest<{ ticket?: string }>('/api/auth/ws-ticket', {
+      method: 'POST',
+      body: JSON.stringify({ path: normalizedPath }),
+    })
+    if (res?.ticket) {
+      const sep = normalizedPath.includes('?') ? '&' : '?'
+      return `${wsBase}${normalizedPath}${sep}ticket=${encodeURIComponent(res.ticket)}`
+    }
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) {
+      return getWsUrl(normalizedPath)
+    }
+    throw err
+  }
+  return getWsUrl(normalizedPath)
 }

@@ -49,7 +49,24 @@ pub const NOTE_SHARED_PUBLIC_COLUMNS: &str = "
   attachments_json, created_at, updated_at, deleted_at
 ";
 
+pub fn is_missing_table_error(err_msg: &str) -> bool {
+    err_msg.to_ascii_lowercase().contains("no such table")
+}
+
 pub fn notes_accessible_sql(limit: Option<usize>) -> String {
+    let limit_clause = limit.map(|n| format!(" LIMIT {n}")).unwrap_or_default();
+    format!(
+        "SELECT * FROM (
+            SELECT {NOTE_LIST_COLUMNS} FROM notes WHERE is_deleted = 0 AND user_id = ?
+            UNION ALL
+            SELECT {NOTE_LIST_COLUMNS} FROM notes
+            WHERE is_deleted = 0 AND user_id != ?
+              AND id IN (SELECT note_id FROM note_shares WHERE email = ?)
+        ) ORDER BY updated_at DESC{limit_clause}"
+    )
+}
+
+pub fn notes_accessible_legacy_sql(limit: Option<usize>) -> String {
     let limit_clause = limit.map(|n| format!(" LIMIT {n}")).unwrap_or_default();
     format!(
         "SELECT * FROM (
@@ -58,6 +75,52 @@ pub fn notes_accessible_sql(limit: Option<usize>) -> String {
             SELECT {NOTE_LIST_COLUMNS} FROM notes WHERE is_deleted = 0 AND user_id != ? AND shared_with_json IS NOT NULL AND shared_with_json != '[]' AND LOWER(shared_with_json) LIKE ? ESCAPE '\\'
         ) ORDER BY updated_at DESC{limit_clause}"
     )
+}
+
+pub async fn sync_note_shares(
+    db: &worker::D1Database,
+    note_id: &str,
+    shared_with: &[String],
+    shared_permissions: &std::collections::BTreeMap<String, String>,
+    now: i64,
+) {
+    let mut stmts = Vec::with_capacity(1 + shared_with.len());
+    if let Ok(del) = db
+        .prepare("DELETE FROM note_shares WHERE note_id = ?")
+        .bind(&[d1_str(note_id)])
+    {
+        stmts.push(del);
+    }
+    for raw_email in shared_with {
+        let email = normalize_email(Some(raw_email));
+        if email.is_empty() {
+            continue;
+        }
+        let perm = shared_permissions
+            .get(&email)
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "view".to_string());
+        if let Ok(ins) = db
+            .prepare(
+                "INSERT OR REPLACE INTO note_shares (note_id, email, permission, created_at) VALUES (?, ?, ?, ?)",
+            )
+            .bind(&[d1_str(note_id), d1_str(&email), d1_str(&perm), d1_i64(now)])
+        {
+            stmts.push(ins);
+        }
+    }
+    // Ignore pre-migration "no such table" errors during rolling deploys
+    let _ = db.batch(stmts).await;
+}
+
+pub async fn delete_note_shares(db: &worker::D1Database, note_id: &str) {
+    if let Ok(stmt) = db
+        .prepare("DELETE FROM note_shares WHERE note_id = ?")
+        .bind(&[d1_str(note_id)])
+    {
+        let _ = stmt.run().await;
+    }
 }
 
 #[derive(Deserialize)]
@@ -341,16 +404,28 @@ pub async fn handle_notes_routes(
             )?));
         }
 
-        let email_like = format!(
-            "%{}%",
-            crate::domain::escape_sql_like(&normalize_email(Some(&user.email)))
-        );
+        let normalized_email = normalize_email(Some(&user.email));
         let sql = notes_accessible_sql(None);
-        let res = db
+        let res = match db
             .prepare(sql)
-            .bind(&[d1_str(&user.uid), d1_str(&user.uid), d1_str(&email_like)])?
+            .bind(&[d1_str(&user.uid), d1_str(&user.uid), d1_str(&normalized_email)])?
             .all()
-            .await?;
+            .await
+        {
+            Ok(r) => r,
+            Err(e) if is_missing_table_error(&e.to_string()) => {
+                let email_like = format!(
+                    "%{}%",
+                    crate::domain::escape_sql_like(&normalized_email)
+                );
+                let legacy_sql = notes_accessible_legacy_sql(None);
+                db.prepare(legacy_sql)
+                    .bind(&[d1_str(&user.uid), d1_str(&user.uid), d1_str(&email_like)])?
+                    .all()
+                    .await?
+            }
+            Err(e) => return Err(e.into()),
+        };
 
         let notes: Vec<NoteDto> = res
             .results::<NoteRow>()?
@@ -507,6 +582,7 @@ pub async fn handle_notes_routes(
         .await?;
 
         if !shared_with.is_empty() {
+            sync_note_shares(&db, &id, &shared_with, &shared_permissions, now).await;
             notify_users_by_emails(
                 env,
                 &db,
@@ -672,7 +748,7 @@ pub async fn handle_notes_routes(
     if let Some(raw_id) = pathname.strip_prefix("/api/notes/") {
         if let Some(raw_note_id) = raw_id.strip_suffix("/ws") {
             if !raw_note_id.is_empty() && !raw_note_id.contains('/') && method == Method::Get {
-                let user = authenticate(req, env, true, true, false).await?;
+                let user = crate::auth::authenticate_ws(req, env, pathname, true).await?;
                 require_feature_permission(&user, FeaturePermission::Notes)?;
 
                 let is_ws = req
@@ -1270,6 +1346,13 @@ pub async fn handle_notes_routes(
                 .await?;
             }
 
+            if next_shared_with != existing.shared_with
+                || next_shared_permissions != existing.shared_permissions
+            {
+                sync_note_shares(&db, &note_id, &next_shared_with, &next_shared_permissions, now)
+                    .await;
+            }
+
             let diff = diff_collaborator_emails(
                 &existing.shared_with,
                 &next_shared_with,
@@ -1553,6 +1636,8 @@ pub async fn handle_notes_routes(
                     }
                 }
             }
+
+            delete_note_shares(&db, &note_id).await;
 
             let mut stmts: Vec<D1PreparedStatement> = vec![db
                 .prepare("DELETE FROM notes WHERE id = ?")

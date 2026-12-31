@@ -10,8 +10,6 @@ import { cn } from '@/shared/utils/cn'
 
 export const Popover = RadixPopover.Root
 export const PopoverTrigger = RadixPopover.Trigger
-export const PopoverAnchor = RadixPopover.Anchor
-export const PopoverClose = RadixPopover.Close
 
 export const PopoverContent = forwardRef<
   ElementRef<typeof RadixPopover.Content>,
@@ -80,7 +78,7 @@ export function FloatingPopover({
 
   return (
     <Popover open={open} onOpenChange={onOpenChange} modal={modal}>
-      <PopoverAnchor virtualRef={virtualRef} />
+      <RadixPopover.Anchor virtualRef={virtualRef} />
       <PopoverContent
         side={side}
         align={align}

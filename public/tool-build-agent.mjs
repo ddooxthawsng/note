@@ -45,7 +45,7 @@ export function isAllowedUpdateUrl(urlStr) {
   if (
     parsed.protocol === 'http:' &&
     (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost') &&
-    Boolean(parsed.port)
+    (parsed.port === '5173' || parsed.port === '4173')
   ) {
     return true
   }
@@ -173,6 +173,8 @@ export function parseArgs(argv) {
     cloudApis: [],
     proxy: null,
     strictPair: false,
+    allowDevUpdate: false,
+    showToken: false,
     configPath: null,
     install: false,
     uninstall: false,
@@ -182,6 +184,10 @@ export function parseArgs(argv) {
     const arg = argv[i]
     if (arg === '--strict-pair') {
       opts.strictPair = true
+    } else if (arg === '--allow-dev-update') {
+      opts.allowDevUpdate = true
+    } else if (arg === '--show-token') {
+      opts.showToken = true
     } else if (arg === '--install') {
       opts.install = true
     } else if (arg === '--uninstall') {
@@ -6850,6 +6856,13 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 403, { error: 'Nguồn cập nhật Agent không nằm trong danh sách cho phép.' })
       return
     }
+    const isDevLocalUpdate = /^http:\/\/(127\.0\.0\.1|localhost):(5173|4173)\//i.test(requestedUrl)
+    if (isDevLocalUpdate && !cliOpts.allowDevUpdate && process.env.TOOL_AGENT_ALLOW_DEV_UPDATE !== '1') {
+      sendJson(res, 403, {
+        error: 'Cập nhật qua HTTP localhost đã bị tắt mặc định. Khởi động với --allow-dev-update nếu đang dev.',
+      })
+      return
+    }
     const installDir = getDefaultInstallDir()
     const installedScript = path.join(installDir, 'tool-build-agent.mjs')
     const tmpScript = path.join(installDir, `tool-build-agent.update.${process.pid}.mjs`)
@@ -6865,6 +6878,16 @@ const server = http.createServer(async (req, res) => {
       if (byteLen < 10_000 || byteLen > 2_000_000) {
         sendJson(res, 502, { error: 'File Agent tải về không hợp lệ (sai kích thước).' })
         return
+      }
+      if (typeof body.expectedSha256 === 'string' && body.expectedSha256.trim()) {
+        const expected = body.expectedSha256.trim().toLowerCase()
+        const actual = crypto.createHash('sha256').update(nextSource, 'utf8').digest('hex').toLowerCase()
+        const expBuf = Buffer.from(expected, 'utf8')
+        const actBuf = Buffer.from(actual, 'utf8')
+        if (expBuf.length !== actBuf.length || !crypto.timingSafeEqual(expBuf, actBuf)) {
+          sendJson(res, 502, { error: 'Checksum SHA-256 bản cập nhật không khớp — đã hủy cập nhật.' })
+          return
+        }
       }
       const nextVersion = extractAgentVersionFromSource(nextSource)
       if (!nextVersion) {
@@ -7271,7 +7294,10 @@ if (isMainModule) {
       console.log('======================================================')
       console.log(`  URL:    http://${HOST}:${cliOpts.port}`)
       console.log(`  Pair:   ${cliOpts.strictPair ? 'manual token only (--strict-pair)' : '1-click auto-pair ENABLED (allowed origins only)'}`)
-      console.log(`  Token:  ${AUTH_TOKEN}`)
+      const maskedToken = cliOpts.showToken
+        ? AUTH_TOKEN
+        : `${String(AUTH_TOKEN || '').slice(0, 6)}...${String(AUTH_TOKEN || '').slice(-4)} (use --show-token to reveal)`
+      console.log(`  Token:  ${maskedToken}`)
       console.log(`  Config: ${CONFIG_PATH}`)
       console.log(`  Shell:  ${SHELL_INFO.defaultShell} (${SHELL_INFO.detectedShells.map((s) => s.id).join(', ')})`)
       const detectedProxy = resolveOutboundProxy(

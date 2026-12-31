@@ -221,7 +221,7 @@ export default function StorageDriveView({
       remoteStoragePrefs.viewLayout === 'list'
     ) {
       setViewLayout(remoteStoragePrefs.viewLayout)
-      try { localStorage.setItem(VIEW_LAYOUT_STORAGE_KEY, remoteStoragePrefs.viewLayout) } catch {}
+      try { localStorage.setItem(VIEW_LAYOUT_STORAGE_KEY, remoteStoragePrefs.viewLayout) } catch { /* ignore storage quota */ }
     }
     if (
       remoteStoragePrefs.sortField === 'name' ||
@@ -237,7 +237,7 @@ export default function StorageDriveView({
 
   function updateViewLayout(next: StorageViewLayout) {
     setViewLayout(next)
-    try { localStorage.setItem(VIEW_LAYOUT_STORAGE_KEY, next) } catch {}
+    try { localStorage.setItem(VIEW_LAYOUT_STORAGE_KEY, next) } catch { /* ignore storage quota */ }
     useUserPrefsStore.getState().patchPrefs('storage', { viewLayout: next })
   }
 

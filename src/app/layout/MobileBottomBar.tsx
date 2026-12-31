@@ -6,12 +6,7 @@ import { useWorkspaceNavStore } from '@/shared/store/workspaceNavStore'
 import { Button, Sheet, SheetContent, SheetDescription, SheetTitle } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 import { getPermittedToolIds, TOOLS_BY_ID } from '@/app/navigation/toolsRegistry'
-import { resolveVisibleWorkspace } from '@/app/navigation/workspaceNavModel'
-
-function isPathActive(pathname: string, href: string): boolean {
-  if (href === '/') return pathname === '/'
-  return pathname === href || pathname.startsWith(`${href}/`)
-}
+import { isPathActive, resolveVisibleWorkspace } from '@/app/navigation/workspaceNavModel'
 
 export default function MobileBottomBar() {
   const location = useLocation()

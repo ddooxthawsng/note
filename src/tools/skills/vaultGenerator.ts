@@ -456,8 +456,6 @@ ${branches.join(',\n')}
 `
 }
 
-export const buildCompactManifestJson = buildRootManifestJson
-
 export function buildBranchManifestFiles(allSkills: SkillItem[]): GeneratedStackFile[] {
   const resolved = resolveSkills(allSkills)
   const groups = groupByDomain(resolved)

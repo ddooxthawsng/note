@@ -1,4 +1,4 @@
-import { apiRequest, getWsUrl } from '@/shared/lib/apiClient'
+import { apiRequest, resolveWsUrl } from '@/shared/lib/apiClient'
 import type { ChatAttachment, ChatMember, ChatMessage, ChatRoom, ChatRoomType } from './types'
 
 function normalizeMember(raw: unknown): ChatMember {
@@ -276,25 +276,38 @@ export function connectRoomWebSocket(
     if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return
     callbacks.onStatusChange?.(attempt === 0 ? 'connecting' : 'reconnecting')
 
-    const url = getWsUrl(`/api/chat/rooms/${encodeURIComponent(roomId)}/ws`)
-    ws = new WebSocket(url)
+    const roomPath = `/api/chat/rooms/${encodeURIComponent(roomId)}/ws`
+    void resolveWsUrl(roomPath)
+      .then((url) => {
+        if (closed || ws) return
+        if (typeof document !== 'undefined' && document.hidden) return
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+        const sock = new WebSocket(url)
+        ws = sock
+        attachChatSocketHandlers(sock)
+      })
+      .catch(() => {
+        if (!closed) scheduleReconnect()
+      })
+  }
 
-    ws.onopen = () => {
+  function attachChatSocketHandlers(sock: WebSocket) {
+    sock.onopen = () => {
       if (closed) {
-        ws?.close()
+        sock.close()
         return
       }
       attempt = 0
       callbacks.onStatusChange?.('connected')
       pingTimer = window.setInterval(() => {
         if (typeof document !== 'undefined' && document.hidden) return
-        if (ws?.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: 'ping' }))
+        if (ws === sock && sock.readyState === WebSocket.OPEN) {
+          sock.send(JSON.stringify({ type: 'ping' }))
         }
       }, 55_000)
     }
 
-    ws.onmessage = (event) => {
+    sock.onmessage = (event) => {
       try {
         const frame = JSON.parse(String(event.data)) as Record<string, unknown>
         const type = String(frame.type ?? '')
@@ -334,11 +347,12 @@ export function connectRoomWebSocket(
       }
     }
 
-    ws.onerror = () => {
+    sock.onerror = () => {
       // onclose handles reconnect
     }
 
-    ws.onclose = () => {
+    sock.onclose = () => {
+      if (ws === sock) ws = null
       clearTimers()
       if (closed) {
         callbacks.onStatusChange?.('closed')

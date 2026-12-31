@@ -352,7 +352,7 @@ export default function CloudflareMonitorPage() {
             <a
               href="https://dash.cloudflare.com"
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-2 text-xs font-medium text-white transition hover:bg-accent-hover"
             >
               CF Dashboard

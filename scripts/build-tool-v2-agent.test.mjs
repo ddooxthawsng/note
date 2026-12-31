@@ -67,6 +67,31 @@ import {
   resolveInstallerOrigin,
 } from '../src/tools/build/agentInstallerScripts.ts'
 
+function trackServerSockets(server) {
+  const sockets = new Set()
+  const onConn = (sock) => {
+    sockets.add(sock)
+    sock.once('close', () => sockets.delete(sock))
+  }
+  server.on('connection', onConn)
+  return {
+    track(sock) {
+      if (!sock) return sock
+      sockets.add(sock)
+      sock.once('close', () => sockets.delete(sock))
+      return sock
+    },
+    close() {
+      for (const sock of sockets) {
+        try { sock.destroy() } catch {}
+      }
+      sockets.clear()
+      try { server.closeAllConnections?.() } catch {}
+      try { server.close() } catch {}
+    },
+  }
+}
+
 test('TC-AGENT-VER: version is 2.5.7 and strict origins/host/cloud-api/env guards work', () => {
   assert.equal(AGENT_VERSION, '2.5.7')
   assert.equal(isAllowedOrigin('https://thangdo-note.pages.dev'), true)
@@ -111,6 +136,8 @@ test('TC-AGENT-VER: version is 2.5.7 and strict origins/host/cloud-api/env guard
   assert.equal(isAllowedUpdateUrl('https://thangdo-note.pages.dev/tool-build-agent.mjs'), true)
   assert.equal(isAllowedUpdateUrl('http://localhost:5173/tool-build-agent.mjs'), true)
   assert.equal(isAllowedUpdateUrl('http://127.0.0.1:4173/tool-build-agent.mjs'), true)
+  assert.equal(isAllowedUpdateUrl('http://localhost:9999/tool-build-agent.mjs'), false)
+  assert.equal(isAllowedUpdateUrl('http://127.0.0.1:18080/tool-build-agent.mjs'), false)
   assert.equal(isAllowedUpdateUrl('https://evil.example.com/tool-build-agent.mjs'), false)
   assert.equal(isAllowedUpdateUrl('https://thangdo-note.pages.dev/other.mjs'), false)
   assert.equal(isAllowedUpdateUrl('https://thangdo-note.pages.dev/tool-build-agent.mjs?x=1'), false)
@@ -264,6 +291,7 @@ test('TC-CONC-03/04/05: updateWorkloadImageDirectApi is idempotent and handles 4
     })
   })
 
+  const serverCtl = trackServerSockets(server)
   await new Promise((r) => server.listen(0, '127.0.0.1', r))
   const { port } = server.address()
   const kube = {
@@ -335,7 +363,7 @@ test('TC-CONC-03/04/05: updateWorkloadImageDirectApi is idempotent and handles 4
       /repository/i,
     )
   } finally {
-    server.close()
+    serverCtl.close()
   }
 })
 
@@ -452,6 +480,7 @@ test('TC-LEAK-04: createNodeWsClient sends Authorization Bearer header and excha
     })
   })
 
+  const serverCtl2 = trackServerSockets(server)
   await new Promise((r) => server.listen(0, '127.0.0.1', r))
   const { port } = server.address()
 
@@ -483,7 +512,7 @@ test('TC-LEAK-04: createNodeWsClient sends Authorization Bearer header and excha
     assert.equal(JSON.parse(receivedText).type, 'agent_status')
     assert.equal(JSON.parse(clientReply).type, 'pong-ok')
   } finally {
-    server.close()
+    serverCtl2.close()
   }
 })
 
@@ -673,6 +702,7 @@ test('createNodeWsClient handles fragmented UTF-8 with interleaved ping, bundled
     socket.write(headers)
   })
 
+  const serverCtl3 = trackServerSockets(server)
   await new Promise((r) => server.listen(0, '127.0.0.1', r))
   const { port } = server.address()
 
@@ -735,7 +765,7 @@ test('createNodeWsClient handles fragmented UTF-8 with interleaved ping, bundled
       })
     })
   } finally {
-    server.close()
+    serverCtl3.close()
   }
 })
 
@@ -987,6 +1017,7 @@ test('TC-PROXY-02: createNodeWsClient tunnels over HTTP CONNECT proxy and classi
       }
     })
   })
+  const wsServerCtl = trackServerSockets(wsServer)
   await new Promise((resolve) => wsServer.listen(0, '127.0.0.1', resolve))
   const wsPort = wsServer.address().port
 
@@ -1005,15 +1036,17 @@ test('TC-PROXY-02: createNodeWsClient tunnels over HTTP CONNECT proxy and classi
       return
     }
     const [host, portStr] = req.url.split(':')
-    const upstream = net.connect(Number(portStr), host, () => {
+    proxyServerCtl.track(clientSocket)
+    const upstream = proxyServerCtl.track(net.connect(Number(portStr), host, () => {
       clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n')
       if (head && head.length) upstream.write(head)
       upstream.pipe(clientSocket)
       clientSocket.pipe(upstream)
-    })
+    }))
     upstream.on('error', () => clientSocket.destroy())
     clientSocket.on('error', () => upstream.destroy())
   })
+  const proxyServerCtl = trackServerSockets(proxyServer)
   await new Promise((resolve) => proxyServer.listen(0, '127.0.0.1', resolve))
   const proxyPort = proxyServer.address().port
 
@@ -1056,8 +1089,8 @@ test('TC-PROXY-02: createNodeWsClient tunnels over HTTP CONNECT proxy and classi
     assert.equal(errResult.err?.statusCode, 403)
     assert.notEqual(errResult.code, 4001)
   } finally {
-    wsServer.close()
-    proxyServer.close()
+    proxyServerCtl.close()
+    wsServerCtl.close()
   }
 })
 
@@ -1070,6 +1103,7 @@ test('TC-PROXY-03: cloudHttpRequest sends absolute URI and Proxy-Authorization t
     res.writeHead(200, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify({ ok: true, via: 'proxy' }))
   })
+  const httpProxyCtl = trackServerSockets(proxyServer)
   await new Promise((resolve) => proxyServer.listen(0, '127.0.0.1', resolve))
   const proxyPort = proxyServer.address().port
   try {
@@ -1084,7 +1118,7 @@ test('TC-PROXY-03: cloudHttpRequest sends absolute URI and Proxy-Authorization t
     assert.equal(receivedUrl, 'http://example.invalid/api/auth/me')
     assert.equal(receivedProxyAuth, `Basic ${Buffer.from('bob:pw123').toString('base64')}`)
   } finally {
-    proxyServer.close()
+    httpProxyCtl.close()
   }
 })
 
@@ -1095,9 +1129,11 @@ test('TC-PROXY-04: cloudHttpRequest never bypasses HTTPS CONNECT tunnel, parses 
   blackholeProxy.on('connect', (req, clientSocket) => {
     seenConnectAuthority = req.url || ''
     seenConnectUa = req.headers['user-agent'] || ''
+    blackholeCtl.track(clientSocket)
     // Accept CONNECT then silently stall — if https.request bypassed the proxy, this would return 200.
     clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n')
   })
+  const blackholeCtl = trackServerSockets(blackholeProxy)
   await new Promise((resolve) => blackholeProxy.listen(0, '127.0.0.1', resolve))
   const proxyPort = blackholeProxy.address().port
   try {
@@ -1110,7 +1146,7 @@ test('TC-PROXY-04: cloudHttpRequest never bypasses HTTPS CONNECT tunnel, parses 
     assert.equal(seenConnectAuthority, 'tool-note-api.thangdo-note.workers.dev:443')
     assert.equal(seenConnectUa, `ToolNoteBuildAgent/${AGENT_VERSION}`)
   } finally {
-    blackholeProxy.close()
+    blackholeCtl.close()
   }
 
   assert.equal(parseNetshWinhttpProxy('Current WinHTTP proxy settings:\r\n    Direct access (no proxy server).'), null)
