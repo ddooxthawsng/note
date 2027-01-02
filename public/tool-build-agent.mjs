@@ -1875,6 +1875,10 @@ export function resolveDockerConfigDir(
     .replace(/\$USERPROFILE(?![A-Za-z0-9_])/g, () => homeDir)
     .replace(/%USERPROFILE%/gi, () => homeDir)
 
+  if (!isWindows) {
+    expanded = expanded.replace(/\\/g, '/')
+  }
+
   if (/[$%`]/.test(expanded)) return null
 
   const isAbs = path.isAbsolute(expanded) || /^[A-Za-z]:[\\/]/.test(expanded)

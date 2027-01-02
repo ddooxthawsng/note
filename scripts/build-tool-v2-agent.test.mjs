@@ -1221,6 +1221,11 @@ test('TC-DOCKER-ISO: extracts docker --config login targets, guards default ~/.d
       resolveDockerConfigDir('%USERPROFILE%\\.docker-uat', { homeDir: tmpHome }),
       path.resolve(tmpHome, '.docker-uat'),
     )
+    assert.equal(resolveDockerConfigDir('%USERPROFILE%\\.docker', { homeDir: tmpHome, isWindows: false }), null)
+    assert.equal(
+      resolveDockerConfigDir('%USERPROFILE%\\.docker-uat', { homeDir: tmpHome, isWindows: false }),
+      path.resolve(tmpHome, '.docker-uat'),
+    )
 
     // WSL must be skipped
     assert.deepEqual(ensureIsolatedDockerConfigsForCommand(cmd, { homeDir: tmpHome, shellId: 'wsl' }), [])

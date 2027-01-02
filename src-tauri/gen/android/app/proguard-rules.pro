@@ -19,3 +19,12 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+-keepattributes *Annotation*
+-keepclassmembers class com.thangdo.noteapp.MainActivity$FaroAndroidUpdaterBridge {
+  @android.webkit.JavascriptInterface <methods>;
+  public *;
+}
+-keepclassmembers class * {
+  @android.webkit.JavascriptInterface <methods>;
+}
