@@ -16,6 +16,7 @@ import { ApiError } from '@/shared/lib/apiClient'
 import { LocalRunReportDialog } from './LocalRunReportDialog'
 import { workspaceApi, type ApprovalItem, type Snapshot } from './workspaceApi'
 import { resolveWorkspaceMode } from './workspaceModes'
+import { runOrQueueWorkspaceMutation } from './workspaceOffline'
 
 interface Props {
   data: Snapshot
@@ -103,23 +104,53 @@ export function ApprovalsTab({ data, disabled, initialApprovalId, submit }: Prop
     const key = `${activeItem.id}:${activeItem.version}:${decision}:${finalReason ?? ''}`
     if (reqRef.current.key !== key) reqRef.current = { key, id: crypto.randomUUID() }
 
+    const isBrowserOffline = typeof navigator !== 'undefined' && navigator.onLine === false
+    if (isBrowserOffline && decision === 'approve' && needsReauthPrompt) {
+      toast.error('Cần kết nối mạng để xác nhận lại mật khẩu cấp quyền ghi A1.')
+      return
+    }
+    const payload = {
+      decision,
+      expectedVersion: activeItem.version,
+      actionId: activeItem.actionId,
+      clientRequestId: reqRef.current.id,
+      ...(finalReason ? { reasonCode: finalReason } : {}),
+    }
+
     void submit(async () => {
       try {
-        await workspaceApi.decideApproval(activeItem.id, {
-          decision,
-          expectedVersion: activeItem.version,
-          actionId: activeItem.actionId,
-          clientRequestId: reqRef.current.id,
-          ...(finalReason ? { reasonCode: finalReason } : {}),
-          ...(password ? { password } : {}),
-        })
-        toast.success(
-          decision === 'approve'
-            ? 'Đã ghi nhận quyết định. Đang chờ máy nhận.'
-            : decision === 'request_changes'
-              ? 'Đã gửi yêu cầu sửa lại kế hoạch.'
-              : 'Đã từ chối và yêu cầu dừng Run.',
-        )
+        if (needsReauthPrompt || password) {
+          await workspaceApi.decideApproval(activeItem.id, {
+            ...payload,
+            ...(password ? { password } : {}),
+          })
+          toast.success(
+            decision === 'approve'
+              ? 'Đã ghi nhận quyết định. Đang chờ máy nhận.'
+              : decision === 'request_changes'
+                ? 'Đã gửi yêu cầu sửa lại kế hoạch.'
+                : 'Đã từ chối và yêu cầu dừng Run.',
+          )
+        } else {
+          const outcome = await runOrQueueWorkspaceMutation({
+            online: !isBrowserOffline,
+            action: () => workspaceApi.decideApproval(activeItem.id, payload),
+            fallbackOp: {
+              method: 'POST',
+              path: `/api/workspace/approvals/${encodeURIComponent(activeItem.id)}/decision`,
+              body: payload,
+            },
+          })
+          toast.success(
+            outcome.queued
+              ? 'Đã lưu quyết định offline — sẽ tự đồng bộ khi có mạng.'
+              : decision === 'approve'
+                ? 'Đã ghi nhận quyết định. Đang chờ máy nhận.'
+                : decision === 'request_changes'
+                  ? 'Đã gửi yêu cầu sửa lại kế hoạch.'
+                  : 'Đã từ chối và yêu cầu dừng Run.',
+          )
+        }
         reqRef.current.key = ''
         setActiveItem(null)
         setPassword('')
@@ -189,7 +220,11 @@ export function ApprovalsTab({ data, disabled, initialApprovalId, submit }: Prop
                   <h3 className="text-sm font-semibold text-ink">{actionTitle}</h3>
                 </div>
                 <Badge variant={statusVariant(expired ? 'expired' : item.status)}>
-                  {expired ? 'Đã hết hạn' : statusLabels[item.status]}
+                  {item.pendingOfflineDecision
+                    ? 'Chờ đồng bộ quyết định'
+                    : expired
+                      ? 'Đã hết hạn'
+                      : statusLabels[item.status]}
                 </Badge>
               </div>
 
@@ -263,7 +298,7 @@ export function ApprovalsTab({ data, disabled, initialApprovalId, submit }: Prop
                       size="sm"
                       variant="primary"
                       className="ml-auto min-h-11"
-                      disabled={disabled || !machineOnline}
+                      disabled={disabled || (!machineOnline && (typeof navigator === 'undefined' || navigator.onLine !== false))}
                       onClick={() => openDecision(item, 'approve')}
                     >
                       <Check size={14} /> {approveLabel}
@@ -313,7 +348,7 @@ export function ApprovalsTab({ data, disabled, initialApprovalId, submit }: Prop
 
             {decision === 'approve' && needsReauthPrompt && (
               <label className="block space-y-1 rounded-lg border border-line bg-status-warn-soft p-3 text-xs font-medium text-status-warn">
-                <span className="inline-flex items-center gap-1"><ShieldAlert size={14} /> Phiên đăng nhập quá 5 phút — xác nhận mật khẩu để cấp quyền ghi A1:</span>
+                <span className="inline-flex items-center gap-1"><ShieldAlert size={14} /> Phiên đăng nhập quá 5 phút — xác nhận mật khẩu để cấp quyền ghi A1 (yêu cầu kết nối mạng):</span>
                 <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Nhập mật khẩu tài khoản FARO" className="mt-2 bg-panel text-ink" />
               </label>
             )}

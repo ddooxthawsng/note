@@ -48,8 +48,8 @@ import {
   togglePinnedWorkload,
 } from '../src/tools/logs/k8sPickerHistory.ts'
 
-test('Agent v2.6.0 K8s DNS validation and tail clamping', () => {
-  assert.equal(AGENT_VERSION, '2.6.0')
+test('Agent v2.7.0 K8s DNS validation and tail clamping', () => {
+  assert.equal(AGENT_VERSION, '2.7.0')
   assert.equal(MAX_CONCURRENT_LOG_STREAMS, 4)
 
   assert.equal(isValidK8sDnsName('order-service-7b6f9d8c4d-xk2lm'), true)

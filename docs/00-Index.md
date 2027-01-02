@@ -12,6 +12,7 @@ updated: 2026-12-07
 - If a rule or convention is missing for a new module, append it to `[[conventions]]` and update the relevant `[[wikilinks]]` before writing code — never overwrite existing agreements silently.
 
 ## 2. Ponytail & Self-Tooling Rules
+- Before changing `src/`, follow [[conventions#Mandatory source modularity]]. For further extractions, read the [source audit and remaining verification work](src-audit-2027-01-02.md#kết-quả-cuối-đợt).
 - **Respect structure, skip boilerplate:** Follow folder placement and naming rules below, but **do not** generate empty folders, unused interfaces/wrappers, speculative abstractions, or extra dependencies unless needed right now.
 - **Reuse before creating:** Check existing helpers in `src/shared/` (`confirmDialog`, `toast`, `rustSha256Hex`, `telegramDriveService`), `scripts/`, configs, and test utilities before adding new ones.
 - **Document reading:** Convert `.pdf`, `.docx`, `.xlsx`, `.pptx`, `.html` via `markitdown` locally when ingesting docs into agent context.

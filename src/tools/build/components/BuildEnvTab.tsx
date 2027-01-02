@@ -1,25 +1,16 @@
+import { SharedEnvTable } from './SharedEnvTable'
+import { WorkspacePathsTable } from './WorkspacePathsTable'
+import { EnvironmentMenu } from './EnvironmentMenu'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Copy,
-  Eye,
-  EyeOff,
-  FolderOpen,
+  Copy, FolderOpen,
   Loader2,
   Minus,
-  MoreHorizontal,
-  Pencil,
-  Plus,
-  RotateCcw,
-  Save,
-  ShieldOff,
-  Sparkles,
-  Trash2,
+  MoreHorizontal, Plus, Save, Sparkles
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import CustomSelect from '@/shared/components/CustomSelect'
-import { FloatingPopover } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
-import { confirmDialog } from '@/shared/utils/dialog'
 import { incrementNumericString } from '../buildNoteParser'
 import type { BuildMachineProfile, ProfilePathEnvEntry } from '../buildProfiles'
 import type { BuildTemplateSchema, TemplateVariable } from '../buildTemplateSchema'
@@ -54,7 +45,7 @@ interface BuildEnvTabProps {
   onAiDetectPaths?: () => void
 }
 
-type EnvCtxMenuState =
+export type EnvCtxMenuState =
   | {
       section: 'template'
       x: number
@@ -92,8 +83,7 @@ type EnvCtxMenuState =
 
 const SECRET_PROFILE_KEY_RE = /TOKEN|SECRET|PASSWORD|PASS/i
 
-const MENU_ITEM_CLS =
-  'flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-ink-body transition hover:bg-panel hover:text-ink disabled:pointer-events-none disabled:opacity-45 dark:hover:text-white'
+
 
 function BuildEnvTabInner({
   schema,
@@ -528,140 +518,19 @@ function BuildEnvTabInner({
         {filteredSharedEnv.length === 0 ? (
           <p className="py-4 text-center text-xs text-ink-muted">Chưa có biến dùng chung nào.</p>
         ) : (
-          <div className="space-y-1.5">
-            {filteredSharedEnv.map((item) => {
-              const revealed = revealedKeys.has(`shared:${item.envKey}`)
-              const currentVal = sharedDrafts[item.envKey] ?? item.envValue
-              return (
-                <div
-                  key={item.envKey}
-                  onContextMenu={(e) => {
-                    if (shouldSkipContextMenu(e)) return
-                    e.preventDefault()
-                    setCtxMenu({
-                      section: 'shared',
-                      x: e.clientX,
-                      y: e.clientY,
-                      align: 'start',
-                      item,
-                      currentVal,
-                    })
-                  }}
-                  className="group flex flex-wrap items-center gap-2 rounded-xl border border-line bg-ground px-3 py-2 transition hover:border-accent/30"
-                >
-                  <code className="w-48 shrink-0 truncate font-mono text-xs font-semibold text-ink" title={item.envKey}>
-                    {item.envKey}
-                  </code>
-                  {item.isSecret && (
-                    <span className="inline-flex items-center gap-1 rounded border border-line bg-rail px-1.5 py-0.5 text-[9px] font-medium uppercase text-ink-body">
-                      <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-                      Secret
-                    </span>
-                  )}
-                  {item.hasDecryptError && (
-                    <span
-                      className="inline-flex items-center gap-1 rounded border border-red-500/35 bg-rail px-1.5 py-0.5 text-[9px] font-medium uppercase text-ink"
-                      title="Không giải mã được (khoá mã hoá đã thay đổi). Nhập giá trị mới nếu muốn ghi đè."
-                    >
-                      <span className="h-1.5 w-1.5 rounded-full bg-red-500" />
-                      Lỗi giải mã
-                    </span>
-                  )}
-                  {item.isSecret && !isAdmin ? (
-                    <span className="min-w-[160px] flex-1 rounded-lg border border-line bg-rail px-2.5 py-1 font-mono text-xs text-ink-muted">
-                      {item.hasValue === false ? '(Chưa đặt giá trị)' : '•••••• (Bí mật — chỉ Admin)'}
-                    </span>
-                  ) : (
-                    <input
-                      ref={(el) => {
-                        sharedInputRefs.current[item.envKey] = el
-                      }}
-                      type={item.isSecret && !revealed ? 'password' : 'text'}
-                      value={currentVal}
-                      readOnly={!isAdmin || !onUpsertSharedEnv}
-                      placeholder={item.hasDecryptError ? 'Không giải mã được — nhập lại để ghi đè' : undefined}
-                      onFocus={() => {
-                        focusedSharedKeyRef.current = item.envKey
-                      }}
-                      onChange={(e) => {
-                        if (!isAdmin || !onUpsertSharedEnv) return
-                        const v = e.target.value
-                        setSharedDrafts((prev) => ({ ...prev, [item.envKey]: v }))
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.currentTarget.blur()
-                        } else if (e.key === 'Escape') {
-                          setSharedDrafts((prev) => {
-                            if (!(item.envKey in prev)) return prev
-                            const next = { ...prev }
-                            delete next[item.envKey]
-                            return next
-                          })
-                          e.currentTarget.blur()
-                        }
-                      }}
-                      onBlur={(e) => {
-                        focusedSharedKeyRef.current = null
-                        if (!isAdmin || !onUpsertSharedEnv) return
-                        const nextVal = e.target.value
-                        setSharedDrafts((prev) => {
-                          if (!(item.envKey in prev)) return prev
-                          const next = { ...prev }
-                          delete next[item.envKey]
-                          return next
-                        })
-                        if (item.hasDecryptError && !nextVal.trim()) return
-                        if (nextVal !== item.envValue) {
-                          void onUpsertSharedEnv(item.envKey, {
-                            value: nextVal,
-                            isSecret: item.isSecret,
-                            description: item.description,
-                          })
-                        }
-                      }}
-                      className="min-w-[160px] flex-1 rounded-lg border border-line bg-rail px-2.5 py-1 font-mono text-xs text-ink outline-none focus:border-accent read-only:opacity-80"
-                    />
-                  )}
-                  {item.description && (
-                    <span className="hidden max-w-[160px] truncate text-[11px] text-ink-muted xl:inline" title={item.description}>
-                      {item.description}
-                    </span>
-                  )}
-                  <div className="flex shrink-0 items-center gap-0.5">
-                    <button
-                      type="button"
-                      onClick={() => handleCopyPlaceholder(item.envKey)}
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-muted transition hover:bg-panel hover:text-accent-text"
-                      title={`Copy {{${item.envKey}}}`}
-                      aria-label={`Copy {{${item.envKey}}}`}
-                    >
-                      <Copy size={12} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        const rect = e.currentTarget.getBoundingClientRect()
-                        setCtxMenu({
-                          section: 'shared',
-                          x: rect.right,
-                          y: rect.bottom + 4,
-                          align: 'end',
-                          item,
-                          currentVal,
-                        })
-                      }}
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-muted transition hover:bg-panel hover:text-ink sm:opacity-0 sm:focus-visible:opacity-100 sm:group-hover:opacity-100"
-                      title="Thêm tác vụ"
-                      aria-label={`Tác vụ cho ${item.envKey}`}
-                    >
-                      <MoreHorizontal size={13} />
-                    </button>
-                  </div>
-                </div>
-              )
-            })}
-          </div>
+          <SharedEnvTable
+            filteredSharedEnv={filteredSharedEnv}
+            revealedKeys={revealedKeys}
+            sharedDrafts={sharedDrafts}
+            shouldSkipContextMenu={shouldSkipContextMenu}
+            setCtxMenu={setCtxMenu}
+            isAdmin={isAdmin}
+            sharedInputRefs={sharedInputRefs}
+            onUpsertSharedEnv={onUpsertSharedEnv}
+            focusedSharedKeyRef={focusedSharedKeyRef}
+            setSharedDrafts={setSharedDrafts}
+            handleCopyPlaceholder={handleCopyPlaceholder}
+          />
         )}
       </div>
 
@@ -718,161 +587,16 @@ function BuildEnvTabInner({
           </div>
         </div>
 
-        <div className="mt-4 overflow-x-auto">
-          <table className="w-full min-w-[720px] text-left text-xs">
-            <thead>
-              <tr className="border-b border-line text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                <th className="py-2 pr-3">Tên biến Env</th>
-                <th className="py-2 pr-3">Phạm vi / Dự án</th>
-                <th className="py-2 pr-3">Giá trị trên {activeProfile.name}</th>
-                <th className="py-2 text-right">Đường dẫn chạy (cwd)</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line ">
-              {pathEnvEntries.map((entry) => {
-                const isRoot = entry.scope === 'workspace-root'
-                const hasCustomOverride = !isRoot && Boolean(entry.overrideValue)
-                const cwdOk =
-                  Boolean(entry.resolvedPath) &&
-                  (isRoot || Boolean(activeProfile.workspaceRoot.trim()) || hasCustomOverride)
-                const kindDot =
-                  entry.projectKind === 'fe'
-                    ? 'bg-sky-500'
-                    : entry.projectKind === 'be'
-                      ? 'bg-purple-500'
-                      : entry.projectKind === 'mobile'
-                        ? 'bg-rose-500'
-                        : entry.projectKind === 'infra'
-                          ? 'bg-amber-500'
-                          : 'bg-emerald-500'
-                return (
-                  <tr
-                    key={entry.key}
-                    onContextMenu={(e) => {
-                      if (shouldSkipContextMenu(e)) return
-                      e.preventDefault()
-                      setCtxMenu({
-                        section: 'path',
-                        x: e.clientX,
-                        y: e.clientY,
-                        align: 'start',
-                        entry,
-                        isRoot,
-                        hasCustomOverride,
-                      })
-                    }}
-                    className="group transition hover:bg-rail"
-                  >
-                    <td className="py-2.5 pr-3">
-                      <code className="font-mono font-semibold text-ink">
-                        {entry.key}
-                      </code>
-                    </td>
-                    <td className="py-2.5 pr-3">
-                      {isRoot ? (
-                        <span className="font-semibold text-ink">
-                          Workspace Root (cấu hình này)
-                        </span>
-                      ) : (
-                        <div className="flex items-center gap-1.5">
-                          {entry.projectKind && (
-                            <span className="inline-flex items-center gap-1 rounded border border-line bg-ground px-1.5 py-0.5 text-[9px] font-medium uppercase text-ink-body">
-                              <span className={cn('h-1.5 w-1.5 rounded-full', kindDot)} />
-                              {entry.projectKind}
-                            </span>
-                          )}
-                          <span className="truncate font-medium text-ink">
-                            {entry.projectName}
-                          </span>
-                          {entry.projectGroup && (
-                            <span className="rounded-full border border-line bg-ground px-1.5 py-0.5 text-[10px] text-ink-muted">
-                              {entry.projectGroup}
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </td>
-                    <td className="py-2.5 pr-3">
-                      <input
-                        ref={(el) => {
-                          pathInputRefs.current[entry.key] = el
-                        }}
-                        type="text"
-                        value={isRoot ? activeProfile.workspaceRoot : entry.overrideValue}
-                        onChange={(e) => {
-                          if (isRoot) {
-                            onChangeWorkspaceRoot(e.target.value)
-                          } else if (entry.projectId) {
-                            onSavePathOverride(entry.projectId, e.target.value)
-                          }
-                        }}
-                        placeholder={
-                          isRoot
-                            ? 'vd: C:\\Work\\du-an-nay'
-                            : `Mặc định: ${entry.defaultRelativePath || '(Workspace Root)'}`
-                        }
-                        className={cn(
-                          'w-full min-w-[220px] rounded-lg border bg-ground px-2.5 py-1 font-mono text-xs text-ink outline-none focus:border-accent',
-                          hasCustomOverride
-                            ? 'border-amber-500/50'
-                            : 'border-line',
-                        )}
-                      />
-                    </td>
-                    <td className="py-2.5 text-right">
-                      <div className="flex items-center justify-end gap-1">
-                        <code
-                          className={cn(
-                            'max-w-[240px] truncate font-mono text-[11px]',
-                            cwdOk
-                              ? 'text-ink-body'
-                              : 'text-amber-600 dark:text-amber-400',
-                          )}
-                          title={entry.resolvedPath || undefined}
-                        >
-                          {isRoot
-                            ? entry.resolvedPath || '(chưa đặt)'
-                            : entry.resolvedPath
-                              ? `${!activeProfile.workspaceRoot.trim() && !hasCustomOverride ? '(chưa có ROOT) ' : ''}${entry.resolvedPath}`
-                              : '(chưa đặt WORKSPACE_ROOT)'}
-                        </code>
-                        <button
-                          type="button"
-                          onClick={() => handleCopyPlaceholder(entry.key)}
-                          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-muted transition hover:bg-panel hover:text-accent-text"
-                          title={`Copy {{${entry.key}}}`}
-                          aria-label={`Copy {{${entry.key}}}`}
-                        >
-                          <Copy size={12} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            const rect = e.currentTarget.getBoundingClientRect()
-                            setCtxMenu({
-                              section: 'path',
-                              x: rect.right,
-                              y: rect.bottom + 4,
-                              align: 'end',
-                              entry,
-                              isRoot,
-                              hasCustomOverride,
-                            })
-                          }}
-                          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-muted transition hover:bg-panel hover:text-ink sm:opacity-0 sm:focus-visible:opacity-100 sm:group-hover:opacity-100"
-                          title="Thêm tác vụ"
-                          aria-label={`Tác vụ cho ${entry.key}`}
-                        >
-                          <MoreHorizontal size={13} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
+        <WorkspacePathsTable
+          activeProfile={activeProfile}
+          pathEnvEntries={pathEnvEntries}
+          shouldSkipContextMenu={shouldSkipContextMenu}
+          setCtxMenu={setCtxMenu}
+          pathInputRefs={pathInputRefs}
+          onChangeWorkspaceRoot={onChangeWorkspaceRoot}
+          onSavePathOverride={onSavePathOverride}
+          handleCopyPlaceholder={handleCopyPlaceholder}
+        />
 
         {/* Custom Per-Profile Environment Variables */}
         <div className="mt-4 space-y-2.5 border-t border-line pt-4">
@@ -989,310 +713,26 @@ function BuildEnvTabInner({
       </div>
 
       {/* Shared Right-Click & "⋯" Context Menu for Env Rows */}
-      <FloatingPopover
-        open={Boolean(ctxMenu)}
-        onOpenChange={(open) => {
-          if (!open) setCtxMenu(null)
-        }}
-        point={ctxMenu ? { x: ctxMenu.x, y: ctxMenu.y } : null}
-        align={ctxMenu?.align ?? 'start'}
-        className="w-56 select-none p-1.5"
-        modal={false}
-      >
-        {ctxMenu?.section === 'template' && (
-          <div className="flex flex-col gap-0.5 text-xs">
-            <button
-              type="button"
-              onClick={() => {
-                const key = ctxMenu.item.key
-                setCtxMenu(null)
-                handleCopyPlaceholder(key)
-              }}
-              className={MENU_ITEM_CLS}
-            >
-              <Copy size={13} className="shrink-0 text-accent-text" />
-              <span className="truncate font-mono text-[11px]">{`Copy {{${ctxMenu.item.key}}}`}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const { item, currentVal } = ctxMenu
-                setCtxMenu(null)
-                handleCopyValue(currentVal, item.key)
-              }}
-              className={MENU_ITEM_CLS}
-            >
-              <Copy size={13} className="shrink-0 text-ink-muted" />
-              <span>Copy giá trị</span>
-            </button>
-            {canEdit && (
-              <button
-                type="button"
-                onClick={() => {
-                  const key = ctxMenu.item.key
-                  setCtxMenu(null)
-                  setRenameDraft(key)
-                  setRenamingKey(key)
-                }}
-                className={MENU_ITEM_CLS}
-              >
-                <Pencil size={13} className="shrink-0 text-ink-muted" />
-                <span>Sửa tên biến</span>
-              </button>
-            )}
-          </div>
-        )}
-
-        {ctxMenu?.section === 'shared' && (() => {
-          const { item, currentVal } = ctxMenu
-          const rk = `shared:${item.envKey}`
-          const revealed = revealedKeys.has(rk)
-          const canReadValue = !item.isSecret || isAdmin
-          return (
-            <div className="flex flex-col gap-0.5 text-xs">
-              <button
-                type="button"
-                onClick={() => {
-                  setCtxMenu(null)
-                  handleCopyPlaceholder(item.envKey)
-                }}
-                className={MENU_ITEM_CLS}
-              >
-                <Copy size={13} className="shrink-0 text-accent-text" />
-                <span className="truncate font-mono text-[11px]">{`Copy {{${item.envKey}}}`}</span>
-              </button>
-              {canReadValue && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCtxMenu(null)
-                    handleCopyValue(currentVal, item.envKey)
-                  }}
-                  className={MENU_ITEM_CLS}
-                >
-                  <Copy size={13} className="shrink-0 text-ink-muted" />
-                  <span>Copy giá trị{item.isSecret ? ' (Secret)' : ''}</span>
-                </button>
-              )}
-              {isAdmin && item.isSecret && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCtxMenu(null)
-                    toggleRevealKey(rk)
-                  }}
-                  className={MENU_ITEM_CLS}
-                >
-                  {revealed ? (
-                    <EyeOff size={13} className="shrink-0 text-ink-muted" />
-                  ) : (
-                    <Eye size={13} className="shrink-0 text-ink-muted" />
-                  )}
-                  <span>{revealed ? 'Ẩn giá trị' : 'Hiện giá trị'}</span>
-                </button>
-              )}
-              {isAdmin && onUpsertSharedEnv && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const key = item.envKey
-                    setCtxMenu(null)
-                    sharedInputRefs.current[key]?.focus()
-                  }}
-                  className={MENU_ITEM_CLS}
-                >
-                  <Pencil size={13} className="shrink-0 text-ink-muted" />
-                  <span>Sửa</span>
-                </button>
-              )}
-              {isAdmin && item.isSecret && onUpsertSharedEnv && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCtxMenu(null)
-                    void onUpsertSharedEnv(item.envKey, {
-                      value: item.envValue,
-                      isSecret: false,
-                      description: item.description,
-                    })
-                  }}
-                  className={MENU_ITEM_CLS}
-                >
-                  <ShieldOff size={13} className="shrink-0 text-amber-500" />
-                  <span>Bỏ đánh dấu Secret</span>
-                </button>
-              )}
-              {isAdmin && onDeleteSharedEnv && (
-                <>
-                  <div className="my-1 h-px bg-line dark:bg-gray-800" />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const key = item.envKey
-                      setCtxMenu(null)
-                      void onDeleteSharedEnv(key)
-                    }}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-status-err transition hover:bg-status-err/10"
-                  >
-                    <Trash2 size={13} className="shrink-0" />
-                    <span>Xoá</span>
-                  </button>
-                </>
-              )}
-            </div>
-          )
-        })()}
-
-        {ctxMenu?.section === 'path' && (() => {
-          const { entry, isRoot, hasCustomOverride } = ctxMenu
-          const copyVal =
-            entry.resolvedPath || (isRoot ? activeProfile.workspaceRoot : entry.overrideValue)
-          return (
-            <div className="flex flex-col gap-0.5 text-xs">
-              <button
-                type="button"
-                onClick={() => {
-                  setCtxMenu(null)
-                  handleCopyPlaceholder(entry.key)
-                }}
-                className={MENU_ITEM_CLS}
-              >
-                <Copy size={13} className="shrink-0 text-accent-text" />
-                <span className="truncate font-mono text-[11px]">{`Copy {{${entry.key}}}`}</span>
-              </button>
-              {copyVal && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCtxMenu(null)
-                    handleCopyValue(copyVal, entry.key)
-                  }}
-                  className={MENU_ITEM_CLS}
-                >
-                  <Copy size={13} className="shrink-0 text-ink-muted" />
-                  <span>Copy giá trị</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  const key = entry.key
-                  setCtxMenu(null)
-                  pathInputRefs.current[key]?.focus()
-                }}
-                className={MENU_ITEM_CLS}
-              >
-                <Pencil size={13} className="shrink-0 text-ink-muted" />
-                <span>Sửa</span>
-              </button>
-              {hasCustomOverride && entry.projectId && (
-                <>
-                  <div className="my-1 h-px bg-line dark:bg-gray-800" />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const projectId = entry.projectId!
-                      const key = entry.key
-                      setCtxMenu(null)
-                      void confirmDialog(
-                        'Xoá ghi đè đường dẫn?',
-                        `Đưa ${key} về đường dẫn mặc định của template?`,
-                        'Xoá override',
-                      ).then((ok) => {
-                        if (ok) onRemovePathOverride(projectId)
-                      })
-                    }}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-status-err transition hover:bg-status-err/10"
-                  >
-                    <RotateCcw size={13} className="shrink-0" />
-                    <span>Xoá override</span>
-                  </button>
-                </>
-              )}
-            </div>
-          )
-        })()}
-
-        {ctxMenu?.section === 'profile' && (() => {
-          const { key, value, isSecret } = ctxMenu
-          const revealed = revealedKeys.has(key)
-          return (
-            <div className="flex flex-col gap-0.5 text-xs">
-              <button
-                type="button"
-                onClick={() => {
-                  setCtxMenu(null)
-                  handleCopyPlaceholder(key)
-                }}
-                className={MENU_ITEM_CLS}
-              >
-                <Copy size={13} className="shrink-0 text-accent-text" />
-                <span className="truncate font-mono text-[11px]">{`Copy {{${key}}}`}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setCtxMenu(null)
-                  handleCopyValue(value, key)
-                }}
-                className={MENU_ITEM_CLS}
-              >
-                <Copy size={13} className="shrink-0 text-ink-muted" />
-                <span>Copy giá trị</span>
-              </button>
-              {isSecret && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCtxMenu(null)
-                    toggleRevealKey(key)
-                  }}
-                  className={MENU_ITEM_CLS}
-                >
-                  {revealed ? (
-                    <EyeOff size={13} className="shrink-0 text-ink-muted" />
-                  ) : (
-                    <Eye size={13} className="shrink-0 text-ink-muted" />
-                  )}
-                  <span>{revealed ? 'Ẩn giá trị' : 'Hiện giá trị'}</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  setCtxMenu(null)
-                  profileInputRefs.current[key]?.focus()
-                }}
-                className={MENU_ITEM_CLS}
-              >
-                <Pencil size={13} className="shrink-0 text-ink-muted" />
-                <span>Sửa</span>
-              </button>
-              <div className="my-1 h-px bg-line dark:bg-gray-800" />
-              <button
-                type="button"
-                onClick={() => {
-                  setCtxMenu(null)
-                  void confirmDialog(
-                    'Xoá biến môi trường?',
-                    `Xoá biến ${key} khỏi profile "${activeProfile.name}"?`,
-                    'Xoá',
-                  ).then((ok) => {
-                    if (!ok) return
-                    const next = { ...(activeProfile.envVars ?? {}) }
-                    delete next[key]
-                    onUpdateProfileEnvVars(next)
-                  })
-                }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-status-err transition hover:bg-status-err/10"
-              >
-                <Trash2 size={13} className="shrink-0" />
-                <span>Xoá</span>
-              </button>
-            </div>
-          )
-        })()}
-      </FloatingPopover>
+      <EnvironmentMenu
+        ctxMenu={ctxMenu}
+        setCtxMenu={setCtxMenu}
+        handleCopyPlaceholder={handleCopyPlaceholder}
+        handleCopyValue={handleCopyValue}
+        canEdit={canEdit}
+        setRenameDraft={setRenameDraft}
+        setRenamingKey={setRenamingKey}
+        revealedKeys={revealedKeys}
+        isAdmin={isAdmin}
+        toggleRevealKey={toggleRevealKey}
+        onUpsertSharedEnv={onUpsertSharedEnv}
+        sharedInputRefs={sharedInputRefs}
+        onDeleteSharedEnv={onDeleteSharedEnv}
+        activeProfile={activeProfile}
+        pathInputRefs={pathInputRefs}
+        onRemovePathOverride={onRemovePathOverride}
+        profileInputRefs={profileInputRefs}
+        onUpdateProfileEnvVars={onUpdateProfileEnvVars}
+      />
     </section>
   )
 }

@@ -389,6 +389,14 @@ export function renameProfile(
   return updateProfile(state, profileId, { name: trimmed })
 }
 
+export function activateProfile(state: BuildToolStoreState, target: BuildMachineProfile): BuildToolStoreState {
+  return {
+    ...state,
+    activeProfileId: target.id,
+    noteId: target.defaultTemplateId || state.noteId,
+  }
+}
+
 export function deleteProfile(state: BuildToolStoreState, profileId: string): BuildToolStoreState {
   if (state.profiles.length <= 1) return state
   const remaining = state.profiles.filter((p) => p.id !== profileId)

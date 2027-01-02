@@ -12,6 +12,7 @@ import {
   type GithubSearchRepo,
 } from './githubAgentTeams'
 import { workspaceApi, type Snapshot } from './workspaceApi'
+import { nextDefinitionVersion, runOrQueueWorkspaceMutation } from './workspaceOffline'
 
 interface Props {
   data: Snapshot
@@ -63,12 +64,48 @@ export function GithubTeamsCatalogPanel({ data, disabled, submit }: Props) {
     setInstallingId(preset.id)
     void submit(async () => {
       try {
+        const online = typeof navigator === 'undefined' || navigator.onLine
+        const offlineApi = {
+          saveDefinition: async (body: {
+            kind: 'agent' | 'team'
+            id: string
+            version?: number
+            name: string
+            spec: Parameters<typeof workspaceApi.saveDefinition>[0]['spec']
+          }) => {
+            const outcome = await runOrQueueWorkspaceMutation({
+              online,
+              action: () => workspaceApi.saveDefinition(body),
+              fallbackOp: { method: 'POST', path: '/api/workspace/definitions', body },
+            })
+            if (outcome.queued) {
+              return { kind: body.kind, id: body.id, version: body.version ?? 1, state: 'draft', queued: true }
+            }
+            return outcome.result
+          },
+          publishDefinition: async (body: { kind: 'agent' | 'team'; id: string; version: number }) => {
+            const outcome = await runOrQueueWorkspaceMutation({
+              online,
+              action: () => workspaceApi.publishDefinition(body),
+              fallbackOp: { method: 'POST', path: '/api/workspace/definitions/publish', body },
+            })
+            if (outcome.queued) {
+              return { kind: body.kind, id: body.id, version: body.version, state: 'published', queued: true }
+            }
+            return outcome.result
+          },
+        }
         const res = await installGithubTeamPreset(preset, {
           cli: cliChoice,
           model: modelDraft.trim() || undefined,
-          api: workspaceApi,
+          api: offlineApi,
+          resolveNextVersion: (kind, id) => nextDefinitionVersion(data, kind, id),
         })
-        toast.success(`Đã cài & xuất bản "${preset.teamName}" (${res.teamId} v${res.version})`)
+        toast.success(
+          res.queued
+            ? `Đã xếp hàng cài "${preset.teamName}" offline — sẽ tự đồng bộ khi có mạng`
+            : `Đã cài & xuất bản "${preset.teamName}" (${res.teamId} v${res.version})`,
+        )
       } finally {
         setInstallingId(null)
       }

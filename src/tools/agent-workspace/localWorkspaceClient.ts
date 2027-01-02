@@ -9,7 +9,7 @@ import {
 } from '@/tools/build/localBuildAgentClient'
 
 export const LOCAL_WORKSPACE_URL = 'http://127.0.0.1:17421'
-export const EXPECTED_LOCAL_AGENT_VERSION = 'm6.0'
+export const EXPECTED_LOCAL_AGENT_VERSION = 'm6.2'
 const LOCAL_TOKEN_PREFIX = 'faro_workspace_local_token_v1:'
 
 export type ProviderKind = 'codex-stdio' | 'claude-cli' | 'gemini-cli' | 'generic-cli' | 'sim'
@@ -45,7 +45,11 @@ export interface LocalBindingStatus {
   branch?: string
   headStale: boolean
   dirtyCount: number
+  isSubmodule?: boolean
+  hasSubmodules?: boolean
+  submoduleCount?: number
   allowWrite: boolean
+  pendingSync?: boolean
   workspaceMode?: WorkspaceMode
   presets: string[]
   repoValid: boolean
@@ -70,6 +74,15 @@ export interface LocalCloudStatus {
   uid: string | null
 }
 
+export interface LocalOfflineQueueStatus {
+  pendingOutbox: number
+  pendingRunRpcs: number
+  pendingCount: number
+  capabilitiesDirty: boolean
+  lastSyncedAt: number | null
+  lastSyncError: string | null
+}
+
 export interface LocalWorkspaceStatus {
   agentVersion: string
   platform: string
@@ -81,6 +94,7 @@ export interface LocalWorkspaceStatus {
   bindings: LocalBindingStatus[]
   worktrees?: LocalWorktreeInfo[]
   cachedSkills?: Record<string, string>
+  offlineQueue?: LocalOfflineQueueStatus
 }
 
 export interface LocalPingResult {
@@ -94,13 +108,31 @@ export interface BrowseDirEntry {
   name: string
   path: string
   isGitRepo: boolean
+  isSubmodule?: boolean
+  hasSubmodules?: boolean
 }
 
 export interface BrowseDirResponse {
   currentPath: string
   parentPath: string | null
+  currentIsGitRepo?: boolean
+  currentIsSubmodule?: boolean
+  currentHasSubmodules?: boolean
+  gitTopLevel?: string | null
   entries: BrowseDirEntry[]
 }
+
+export type PickDirResponse =
+  | { cancelled: true; path: '' }
+  | {
+      cancelled: false
+      path: string
+      name: string
+      isGitRepo: boolean
+      isSubmodule: boolean
+      hasSubmodules: boolean
+      gitTopLevel: string | null
+    }
 
 export interface ProviderTestResult {
   ok: boolean
@@ -316,6 +348,21 @@ export function getLocalStatus(token: string): Promise<LocalWorkspaceStatus> {
   return localFetch('/local/status', { method: 'GET', token, timeoutMs: 8000 })
 }
 
+export function triggerLocalCloudSync(token: string): Promise<LocalWorkspaceStatus> {
+  return localFetch('/local/sync', { body: {}, token, timeoutMs: 15_000 })
+}
+
+export async function wakeLocalAgentSync(uid: string | null | undefined): Promise<void> {
+  if (typeof window === 'undefined' || isMobileOrTauriAndroid()) return
+  const token = getSavedLocalToken(uid)
+  if (!token) return
+  try {
+    await triggerLocalCloudSync(token)
+  } catch {
+    /* non-blocking: local daemon may be stopped or on another PC */
+  }
+}
+
 export function pairLocalToCloud(
   token: string,
   payload: { cloudOrigin: string; code: string; uid: string | null },
@@ -331,10 +378,18 @@ export function browseLocalDirs(token: string, path?: string): Promise<BrowseDir
   return localFetch('/local/fs/browse', { body: { path: path || '' }, token })
 }
 
+export function pickLocalDir(token: string, initialPath?: string): Promise<PickDirResponse> {
+  return localFetch('/local/fs/pick', {
+    body: { initialPath: initialPath || '' },
+    token,
+    timeoutMs: 185_000,
+  })
+}
+
 export function saveLocalBinding(
   token: string,
   payload: { alias: string; root: string; presets: string[]; allowWrite: boolean; workspaceMode?: WorkspaceMode },
-): Promise<{ bindingId: string; status: LocalWorkspaceStatus }> {
+): Promise<{ bindingId: string; queuedOffline?: boolean; status: LocalWorkspaceStatus }> {
   return localFetch('/local/bindings', { body: payload, token, timeoutMs: 20_000 })
 }
 

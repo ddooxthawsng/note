@@ -238,6 +238,7 @@ pub async fn handle_build_routes(
         let body: Value = read_json_body(req).await.unwrap_or(Value::Null);
         let payload = serde_json::json!({
             "runId": body.get("runId").cloned().unwrap_or(Value::Null),
+            "runIds": body.get("runIds").cloned().unwrap_or(Value::Null),
             "profileId": body.get("profileId").cloned().unwrap_or(Value::Null),
             "originClientId": body.get("originClientId").cloned().unwrap_or(Value::Null),
             "forceClear": body.get("forceClear").cloned().unwrap_or(Value::Bool(false)),

@@ -71,6 +71,7 @@ export interface UseBuildRunOrchestratorParams {
   profilePathEnvMap: Record<string, string>
   cloudSharedEnv: CloudSharedEnvItem[]
   isMobileMode: boolean
+  checkK8sBeforeBuild: boolean
   noteRef: MutableRefObject<Note | null>
   versionsEtagRef: MutableRefObject<string | null>
   sharedEnvEtagRef: MutableRefObject<string | null>
@@ -157,6 +158,7 @@ export function useBuildRunOrchestrator({
   profilePathEnvMap,
   cloudSharedEnv,
   isMobileMode,
+  checkK8sBeforeBuild,
   noteRef,
   versionsEtagRef,
   sharedEnvEtagRef,
@@ -296,12 +298,14 @@ export function useBuildRunOrchestrator({
       let freshTerminalEnvVars: Record<string, string> = effectiveTerminalEnvVars
       let freshSecretValues: string[] | undefined
 
-      const scannableEnvIds = getScannableK8sEnvIds(combo.envIds)
-      setPreBuildCheckingProjectIds((prev) => {
-        const next = new Set(prev)
-        next.add(project.id)
-        return next
-      })
+      const scannableEnvIds = checkK8sBeforeBuild ? getScannableK8sEnvIds(combo.envIds) : []
+      if (scannableEnvIds.length > 0) {
+        setPreBuildCheckingProjectIds((prev) => {
+          const next = new Set(prev)
+          next.add(project.id)
+          return next
+        })
+      }
       let k8sImagesResult: Record<string, K8sDiscoveredImage[]> = {}
       let versionsResult: PromiseSettledResult<Awaited<ReturnType<typeof fetchTemplateVersionsFast>>>
       let sharedEnvResult: PromiseSettledResult<Awaited<ReturnType<typeof fetchSharedEnvFast>> | null>
@@ -445,7 +449,7 @@ export function useBuildRunOrchestrator({
         allowHomeFallback: !cwd && !effectiveProfile.workspaceRoot.trim(),
         steps,
         projectId: project.id,
-        envId: combo.envIds.join('+'),
+        envId: combo.envIds.length > 0 ? combo.envIds.join('+') : combo.id,
         overrideEnvVars: freshTerminalEnvVars,
         overrideSecretValues: freshSecretValues,
         onCompletedEnvs: (envs) => syncCompletedProjectEnvsRef.current(project, envs, freshPlannedMap),
@@ -454,6 +458,7 @@ export function useBuildRunOrchestrator({
     [
       activeNoteId,
       applyPreBuildK8sCheck,
+      checkK8sBeforeBuild,
       effectiveProfile.envVars,
       effectiveProfile.pathOverrides,
       effectiveProfile.workspaceRoot,

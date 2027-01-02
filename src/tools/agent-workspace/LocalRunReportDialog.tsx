@@ -170,7 +170,7 @@ export function LocalRunReportDialog({
       } catch (err) {
         if (!cancelled) {
           setFallbackReason(
-            err instanceof Error ? err.message : 'Không đọc được báo cáo từ máy local (hãy cập nhật agent lên m6.0).',
+            err instanceof Error ? err.message : 'Không đọc được báo cáo từ máy local (hãy cập nhật agent lên m6.2).',
           )
         }
       } finally {

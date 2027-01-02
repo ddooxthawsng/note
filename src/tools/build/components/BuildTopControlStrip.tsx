@@ -19,7 +19,7 @@ import {
   X,
 } from 'lucide-react'
 import CustomSelect from '@/shared/components/CustomSelect'
-import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui'
+import { Popover, PopoverContent, PopoverTrigger, Switch } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 import type { VersionBumpStrategy } from '../buildNoteParser'
 import type { BuildMachineProfile } from '../localBuildAgentClient'
@@ -42,6 +42,7 @@ interface BuildTopControlStripProps {
   checkingPaths: boolean
   aiDetectingPaths?: boolean
   autoDeployK8s: boolean
+  checkK8sBeforeBuild: boolean
   k8sScanning?: boolean
   k8sDiffCount: number
   hasUnpinnedK8sEnv: boolean
@@ -62,6 +63,7 @@ interface BuildTopControlStripProps {
   onCheckPaths: () => void
   onAiDetectPaths?: () => void
   onToggleAutoDeployK8s: (checked: boolean) => void
+  onToggleCheckK8sBeforeBuild: (checked: boolean) => void
   onOpenK8sDrawer: () => void
   onOpenSetupDrawer: () => void
   onChangeLayoutMode: (mode: BuildLayoutMode) => void
@@ -587,6 +589,18 @@ function BuildTopControlStripInner(props: BuildTopControlStripProps) {
                       { value: '8', label: '8 terminal' },
                     ]}
                     className="w-full"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-line bg-ground px-2.5 py-2">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-medium text-ink">Kiểm tra K8s trước khi build</p>
+                    <p className="text-[10px] text-ink-muted">Tự quét &amp; đối chiếu version K8s trước khi chạy lệnh build</p>
+                  </div>
+                  <Switch
+                    checked={props.checkK8sBeforeBuild}
+                    onCheckedChange={props.onToggleCheckK8sBeforeBuild}
+                    aria-label="Kiểm tra K8s trước khi build"
                   />
                 </div>
               </div>

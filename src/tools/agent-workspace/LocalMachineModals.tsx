@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowUp, Folder, FolderGit2, Loader2 } from 'lucide-react'
+import { ArrowUp, ArrowUpCircle, Check, Folder, FolderGit2, FolderOpen, GitBranch, Loader2 } from 'lucide-react'
 import CustomSelect from '@/shared/components/CustomSelect'
 import {
   Badge,
@@ -14,12 +14,14 @@ import {
   Switch,
   Textarea,
 } from '@/shared/ui'
-import type {
-  BrowseDirResponse,
-  LocalBindingStatus,
-  LocalPresetConfig,
-  LocalProviderConfig,
-  ProviderKind,
+import {
+  EXPECTED_LOCAL_AGENT_VERSION,
+  type BrowseDirResponse,
+  type LocalBindingStatus,
+  type LocalPresetConfig,
+  type LocalProviderConfig,
+  type PickDirResponse,
+  type ProviderKind,
 } from './localWorkspaceClient'
 import { WORKSPACE_MODES, type WorkspaceMode } from './workspaceModes'
 
@@ -415,6 +417,9 @@ export function BindProjectDialog({
   availablePresets,
   busy,
   onBrowse,
+  onPickDir,
+  needsAgentUpdate,
+  onUpdateAgent,
   onSave,
 }: {
   open: boolean
@@ -423,6 +428,9 @@ export function BindProjectDialog({
   availablePresets: string[]
   busy: boolean
   onBrowse: (path?: string) => Promise<BrowseDirResponse>
+  onPickDir?: (initialPath?: string) => Promise<PickDirResponse>
+  needsAgentUpdate?: boolean
+  onUpdateAgent?: () => Promise<void>
   onSave: (payload: { alias: string; root: string; presets: string[]; allowWrite: boolean; workspaceMode: WorkspaceMode }) => Promise<void>
 }) {
   const [alias, setAlias] = useState('')
@@ -432,7 +440,9 @@ export function BindProjectDialog({
   const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>('direct')
   const [browseData, setBrowseData] = useState<BrowseDirResponse | null>(null)
   const [browsing, setBrowsing] = useState(false)
+  const [pickingNative, setPickingNative] = useState(false)
   const [browseErr, setBrowseErr] = useState<string | null>(null)
+  const [gitTopLevelHint, setGitTopLevelHint] = useState<string | null>(null)
 
   const loadDir = async (dirPath?: string) => {
     setBrowsing(true)
@@ -447,8 +457,33 @@ export function BindProjectDialog({
     }
   }
 
+  const handleSelectPath = (dirPath: string, suggestedName?: string, topLevel?: string | null) => {
+    setRoot(dirPath)
+    if (suggestedName && !alias.trim()) setAlias(suggestedName.slice(0, 60))
+    setGitTopLevelHint(topLevel && topLevel !== dirPath ? topLevel : null)
+  }
+
+  const handleNativePick = async () => {
+    if (!onPickDir || pickingNative) return
+    setPickingNative(true)
+    setBrowseErr(null)
+    try {
+      const res = await onPickDir(root.trim() || browseData?.currentPath || undefined)
+      if (!res.cancelled && res.path) {
+        handleSelectPath(res.path, res.name, res.isGitRepo ? null : res.gitTopLevel)
+        void loadDir(res.path)
+      }
+    } catch (e) {
+      setBrowseErr(e instanceof Error ? e.message : 'Không mở được hộp thoại chọn thư mục.')
+    } finally {
+      setPickingNative(false)
+    }
+  }
+
   useEffect(() => {
     if (!open) return
+    setGitTopLevelHint(null)
+    setBrowseErr(null)
     if (initial) {
       setAlias(initial.alias)
       setRoot(initial.root)
@@ -466,6 +501,14 @@ export function BindProjectDialog({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initial])
+
+  const activeTopLevel =
+    gitTopLevelHint || (!browseData?.currentIsGitRepo && browseData?.gitTopLevel ? browseData.gitTopLevel : null)
+
+  const folderNameFromPath = (p: string) => {
+    const parts = p.replace(/[\\/]+$/, '').split(/[\\/]/)
+    return parts[parts.length - 1] || p
+  }
 
   const presetList = Array.from(new Set(['unit', ...availablePresets]))
 
@@ -489,29 +532,114 @@ export function BindProjectDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="max-h-[68vh] space-y-3 overflow-y-auto px-5 py-4 text-xs">
+          {needsAgentUpdate && onUpdateAgent && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-accent/40 bg-accent/10 px-3 py-2">
+              <p className="text-[11px] text-ink">
+                Cập nhật Workspace Agent lên <strong className="font-mono">{EXPECTED_LOCAL_AGENT_VERSION}</strong> để mở hộp thoại chọn thư mục gốc &amp; hỗ trợ Git Submodule.
+              </p>
+              <Button size="sm" variant="primary" disabled={busy} onClick={() => void onUpdateAgent()}>
+                <ArrowUpCircle size={13} /> Cập nhật Agent ({EXPECTED_LOCAL_AGENT_VERSION})
+              </Button>
+            </div>
+          )}
+
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="space-y-1 font-medium text-ink">
               Tên hiển thị (alias)
               <Input value={alias} maxLength={60} onChange={(e) => setAlias(e.target.value)} placeholder="vd: Banking API" />
             </label>
-            <label className="space-y-1 font-medium text-ink">
-              Đường dẫn thư mục gốc Git
-              <Input value={root} onChange={(e) => setRoot(e.target.value)} placeholder="D:\Projects\Demo" />
-            </label>
+            <div className="space-y-1 font-medium text-ink">
+              <label htmlFor="aw-bind-root">Đường dẫn thư mục gốc Git</label>
+              <div className="flex items-center gap-1.5">
+                <Input
+                  id="aw-bind-root"
+                  value={root}
+                  onChange={(e) => {
+                    setRoot(e.target.value)
+                    setGitTopLevelHint(null)
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && root.trim()) {
+                      e.preventDefault()
+                      void loadDir(root.trim())
+                    }
+                  }}
+                  placeholder="D:\Projects\Demo"
+                  className="min-w-0 flex-1"
+                />
+                {onPickDir && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={busy || pickingNative}
+                    onClick={() => void handleNativePick()}
+                    className="shrink-0"
+                  >
+                    {pickingNative ? <Loader2 size={13} className="animate-spin" /> : <FolderOpen size={13} />}
+                    {pickingNative ? 'Đang mở hộp thoại...' : 'Chọn thư mục...'}
+                  </Button>
+                )}
+              </div>
+            </div>
           </div>
+
+          {activeTopLevel && activeTopLevel !== root.trim() && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-subtle px-3 py-2 text-[11px]">
+              <span className="min-w-0 flex-1 text-ink">
+                Thư mục này nằm bên trong repo Git <strong className="break-all font-mono">{activeTopLevel}</strong>.
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  handleSelectPath(activeTopLevel, folderNameFromPath(activeTopLevel), null)
+                  void loadDir(activeTopLevel)
+                }}
+              >
+                Dùng gốc Git
+              </Button>
+            </div>
+          )}
 
           <div className="space-y-2 rounded-lg border border-line bg-ground p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-mono text-[11px] text-ink-muted">
-                {browseData?.currentPath || 'Chọn ổ đĩa / thư mục'}
-              </span>
-              <div className="flex items-center gap-1.5">
+              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                <span className="truncate font-mono text-[11px] text-ink-muted">
+                  {browseData?.currentPath || 'Chọn ổ đĩa / thư mục'}
+                </span>
+                {browseData?.currentIsGitRepo && <Badge variant="success">Git</Badge>}
+                {(browseData?.currentIsSubmodule || browseData?.currentHasSubmodules) && (
+                  <Badge variant="info">
+                    <GitBranch size={11} className="mr-1 inline" />
+                    Submodule
+                  </Badge>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {browseData?.currentPath && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={root.trim() === browseData.currentPath ? 'primary' : 'outline'}
+                    onClick={() =>
+                      handleSelectPath(
+                        browseData.currentPath,
+                        folderNameFromPath(browseData.currentPath),
+                        browseData.currentIsGitRepo ? null : browseData.gitTopLevel,
+                      )
+                    }
+                  >
+                    <Check size={13} /> Chọn thư mục này
+                  </Button>
+                )}
                 {browseData?.parentPath && (
-                  <Button size="sm" variant="outline" onClick={() => void loadDir(browseData.parentPath || undefined)}>
+                  <Button type="button" size="sm" variant="outline" onClick={() => void loadDir(browseData.parentPath || undefined)}>
                     <ArrowUp size={13} /> Lên trên
                   </Button>
                 )}
-                <Button size="sm" variant="outline" onClick={() => void loadDir(undefined)}>
+                <Button type="button" size="sm" variant="outline" onClick={() => void loadDir(undefined)}>
                   Gốc ổ đĩa
                 </Button>
               </div>
@@ -526,41 +654,45 @@ export function BindProjectDialog({
                 {(browseData?.entries ?? []).length === 0 && (
                   <li className="px-3 py-2 text-ink-muted">Không có thư mục con.</li>
                 )}
-                {(browseData?.entries ?? []).map((entry) => (
-                  <li key={entry.path} className="flex items-center justify-between gap-2 px-3 py-1.5 hover:bg-rail">
-                    <button
-                      type="button"
-                      className="flex min-w-0 flex-1 items-center gap-2 text-left text-ink"
-                      onClick={() => {
-                        if (entry.isGitRepo) {
-                          setRoot(entry.path)
-                          if (!alias.trim()) setAlias(entry.name.slice(0, 60))
-                        }
-                        void loadDir(entry.path)
-                      }}
-                    >
-                      {entry.isGitRepo ? (
-                        <FolderGit2 size={14} className="shrink-0 text-status-ok" />
-                      ) : (
-                        <Folder size={14} className="shrink-0 text-ink-muted" />
-                      )}
-                      <span className="truncate">{entry.name}</span>
-                      {entry.isGitRepo && <Badge variant="success">Git</Badge>}
-                    </button>
-                    {entry.isGitRepo && (
-                      <Button
-                        size="sm"
-                        variant="outline"
+                {(browseData?.entries ?? []).map((entry) => {
+                  const isSelected = root.trim() === entry.path
+                  return (
+                    <li key={entry.path} className="flex items-center justify-between gap-2 px-3 py-1.5 hover:bg-rail">
+                      <button
+                        type="button"
+                        className="flex min-w-0 flex-1 items-center gap-2 text-left text-ink"
                         onClick={() => {
-                          setRoot(entry.path)
-                          if (!alias.trim()) setAlias(entry.name.slice(0, 60))
+                          if (entry.isGitRepo) {
+                            handleSelectPath(entry.path, entry.name, null)
+                          }
+                          void loadDir(entry.path)
                         }}
                       >
-                        Chọn
+                        {entry.isGitRepo ? (
+                          <FolderGit2 size={14} className="shrink-0 text-status-ok" />
+                        ) : (
+                          <Folder size={14} className="shrink-0 text-ink-muted" />
+                        )}
+                        <span className="truncate">{entry.name}</span>
+                        {entry.isGitRepo && <Badge variant="success">Git</Badge>}
+                        {(entry.isSubmodule || entry.hasSubmodules) && (
+                          <Badge variant="info">Submodule</Badge>
+                        )}
+                      </button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={isSelected ? 'primary' : 'outline'}
+                        onClick={() => {
+                          handleSelectPath(entry.path, entry.name, null)
+                          if (!entry.isGitRepo) void loadDir(entry.path)
+                        }}
+                      >
+                        {isSelected ? 'Đã chọn' : 'Chọn'}
                       </Button>
-                    )}
-                  </li>
-                ))}
+                    </li>
+                  )
+                })}
               </ul>
             )}
           </div>

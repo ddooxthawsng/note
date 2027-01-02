@@ -10,6 +10,10 @@ import type { UserRole } from '@/shared/utils/permissions'
 import type { Note } from '@/tools/notes/types/note'
 import type { Folder } from '@/tools/notes/types/folder'
 import type { Task } from '@/tools/notes/tasks/types/task'
+import { bootstrapState } from './bootstrapState'
+
+export { waitForActiveBootstrap } from './bootstrapState'
+
 
 export const PRIMARY_ADMIN_EMAIL = 'ddooxthawsng@gmail.com'
 const CACHED_AUTH_USER_KEY = 'cached_auth_user'
@@ -45,12 +49,7 @@ export interface ApprovedUser {
 type AuthListener = (user: AppUser | null) => void
 const authListeners = new Set<AuthListener>()
 let currentAuthUser: AppUser | null = readCachedAuthUser()
-let inflightBootstrap: Promise<BootstrapResponse | null> | null = null
 let lastBootstrapAt = 0
-
-export function waitForActiveBootstrap(): Promise<BootstrapResponse | null> {
-  return inflightBootstrap ?? Promise.resolve(null)
-}
 
 function hasRecentBootstrap(withinMs = 20_000): boolean {
   return lastBootstrapAt > 0 && Date.now() - lastBootstrapAt <= withinMs
@@ -198,9 +197,9 @@ export async function updateDisplayName(displayName: string): Promise<AppUser> {
 export async function bootstrapWorkspace(): Promise<BootstrapResponse | null> {
   if (!getAuthToken()) return null
   if (typeof navigator !== 'undefined' && !navigator.onLine) return null
-  if (inflightBootstrap) return inflightBootstrap
+  if (bootstrapState.pending) return bootstrapState.pending
 
-  inflightBootstrap = (async () => {
+  bootstrapState.pending = (async () => {
     try {
       const res = await apiRequest<BootstrapResponse>('/api/bootstrap')
       const uid = res.user?.uid ?? currentAuthUser?.uid
@@ -244,11 +243,11 @@ export async function bootstrapWorkspace(): Promise<BootstrapResponse | null> {
     } catch {
       return null
     } finally {
-      inflightBootstrap = null
+      bootstrapState.pending = null
     }
   })()
 
-  return inflightBootstrap
+  return bootstrapState.pending
 }
 
 async function refreshCurrentUser(): Promise<AppUser | null> {
@@ -281,7 +280,7 @@ export function subscribeToAuth(cb: (user: AppUser | null) => void): () => void 
       if (cached) {
         refreshTimer = setTimeout(() => {
           refreshTimer = null
-          if (!getAuthToken() || inflightBootstrap || hasRecentBootstrap(15_000)) return
+          if (!getAuthToken() || bootstrapState.pending || hasRecentBootstrap(15_000)) return
           void refreshCurrentUser().catch(() => {
             if (!getAuthToken()) cb(null)
           })

@@ -47,6 +47,7 @@ export interface UserAccountPreferences {
     cardColumns?: 1 | 2 | 3 | 4 | 5
     versionStrategy?: 'bump-then-build' | 'build-then-bump'
     activeNoteId?: string
+    checkK8sBeforeBuild?: boolean
   }
   podApi?: {
     splitLayout?: 'side' | 'stack'

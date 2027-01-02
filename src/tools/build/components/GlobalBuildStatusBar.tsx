@@ -5,27 +5,46 @@ import { useBuildRuntimeStore } from '../buildRuntimeStore'
 
 export default function GlobalBuildStatusBar() {
   const navigate = useNavigate()
-  const accountSession = useBuildRuntimeStore((s) => s.accountSession)
-  const activeLocalRun = useBuildRuntimeStore((s) => s.activeLocalRun)
+  const accountSessions = useBuildRuntimeStore((s) => s.accountSessions)
+  const activeLocalRuns = useBuildRuntimeStore((s) => s.activeLocalRuns)
   const runs = useBuildRuntimeStore((s) => s.runs)
   const openRunInTerminal = useBuildRuntimeStore((s) => s.openRunInTerminal)
   const stopRun = useBuildRuntimeStore((s) => s.stopRun)
   const forceClearAccountSession = useBuildRuntimeStore((s) => s.forceClearAccountSession)
 
-  const runningBuild =
-    runs.find((r) => !r.isExec && r.status === 'running') ??
-    (accountSession ? runs.find((r) => r.id === accountSession.runId) : undefined)
+  const runningBuilds = runs.filter((r) => !r.isExec && r.status === 'running')
+  const queuedCount = runs.filter((r) => !r.isExec && r.status === 'queued').length
 
-  if (!accountSession && !activeLocalRun && !runningBuild) {
+  const activeIds = new Set<string>()
+  for (const r of runningBuilds) activeIds.add(r.agentRunId || r.id)
+  for (const s of accountSessions) if (s.runId) activeIds.add(s.runId)
+  for (const l of activeLocalRuns) activeIds.add(l.agentRunId || l.sessionId)
+  const activeCount = activeIds.size
+
+  if (activeCount === 0 && queuedCount === 0) {
     return null
   }
 
+  const primarySession = accountSessions[0] ?? null
+  const primaryLocal = activeLocalRuns[0] ?? null
+  const primaryBuild =
+    runningBuilds[0] ??
+    (primarySession ? runs.find((r) => r.id === primarySession.runId || r.agentRunId === primarySession.runId) : undefined) ??
+    runs.find((r) => !r.isExec && r.status === 'queued')
+
   const title =
-    runningBuild?.title || accountSession?.title || activeLocalRun?.title || 'Đang chạy build'
+    primaryBuild?.title || primarySession?.title || primaryLocal?.title || 'Đang chạy build'
   const machineLabel =
-    runningBuild?.remoteLabel || accountSession?.machineName || activeLocalRun?.profile.name || 'PC'
-  const activeStep = runningBuild?.steps.find((s) => s.status === 'running')
-  const targetRunId = runningBuild?.id || accountSession?.runId || activeLocalRun?.sessionId || null
+    primaryBuild?.remoteLabel || primarySession?.machineName || primaryLocal?.profile.name || 'PC'
+  const activeStep = primaryBuild?.steps.find((s) => s.status === 'running')
+  const targetRunId = primaryBuild?.id || primarySession?.runId || primaryLocal?.sessionId || null
+
+  const statusLine =
+    activeCount > 1
+      ? `${activeCount} đang chạy${queuedCount > 0 ? ` · ${queuedCount} chờ` : ''} · ${machineLabel}`
+      : activeCount === 0 && queuedCount > 0
+        ? `${queuedCount} đang chờ · ${machineLabel}`
+        : `${activeStep ? `${activeStep.label} · ` : ''}${machineLabel}`
 
   const handleOpen = () => {
     if (targetRunId) {
@@ -35,12 +54,13 @@ export default function GlobalBuildStatusBar() {
   }
 
   const handleStop = () => {
-    if (runningBuild) {
-      void stopRun(runningBuild, activeLocalRun?.profile)
+    if (primaryBuild) {
+      const localProfile = activeLocalRuns.find((l) => l.sessionId === primaryBuild.id)?.profile ?? primaryLocal?.profile
+      void stopRun(primaryBuild, localProfile)
       return
     }
-    if (accountSession) {
-      forceClearAccountSession()
+    if (primarySession) {
+      forceClearAccountSession(primarySession.runId)
     }
   }
 
@@ -59,11 +79,15 @@ export default function GlobalBuildStatusBar() {
           <Loader2 size={14} className="animate-spin" />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-xs font-semibold text-ink">{title}</p>
-          <p className="truncate font-mono text-[11px] text-ink-muted">
-            {activeStep ? `${activeStep.label} · ` : ''}
-            {machineLabel}
-          </p>
+          <div className="flex min-w-0 items-center gap-1.5">
+            <p className="truncate text-xs font-semibold text-ink">{title}</p>
+            {activeCount > 1 && (
+              <span className="shrink-0 rounded-full bg-accent/15 px-1.5 py-0 font-mono text-[10px] font-semibold text-accent-text">
+                +{activeCount - 1}
+              </span>
+            )}
+          </div>
+          <p className="truncate font-mono text-[11px] text-ink-muted">{statusLine}</p>
         </div>
       </button>
       <div className="flex shrink-0 items-center gap-1.5">

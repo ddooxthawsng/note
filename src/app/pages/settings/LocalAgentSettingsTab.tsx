@@ -4,7 +4,9 @@ import { useShallow } from 'zustand/react/shallow'
 import toast from 'react-hot-toast'
 import { getApiBaseUrl } from '@/shared/lib/apiClient'
 import { useAuth } from '@/shared/hooks/useAuth'
+import { useUserPrefsStore } from '@/shared/store/userPrefsStore'
 import { confirmDialog } from '@/shared/utils/dialog'
+import { loadUiPrefsLocal, saveCheckK8sBeforeBuildLocal } from '@/tools/build/buildRunHelpers'
 import { useNoteStore } from '@/tools/notes/store/noteStore'
 import { DEFAULT_BUILD_NOTE_ID, isBuildTemplateNote } from '@/tools/build/buildNoteParser'
 import {
@@ -71,6 +73,19 @@ export default function LocalAgentSettingsTab() {
   }, [user])
 
   const [storeState, setStoreState] = useState<BuildToolStoreState>(() => loadBuildToolStore(userId))
+  const remoteCheckK8sBeforeBuild = useUserPrefsStore((s) => s.prefs.build?.checkK8sBeforeBuild)
+  const [localCheckK8sBeforeBuild, setLocalCheckK8sBeforeBuild] = useState<boolean>(
+    () => loadUiPrefsLocal().checkK8sBeforeBuild,
+  )
+  const checkK8sBeforeBuild =
+    typeof remoteCheckK8sBeforeBuild === 'boolean'
+      ? remoteCheckK8sBeforeBuild
+      : localCheckK8sBeforeBuild
+  const handleToggleCheckK8sBeforeBuild = useCallback((checked: boolean) => {
+    setLocalCheckK8sBeforeBuild(checked)
+    saveCheckK8sBeforeBuildLocal(checked)
+    useUserPrefsStore.getState().patchPrefs('build', { checkK8sBeforeBuild: checked })
+  }, [])
   const [cloudProfiles, setCloudProfiles] = useState<CloudBuildProfile[]>([])
   const [onlineAgents, setOnlineAgents] = useState<OnlinePcAgent[]>([])
   const [pairedProfileIds, setPairedProfileIds] = useState<Set<string>>(() => new Set())
@@ -678,6 +693,8 @@ export default function LocalAgentSettingsTab() {
         onExportProfiles={handleExportProfiles}
         onImportProfilesFile={(file) => void handleImportProfilesFile(file)}
         onUpdateActiveProfile={handleUpdateActiveProfile}
+        checkK8sBeforeBuild={checkK8sBeforeBuild}
+        onToggleCheckK8sBeforeBuild={handleToggleCheckK8sBeforeBuild}
         onSelectTemplate={handleSelectTemplate}
         onProbeAgent={() => void probeAgent(false)}
       />

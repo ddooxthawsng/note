@@ -1,42 +1,27 @@
+import { WindowsSyncOptions } from './WindowsSyncOptions'
+import { SyncHistory } from './SyncHistory'
+import { CompressionSettings } from './CompressionSettings'
+import { StorageUsage } from './StorageUsage'
+import { useCompressionTest } from './useCompressionTest'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import toast from 'react-hot-toast'
-import { saveBlob } from '@/shared/utils/download'
-import { formatBytes, formatDateTime } from '@/shared/utils/format'
 import {
-  ArrowLeftRight,
-  CheckCircle2,
-  Cloud,
-  Download,
   FolderPlus,
-  GitMerge,
-  HardDrive,
-  History,
-  Image as ImageIcon,
-  Loader2,
+  GitMerge, Loader2,
   Lock,
-  Monitor,
-  Play,
-  RotateCcw,
+  Monitor, RotateCcw,
   Save,
-  ShieldCheck,
-  Sparkles,
-  Terminal,
-  Trash2,
-  Unlink,
-  UploadCloud,
-  UserCheck,
+  ShieldCheck, Terminal, UploadCloud,
+  UserCheck
 } from 'lucide-react'
 import CustomSelect from '@/shared/components/CustomSelect'
 import { getApiBaseUrl, getAuthToken } from '@/shared/lib/apiClient'
-import { Switch } from '@/shared/ui'
 import type { AppUser } from '@/shared/types/user'
 import { cn } from '@/shared/utils/cn'
 import { isSuperAdmin } from '@/shared/utils/permissions'
-import { rustCompressImage } from '@/shared/wasm/rustCore'
 import {
-  compressImageViaApi,
   saveStorageConfig,
-  uploadStorageFile,
+  uploadStorageFile
 } from '../storageService'
 import type {
   ImageCompressApiResult,
@@ -95,22 +80,7 @@ interface StorageSettingsTabProps {
   onDriveUpdated: () => Promise<void>
 }
 
-function base64ToBlob(base64: string, mimeType: string): Blob {
-  const binary = atob(base64)
-  const bytes = new Uint8Array(binary.length)
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i)
-  }
-  return new Blob([bytes], { type: mimeType })
-}
 
-const AUTO_SYNC_INTERVAL_OPTIONS = [
-  { value: '0', label: 'Tắt tự động' },
-  { value: '300', label: 'Mỗi 5 phút' },
-  { value: '900', label: 'Mỗi 15 phút' },
-  { value: '1800', label: 'Mỗi 30 phút' },
-  { value: '3600', label: 'Mỗi 1 giờ' },
-]
 const ALLOWED_AUTO_SYNC_SECS = new Set([0, 300, 900, 1800, 3600])
 
 function getAutoSyncStorageKey(uid: string): string {
@@ -372,56 +342,12 @@ export default function StorageSettingsTab({
   } | null>(null)
   const [savingToDrive, setSavingToDrive] = useState(false)
 
-  async function handleRunCompressionTest(mode: 'wasm' | 'api') {
-    if (!testSourceFile) return
-    setTestingMode(mode)
-    try {
-      if (mode === 'wasm') {
-        const wasmRes = await rustCompressImage(testSourceFile, {
-          quality: draftConfig.quality,
-          maxDimension: draftConfig.maxDimension,
-          format: draftConfig.format,
-        })
-        const savedBytes = Math.max(0, wasmRes.originalBytes - wasmRes.compressedBytes)
-        setTestResult({
-          engine: 'Rust WASM (Client)',
-          outputFile: wasmRes.file,
-          result: {
-            mimeType: wasmRes.file.type || testSourceFile.type,
-            originalBytes: wasmRes.originalBytes,
-            compressedBytes: wasmRes.compressedBytes,
-            savedBytes,
-            savedPercent: wasmRes.savedPercent,
-            width: wasmRes.width,
-            height: wasmRes.height,
-            compressed: wasmRes.compressed,
-          },
-        })
-      } else {
-        const apiRes = await compressImageViaApi(testSourceFile, draftConfig)
-        const blob = apiRes.dataBase64
-          ? base64ToBlob(apiRes.dataBase64, apiRes.mimeType)
-          : testSourceFile
-        const ext =
-          apiRes.mimeType === 'image/jpeg'
-            ? 'jpg'
-            : apiRes.mimeType === 'image/webp'
-              ? 'webp'
-              : 'png'
-        const stem = testSourceFile.name.replace(/\.[^.]+$/, '') || 'compressed'
-        const outFile = new File([blob], `${stem}.${ext}`, { type: apiRes.mimeType })
-        setTestResult({
-          engine: 'Rust API (/api/images/compress)',
-          outputFile: outFile,
-          result: apiRes,
-        })
-      }
-    } catch (err) {
-      toast.error((err as Error).message || 'Không thể nén ảnh thử nghiệm.')
-    } finally {
-      setTestingMode(null)
-    }
-  }
+  const { handleRunCompressionTest } = useCompressionTest({
+    testSourceFile,
+    setTestingMode,
+    draftConfig,
+    setTestResult,
+  })
 
   async function handleSaveCompressedToDrive() {
     if (!testResult || !canUpload) return
@@ -689,110 +615,22 @@ export default function StorageSettingsTab({
             </div>
 
             {linkedWinDir ? (
-              <div className="mt-4 space-y-3 rounded-xl border border-line bg-ground p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="inline-flex items-center gap-2 rounded-full border border-status-ok/30 bg-status-ok/15 px-3 py-1 text-xs font-medium text-status-ok">
-                    <CheckCircle2 size={13} />
-                    <span>Đã liên kết: {linkedWinDir.name}</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => void handleUnlinkWindowsFolder()}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-status-err/30 bg-status-err/10 px-3 py-1.5 text-xs font-medium text-status-err hover:bg-status-err/20"
-                  >
-                    <Unlink size={13} />
-                    <span>Ngắt kết nối profile</span>
-                  </button>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <CustomSelect
-                    ariaLabel="Chiều đồng bộ"
-                    size="sm"
-                    value={direction}
-                    onChange={(val) => setDirection(val as WinSyncDirection)}
-                    options={[
-                      { value: 'two-way', label: 'Đồng bộ 2 chiều (Two-way)' },
-                      { value: 'pull', label: 'Chỉ kéo từ Cloud về Windows (Pull)' },
-                      {
-                        value: 'push',
-                        label: `Chỉ đẩy từ Windows lên Cloud (Push)${!canUpload ? ' — Cần quyền Upload' : ''}`,
-                        disabled: !canUpload,
-                      },
-                    ]}
-                    className="min-h-[40px] min-w-[230px]"
-                  />
-
-                  <button
-                    type="button"
-                    disabled={syncingWin || (direction === 'push' && !canUpload)}
-                    onClick={() => {
-                      if (profileUid) {
-                        const saved = saveWindowsSyncIgnorePatterns(profileUid, parsedIgnoreRules)
-                        setIgnoreText(formatIgnorePatterns(saved))
-                      }
-                      void onRunWindowsSync(linkedWinDir.handle, direction, false, syncTarget)
-                    }}
-                    className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-status-ok px-4 py-2 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
-                  >
-                    {syncingWin ? (
-                      <Loader2 size={14} className="animate-spin" />
-                    ) : (
-                      <ArrowLeftRight size={14} />
-                    )}
-                    <span>Chạy đồng bộ ngay</span>
-                  </button>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <CustomSelect
-                      ariaLabel="Chu kỳ tự động đồng bộ Windows"
-                      size="sm"
-                      value={String(autoSyncIntervalSec)}
-                      onChange={(val) => updateAutoSyncInterval(Number(val))}
-                      options={AUTO_SYNC_INTERVAL_OPTIONS}
-                      className="min-h-[40px] min-w-[175px]"
-                    />
-                    {autoSyncIntervalSec > 0 && (
-                      <span className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-status-ok/40 bg-status-ok/10 px-3 py-1.5 text-xs font-medium text-status-ok">
-                        <span className="h-2 w-2 rounded-full bg-status-ok animate-pulse" />
-                        <span>
-                          Đang bật (
-                          {AUTO_SYNC_INTERVAL_OPTIONS.find(
-                            (o) => Number(o.value) === autoSyncIntervalSec,
-                          )?.label ?? `${autoSyncIntervalSec}s`}
-                          )
-                        </span>
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {winProgress && (
-                  <div className="space-y-1.5 rounded-lg border border-line bg-rail px-3 py-2 text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate font-medium text-ink">
-                        {winProgress.phase === 'pull'
-                          ? 'Đang kéo về Windows: '
-                          : winProgress.phase === 'push'
-                            ? 'Đang đẩy lên Cloud: '
-                            : 'Đang quét thư mục: '}
-                        {winProgress.itemName}
-                      </span>
-                      <span className="font-mono text-ink-muted">
-                        {winProgress.current}/{winProgress.total}
-                      </span>
-                    </div>
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-active">
-                      <div
-                        className="h-full rounded-full bg-status-ok transition-all"
-                        style={{
-                          width: `${winProgress.total > 0 ? Math.min(100, Math.round((winProgress.current / winProgress.total) * 100)) : 0}%`,
-                        }}
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
+              <WindowsSyncOptions
+                linkedWinDir={linkedWinDir}
+                handleUnlinkWindowsFolder={handleUnlinkWindowsFolder}
+                direction={direction}
+                setDirection={setDirection}
+                canUpload={canUpload}
+                syncingWin={syncingWin}
+                profileUid={profileUid}
+                parsedIgnoreRules={parsedIgnoreRules}
+                setIgnoreText={setIgnoreText}
+                onRunWindowsSync={onRunWindowsSync}
+                syncTarget={syncTarget}
+                autoSyncIntervalSec={autoSyncIntervalSec}
+                updateAutoSyncInterval={updateAutoSyncInterval}
+                winProgress={winProgress}
+              />
             ) : (
               <div className="mt-4 rounded-xl border border-dashed border-line px-4 py-3 text-xs text-ink-muted">
                 Profile này chưa liên kết thư mục Windows nào. Nhấn{' '}
@@ -852,379 +690,40 @@ export default function StorageSettingsTab({
             </div>
 
             {/* Per-User Sync History */}
-            <div className="mt-5 border-t border-line pt-4">
-              <div className="mb-2.5 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-sm font-semibold text-ink">
-                  <History size={15} className="text-accent-text" />
-                  <span>Lịch sử đồng bộ của tài khoản này</span>
-                </div>
-                {history.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleClearHistory}
-                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-ink-muted hover:bg-status-err/10 hover:text-status-err"
-                  >
-                    <Trash2 size={12} />
-                    <span>Xóa lịch sử</span>
-                  </button>
-                )}
-              </div>
-
-              {history.length === 0 ? (
-                <div className="text-xs text-ink-muted">Chưa có phiên đồng bộ nào được ghi nhận.</div>
-              ) : (
-                <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
-                  {history.map((entry) => (
-                    <div
-                      key={entry.id}
-                      className="rounded-xl border border-line bg-ground px-3 py-2 text-xs"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-semibold text-ink">
-                          {entry.folderName} · <span className="uppercase">{entry.direction}</span>
-                        </span>
-                        <span className="text-ink-muted">{formatDateTime(entry.syncedAt)}</span>
-                      </div>
-                      <div className="mt-1 flex flex-wrap items-center gap-3 text-ink-body">
-                        <span>
-                          Kéo về: <strong className="text-status-ok">{entry.downloaded}</strong>
-                        </span>
-                        <span>
-                          Đẩy lên: <strong className="text-accent-text">{entry.uploaded}</strong>
-                        </span>
-                        <span>
-                          Thư mục: <strong>{entry.foldersCreated}</strong>
-                        </span>
-                        <span>
-                          Bỏ qua: <strong>{entry.skipped}</strong>
-                        </span>
-                        {entry.errors.length > 0 && (
-                          <span className="text-status-err">Lỗi: {entry.errors.length}</span>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+            <SyncHistory
+              history={history}
+              handleClearHistory={handleClearHistory}
+            />
           </>
         )}
       </section>
 
       {/* Section 2: Rust Squoosh Image Compression Pipeline */}
-      <section className="rounded-xl border border-line bg-rail p-4 sm:p-6">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <div className="flex items-center gap-2">
-              <Sparkles size={20} className="text-status-ok" />
-              <h2 className="text-xl text-ink">
-                Nén ảnh Rust (Squoosh Pipeline)
-              </h2>
-            </div>
-            <p className="mt-1 text-xs text-ink-muted">
-              Tự động tối ưu ảnh bằng Rust WASM ngay trên trình duyệt trước khi upload, kèm fallback
-              qua Rust Worker API.
-            </p>
-          </div>
-
-          <label
-            className={cn(
-              'inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-medium transition',
-              sessionAutoCompress
-                ? 'border-status-ok/40 bg-status-ok/15 text-status-ok'
-                : 'border-line bg-ground text-ink-muted',
-            )}
-          >
-            <Switch
-              checked={sessionAutoCompress}
-              onCheckedChange={onSessionAutoCompressChange}
-              aria-label="Tự động nén ảnh cho phiên tải lên"
-            />
-            <span>Phiên tải lên của tôi: {sessionAutoCompress ? 'Tự động nén' : 'Tắt nén'}</span>
-          </label>
-        </div>
-
-        {/* Compression Config Grid */}
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <label className="flex flex-col gap-1.5 rounded-xl border border-line bg-ground p-3 text-xs">
-            <span className="font-medium text-ink-muted">Mặc định hệ thống</span>
-            <CustomSelect
-              ariaLabel="Mặc định hệ thống"
-              size="sm"
-              disabled={!isAdmin}
-              value={draftConfig.autoCompress ? 'true' : 'false'}
-              onChange={(val) =>
-                setDraftConfig((c) => ({ ...c, autoCompress: val === 'true' }))
-              }
-              options={[
-                { value: 'true', label: 'Bật tự động nén' },
-                { value: 'false', label: 'Tắt tự động nén' },
-              ]}
-              className="w-full"
-            />
-          </label>
-
-          <label className="flex flex-col gap-1.5 rounded-xl border border-line bg-ground p-3 text-xs">
-            <span className="font-medium text-ink-muted">
-              Chất lượng (Quality: {draftConfig.quality})
-            </span>
-            <input
-              type="range"
-              min={30}
-              max={100}
-              disabled={!isAdmin}
-              value={draftConfig.quality}
-              onChange={(e) =>
-                setDraftConfig((c) => ({ ...c, quality: Number(e.target.value) }))
-              }
-              className="accent-accent"
-            />
-          </label>
-
-          <label className="flex flex-col gap-1.5 rounded-xl border border-line bg-ground p-3 text-xs">
-            <span className="font-medium text-ink-muted">Kích thước tối đa (px)</span>
-            <input
-              type="number"
-              min={0}
-              max={8192}
-              step={120}
-              disabled={!isAdmin}
-              value={draftConfig.maxDimension}
-              onChange={(e) =>
-                setDraftConfig((c) => ({
-                  ...c,
-                  maxDimension: Math.max(0, Number(e.target.value) || 0),
-                }))
-              }
-              className="rounded-lg border border-line bg-rail px-2.5 py-1.5 text-sm text-ink outline-none disabled:opacity-70"
-            />
-          </label>
-
-          <label className="flex flex-col gap-1.5 rounded-xl border border-line bg-ground p-3 text-xs">
-            <span className="font-medium text-ink-muted">Định dạng đầu ra</span>
-            <CustomSelect
-              ariaLabel="Định dạng đầu ra"
-              size="sm"
-              disabled={!isAdmin}
-              value={draftConfig.format}
-              onChange={(val) =>
-                setDraftConfig((c) => ({
-                  ...c,
-                  format: val as StorageCompressionConfig['format'],
-                }))
-              }
-              options={[
-                { value: 'auto', label: 'Tự động (Auto)' },
-                { value: 'jpeg', label: 'JPEG' },
-                { value: 'webp', label: 'WebP' },
-                { value: 'png', label: 'PNG' },
-              ]}
-              className="w-full"
-            />
-          </label>
-        </div>
-
-        {isAdmin ? (
-          <div className="mt-3 flex justify-end">
-            <button
-              type="button"
-              disabled={savingConfig}
-              onClick={() => void handleSaveGlobalConfig()}
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white hover:bg-accent-hover disabled:opacity-50"
-            >
-              {savingConfig ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
-              <span>Lưu cấu hình toàn hệ thống</span>
-            </button>
-          </div>
-        ) : (
-          <p className="mt-2 text-[11px] text-ink-muted">
-            Cấu hình mặc định toàn hệ thống do Admin quản lý. Bạn có thể bật/tắt tự động nén cho
-            phiên tải lên của riêng mình bằng nút gạt phía trên.
-          </p>
-        )}
-
-        {/* Interactive Squoosh Mini-Tester */}
-        <div className="mt-5 rounded-xl border border-line bg-ground p-4">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-2 text-sm font-semibold text-ink">
-              <ImageIcon size={16} className="text-status-ok" />
-              <span>Thử nén ảnh ngay (Rust WASM &amp; Server API)</span>
-            </div>
-
-            <input
-              ref={testFileInputRef}
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              className="hidden"
-              onChange={(e) => {
-                const picked = e.target.files?.[0] ?? null
-                setTestSourceFile(picked)
-                setTestResult(null)
-                e.target.value = ''
-              }}
-            />
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => testFileInputRef.current?.click()}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-line bg-rail px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-panel"
-              >
-                <UploadCloud size={14} />
-                <span>{testSourceFile ? 'Đổi ảnh thử' : 'Chọn ảnh (.jpg, .png, .webp)'}</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={!testSourceFile || testingMode !== null}
-                onClick={() => void handleRunCompressionTest('wasm')}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-status-ok px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50"
-              >
-                {testingMode === 'wasm' ? (
-                  <Loader2 size={14} className="animate-spin" />
-                ) : (
-                  <Play size={14} />
-                )}
-                <span>Nén bằng Rust WASM</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={!testSourceFile || !canUpload || testingMode !== null}
-                title={!canUpload ? 'API /api/images/compress yêu cầu quyền Upload' : ''}
-                onClick={() => void handleRunCompressionTest('api')}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-accent px-3 py-1.5 text-xs font-semibold text-white hover:bg-accent-hover disabled:opacity-50"
-              >
-                {testingMode === 'api' ? (
-                  <Loader2 size={14} className="animate-spin" />
-                ) : (
-                  <Play size={14} />
-                )}
-                <span>Nén qua Rust API (/api/images/compress)</span>
-              </button>
-            </div>
-          </div>
-
-          {testSourceFile && (
-            <div className="mt-3 text-xs text-ink-muted">
-              Ảnh gốc: <strong className="text-ink">{testSourceFile.name}</strong>{' '}
-              ({formatBytes(testSourceFile.size)})
-            </div>
-          )}
-
-          {testResult && (
-            <div className="mt-3 flex flex-col gap-3 rounded-xl border border-status-ok/30 bg-status-ok/10 p-3.5 text-xs sm:flex-row sm:items-center sm:justify-between">
-              <div className="space-y-1">
-                <div className="font-semibold text-status-ok">
-                  {testResult.engine} ·{' '}
-                  {testResult.result.compressed
-                    ? `Tiết kiệm ${testResult.result.savedPercent}% (${formatBytes(testResult.result.savedBytes)})`
-                    : 'Giữ nguyên bản gốc (đã tối ưu)'}
-                </div>
-                <div className="text-ink-body">
-                  Trước: <strong>{formatBytes(testResult.result.originalBytes)}</strong> → Sau:{' '}
-                  <strong>{formatBytes(testResult.result.compressedBytes)}</strong> ·{' '}
-                  Kích thước: {testResult.result.width || '—'}×{testResult.result.height || '—'} ·{' '}
-                  {testResult.result.mimeType}
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    saveBlob(testResult.outputFile, testResult.outputFile.name)
-                  }
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-line bg-ground px-3 py-1.5 font-medium text-ink hover:bg-panel"
-                >
-                  <Download size={13} />
-                  <span>Tải về</span>
-                </button>
-                {canUpload && (
-                  <button
-                    type="button"
-                    disabled={savingToDrive}
-                    onClick={() => void handleSaveCompressedToDrive()}
-                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-accent px-3 py-1.5 font-medium text-white hover:bg-accent-hover disabled:opacity-50"
-                  >
-                    {savingToDrive ? (
-                      <Loader2 size={13} className="animate-spin" />
-                    ) : (
-                      <UploadCloud size={13} />
-                    )}
-                    <span>Lưu vào Drive</span>
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
-      </section>
+      <CompressionSettings
+        sessionAutoCompress={sessionAutoCompress}
+        onSessionAutoCompressChange={onSessionAutoCompressChange}
+        isAdmin={isAdmin}
+        draftConfig={draftConfig}
+        setDraftConfig={setDraftConfig}
+        savingConfig={savingConfig}
+        handleSaveGlobalConfig={handleSaveGlobalConfig}
+        testFileInputRef={testFileInputRef}
+        setTestSourceFile={setTestSourceFile}
+        setTestResult={setTestResult}
+        testSourceFile={testSourceFile}
+        testingMode={testingMode}
+        handleRunCompressionTest={handleRunCompressionTest}
+        canUpload={canUpload}
+        testResult={testResult}
+        savingToDrive={savingToDrive}
+        handleSaveCompressedToDrive={handleSaveCompressedToDrive}
+      />
 
       {/* Section 3: Quota & Backend Breakdown */}
-      <section className="rounded-xl border border-line bg-rail p-4 sm:p-6">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <HardDrive size={20} className="text-accent-text" />
-            <h2 className="text-xl text-ink">
-              Thông số Quota &amp; Backend
-            </h2>
-          </div>
-          <span
-            className={cn(
-              'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium',
-              quota.backend === 'r2'
-                ? 'border-status-ok/30 bg-status-ok/15 text-status-ok'
-                : 'border-status-warn/30 bg-status-warn/15 text-status-warn',
-            )}
-          >
-            <Cloud size={13} />
-            {quota.backend === 'r2' ? 'Cloudflare R2' : 'Cloudflare D1'}
-          </span>
-        </div>
-
-        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-          <div className="rounded-xl border border-line bg-ground p-3">
-            <div className="text-xs text-ink-muted">Dung lượng của bạn</div>
-            <div className="mt-1 text-base font-semibold text-ink">
-              {formatBytes(quota.userUsedBytes ?? quota.usedBytes)}
-            </div>
-            <div className="text-[11px] text-ink-muted">
-              {quota.userFileCount ?? quota.fileCount} tệp
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-line bg-ground p-3">
-            <div className="text-xs text-ink-muted">Tổng đã dùng (Hệ thống)</div>
-            <div className="mt-1 text-base font-semibold text-ink">
-              {formatBytes(quota.usedBytes)}
-            </div>
-            <div className="text-[11px] text-ink-muted">{clampedPercent}% giới hạn</div>
-          </div>
-
-          <div className="rounded-xl border border-line bg-ground p-3">
-            <div className="text-xs text-ink-muted">Giới hạn tổng</div>
-            <div className="mt-1 text-base font-semibold text-ink">
-              {formatBytes(quota.limitBytes)}
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-line bg-ground p-3">
-            <div className="text-xs text-ink-muted">Dung lượng còn lại</div>
-            <div className="mt-1 text-base font-semibold text-status-ok">
-              {formatBytes(quota.remainingBytes)}
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-line bg-ground p-3">
-            <div className="text-xs text-ink-muted">Tối đa mỗi tệp</div>
-            <div className="mt-1 text-base font-semibold text-ink">
-              {formatBytes(quota.maxFileBytes)}
-            </div>
-            <div className="text-[11px] text-ink-muted">Tổng {quota.fileCount} tệp</div>
-          </div>
-        </div>
-      </section>
+      <StorageUsage
+        quota={quota}
+        clampedPercent={clampedPercent}
+      />
     </div>
   )
 }

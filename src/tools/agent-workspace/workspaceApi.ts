@@ -55,6 +55,7 @@ export interface Run {
   checkpointReqId?: string | null
   workspaceMode?: WorkspaceMode
   timeline?: TimelineEntry[]
+  pendingOfflineOpId?: number
 }
 
 export interface Binding {
@@ -233,6 +234,7 @@ export interface ApprovalItem {
   createdAt: number
   updatedAt: number
   requiresReauth?: boolean
+  pendingOfflineDecision?: 'approve' | 'request_changes' | 'reject'
 }
 
 export interface Snapshot {

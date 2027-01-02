@@ -1,3 +1,4 @@
+import { BuildEnvironmentColumns } from './BuildEnvironmentColumns'
 import { memo, useMemo, useState } from 'react'
 import {
   ChevronUp,
@@ -6,21 +7,16 @@ import {
   FileSearch,
   FolderCheck,
   FolderX,
-  Loader2,
-  Minus,
-  MoreHorizontal,
+  Loader2, MoreHorizontal,
   Pencil,
-  Play,
-  Plus,
-  Rocket,
+  Play, Rocket,
   Settings2,
   Trash2,
   Undo2,
-  X,
+  X
 } from 'lucide-react'
 import { FloatingPopover } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
-import { incrementNumericString } from '../buildNoteParser'
 import {
   buildStepsForSchemaCombo,
   buildStepsForSchemaEnv,
@@ -50,6 +46,7 @@ interface BuildTargetCardProps {
   pathCheck?: { fullPath: string; exists: boolean }
   isRunning: boolean
   isQueued?: boolean
+  busyEnvIds?: ReadonlySet<string>
   isCheckingK8s?: boolean
   agentConnected: boolean
   density?: 'compact' | 'full'
@@ -86,6 +83,7 @@ function BuildTargetCardInner({
   pathCheck,
   isRunning,
   isQueued = false,
+  busyEnvIds,
   isCheckingK8s = false,
   agentConnected,
   density = 'full',
@@ -120,13 +118,25 @@ function BuildTargetCardInner({
   )
   const hasMultiTagCombo = project.combos.some((c) => c.mode === 'custom-steps' && c.steps.length > 0)
 
+  const isEnvBusy = (envId: string) =>
+    busyEnvIds ? busyEnvIds.has(envId.trim().toLowerCase()) : isRunning || isQueued
+  const isComboBusy = (combo: TemplateComboBuild) => {
+    if (!busyEnvIds) return isRunning || isQueued
+    const keys = combo.envIds.length > 0 ? combo.envIds : [combo.id]
+    return keys.some((k) => busyEnvIds.has(k.trim().toLowerCase()))
+  }
+
   const primaryCombo = project.combos[0] ?? null
   const primaryEnv = !primaryCombo ? (project.envs[0] ?? null) : null
   const primaryEnvMeta = primaryEnv ? envMap.get(primaryEnv.envId) : undefined
+  const primaryBusy = primaryCombo
+    ? isComboBusy(primaryCombo)
+    : primaryEnv
+      ? isEnvBusy(primaryEnv.envId)
+      : false
   const primaryDisabled =
     !agentConnected ||
-    isRunning ||
-    isQueued ||
+    primaryBusy ||
     isCheckingK8s ||
     (!primaryCombo && (!primaryEnv || primaryEnv.commands.length === 0))
 
@@ -341,116 +351,15 @@ function BuildTargetCardInner({
 
         {/* Dynamic Environment Version Pills (calm neutral + semantic dot) */}
         {density === 'full' && project.envs.some((pe) => pe.versionVarKey && plannedVarsMap[pe.versionVarKey]) && (
-          <div className={cn('grid gap-1.5', compactColumns ? 'grid-cols-1' : 'sm:grid-cols-2')}>
-            {project.envs.map((pe) => {
-              if (!pe.versionVarKey) return null
-              const info = plannedVarsMap[pe.versionVarKey]
-              if (!info) return null
-              const envMeta = envMap.get(pe.envId)
-              const dotClass = ENV_COLOR_STYLES[envMeta?.color ?? 'sky'].dot
-              const drift = k8sDriftByEnv?.[pe.envId]
-              return (
-                <div
-                  key={pe.envId}
-                  className="flex min-w-0 items-center justify-between gap-1.5 overflow-hidden rounded-lg border border-line bg-ground px-2 py-1"
-                >
-                  <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
-                    <span className="inline-flex shrink-0 items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-ink-muted">
-                      <span className={cn('h-1.5 w-1.5 rounded-full', dotClass)} />
-                      {envMeta?.label || pe.envId}
-                    </span>
-                    <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden font-mono text-[11px] tabular-nums">
-                      <span className="truncate text-ink-muted">
-                        {info.prefix}
-                        {info.currentValue}
-                      </span>
-                      {info.isNumeric && info.buildValue !== info.currentValue && (
-                        <>
-                          <span className="text-ink-muted">→</span>
-                          <span className="shrink-0 font-bold text-ink">
-                            {info.prefix}
-                            {info.buildValue}
-                          </span>
-                        </>
-                      )}
-                      {drift && (
-                        <span
-                          className="inline-flex shrink-0 items-center gap-1 rounded border border-line bg-rail px-1 py-0.5 text-[9px] font-medium text-ink-body"
-                          title={
-                            drift.status === 'match'
-                              ? `K8s khớp: ${drift.k8sImage || drift.k8sTag || ''}`
-                              : drift.status === 'k8s-ahead'
-                                ? `K8s mới hơn template: ${drift.k8sImage || drift.k8sTag || ''}`
-                                : drift.status === 'pending-deploy'
-                                  ? autoDeployK8s
-                                    ? `Vừa build ${drift.pendingDeployTag || drift.templateFullTag} — K8s đang chạy ${drift.k8sTag || '?'}. Mở menu ⋯ để Đẩy K8s.`
-                                    : `Vừa build ${drift.pendingDeployTag || drift.templateFullTag} — K8s đang chạy ${drift.k8sTag || '?'}. Bấm nút "Đẩy ${drift.envLabel}" bên dưới để đẩy lên K8s.`
-                                  : drift.status === 'template-ahead'
-                                    ? `Cảnh báo revert! Template cao hơn K8s: ${drift.k8sImage || drift.k8sTag || ''}`
-                                    : drift.status === 'diff'
-                                      ? `K8s khác định dạng: ${drift.k8sImage || drift.k8sTag || ''}`
-                                      : 'Không tìm thấy image khớp trên K8s/YAML đã quét'
-                          }
-                        >
-                          <span
-                            className={cn(
-                              'h-1.5 w-1.5 rounded-full',
-                              drift.status === 'match'
-                                ? 'bg-emerald-500'
-                                : drift.status === 'k8s-ahead'
-                                  ? 'bg-sky-500'
-                                  : drift.status === 'pending-deploy' || drift.status === 'template-ahead'
-                                    ? 'bg-amber-500'
-                                    : drift.status === 'diff'
-                                      ? 'bg-purple-500'
-                                      : 'bg-ink-muted/50',
-                            )}
-                          />
-                          {drift.status === 'match'
-                            ? 'K8s ✓'
-                            : drift.status === 'k8s-ahead'
-                              ? `:${drift.k8sTag} ↑`
-                              : drift.status === 'pending-deploy'
-                                ? 'Chờ deploy'
-                                : drift.status === 'template-ahead'
-                                  ? `:${drift.k8sTag} ⚠`
-                                  : drift.status === 'diff'
-                                    ? `:${drift.k8sTag || '?'}`
-                                    : 'K8s ?'}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  {info.isNumeric && (
-                    <div className="flex shrink-0 items-center gap-0.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const next = incrementNumericString(info.buildValue, -1)
-                          if (next !== null) onChangeVarOverride(info.key, next)
-                        }}
-                        className="inline-flex h-5 w-5 items-center justify-center rounded border border-line bg-rail text-ink-muted hover:text-ink"
-                        title="Giảm tag build"
-                      >
-                        <Minus size={10} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const next = incrementNumericString(info.buildValue, 1)
-                          if (next !== null) onChangeVarOverride(info.key, next)
-                        }}
-                        className="inline-flex h-5 w-5 items-center justify-center rounded border border-line bg-rail text-ink-muted hover:text-ink"
-                        title="Tăng tag build"
-                      >
-                        <Plus size={10} />
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )
-            })}
-          </div>
+          <BuildEnvironmentColumns
+            compactColumns={compactColumns}
+            project={project}
+            plannedVarsMap={plannedVarsMap}
+            envMap={envMap}
+            k8sDriftByEnv={k8sDriftByEnv}
+            autoDeployK8s={autoDeployK8s}
+            onChangeVarOverride={onChangeVarOverride}
+          />
         )}
 
         {/* Single Primary Build CTA + Subtle "⋯" Trigger */}
@@ -498,7 +407,7 @@ function BuildTargetCardInner({
                   <button
                     key={`quick-env-${pe.envId}`}
                     type="button"
-                    disabled={!agentConnected || isRunning || isQueued || isCheckingK8s}
+                    disabled={!agentConnected || isEnvBusy(pe.envId) || isCheckingK8s}
                     onClick={() => onRunEnv(project, pe.envId)}
                     title={configType === 'script-runner' ? `Chạy ${envLabel}` : `Build ${envLabel}`}
                     className="inline-flex min-w-[68px] flex-1 items-center justify-center gap-1 rounded-lg border border-line bg-ground px-2 py-1 text-[11px] font-medium text-ink-body transition hover:border-accent/50 hover:text-ink disabled:cursor-not-allowed disabled:opacity-45"
@@ -518,7 +427,7 @@ function BuildTargetCardInner({
               <button
                 key={`quick-combo-${combo.id}`}
                 type="button"
-                disabled={!agentConnected || isRunning || isQueued || isCheckingK8s}
+                disabled={!agentConnected || isComboBusy(combo) || isCheckingK8s}
                 onClick={() => onRunCombo(project, combo)}
                 title={combo.label}
                 className="inline-flex min-w-[68px] flex-1 items-center justify-center gap-1 rounded-lg border border-line bg-ground px-2 py-1 text-[11px] font-medium text-ink-body transition hover:border-accent/50 hover:text-ink disabled:cursor-not-allowed disabled:opacity-45"
@@ -650,7 +559,7 @@ function BuildTargetCardInner({
                   <button
                     key={`run-env-${pe.envId}`}
                     type="button"
-                    disabled={!agentConnected || isRunning || isQueued || pe.commands.length === 0}
+                    disabled={!agentConnected || isEnvBusy(pe.envId) || pe.commands.length === 0}
                     onClick={() => {
                       setCtxMenu(null)
                       onRunEnv(project, pe.envId)
@@ -671,7 +580,7 @@ function BuildTargetCardInner({
                 <button
                   key={`run-combo-${combo.id}`}
                   type="button"
-                  disabled={!agentConnected || isRunning || isQueued}
+                  disabled={!agentConnected || isComboBusy(combo)}
                   onClick={() => {
                     setCtxMenu(null)
                     onRunCombo(project, combo)

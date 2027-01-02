@@ -19,6 +19,8 @@ import {
   beginLiveStep, appendLiveChunk, finishLiveStep, readLiveRunStream,
   buildUnifiedDiff, readLocalRunDiff, executeLocalGitAction,
   syncLocalSkillsCache, resolveSkillContent,
+  pickLocalDirectory, listCommitTreeEntries,
+  flushLocalOutbox, getLocalOfflineQueueStatus, isTransientCloudError,
 } from '../tools/workspace-agent/workspace-agent.mjs'
 import { simulate, effectiveAccess } from '../tools/workspace-agent/scenario.mjs'
 
@@ -447,10 +449,213 @@ test('workspace: M5.1 loopback server enforces Origin/Header/Token guards and su
     const browseJson = await browse.json()
     assert.equal(browseJson.entries[0].name, 'my-git-app')
     assert.equal(browseJson.entries[0].isGitRepo, true)
+    assert.equal(browseJson.entries[0].isSubmodule, false)
+    assert.equal(browseJson.entries[0].hasSubmodules, false)
+    assert.equal(browseJson.currentIsGitRepo, false)
     assert.equal(browseJson.entries[1].isGitRepo, false)
+
+    // /local/fs/pick enforces Bearer token
+    assert.equal((await fetch(base + '/local/fs/pick', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Faro-Workspace-Local': '1' },
+      body: JSON.stringify({ initialPath: reposRoot }),
+    })).status, 401)
   } finally {
     await new Promise(r => started.server.close(r))
     rmSync(tmp, { recursive: true, force: true })
+  }
+})
+
+test('workspace: M6.1 pickLocalDirectory handles cancel, valid repo/submodule/subfolder flags', async () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'faro-pick-'))
+  try {
+    const repo = join(tmp, 'super')
+    const subDir = join(repo, 'src', 'nested')
+    const git = (...args) => execFileSync('git', args, { windowsHide: true, stdio: 'pipe', encoding: 'utf8' })
+    mkdirSync(subDir, { recursive: true })
+    writeFileSync(join(subDir, 'a.txt'), 'ok\n', 'utf8')
+    git('init', repo)
+    git('-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'add', '.')
+    git('-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-m', 'init')
+
+    const cancelled = await pickLocalDirectory(repo, { runner: async () => '' })
+    assert.deepEqual(cancelled, { cancelled: true, path: '' })
+
+    const pickedRepo = await pickLocalDirectory(repo, { runner: async () => repo })
+    assert.equal(pickedRepo.cancelled, false)
+    assert.equal(pickedRepo.isGitRepo, true)
+    assert.equal(pickedRepo.isSubmodule, false)
+    assert.equal(pickedRepo.gitTopLevel, null)
+
+    const pickedNested = await pickLocalDirectory(subDir, { runner: async () => subDir })
+    assert.equal(pickedNested.cancelled, false)
+    assert.equal(pickedNested.isGitRepo, false)
+    assert.ok(pickedNested.gitTopLevel && pickedNested.gitTopLevel.toLowerCase() === repo.toLowerCase())
+  } finally {
+    rmSync(tmp, { recursive: true, force: true })
+  }
+})
+
+test('workspace: M6.1 Git submodules work offline for both superproject and direct submodule binding', async () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'faro-m61-sub-'))
+  const stateDir = join(tmp, 'state')
+  const subOrigin = join(tmp, 'sub-origin')
+  const sup = join(tmp, 'super')
+  const git = (...args) => execFileSync('git', args, { windowsHide: true, stdio: 'pipe', encoding: 'utf8' })
+  try {
+    mkdirSync(stateDir, { recursive: true })
+    mkdirSync(subOrigin, { recursive: true })
+    writeFileSync(join(subOrigin, 'lib.js'), 'export const v = 1\n', 'utf8')
+    git('init', subOrigin)
+    git('-C', subOrigin, 'config', 'core.autocrlf', 'false')
+    git('-C', subOrigin, 'config', 'user.name', 'Test User')
+    git('-C', subOrigin, 'config', 'user.email', 'test@example.invalid')
+    git('-C', subOrigin, 'add', '.')
+    git('-C', subOrigin, 'commit', '-m', 'sub init')
+
+    mkdirSync(join(sup, 'src'), { recursive: true })
+    writeFileSync(join(sup, 'src', 'app.js'), 'export const app = 1\n', 'utf8')
+    git('init', sup)
+    git('-C', sup, 'config', 'core.autocrlf', 'false')
+    git('-C', sup, 'config', 'user.name', 'Test User')
+    git('-C', sup, 'config', 'user.email', 'test@example.invalid')
+    git('-C', sup, '-c', 'protocol.file.allow=always', 'submodule', 'add', subOrigin, 'libs/sub')
+    git('-C', sup, 'add', '.')
+    git('-C', sup, 'commit', '-m', 'super init')
+
+    // Delete original submodule remote completely to prove 100% offline hydration!
+    rmSync(subOrigin, { recursive: true, force: true })
+
+    // A) Superproject inspection & listCommitTreeEntries
+    const supInfo = inspectRepoState(sup)
+    assert.equal(supInfo.isSubmodule, false)
+    assert.equal(supInfo.hasSubmodules, true)
+    assert.equal(supInfo.submoduleCount, 1)
+    const tree = listCommitTreeEntries(sup, supInfo.commit)
+    assert.equal(tree.submodules.has('libs/sub'), true)
+    assert.equal(tree.files.has('libs/sub'), false)
+    assert.equal(tree.files.has('src/app.js'), true)
+
+    // Loopback /local/fs/browse reports submodule flags and gitTopLevel
+    const started = await startLocalServer(stateDir, null, { port: 0 })
+    const headers = { Authorization: 'Bearer ' + started.localToken, 'Content-Type': 'application/json', 'X-Faro-Workspace-Local': '1' }
+    try {
+      const topBrowse = await (await fetch(`http://127.0.0.1:${started.port}/local/fs/browse`, {
+        method: 'POST', headers, body: JSON.stringify({ path: tmp }),
+      })).json()
+      const supEntry = topBrowse.entries.find(e => e.name === 'super')
+      assert.equal(supEntry.isGitRepo, true)
+      assert.equal(supEntry.hasSubmodules, true)
+
+      const libsBrowse = await (await fetch(`http://127.0.0.1:${started.port}/local/fs/browse`, {
+        method: 'POST', headers, body: JSON.stringify({ path: join(sup, 'libs') }),
+      })).json()
+      assert.equal(libsBrowse.currentIsGitRepo, false)
+      assert.ok(libsBrowse.gitTopLevel && libsBrowse.gitTopLevel.toLowerCase() === sup.toLowerCase())
+      const subEntry = libsBrowse.entries.find(e => e.name === 'sub')
+      assert.equal(subEntry.isGitRepo, true)
+      assert.equal(subEntry.isSubmodule, true)
+    } finally {
+      await new Promise(r => started.server.close(r))
+    }
+
+    // Isolated clone hydrates submodule offline, supports C0/C1/C2/patch export
+    const isoDir = join(stateDir, 'runs', 'run-sup-iso', 'working')
+    createIsolatedClone(sup, supInfo.commit, isoDir)
+    assert.equal(readFileSync(join(isoDir, 'libs', 'sub', 'lib.js'), 'utf8'), 'export const v = 1\n')
+    const c0 = captureCheckpoint(stateDir, { runId: 'run-sup-iso', workingDir: isoDir, baseCommit: supInfo.commit }, {
+      checkpointId: 'cp-s0', kind: 'C0',
+    })
+    assert.equal(c0.changedFiles, 0)
+
+    writeFileSync(join(isoDir, 'src', 'app.js'), 'export const app = 2\n', 'utf8')
+    const c1 = captureCheckpoint(stateDir, { runId: 'run-sup-iso', workingDir: isoDir, baseCommit: supInfo.commit }, {
+      checkpointId: 'cp-s1', kind: 'C1', allowedAreas: ['src'],
+    })
+    assert.equal(c1.changedFiles, 1)
+    const c2 = captureCheckpoint(stateDir, { runId: 'run-sup-iso', workingDir: isoDir, baseCommit: supInfo.commit }, {
+      checkpointId: 'cp-s2', kind: 'C2', sourceC1Id: 'cp-s1', allowedAreas: ['src'],
+      testEvidence: { passed: 1, total: 1 }, reviewEvidence: { verdict: 'pass' },
+    })
+    const exported = exportVerifiedPatch(stateDir, sup, 'run-sup-iso', c2.id, 'act-sup-1')
+    assert.equal(exported.superseded, false)
+    assert.ok(exported.bytes > 0)
+
+    // Mutating inside submodule in isolated-clone MUST throw SUBMODULE_MODIFIED
+    writeFileSync(join(isoDir, 'libs', 'sub', 'lib.js'), 'export const v = 999\n', 'utf8')
+    assert.throws(() => captureCheckpoint(stateDir, { runId: 'run-sup-iso', workingDir: isoDir, baseCommit: supInfo.commit }, {
+      checkpointId: 'cp-sub-bad', kind: 'C1', allowedAreas: ['src', 'libs'],
+    }), { code: 'SUBMODULE_MODIFIED' })
+
+    // Worktree hydrates submodule offline, squash merges & removes cleanly with --force --force
+    const wtDir = join(stateDir, 'runs', 'run-sup-wt', 'worktree')
+    const wt = createGitWorktree(sup, supInfo.commit, wtDir, 'faro/sup-wt')
+    assert.equal(readFileSync(join(wt.workDir, 'libs', 'sub', 'lib.js'), 'utf8'), 'export const v = 1\n')
+    writeFileSync(join(wt.workDir, 'src', 'app.js'), 'export const app = 3\n', 'utf8')
+    const wtC1 = captureCheckpoint(stateDir, { runId: 'run-sup-wt', workingDir: wt.workDir, baseCommit: supInfo.commit }, {
+      checkpointId: 'cp-swt-1', kind: 'C1', allowedAreas: ['src'],
+    })
+    mkdirSync(join(stateDir, 'runs', 'run-sup-wt'), { recursive: true })
+    writeFileSync(join(stateDir, 'runs', 'run-sup-wt', 'worktree-meta.json'), JSON.stringify({
+      runId: 'run-sup-wt', alias: 'Super', root: sup, workDir: wt.workDir, branch: wt.branch, createdAt: Date.now(),
+    }))
+    writeFileSync(join(stateDir, 'run-run-sup-wt.json'), JSON.stringify({
+      claimId: 'cs1', seq: 4, pending: null,
+      v2: { c1Id: wtC1.id, baseCommit: supInfo.commit, root: sup, workspaceMode: 'worktree', c0Paths: [] },
+    }))
+    const mergeRes = executeLocalGitAction(stateDir, {
+      runId: 'run-sup-wt', action: 'merge-worktree', strategy: 'squash', cleanupWorktree: true, message: 'feat: sup wt',
+    })
+    assert.equal(mergeRes.ok, true)
+    assert.equal(existsSync(wt.workDir), false)
+    assert.equal(readFileSync(join(sup, 'src', 'app.js'), 'utf8'), 'export const app = 3\n')
+
+    // Reset superproject src/app.js for direct-mode dirty-submodule check
+    git('-C', sup, 'checkout', 'HEAD', '--', 'src/app.js')
+    const subCheckout = join(sup, 'libs', 'sub')
+    writeFileSync(join(subCheckout, 'lib.js'), 'export const v = 42\n', 'utf8')
+    const directC0 = captureCheckpoint(stateDir, { runId: 'run-sup-dir', workingDir: sup, baseCommit: supInfo.commit }, {
+      checkpointId: 'cp-sd0', kind: 'C0', directMode: true, preExistingPaths: ['libs/sub'],
+    })
+    assert.equal(directC0.changedFiles, 0) // pre-existing dirty submodule safely ignored!
+    writeFileSync(join(sup, 'src', 'app.js'), 'export const app = 4\n', 'utf8')
+    const directC1 = captureCheckpoint(stateDir, { runId: 'run-sup-dir', workingDir: sup, baseCommit: supInfo.commit }, {
+      checkpointId: 'cp-sd1', kind: 'C1', allowedAreas: ['src'], directMode: true, preExistingPaths: ['libs/sub'],
+    })
+    assert.equal(directC1.changedFiles, 1)
+
+    // B) Direct binding of the submodule directory itself (where .git is a gitfile)
+    const subInfo = inspectRepoState(subCheckout)
+    assert.equal(subInfo.isSubmodule, true)
+    assert.equal(subInfo.dirtyCount, 1)
+    const subIso = join(stateDir, 'runs', 'run-sub-iso', 'working')
+    createIsolatedClone(subCheckout, subInfo.commit, subIso)
+    assert.equal(readFileSync(join(subIso, 'lib.js'), 'utf8'), 'export const v = 1\n')
+    const subWt = createGitWorktree(subCheckout, subInfo.commit, join(stateDir, 'runs', 'run-sub-wt', 'worktree'), 'faro/sub-wt')
+    assert.equal(readFileSync(join(subWt.workDir, 'lib.js'), 'utf8'), 'export const v = 1\n')
+    removeGitWorktree(subCheckout, subWt.workDir, subWt.branch, { deleteBranch: true })
+
+    // Direct mode rollback-c0 + commit-scoped inside submodule
+    git('-C', subCheckout, 'config', 'core.autocrlf', 'false')
+    git('-C', subCheckout, 'checkout', 'HEAD', '--', 'lib.js')
+    const sC0 = captureCheckpoint(stateDir, { runId: 'run-sub-dir', workingDir: subCheckout, baseCommit: subInfo.commit }, {
+      checkpointId: 'cp-sub-d0', kind: 'C0', directMode: true, preExistingPaths: [],
+    })
+    writeFileSync(join(subCheckout, 'lib.js'), 'export const v = 9\n', 'utf8')
+    const sC1 = captureCheckpoint(stateDir, { runId: 'run-sub-dir', workingDir: subCheckout, baseCommit: subInfo.commit }, {
+      checkpointId: 'cp-sub-d1', kind: 'C1', allowedAreas: [], directMode: true, preExistingPaths: [],
+    })
+    writeFileSync(join(stateDir, 'run-run-sub-dir.json'), JSON.stringify({
+      claimId: 'csub1', seq: 4, pending: null,
+      v2: { c0Id: sC0.id, c1Id: sC1.id, baseCommit: subInfo.commit, root: subCheckout, workspaceMode: 'direct', c0Paths: [] },
+    }))
+    assert.equal(executeLocalGitAction(stateDir, { runId: 'run-sub-dir', action: 'rollback-c0' }).ok, true)
+    assert.equal(readFileSync(join(subCheckout, 'lib.js'), 'utf8'), 'export const v = 1\n')
+    writeFileSync(join(subCheckout, 'lib.js'), 'export const v = 10\n', 'utf8')
+    assert.equal(executeLocalGitAction(stateDir, { runId: 'run-sub-dir', action: 'commit-scoped', message: 'feat: sub edit' }).ok, true)
+    assert.equal(readFileSync(join(subCheckout, 'lib.js'), 'utf8'), 'export const v = 10\n')
+  } finally {
+    rmSync(tmp, { recursive: true, force: true, maxRetries: 5 })
   }
 })
 
@@ -1068,5 +1273,255 @@ test('workspace: M6.3 3-layer SKILL.md resolution, SHA-256 sync cache, and promp
     }
   } finally {
     rmSync(tmp, { recursive: true, force: true })
+  }
+})
+
+test('workspace: M6.2 local agent outbox queues offline binds, continues V2 run offline, replays FIFO on reconnect, and recovers from 409', async () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'faro-m62-off-'))
+  const stateDir = join(tmp, 'state')
+  const repo = join(tmp, 'repo')
+  const git = (...args) => execFileSync('git', args, { windowsHide: true, stdio: 'pipe', encoding: 'utf8' })
+  try {
+    mkdirSync(stateDir, { recursive: true })
+    mkdirSync(join(repo, 'src'), { recursive: true })
+    writeFileSync(join(repo, 'src', 'a.txt'), 'v1\n', 'utf8')
+    git('init', repo)
+    git('-C', repo, 'config', 'core.autocrlf', 'false')
+    git('-C', repo, 'config', 'user.name', 'Test User')
+    git('-C', repo, 'config', 'user.email', 'test@example.invalid')
+    git('-C', repo, 'add', '.')
+    git('-C', repo, 'commit', '-m', 'init')
+    const headCommit = git('-C', repo, 'rev-parse', 'HEAD').trim()
+
+    // 1. Offline /local/bindings saves provisional local-* binding + queues outbox
+    let fakeCloudOnline = false
+    const cloudCalls = []
+    const cloudOrigin = 'http://127.0.0.1:65530' // unreachable loopback port simulates offline Cloud
+    const mockCloudCtrl = {
+      getIdentity: () => ({ origin: cloudOrigin, token: 'aw_' + 'a'.repeat(72), machineId: 'm1', uid: 'u1' }),
+      getStatus: () => ({ paired: true, connected: fakeCloudOnline, revoked: false, origin: cloudOrigin, machineId: 'm1', uid: 'u1' }),
+      syncNow: async () => mockCloudCtrl.getStatus(),
+      startCloud: () => undefined,
+      stopCloud: () => undefined,
+      clearIdentity: () => undefined,
+    }
+    const started = await startLocalServer(stateDir, mockCloudCtrl, { port: 0 })
+    const headers = { Authorization: 'Bearer ' + started.localToken, 'Content-Type': 'application/json', 'X-Faro-Workspace-Local': '1' }
+    let localBindingId = ''
+    try {
+      const bindRes = await fetch(`http://127.0.0.1:${started.port}/local/bindings`, {
+        method: 'POST', headers,
+        body: JSON.stringify({ alias: 'OfflineDemo', root: repo, presets: ['unit'], allowWrite: false, workspaceMode: 'isolated-clone' }),
+      })
+      assert.equal(bindRes.status, 200)
+      const bindJson = await bindRes.json()
+      assert.equal(bindJson.queuedOffline, true)
+      assert.ok(bindJson.bindingId.startsWith('local-'))
+      assert.equal(bindJson.status.offlineQueue.pendingOutbox >= 1, true)
+      assert.equal(bindJson.status.bindings.find(b => b.id === bindJson.bindingId).pendingSync, true)
+      localBindingId = bindJson.bindingId
+    } finally {
+      await new Promise(r => started.server.close(r))
+    }
+
+    // 2. Reconnect: flushLocalOutbox migrates binding-local-*.json -> binding-<cloudId>.json + syncs capabilities
+    assert.equal(isTransientCloudError(new TypeError('fetch failed')), true)
+    assert.equal(isTransientCloudError(Object.assign(new Error('401'), { status: 401 })), false)
+    assert.equal(isTransientCloudError(Object.assign(new Error('409'), { status: 409 })), false)
+    assert.equal(isTransientCloudError(Object.assign(new Error('503'), { status: 503 })), true)
+
+    const outboxApi = async (path, body) => {
+      cloudCalls.push({ path, body })
+      if (path === 'bindings') return { id: 'cloud-bind-1' }
+      return { ok: true }
+    }
+    const flushed = await flushLocalOutbox(stateDir, outboxApi)
+    assert.equal(flushed.ok, true)
+    assert.equal(existsSync(join(stateDir, `binding-${localBindingId}.json`)), false)
+    assert.equal(existsSync(join(stateDir, 'binding-cloud-bind-1.json')), true)
+    assert.equal(JSON.parse(readFileSync(join(stateDir, 'binding-cloud-bind-1.json'), 'utf8')).pendingSync, false)
+    assert.ok(cloudCalls.some(c => c.path === 'bindings' && c.body.alias === 'OfflineDemo'))
+    assert.ok(cloudCalls.some(c => c.path === 'capabilities'))
+    assert.equal(getLocalOfflineQueueStatus(stateDir).pendingOutbox, 0)
+
+    // 3. Autonomous V2 run continuation while offline + ordered FIFO replay on reconnect
+    let online = true
+    const serverSeqLog = []
+    let serverRun = {
+      id: 'run-off-1', schemaVersion: 1, bindingId: 'cloud-bind-1', revisionId: 'rev-1',
+      workflow: 'feature:v1', phase: 'preflight', seq: 1, stop: 0, goal: 'Offline feature run',
+      spec: {
+        stepId: 'preflight', attempt: 1, maxReworks: 1,
+        manifest: {
+          teamId: 't', teamVersion: 1, workflowId: 'feature', workflowVersion: 1,
+          maxReworks: 1, maxActiveMinutes: 30, workspaceMode: 'isolated-clone', testPresets: ['unit'], hasWriteStep: true,
+          roles: [
+            { role: 'planner', agentId: 'p', agentVersion: 1, cli: 'sim', effectiveAccess: 'read', promptSummary: '', skills: [], allowedAreas: [] },
+            { role: 'developer', agentId: 'd', agentVersion: 1, cli: 'sim', effectiveAccess: 'workspace-write', promptSummary: '', skills: [], allowedAreas: ['src'] },
+            { role: 'reviewer', agentId: 'r', agentVersion: 1, cli: 'sim', effectiveAccess: 'read', promptSummary: '', skills: [], allowedAreas: [] },
+          ],
+          steps: [
+            { id: 'plan', kind: 'agent', role: 'planner', out: 'plan' },
+            { id: 'allow-edit', kind: 'approval', action: 'edit_workspace' },
+            { id: 'edit', kind: 'agent', role: 'developer', out: 'candidate' },
+            { id: 'test', kind: 'test', presetId: 'unit', onFail: 'edit' },
+            { id: 'review', kind: 'agent', role: 'reviewer', out: 'verdict', onReject: 'edit' },
+            { id: 'accept', kind: 'approval', action: 'export_patch' },
+            { id: 'export', kind: 'exportPatch' },
+          ],
+        },
+      },
+      activeApproval: null,
+    }
+    const simApi = async (path, body) => {
+      if (!online) throw new TypeError('fetch failed')
+      if (path === 'inbox') return { run: structuredClone(serverRun) }
+      if (path.endsWith('/events')) {
+        serverSeqLog.push(body.seq)
+        serverRun.seq = body.seq
+        serverRun.phase = body.phase
+        return { seq: body.seq, phase: body.phase }
+      }
+      if (path.endsWith('/approvals')) {
+        serverSeqLog.push(body.seq)
+        serverRun.seq = body.seq
+        serverRun.phase = 'waiting_approval'
+        serverRun.activeApproval = { id: 'ap-off-1', actionId: body.actionId, status: 'pending' }
+        return { id: 'ap-off-1', status: 'pending', seq: body.seq }
+      }
+      return { ok: true }
+    }
+
+    // Online preflight creates C0 (seq 2) and caches run locally
+    assert.equal(await tick(stateDir, simApi), 'running')
+    // Cut network mid-run: Planner + A1 approval queue offline without losing progress!
+    online = false
+    assert.equal(await tick(stateDir, simApi), 'running') // Planner done offline (seq 3)
+    assert.equal(await tick(stateDir, simApi), 'waiting_approval') // A1 queued offline (seq 4)
+    assert.equal(getLocalOfflineQueueStatus(stateDir).pendingRunRpcs, 2)
+
+    // Restore network: next tick replays seq 3 then seq 4 in exact order!
+    online = true
+    assert.equal(await tick(stateDir, simApi), null) // A1 now pending on Cloud
+    assert.deepEqual(serverSeqLog, [2, 3, 4])
+    assert.equal(serverRun.phase, 'waiting_approval')
+    assert.equal(getLocalOfflineQueueStatus(stateDir).pendingRunRpcs, 0)
+
+    // 4. Remote 409 conflict on queued RPC clears stale queue so agent never wedges
+    writeFileSync(join(stateDir, 'run-run-conflict.json'), JSON.stringify({
+      claimId: 'claim-c1', seq: 2, pending: null,
+      v2RpcQueue: [{ kind: 'event', path: 'runs/run-conflict/events', body: { claimId: 'claim-c1', seq: 3, phase: 'running' } }],
+      cachedRun: { id: 'run-conflict', workflow: 'feature:v1', phase: 'running', seq: 3 },
+    }))
+    const conflictApi = async (path) => {
+      if (path === 'inbox') return { run: null }
+      const err = new Error('Conflict')
+      err.status = 409
+      throw err
+    }
+    assert.equal(await tick(stateDir, conflictApi), null)
+    assert.equal(getLocalOfflineQueueStatus(stateDir).pendingRunRpcs, 0)
+  } finally {
+    rmSync(tmp, { recursive: true, force: true, maxRetries: 5 })
+  }
+})
+
+test('workspace: M6.2 browser offline helpers compute versions, overlay pending ops, and cancel queued ops', async () => {
+  const { createServer } = await import('vite')
+  const { resolve } = await import('node:path')
+  const server = await createServer({
+    configFile: false, appType: 'custom', envFile: false,
+    resolve: { alias: { '@': resolve('src') } },
+    server: { middlewareMode: true, hmr: false, watch: null },
+    optimizeDeps: { noDiscovery: true },
+  })
+  try {
+    const {
+      nextDefinitionVersion,
+      applyPendingWorkspaceOps,
+      describePendingWorkspaceOp,
+      WORKSPACE_CHANNEL,
+    } = await server.ssrLoadModule('/src/tools/agent-workspace/workspaceOffline.ts')
+    const {
+      enqueueOp,
+      listPendingOps,
+      cancelPendingOp,
+      clearAllLocalCache,
+    } = await server.ssrLoadModule('/src/shared/lib/localCache.ts')
+
+    await clearAllLocalCache()
+    const baseSnapshot = {
+      machines: [{ id: 'm1', alias: 'Office' }],
+      bindings: [{ id: 'b1', machineId: 'm1', alias: 'Demo', revisionId: 'rev-1' }],
+      online: ['m1'],
+      runs: [{
+        id: 'run-1', machineId: 'm1', machine: 'Office', project: 'Demo', bindingId: 'b1',
+        goal: 'Existing', phase: 'running', stop: 0, seq: 3, createdAt: 1, updatedAt: 1,
+      }],
+      definitions: [{
+        kind: 'agent', id: 'analyst', version: 1, name: 'Analyst', state: 'published',
+        builtIn: true, spec: { cli: 'sim', maxAccess: 'read', promptSummary: '', skills: [], allowedAreas: [] }, updatedAt: 0,
+      }],
+      approvals: [{
+        id: 'ap-1', runId: 'run-1', machineId: 'm1', bindingId: 'b1', machine: 'Office', project: 'Demo',
+        runGoal: 'Existing', stepId: 'allow-edit', attempt: 1, actionKind: 'edit_workspace', actionId: 'act-1',
+        checkpointId: 'cp-0', checkpointDigest: 'abc12345', scope: {}, status: 'pending', version: 1,
+        expiresAt: Date.now() + 60_000, createdAt: 1, updatedAt: 1,
+      }],
+      checkpoints: [],
+      capabilities: [],
+    }
+
+    assert.equal(nextDefinitionVersion(baseSnapshot, 'agent', 'analyst'), 2)
+    assert.equal(nextDefinitionVersion(baseSnapshot, 'team', 'new-team'), 1)
+
+    const opDef = await enqueueOp({
+      channel: WORKSPACE_CHANNEL,
+      method: 'POST',
+      path: '/api/workspace/definitions',
+      body: { kind: 'agent', id: 'analyst', version: 2, name: 'Analyst v2', spec: {} },
+    })
+    await enqueueOp({
+      channel: WORKSPACE_CHANNEL,
+      method: 'POST',
+      path: '/api/workspace/definitions/publish',
+      body: { kind: 'agent', id: 'analyst', version: 2 },
+    })
+    await enqueueOp({
+      channel: WORKSPACE_CHANNEL,
+      method: 'POST',
+      path: '/api/workspace/runs',
+      body: { bindingId: 'b1', goal: 'Queued goal', clientRequestId: 'req-offline-1234', team: { id: 't', version: 1 }, workflow: { id: 'w', version: 1 } },
+    })
+    await enqueueOp({
+      channel: WORKSPACE_CHANNEL,
+      method: 'POST',
+      path: '/api/workspace/runs/run-1/stop',
+      body: {},
+    })
+    await enqueueOp({
+      channel: WORKSPACE_CHANNEL,
+      method: 'POST',
+      path: '/api/workspace/approvals/ap-1/decision',
+      body: { decision: 'approve', expectedVersion: 1, actionId: 'act-1', clientRequestId: 'ap-req-1' },
+    })
+
+    const ops = await listPendingOps(WORKSPACE_CHANNEL)
+    assert.equal(ops.length, 5)
+    assert.match(describePendingWorkspaceOp(ops[2]), /Queued goal/)
+
+    const overlaid = applyPendingWorkspaceOps(baseSnapshot, ops)
+    assert.equal(overlaid.definitions.find(d => d.id === 'analyst' && d.version === 2).state, 'published')
+    assert.equal(overlaid.runs[0].goal, 'Queued goal')
+    assert.ok(overlaid.runs[0].pendingOfflineOpId !== undefined)
+    assert.equal(overlaid.runs.find(r => r.id === 'run-1').stop, 1)
+    assert.equal(overlaid.approvals[0].status, 'approved')
+    assert.equal(overlaid.approvals[0].pendingOfflineDecision, 'approve')
+
+    await cancelPendingOp(opDef, WORKSPACE_CHANNEL)
+    assert.equal((await listPendingOps(WORKSPACE_CHANNEL)).length, 4)
+    await clearAllLocalCache()
+  } finally {
+    await server.close()
   }
 })

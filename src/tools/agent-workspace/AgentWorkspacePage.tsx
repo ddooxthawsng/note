@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { OctagonX, RefreshCw } from 'lucide-react'
+import { CloudOff, Loader2, OctagonX, RefreshCw, X } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { Badge, Button, Skeleton, Tabs, TabsContent, TabsList, TabsTrigger } from '@/shared/ui'
 import { confirmDialog } from '@/shared/utils/dialog'
@@ -9,6 +9,7 @@ import { RunsTab } from './RunsTab'
 import { TeamsWorkflowsTab } from './TeamsWorkflowsTab'
 import { active, workspaceApi } from './workspaceApi'
 import { useWorkspace } from './useWorkspace'
+import { describePendingWorkspaceOp } from './workspaceOffline'
 
 const clock = (ms: number) => new Date(ms).toLocaleTimeString('vi-VN')
 
@@ -21,7 +22,18 @@ function getDeepLinkApprovalId(): string | undefined {
 }
 
 export default function AgentWorkspacePage() {
-  const { snapshot, updatedAt, error, reload } = useWorkspace()
+  const {
+    snapshot,
+    updatedAt,
+    cachedAt,
+    isOffline,
+    pendingOps,
+    syncing,
+    error,
+    reload,
+    syncOfflineNow,
+    cancelQueuedOp,
+  } = useWorkspace()
   const deepLinkId = getDeepLinkApprovalId()
   const [tab, setTab] = useState(deepLinkId ? 'approvals' : 'runs')
   const [focusApprovalId, setFocusApprovalId] = useState<string | undefined>(deepLinkId)
@@ -33,7 +45,7 @@ export default function AgentWorkspacePage() {
   const metrics = snapshot?.metrics
 
   async function submit(fn: () => Promise<void>) {
-    if (busy || !navigator.onLine) return
+    if (busy) return
     setBusy(true)
     try {
       await fn()
@@ -49,21 +61,21 @@ export default function AgentWorkspacePage() {
     }
   }
 
-  const disabled = busy || !!error
+  const disabled = busy
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="w-full space-y-4 px-3 py-4 pb-28 sm:px-5 lg:px-6">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="font-display text-2xl font-medium text-ink">Agent Workspace</h1>
-            <Badge variant="primary">M5 · Multi-CLI</Badge>
+            <Badge variant="primary">M6.2 · Offline Sync</Badge>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
             {hasEmergencyTarget && (
               <Button
                 variant="outline"
                 size="sm"
-                disabled={disabled}
+                disabled={disabled || isOffline}
                 className="border-status-err/40 text-status-err hover:bg-status-err-soft"
                 onClick={() =>
                   void submit(async () => {
@@ -84,11 +96,62 @@ export default function AgentWorkspacePage() {
               </Button>
             )}
             {!!updatedAt && <span>{snapshot?.online.length ?? 0} máy trực tuyến · {clock(updatedAt)}</span>}
-            <Button variant="outline" size="icon" aria-label="Đồng bộ lại" onClick={() => void reload()}>
-              <RefreshCw size={15} />
+            <Button variant="outline" size="icon" aria-label="Đồng bộ lại" onClick={() => void syncOfflineNow()}>
+              <RefreshCw size={15} className={syncing ? 'animate-spin' : undefined} />
             </Button>
           </div>
         </header>
+
+        {(isOffline || pendingOps.length > 0 || syncing) && (
+          <div
+            role="status"
+            className="space-y-2 rounded-xl border border-status-warn/40 bg-status-warn-soft px-4 py-3 text-xs text-ink"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {syncing ? (
+                  <Loader2 size={14} className="animate-spin text-accent-text" />
+                ) : (
+                  <CloudOff size={14} className="text-status-warn" />
+                )}
+                <span className="font-medium">
+                  {isOffline
+                    ? `Đang ở chế độ Offline${cachedAt ? ` · bản lưu ${clock(cachedAt)}` : ''}. Thao tác sẽ tự xếp hàng & đồng bộ lại khi có mạng.`
+                    : syncing
+                      ? 'Đang tự đồng bộ các thao tác offline lên Cloud...'
+                      : `Có ${pendingOps.length} thao tác đang chờ đồng bộ lên Cloud.`}
+                </span>
+              </div>
+              {!isOffline && pendingOps.length > 0 && (
+                <Button size="sm" variant="primary" disabled={syncing} onClick={() => void syncOfflineNow()}>
+                  <RefreshCw size={13} className={syncing ? 'animate-spin' : undefined} /> Đồng bộ ngay
+                </Button>
+              )}
+            </div>
+            {pendingOps.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {pendingOps.map((op) => (
+                  <span
+                    key={op.id ?? `${op.path}-${op.createdAt}`}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-line bg-panel px-2.5 py-1 text-[11px] text-ink-body"
+                  >
+                    <span className="max-w-[260px] truncate">{describePendingWorkspaceOp(op)}</span>
+                    {op.id !== undefined && (
+                      <button
+                        type="button"
+                        aria-label="Hủy thao tác khỏi hàng đợi"
+                        className="text-ink-muted hover:text-status-err"
+                        onClick={() => void cancelQueuedOp(op.id!)}
+                      >
+                        <X size={12} />
+                      </button>
+                    )}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {metrics && (
           <div className="grid grid-cols-2 gap-3 rounded-xl border border-line bg-panel p-3.5 text-xs sm:grid-cols-3 lg:grid-cols-5">

@@ -202,6 +202,17 @@ async function removeOp(id: number): Promise<void> {
   }
 }
 
+export async function listPendingOps(channel?: string): Promise<PendingOp[]> {
+  const ops = await getPendingOps()
+  return channel ? ops.filter((op) => op.channel === channel) : ops
+}
+
+export async function cancelPendingOp(id: number, channel?: string): Promise<void> {
+  await removeOp(id)
+  await emitPendingCount()
+  if (channel) notifyDataChanged(channel)
+}
+
 export function isOfflineLikeError(err: unknown): boolean {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return true
   if (err instanceof ApiError) return false

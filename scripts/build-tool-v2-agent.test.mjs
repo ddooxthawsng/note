@@ -13,6 +13,7 @@ import {
   MAX_AGENT_CONCURRENT_RUNS,
   activeTempFiles,
   buildForwardAgentArgs,
+  buildRunTagKeys,
   buildWindowsRegistryCommands,
   classifyK8sSyncOutcome,
   cleanupAllTempFiles,
@@ -92,8 +93,11 @@ function trackServerSockets(server) {
   }
 }
 
-test('TC-AGENT-VER: version is 2.6.0 and strict origins/host/cloud-api/env guards work', () => {
-  assert.equal(AGENT_VERSION, '2.6.0')
+test('TC-AGENT-VER: version is 2.7.0 and strict origins/host/cloud-api/env guards work', () => {
+  assert.equal(AGENT_VERSION, '2.7.0')
+  assert.deepEqual(buildRunTagKeys('tpl-1', 'fe-dmtc', ' SIT '), ['tpl-1::fe-dmtc::sit'])
+  assert.deepEqual(buildRunTagKeys('tpl-1', 'fe-dmtc', 'UAT+sit+uat'), ['tpl-1::fe-dmtc::sit', 'tpl-1::fe-dmtc::uat'])
+  assert.deepEqual(buildRunTagKeys('tpl-1', '', 'sit'), [])
   assert.equal(isAllowedOrigin('https://thangdo-note.pages.dev'), true)
   assert.equal(isAllowedOrigin('https://preview-123.thangdo-note.pages.dev'), false)
   assert.equal(isAllowedOrigin('tauri://localhost'), true)

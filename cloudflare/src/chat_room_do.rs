@@ -12,7 +12,9 @@ use crate::http::now_ms;
 pub const MAX_WEB_SOCKETS_PER_USER: usize = 20;
 pub const ACTIVE_BUILD_TTL_MS: i64 = 30 * 60 * 1000;
 const ACTIVE_BUILDS_STORAGE_KEY: &str = "active_builds_v1";
-const ACCOUNT_BUILD_SESSION_KEY: &str = "account_build_session_v1";
+const ACCOUNT_BUILD_SESSIONS_KEY: &str = "account_build_sessions_v2";
+const LEGACY_ACCOUNT_BUILD_SESSION_KEY: &str = "account_build_session_v1";
+const MAX_ACCOUNT_BUILD_SESSIONS: usize = 32;
 const RATE_LIMIT_STORAGE_KEY: &str = "rate_limit_v1";
 const MAX_WS_HUB_MSG_BYTES: usize = 1024 * 1024;
 const MAX_WS_OTHER_MSG_BYTES: usize = 64 * 1024;
@@ -73,11 +75,124 @@ pub fn is_account_build_session_active(session: &Value, now: i64) -> bool {
             .unwrap_or(false)
 }
 
-pub fn build_account_busy_reply(data: &Value, active_session: &Value) -> Value {
-    let run_id = data
-        .get("runId")
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
+pub fn prune_account_build_sessions<F>(
+    map: &mut BTreeMap<String, Value>,
+    now: i64,
+    is_agent_online: F,
+) -> bool
+where
+    F: Fn(&str) -> bool,
+{
+    let before = map.len();
+    map.retain(|_, val| {
+        if !is_account_build_session_active(val, now) {
+            return false;
+        }
+        let profile_id = val.get("profileId").and_then(|v| v.as_str()).unwrap_or("");
+        profile_id.is_empty() || is_agent_online(profile_id)
+    });
+    map.len() != before
+}
+
+pub fn insert_account_build_session(
+    map: &mut BTreeMap<String, Value>,
+    run_id: String,
+    session: Value,
+) {
+    if !map.contains_key(&run_id) && map.len() >= MAX_ACCOUNT_BUILD_SESSIONS {
+        if let Some(oldest_key) = map
+            .iter()
+            .min_by_key(|(_, v)| v.get("startedAt").and_then(|t| t.as_i64()).unwrap_or(0))
+            .map(|(k, _)| k.clone())
+        {
+            map.remove(&oldest_key);
+        }
+    }
+    map.insert(run_id, session);
+}
+
+pub fn sorted_account_sessions(map: &BTreeMap<String, Value>) -> Vec<Value> {
+    let mut items: Vec<Value> = map.values().cloned().collect();
+    items.sort_by_key(|v| v.get("startedAt").and_then(|t| t.as_i64()).unwrap_or(0));
+    items
+}
+
+pub fn build_tag_keys(
+    note_id: Option<&str>,
+    project_id: Option<&str>,
+    env_id: Option<&str>,
+) -> Vec<String> {
+    let pid = project_id.map(str::trim).unwrap_or("");
+    let raw_env = env_id.map(str::trim).unwrap_or("");
+    if pid.is_empty() || raw_env.is_empty() {
+        return Vec::new();
+    }
+    let nid = note_id.map(str::trim).unwrap_or("");
+    let mut parts: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for seg in raw_env.split('+') {
+        let clean = seg.trim().to_ascii_lowercase();
+        if !clean.is_empty() {
+            parts.insert(clean);
+        }
+    }
+    parts
+        .into_iter()
+        .map(|part| {
+            if nid.is_empty() {
+                format!("{pid}::{part}")
+            } else {
+                format!("{nid}::{pid}::{part}")
+            }
+        })
+        .collect()
+}
+
+pub fn session_tag_keys(session: &Value) -> Vec<String> {
+    if let Some(arr) = session.get("tagKeys").and_then(|v| v.as_array()) {
+        let keys: Vec<String> = arr
+            .iter()
+            .filter_map(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .collect();
+        if !keys.is_empty() {
+            return keys;
+        }
+    }
+    build_tag_keys(
+        session.get("noteId").and_then(|v| v.as_str()),
+        session.get("projectId").and_then(|v| v.as_str()),
+        session.get("envId").and_then(|v| v.as_str()),
+    )
+}
+
+pub fn find_conflicting_tag_session<'a>(
+    sessions: &'a BTreeMap<String, Value>,
+    incoming_keys: &[String],
+    incoming_run_id: &str,
+) -> Option<&'a Value> {
+    if incoming_keys.is_empty() {
+        return None;
+    }
+    for session in sessions.values() {
+        let rid = session.get("runId").and_then(|v| v.as_str()).unwrap_or("");
+        if !incoming_run_id.is_empty() && rid == incoming_run_id {
+            continue;
+        }
+        let existing_keys = session_tag_keys(session);
+        if existing_keys
+            .iter()
+            .any(|ek| incoming_keys.iter().any(|ik| ik == ek))
+        {
+            return Some(session);
+        }
+    }
+    None
+}
+
+pub fn build_tag_busy_reply(data: &Value, active_session: &Value) -> Value {
+    let run_id = data.get("runId").and_then(|v| v.as_str()).unwrap_or("");
     let machine_name = active_session
         .get("machineName")
         .and_then(|v| v.as_str())
@@ -85,7 +200,7 @@ pub fn build_account_busy_reply(data: &Value, active_session: &Value) -> Value {
     let title = active_session
         .get("title")
         .and_then(|v| v.as_str())
-        .unwrap_or("build");
+        .unwrap_or("tag này");
     serde_json::json!({
         "type": "build_event",
         "originClientId": data.get("originClientId").cloned().unwrap_or(Value::Null),
@@ -98,10 +213,10 @@ pub fn build_account_busy_reply(data: &Value, active_session: &Value) -> Value {
             "aborted": false,
             "completedEnvs": [],
             "durationMs": 0,
-            "code": "ACCOUNT_BUILD_BUSY",
+            "code": "BUILD_TAG_BUSY",
             "activeSession": active_session,
             "error": format!(
-                "Tài khoản đang có 1 phiên build khác đang chạy ({title} · {machine_name}). Chỉ cho phép 1 phiên build tại 1 thời điểm."
+                "Tag đang được build ({title} · {machine_name}). Mỗi tag chỉ cho phép 1 phiên build cùng lúc trên cùng tài khoản."
             ),
         },
     })
@@ -323,8 +438,28 @@ impl DurableObject for ChatRoomDO {
         if path == "/session-stop" && req.method() == Method::Post {
             let body = req.text().await.unwrap_or_default();
             let parsed = serde_json::from_str::<Value>(&body).unwrap_or(Value::Null);
-            let req_run_id = parsed
+            let mut req_ids: Vec<String> = Vec::new();
+            if let Some(arr) = parsed.get("runIds").and_then(|v| v.as_array()) {
+                for item in arr {
+                    if let Some(rid) = item.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                        if !req_ids.iter().any(|existing| existing == rid) {
+                            req_ids.push(rid.to_string());
+                        }
+                    }
+                }
+            }
+            if let Some(rid) = parsed
                 .get("runId")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                if !req_ids.iter().any(|existing| existing == rid) {
+                    req_ids.push(rid.to_string());
+                }
+            }
+            let req_profile_id = parsed
+                .get("profileId")
                 .and_then(|v| v.as_str())
                 .map(str::trim)
                 .filter(|s| !s.is_empty());
@@ -338,71 +473,123 @@ impl DurableObject for ChatRoomDO {
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false);
 
-            let Some(active) = self.load_account_build_session().await else {
-                return Response::from_json(&serde_json::json!({ "ok": true, "stopped": false }));
+            let mut sessions = self.load_account_build_sessions().await;
+            let pruned = prune_account_build_sessions(&mut sessions, now_ms(), |pid| {
+                self.has_online_agent(pid, &[])
+            });
+
+            if sessions.is_empty() {
+                if pruned {
+                    self.save_account_build_sessions(&sessions).await;
+                    self.broadcast_account_sessions(&sessions, &[]);
+                }
+                return Response::from_json(&serde_json::json!({
+                    "ok": true,
+                    "stopped": false,
+                    "stoppedCount": 0,
+                    "delivered": false,
+                    "cleared": false,
+                }));
+            }
+
+            let web_count = self.count_web_clients(&[]);
+            let target_keys: Vec<String> = if !req_ids.is_empty() {
+                sessions
+                    .keys()
+                    .filter(|rid| req_ids.iter().any(|want| want == *rid))
+                    .cloned()
+                    .collect()
+            } else if force_clear {
+                sessions
+                    .iter()
+                    .filter(|(_, s)| match req_profile_id {
+                        Some(pid) => s.get("profileId").and_then(|v| v.as_str()) == Some(pid),
+                        None => true,
+                    })
+                    .map(|(k, _)| k.clone())
+                    .collect()
+            } else {
+                sessions
+                    .iter()
+                    .filter(|(_, s)| {
+                        if web_count == 0 {
+                            return true;
+                        }
+                        match (origin_client_id, s.get("originClientId").and_then(|v| v.as_str()).map(str::trim).filter(|x| !x.is_empty())) {
+                            (Some(req_origin), Some(owner_origin)) => req_origin == owner_origin,
+                            _ => false,
+                        }
+                    })
+                    .map(|(k, _)| k.clone())
+                    .collect()
             };
-            let active_run_id = active
-                .get("runId")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-            let active_profile_id = active
-                .get("profileId")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-            let active_origin = active
-                .get("originClientId")
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|s| !s.is_empty());
 
-            if let Some(rid) = req_run_id {
-                if !active_run_id.is_empty() && active_run_id != rid {
-                    return Response::from_json(&serde_json::json!({ "ok": true, "stopped": false }));
-                }
-            }
+            let mut stopped_count = 0usize;
+            let mut delivered_any = false;
+            let mut cleared_ids: Vec<String> = Vec::new();
+            let reason = if force_clear { "force_clear" } else { "tab_closed" };
 
-            if !force_clear {
-                if let (Some(req_origin), Some(owner_origin)) = (origin_client_id, active_origin) {
-                    if req_origin != owner_origin && self.count_web_clients(&[]) > 0 {
-                        return Response::from_json(&serde_json::json!({ "ok": true, "stopped": false }));
-                    }
-                }
-            }
-
-            let mut delivered = false;
-            if !active_profile_id.is_empty() && !active_run_id.is_empty() {
-                let stop_msg = serde_json::json!({
-                    "type": "build_stop",
-                    "targetProfileId": active_profile_id,
-                    "runId": active_run_id,
-                    "reason": if force_clear { "force_clear" } else { "tab_closed" },
-                })
-                .to_string();
-                for sock in self.state.get_websockets() {
-                    if let Ok(Some(sm)) = sock.deserialize_attachment::<SocketAttachment>() {
-                        if sm.client_kind.as_deref() == Some("agent")
-                            && sm.profile_id.as_deref() == Some(active_profile_id)
-                            && sock.send_with_str(&stop_msg).is_ok()
-                        {
-                            delivered = true;
-                            break;
+            for rid in target_keys {
+                let Some(session) = sessions.get(&rid).cloned() else {
+                    continue;
+                };
+                if !force_clear {
+                    let owner_origin = session
+                        .get("originClientId")
+                        .and_then(|v| v.as_str())
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty());
+                    if let (Some(req_origin), Some(owner)) = (origin_client_id, owner_origin) {
+                        if req_origin != owner && web_count > 0 {
+                            continue;
                         }
                     }
                 }
+                let active_profile_id = session
+                    .get("profileId")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                let mut delivered = false;
+                if !active_profile_id.is_empty() {
+                    let stop_msg = serde_json::json!({
+                        "type": "build_stop",
+                        "targetProfileId": active_profile_id,
+                        "runId": rid,
+                        "reason": reason,
+                    })
+                    .to_string();
+                    for sock in self.state.get_websockets() {
+                        if let Ok(Some(sm)) = sock.deserialize_attachment::<SocketAttachment>() {
+                            if sm.client_kind.as_deref() == Some("agent")
+                                && sm.profile_id.as_deref() == Some(active_profile_id)
+                                && sock.send_with_str(&stop_msg).is_ok()
+                            {
+                                delivered = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                stopped_count += 1;
+                if delivered {
+                    delivered_any = true;
+                }
+                if !delivered || force_clear {
+                    sessions.remove(&rid);
+                    cleared_ids.push(rid);
+                }
             }
 
-            if !delivered || force_clear {
-                self.clear_account_build_session().await;
-                self.broadcast_account_session(
-                    None,
-                    Some(("endedRunId", Value::String(active_run_id.to_string()))),
-                );
+            if pruned || !cleared_ids.is_empty() {
+                self.save_account_build_sessions(&sessions).await;
+                self.broadcast_account_sessions(&sessions, &cleared_ids);
             }
             return Response::from_json(&serde_json::json!({
                 "ok": true,
-                "stopped": true,
-                "delivered": delivered,
-                "cleared": !delivered || force_clear,
+                "stopped": stopped_count > 0,
+                "stoppedCount": stopped_count,
+                "delivered": delivered_any,
+                "cleared": !cleared_ids.is_empty(),
             }));
         }
 
@@ -586,20 +773,19 @@ impl DurableObject for ChatRoomDO {
                         let _ = pair.server.send_with_str(&snapshot);
 
                         let now = now_ms();
-                        let mut active_session = self.load_account_build_session().await;
-                        if let Some(ref s) = active_session {
-                            let sid = s.get("profileId").and_then(|v| v.as_str()).unwrap_or("");
-                            if !is_account_build_session_active(s, now)
-                                || (!sid.is_empty() && !self.has_online_agent(sid, &[]))
-                            {
-                                self.clear_account_build_session().await;
-                                active_session = None;
-                            }
+                        let mut sessions = self.load_account_build_sessions().await;
+                        if prune_account_build_sessions(&mut sessions, now, |pid| {
+                            self.has_online_agent(pid, &[])
+                        }) {
+                            self.save_account_build_sessions(&sessions).await;
                         }
+                        let list = sorted_account_sessions(&sessions);
+                        let first = list.first().cloned().unwrap_or(Value::Null);
                         let web_count = self.count_web_clients(&[]);
                         let session_snapshot = serde_json::json!({
                             "type": "account_session_snapshot",
-                            "session": active_session,
+                            "sessions": list,
+                            "session": first,
                             "webClientCount": web_count,
                         })
                         .to_string();
@@ -684,7 +870,7 @@ impl DurableObject for ChatRoomDO {
 
         if room_kind == Some("build-hub") {
             match msg_type {
-                // Single-session lock for build_run (Q1=A, Q3=A: build_exec & RPCs stay unblocked)
+                // Parallel multi-session tracking with atomic per-tag account lock
                 "build_run" => {
                     if sender_kind != Some("web") {
                         return Ok(());
@@ -695,26 +881,48 @@ impl DurableObject for ChatRoomDO {
                         .and_then(|v| v.as_str())
                         .map(str::trim)
                         .unwrap_or("");
-                    if let Some(existing) = self.load_account_build_session().await {
-                        let existing_profile = existing
-                            .get("profileId")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("");
-                        let existing_run_id = existing
-                            .get("runId")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("");
-                        let still_alive = is_account_build_session_active(&existing, now)
-                            && (existing_profile.is_empty()
-                                || self.has_online_agent(existing_profile, &[]));
-                        if !still_alive {
-                            self.clear_account_build_session().await;
-                        } else if existing_run_id != incoming_run_id {
-                            let busy_reply = build_account_busy_reply(&data, &existing);
+                    let note_id = data
+                        .get("templateNoteId")
+                        .or_else(|| data.get("noteId"))
+                        .and_then(|v| v.as_str())
+                        .map(|s| truncate_str(s.trim(), 128))
+                        .filter(|s| !s.is_empty());
+                    let project_id = data
+                        .get("projectId")
+                        .and_then(|v| v.as_str())
+                        .map(|s| truncate_str(s.trim(), 128))
+                        .filter(|s| !s.is_empty());
+                    let env_id = data
+                        .get("envId")
+                        .and_then(|v| v.as_str())
+                        .map(|s| truncate_str(s.trim(), 128))
+                        .filter(|s| !s.is_empty());
+                    let incoming_keys = build_tag_keys(
+                        note_id.as_deref(),
+                        project_id.as_deref(),
+                        env_id.as_deref(),
+                    );
+
+                    let mut sessions = self.load_account_build_sessions().await;
+                    let pruned = prune_account_build_sessions(&mut sessions, now, |p| {
+                        self.has_online_agent(p, &[])
+                    });
+                    if pruned {
+                        self.save_account_build_sessions(&sessions).await;
+                    }
+
+                    if !incoming_keys.is_empty() {
+                        if let Some(conflict) =
+                            find_conflicting_tag_session(&sessions, &incoming_keys, incoming_run_id)
+                        {
+                            let busy_reply = build_tag_busy_reply(&data, conflict);
                             let _ = ws.send_with_str(&busy_reply.to_string());
+                            let list = sorted_account_sessions(&sessions);
+                            let first = list.first().cloned().unwrap_or(Value::Null);
                             let snap = serde_json::json!({
                                 "type": "account_session_snapshot",
-                                "session": existing,
+                                "sessions": list,
+                                "session": first,
                                 "webClientCount": self.count_web_clients(&[]),
                             });
                             let _ = ws.send_with_str(&snap.to_string());
@@ -746,27 +954,35 @@ impl DurableObject for ChatRoomDO {
                     }
                     if delivered {
                         if let Some(pid) = target_profile {
-                            let session = serde_json::json!({
-                                "runId": incoming_run_id,
-                                "profileId": pid,
-                                "machineName": target_machine_name.unwrap_or_else(|| "PC Remote".to_string()),
-                                "originClientId": data.get("originClientId").cloned().unwrap_or(Value::Null),
-                                "title": data.get("title").and_then(|v| v.as_str()).map(|s| truncate_str(s.trim(), 120)),
-                                "noteId": data.get("templateNoteId").and_then(|v| v.as_str()).map(|s| truncate_str(s.trim(), 128)),
-                                "projectId": data.get("projectId").and_then(|v| v.as_str()).map(|s| truncate_str(s.trim(), 128)),
-                                "envId": data.get("envId").and_then(|v| v.as_str()).map(|s| truncate_str(s.trim(), 128)),
-                                "versionValue": data.get("versionValue").and_then(|v| v.as_str()).map(|s| truncate_str(s.trim(), 64)),
-                                "startedAt": now,
-                                "expiresAt": now + ACTIVE_BUILD_TTL_MS,
-                            });
-                            self.save_account_build_session(&session).await;
-                            self.broadcast_account_session(Some(&session), None);
+                            if !incoming_run_id.is_empty() {
+                                let session = serde_json::json!({
+                                    "runId": incoming_run_id,
+                                    "profileId": pid,
+                                    "machineName": target_machine_name.unwrap_or_else(|| "PC Remote".to_string()),
+                                    "originClientId": data.get("originClientId").cloned().unwrap_or(Value::Null),
+                                    "title": data.get("title").and_then(|v| v.as_str()).map(|s| truncate_str(s.trim(), 120)),
+                                    "noteId": note_id,
+                                    "projectId": project_id,
+                                    "envId": env_id,
+                                    "tagKeys": incoming_keys,
+                                    "versionValue": data.get("versionValue").and_then(|v| v.as_str()).map(|s| truncate_str(s.trim(), 64)),
+                                    "startedAt": now,
+                                    "expiresAt": now + ACTIVE_BUILD_TTL_MS,
+                                });
+                                insert_account_build_session(
+                                    &mut sessions,
+                                    incoming_run_id.to_string(),
+                                    session,
+                                );
+                                self.save_account_build_sessions(&sessions).await;
+                                self.broadcast_account_sessions(&sessions, &[]);
+                            }
                         }
                     } else if let Some(reply) = build_offline_delivery_reply(msg_type, &data) {
                         let _ = ws.send_with_str(&reply.to_string());
                     }
                 }
-                // Web -> Target Agent relay (unblocked by single-build lock per Q3=A)
+                // Web -> Target Agent relay
                 "build_exec" | "build_stop" | "check_paths" | "k8s_collect"
                 | "k8s_set_image" | "run_attach" | "list_runs" | "k8s_list_pods"
                 | "k8s_pod_events" | "k8s_logs_start" | "k8s_logs_stop" | "k8s_pod_http" => {
@@ -804,18 +1020,30 @@ impl DurableObject for ChatRoomDO {
                                 .and_then(|v| v.as_str())
                                 .map(str::trim)
                                 .filter(|s| !s.is_empty());
-                            if let Some(active) = self.load_account_build_session().await {
-                                let active_run_id = active
-                                    .get("runId")
-                                    .and_then(|v| v.as_str())
-                                    .unwrap_or("");
-                                if req_run_id.is_none() || req_run_id == Some(active_run_id) || force_clear {
-                                    self.clear_account_build_session().await;
-                                    self.broadcast_account_session(
-                                        None,
-                                        Some(("endedRunId", Value::String(active_run_id.to_string()))),
-                                    );
+                            let mut sessions = self.load_account_build_sessions().await;
+                            let mut removed_ids: Vec<String> = Vec::new();
+                            if let Some(rid) = req_run_id {
+                                if sessions.remove(rid).is_some() {
+                                    removed_ids.push(rid.to_string());
                                 }
+                            } else if force_clear {
+                                let keys_to_remove: Vec<String> = sessions
+                                    .iter()
+                                    .filter(|(_, s)| match target_profile {
+                                        Some(pid) => s.get("profileId").and_then(|v| v.as_str()) == Some(pid),
+                                        None => true,
+                                    })
+                                    .map(|(k, _)| k.clone())
+                                    .collect();
+                                for k in keys_to_remove {
+                                    if sessions.remove(&k).is_some() {
+                                        removed_ids.push(k);
+                                    }
+                                }
+                            }
+                            if !removed_ids.is_empty() {
+                                self.save_account_build_sessions(&sessions).await;
+                                self.broadcast_account_sessions(&sessions, &removed_ids);
                             }
                         }
                     } else if !delivered {
@@ -880,7 +1108,7 @@ impl DurableObject for ChatRoomDO {
                             }
                         }
 
-                        // Clear stale account session if this agent reports 0 active builds after grace period
+                        // Clear stale account sessions if this agent reports 0 active builds after grace period
                         let reported_zero = data
                             .get("activeBuilds")
                             .and_then(|v| v.as_i64())
@@ -892,28 +1120,30 @@ impl DurableObject for ChatRoomDO {
                                     .unwrap_or(false)
                             });
                         if reported_zero {
-                            if let (Some(pid), Some(active)) =
-                                (sender_profile_id, self.load_account_build_session().await)
-                            {
-                                let active_pid = active.get("profileId").and_then(|v| v.as_str()).unwrap_or("");
-                                let started_at = active.get("startedAt").and_then(|v| v.as_i64()).unwrap_or(0);
-                                if active_pid == pid && now_ms().saturating_sub(started_at) > 5_000 {
-                                    let ended_id = active
-                                        .get("runId")
-                                        .and_then(|v| v.as_str())
-                                        .unwrap_or("")
-                                        .to_string();
-                                    self.clear_account_build_session().await;
-                                    self.broadcast_account_session(
-                                        None,
-                                        Some(("endedRunId", Value::String(ended_id))),
-                                    );
+                            if let Some(pid) = sender_profile_id {
+                                let mut sessions = self.load_account_build_sessions().await;
+                                let now = now_ms();
+                                let stale_ids: Vec<String> = sessions
+                                    .iter()
+                                    .filter(|(_, s)| {
+                                        let active_pid = s.get("profileId").and_then(|v| v.as_str()).unwrap_or("");
+                                        let started_at = s.get("startedAt").and_then(|v| v.as_i64()).unwrap_or(0);
+                                        active_pid == pid && now.saturating_sub(started_at) > 5_000
+                                    })
+                                    .map(|(k, _)| k.clone())
+                                    .collect();
+                                if !stale_ids.is_empty() {
+                                    for rid in &stale_ids {
+                                        sessions.remove(rid);
+                                    }
+                                    self.save_account_build_sessions(&sessions).await;
+                                    self.broadcast_account_sessions(&sessions, &stale_ids);
                                 }
                             }
                         }
                     }
 
-                    // Keep account_build_session_v1 in sync for mirrored Local HTTP runs too
+                    // Keep account_build_sessions_v2 in sync for mirrored Local HTTP runs too
                     if msg_type == "build_event" {
                         if let Some(evt) = data.get("event") {
                             let evt_type = evt.get("type").and_then(|v| v.as_str()).unwrap_or("");
@@ -921,36 +1151,61 @@ impl DurableObject for ChatRoomDO {
                             let is_exec = evt.get("isExec").and_then(|v| v.as_bool()).unwrap_or(false);
                             if evt_type == "run_start" && !is_exec && !evt_run_id.is_empty() {
                                 let now = now_ms();
-                                let existing = self.load_account_build_session().await;
-                                let should_set = match existing.as_ref() {
-                                    Some(s) => {
-                                        !is_account_build_session_active(s, now)
-                                            || s.get("runId").and_then(|v| v.as_str()) == Some(evt_run_id)
-                                    }
-                                    None => true,
-                                };
-                                if should_set {
+                                let mut sessions = self.load_account_build_sessions().await;
+                                prune_account_build_sessions(&mut sessions, now, |p| {
+                                    self.has_online_agent(p, &[])
+                                });
+                                if !sessions.contains_key(evt_run_id) {
+                                    let note_id = evt
+                                        .get("noteId")
+                                        .or_else(|| evt.get("templateNoteId"))
+                                        .and_then(|v| v.as_str())
+                                        .map(|s| truncate_str(s.trim(), 128))
+                                        .filter(|s| !s.is_empty());
+                                    let project_id = evt
+                                        .get("projectId")
+                                        .and_then(|v| v.as_str())
+                                        .map(|s| truncate_str(s.trim(), 128))
+                                        .filter(|s| !s.is_empty());
+                                    let env_id = evt
+                                        .get("envId")
+                                        .and_then(|v| v.as_str())
+                                        .map(|s| truncate_str(s.trim(), 128))
+                                        .filter(|s| !s.is_empty());
+                                    let tag_keys = build_tag_keys(
+                                        note_id.as_deref(),
+                                        project_id.as_deref(),
+                                        env_id.as_deref(),
+                                    );
                                     let session = serde_json::json!({
                                         "runId": evt_run_id,
                                         "profileId": sender_profile_id.unwrap_or(""),
                                         "machineName": meta.as_ref().and_then(|m| m.machine_name.as_deref()).unwrap_or("PC"),
                                         "originClientId": data.get("originClientId").cloned().unwrap_or(Value::Null),
                                         "title": evt.get("title").and_then(|v| v.as_str()).map(|s| truncate_str(s.trim(), 120)),
+                                        "noteId": note_id,
+                                        "projectId": project_id,
+                                        "envId": env_id,
+                                        "tagKeys": tag_keys,
                                         "startedAt": evt.get("startedAt").and_then(|v| v.as_i64()).unwrap_or(now),
                                         "expiresAt": now + ACTIVE_BUILD_TTL_MS,
                                     });
-                                    self.save_account_build_session(&session).await;
-                                    self.broadcast_account_session(Some(&session), None);
+                                    insert_account_build_session(
+                                        &mut sessions,
+                                        evt_run_id.to_string(),
+                                        session,
+                                    );
+                                    self.save_account_build_sessions(&sessions).await;
+                                    self.broadcast_account_sessions(&sessions, &[]);
                                 }
                             } else if evt_type == "run_end" && !evt_run_id.is_empty() {
-                                if let Some(active) = self.load_account_build_session().await {
-                                    if active.get("runId").and_then(|v| v.as_str()) == Some(evt_run_id) {
-                                        self.clear_account_build_session().await;
-                                        self.broadcast_account_session(
-                                            None,
-                                            Some(("endedRunId", Value::String(evt_run_id.to_string()))),
-                                        );
-                                    }
+                                let mut sessions = self.load_account_build_sessions().await;
+                                if sessions.remove(evt_run_id).is_some() {
+                                    self.save_account_build_sessions(&sessions).await;
+                                    self.broadcast_account_sessions(
+                                        &sessions,
+                                        &[evt_run_id.to_string()],
+                                    );
                                 }
                             }
                         }
@@ -1141,19 +1396,18 @@ impl ChatRoomDO {
                 if kind == Some("agent") {
                     if let Some(pid) = meta.and_then(|m| m.profile_id.as_deref()) {
                         if !self.has_online_agent(pid, &[ws]) {
-                            if let Some(active) = self.load_account_build_session().await {
-                                if active.get("profileId").and_then(|v| v.as_str()) == Some(pid) {
-                                    let ended_id = active
-                                        .get("runId")
-                                        .and_then(|v| v.as_str())
-                                        .unwrap_or("")
-                                        .to_string();
-                                    self.clear_account_build_session().await;
-                                    self.broadcast_account_session(
-                                        None,
-                                        Some(("endedRunId", Value::String(ended_id))),
-                                    );
+                            let mut sessions = self.load_account_build_sessions().await;
+                            let removed_ids: Vec<String> = sessions
+                                .iter()
+                                .filter(|(_, s)| s.get("profileId").and_then(|v| v.as_str()) == Some(pid))
+                                .map(|(k, _)| k.clone())
+                                .collect();
+                            if !removed_ids.is_empty() {
+                                for rid in &removed_ids {
+                                    sessions.remove(rid);
                                 }
+                                self.save_account_build_sessions(&sessions).await;
+                                self.broadcast_account_sessions(&sessions, &removed_ids);
                             }
                         }
                     }
@@ -1193,28 +1447,26 @@ impl ChatRoomDO {
         }
     }
 
-    async fn load_account_build_session(&self) -> Option<Value> {
+    async fn load_account_build_sessions(&self) -> BTreeMap<String, Value> {
         self.state
             .storage()
-            .get::<Value>(ACCOUNT_BUILD_SESSION_KEY)
+            .get::<BTreeMap<String, Value>>(ACCOUNT_BUILD_SESSIONS_KEY)
             .await
             .ok()
             .flatten()
+            .unwrap_or_default()
     }
 
-    async fn save_account_build_session(&self, session: &Value) {
+    async fn save_account_build_sessions(&self, map: &BTreeMap<String, Value>) {
+        if map.is_empty() {
+            let _ = self.state.storage().delete(ACCOUNT_BUILD_SESSIONS_KEY).await;
+        } else {
+            let _ = self.state.storage().put(ACCOUNT_BUILD_SESSIONS_KEY, map).await;
+        }
         let _ = self
             .state
             .storage()
-            .put(ACCOUNT_BUILD_SESSION_KEY, session)
-            .await;
-    }
-
-    async fn clear_account_build_session(&self) {
-        let _ = self
-            .state
-            .storage()
-            .delete(ACCOUNT_BUILD_SESSION_KEY)
+            .delete(LEGACY_ACCOUNT_BUILD_SESSION_KEY)
             .await;
     }
 
@@ -1251,14 +1503,35 @@ impl ChatRoomDO {
         })
     }
 
-    fn broadcast_account_session(&self, session: Option<&Value>, extra: Option<(&str, Value)>) {
+    fn broadcast_account_sessions(
+        &self,
+        sessions: &BTreeMap<String, Value>,
+        ended_run_ids: &[String],
+    ) {
+        let list = sorted_account_sessions(sessions);
+        let first = list.first().cloned().unwrap_or(Value::Null);
         let mut payload = serde_json::json!({
             "type": "account_session_changed",
-            "session": session,
+            "sessions": list,
+            "session": first,
             "webClientCount": self.count_web_clients(&[]),
         });
-        if let (Some((k, v)), Some(obj)) = (extra, payload.as_object_mut()) {
-            obj.insert(k.to_string(), v);
+        if !ended_run_ids.is_empty() {
+            if let Some(obj) = payload.as_object_mut() {
+                obj.insert(
+                    "endedRunId".to_string(),
+                    Value::String(ended_run_ids[0].clone()),
+                );
+                obj.insert(
+                    "endedRunIds".to_string(),
+                    Value::Array(
+                        ended_run_ids
+                            .iter()
+                            .map(|id| Value::String(id.clone()))
+                            .collect(),
+                    ),
+                );
+            }
         }
         self.broadcast_to_kind(&payload.to_string(), "web");
     }
@@ -1567,29 +1840,136 @@ mod tests {
     }
 
     #[test]
-    fn test_build_account_busy_reply_shape() {
+    fn test_prune_account_build_sessions_removes_expired_and_offline() {
+        let mut map = BTreeMap::new();
+        map.insert(
+            "run-ok".to_string(),
+            serde_json::json!({ "runId": "run-ok", "profileId": "pc-1", "expiresAt": 5000, "startedAt": 100 }),
+        );
+        map.insert(
+            "run-exp".to_string(),
+            serde_json::json!({ "runId": "run-exp", "profileId": "pc-1", "expiresAt": 1000, "startedAt": 101 }),
+        );
+        map.insert(
+            "run-off".to_string(),
+            serde_json::json!({ "runId": "run-off", "profileId": "pc-2", "expiresAt": 5000, "startedAt": 102 }),
+        );
+        map.insert(
+            "run-noprof".to_string(),
+            serde_json::json!({ "runId": "run-noprof", "expiresAt": 5000, "startedAt": 103 }),
+        );
+        let changed = prune_account_build_sessions(&mut map, 1000, |pid| pid == "pc-1");
+        assert!(changed);
+        assert!(map.contains_key("run-ok"));
+        assert!(map.contains_key("run-noprof"));
+        assert!(!map.contains_key("run-exp"));
+        assert!(!map.contains_key("run-off"));
+    }
+
+    #[test]
+    fn test_insert_and_sort_account_build_sessions() {
+        let mut map = BTreeMap::new();
+        for i in 0..(MAX_ACCOUNT_BUILD_SESSIONS + 2) {
+            let rid = format!("run-{i}");
+            insert_account_build_session(
+                &mut map,
+                rid.clone(),
+                serde_json::json!({ "runId": rid, "startedAt": (i as i64) * 10, "expiresAt": 9999 }),
+            );
+        }
+        assert_eq!(map.len(), MAX_ACCOUNT_BUILD_SESSIONS);
+        assert!(!map.contains_key("run-0"));
+        assert!(!map.contains_key("run-1"));
+        assert!(map.contains_key("run-2"));
+        assert!(map.contains_key(&format!("run-{}", MAX_ACCOUNT_BUILD_SESSIONS + 1)));
+
+        let sorted = sorted_account_sessions(&map);
+        assert_eq!(sorted.len(), MAX_ACCOUNT_BUILD_SESSIONS);
+        assert_eq!(sorted[0].get("runId").and_then(|v| v.as_str()), Some("run-2"));
+        assert_eq!(
+            sorted[MAX_ACCOUNT_BUILD_SESSIONS - 1].get("runId").and_then(|v| v.as_str()),
+            Some(format!("run-{}", MAX_ACCOUNT_BUILD_SESSIONS + 1).as_str())
+        );
+    }
+
+    #[test]
+    fn test_build_tag_keys_normalizes_single_combo_and_empty() {
+        assert_eq!(build_tag_keys(Some("n1"), Some("fe-dmtc"), Some(" SIT ")), vec!["n1::fe-dmtc::sit"]);
+        assert_eq!(
+            build_tag_keys(Some("n1"), Some("fe-dmtc"), Some("UAT + sit + UAT")),
+            vec!["n1::fe-dmtc::sit", "n1::fe-dmtc::uat"]
+        );
+        assert_eq!(build_tag_keys(None, Some("fe-dmtc"), Some("sit")), vec!["fe-dmtc::sit"]);
+        assert!(build_tag_keys(Some("n1"), None, Some("sit")).is_empty());
+        assert!(build_tag_keys(Some("n1"), Some("fe-dmtc"), Some("   ")).is_empty());
+    }
+
+    #[test]
+    fn test_find_conflicting_tag_session_blocks_overlap_and_allows_other_tags() {
+        let mut sessions = BTreeMap::new();
+        sessions.insert(
+            "run-1".to_string(),
+            serde_json::json!({
+                "runId": "run-1",
+                "noteId": "n1",
+                "projectId": "fe-dmtc",
+                "envId": "sit",
+                "tagKeys": ["n1::fe-dmtc::sit"],
+                "title": "FE DMTC · SIT",
+            }),
+        );
+        assert!(find_conflicting_tag_session(
+            &sessions,
+            &["n1::fe-dmtc::sit".to_string()],
+            "run-2"
+        )
+        .is_some());
+        assert!(find_conflicting_tag_session(
+            &sessions,
+            &["n1::fe-dmtc::sit".to_string(), "n1::fe-dmtc::uat".to_string()],
+            "run-2"
+        )
+        .is_some());
+        assert!(find_conflicting_tag_session(
+            &sessions,
+            &["n1::fe-dmtc::sit".to_string()],
+            "run-1"
+        )
+        .is_none());
+        assert!(find_conflicting_tag_session(
+            &sessions,
+            &["n1::fe-dmtc::uat".to_string()],
+            "run-2"
+        )
+        .is_none());
+        assert!(find_conflicting_tag_session(
+            &sessions,
+            &["n1::be-dmtc::sit".to_string()],
+            "run-2"
+        )
+        .is_none());
+    }
+
+    #[test]
+    fn test_build_tag_busy_reply_shape() {
         let active_session = serde_json::json!({
-            "runId": "run-active",
-            "profileId": "prof-1",
+            "runId": "run-1",
+            "profileId": "pc-1",
             "machineName": "PC-Work",
-            "title": "CMS · SIT",
+            "title": "FE DMTC · SIT",
         });
         let req = serde_json::json!({
-            "runId": "run-new",
+            "runId": "run-2",
             "originClientId": "tab-2",
-            "targetProfileId": "prof-2",
+            "targetProfileId": "pc-1",
         });
-        let reply = build_account_busy_reply(&req, &active_session);
-        assert_eq!(reply.get("type").and_then(|v| v.as_str()), Some("build_event"));
-        assert_eq!(reply.get("originClientId").and_then(|v| v.as_str()), Some("tab-2"));
-        assert_eq!(reply.pointer("/event/type").and_then(|v| v.as_str()), Some("run_end"));
-        assert_eq!(reply.pointer("/event/runId").and_then(|v| v.as_str()), Some("run-new"));
-        assert_eq!(reply.pointer("/event/ok").and_then(|v| v.as_bool()), Some(false));
+        let reply = build_tag_busy_reply(&req, &active_session);
+        assert_eq!(reply.pointer("/event/code").and_then(|v| v.as_str()), Some("BUILD_TAG_BUSY"));
+        assert_eq!(reply.pointer("/event/runId").and_then(|v| v.as_str()), Some("run-2"));
         assert_eq!(reply.pointer("/event/exitCode").and_then(|v| v.as_i64()), Some(125));
-        assert_eq!(reply.pointer("/event/code").and_then(|v| v.as_str()), Some("ACCOUNT_BUILD_BUSY"));
         assert_eq!(
             reply.pointer("/event/activeSession/runId").and_then(|v| v.as_str()),
-            Some("run-active")
+            Some("run-1")
         );
     }
 }

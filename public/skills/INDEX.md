@@ -1,7 +1,7 @@
 ---
 status: active
 tags: [skills, wiki-router, tree-menu]
-updated: 2026-12-22
+updated: 2027-01-02
 ---
 
 # Static Coding Skills Vault — Java, React, Angular, Architecture & Security (ECC)

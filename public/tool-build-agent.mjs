@@ -22,7 +22,7 @@ import os from 'node:os'
 import { StringDecoder } from 'node:string_decoder'
 import { pathToFileURL } from 'node:url'
 
-export const AGENT_VERSION = '2.6.0'
+export const AGENT_VERSION = '2.7.0'
 
 export function extractAgentVersionFromSource(source) {
   if (!source || typeof source !== 'string') return null
@@ -2053,7 +2053,39 @@ function killProcessTree(child) {
 }
 
 const activeRuns = new Map()
-let activeBuildRunId = null
+const activeBuildRunIds = new Set()
+const activeBuildTagRuns = new Map()
+
+export function buildRunTagKeys(noteId, projectId, envId) {
+  const pid = typeof projectId === 'string' ? projectId.trim() : ''
+  const rawEnv = typeof envId === 'string' ? envId.trim() : ''
+  if (!pid || !rawEnv) return []
+  const nid = typeof noteId === 'string' ? noteId.trim() : ''
+  const parts = new Set()
+  for (const seg of rawEnv.split('+')) {
+    const clean = seg.trim().toLowerCase()
+    if (clean) parts.add(clean)
+  }
+  return Array.from(parts)
+    .sort()
+    .map((part) => (nid ? `${nid}::${pid}::${part}` : `${pid}::${part}`))
+}
+
+function findConflictingTagRun(tagKeys, incomingRunId) {
+  if (!Array.isArray(tagKeys) || tagKeys.length === 0) return null
+  for (const [existingRunId, info] of activeBuildTagRuns.entries()) {
+    if (incomingRunId && existingRunId === incomingRunId) continue
+    if (info.tagKeys.some((k) => tagKeys.includes(k))) {
+      return { runId: existingRunId, ...info }
+    }
+  }
+  return null
+}
+
+function getPrimaryActiveBuildRunId() {
+  for (const id of activeBuildRunIds) return id
+  return null
+}
 
 function writeNdjson(res, payload) {
   if (res.writableEnded || res.destroyed) return
@@ -2066,14 +2098,26 @@ function writeNdjson(res, payload) {
 
 async function executeRun(res, body) {
   const isExec = Boolean(body.isExec)
-  if (!isExec && activeBuildRunId) {
-    sendJson(res, 409, {
-      ok: false,
-      code: 'ACCOUNT_BUILD_BUSY',
-      activeRunId: activeBuildRunId,
-      error: 'Tài khoản đang có 1 phiên build khác đang chạy trên Agent.',
-    })
-    return
+  const noteId =
+    typeof body.templateNoteId === 'string'
+      ? body.templateNoteId.trim()
+      : typeof body.noteId === 'string'
+        ? body.noteId.trim()
+        : ''
+  const projectId = typeof body.projectId === 'string' ? body.projectId.trim() : ''
+  const envId = typeof body.envId === 'string' ? body.envId.trim() : ''
+  const tagKeys = isExec ? [] : buildRunTagKeys(noteId, projectId, envId)
+  if (!isExec && tagKeys.length > 0) {
+    const conflict = findConflictingTagRun(tagKeys, null)
+    if (conflict) {
+      sendJson(res, 409, {
+        ok: false,
+        code: 'BUILD_TAG_BUSY',
+        activeRunId: conflict.runId,
+        error: `Tag "${conflict.title}" đang được build trên Agent. Mỗi tag chỉ cho phép 1 phiên build tại 1 thời điểm.`,
+      })
+      return
+    }
   }
   if (activeRuns.size >= MAX_AGENT_CONCURRENT_RUNS) {
     sendJson(res, 429, { error: `Agent đạt giới hạn ${MAX_AGENT_CONCURRENT_RUNS} tiến trình chạy cùng lúc.` })
@@ -2134,7 +2178,10 @@ async function executeRun(res, body) {
     timedOut: false,
   }
   activeRuns.set(runId, runState)
-  if (!isExec) activeBuildRunId = runId
+  if (!isExec) activeBuildRunIds.add(runId)
+  if (!isExec && tagKeys.length > 0) {
+    activeBuildTagRuns.set(runId, { tagKeys, title: runTitle, noteId, projectId, envId })
+  }
   runBuffers.start(
     runId,
     { title: runTitle, cwd: resolvedCwd, shell: shellSpec.id, isExec, startedAt },
@@ -2171,6 +2218,9 @@ async function executeRun(res, body) {
     runId,
     title: runTitle,
     isExec,
+    ...(noteId ? { noteId } : {}),
+    ...(projectId ? { projectId } : {}),
+    ...(envId ? { envId } : {}),
     cwd: resolvedCwd,
     shell: shellSpec.id,
     shellLabel: shellSpec.label,
@@ -2307,7 +2357,8 @@ async function executeRun(res, body) {
     clearTimeout(runTimeout)
     res.off('close', onClientClose)
     activeRuns.delete(runId)
-    if (activeBuildRunId === runId) activeBuildRunId = null
+    activeBuildRunIds.delete(runId)
+    activeBuildTagRuns.delete(runId)
     const endEvt = {
       type: 'run_end',
       runId,
@@ -6356,8 +6407,9 @@ function sendAgentStatus(targetWs) {
   return liveWs.sendJson({
     type: 'agent_status',
     activeRuns: activeRuns.size,
-    activeBuilds: activeBuildRunId ? 1 : 0,
-    activeBuildRunId,
+    activeBuilds: activeBuildRunIds.size,
+    activeBuildRunId: getPrimaryActiveBuildRunId(),
+    activeBuildRunIds: Array.from(activeBuildRunIds),
     hostname: os.hostname(),
     platform: process.platform,
     version: AGENT_VERSION,
@@ -6370,6 +6422,15 @@ function executeRelayRun(ws, msg) {
   const isExec = msg.type === 'build_exec'
   const runId = typeof msg.runId === 'string' && msg.runId ? msg.runId : crypto.randomUUID()
   const originClientId = typeof msg.originClientId === 'string' ? msg.originClientId : undefined
+  const noteId =
+    typeof msg.templateNoteId === 'string'
+      ? msg.templateNoteId.trim()
+      : typeof msg.noteId === 'string'
+        ? msg.noteId.trim()
+        : ''
+  const projectId = typeof msg.projectId === 'string' ? msg.projectId.trim() : ''
+  const envId = typeof msg.envId === 'string' ? msg.envId.trim() : ''
+  const tagKeys = isExec ? [] : buildRunTagKeys(noteId, projectId, envId)
 
   const emitEvent = (evt) => {
     const liveWs = cloudWs || ws
@@ -6395,20 +6456,23 @@ function executeRelayRun(ws, msg) {
     return
   }
 
-  if (!isExec && activeBuildRunId && activeBuildRunId !== runId) {
-    emitEvent({
-      type: 'run_end',
-      runId,
-      ok: false,
-      exitCode: 125,
-      aborted: false,
-      completedEnvs: [],
-      durationMs: 0,
-      code: 'ACCOUNT_BUILD_BUSY',
-      activeRunId: activeBuildRunId,
-      error: 'Tài khoản đang có 1 phiên build khác đang chạy trên Agent.',
-    })
-    return
+  if (!isExec && tagKeys.length > 0) {
+    const conflict = findConflictingTagRun(tagKeys, runId)
+    if (conflict) {
+      emitEvent({
+        type: 'run_end',
+        runId,
+        ok: false,
+        exitCode: 125,
+        aborted: false,
+        completedEnvs: [],
+        durationMs: 0,
+        code: 'BUILD_TAG_BUSY',
+        activeRunId: conflict.runId,
+        error: `Tag "${conflict.title}" đang được build trên Agent. Mỗi tag chỉ cho phép 1 phiên build tại 1 thời điểm.`,
+      })
+      return
+    }
   }
 
   if (activeRuns.size >= MAX_AGENT_CONCURRENT_RUNS) {
@@ -6451,7 +6515,10 @@ function executeRelayRun(ws, msg) {
   }))
   const runState = { child: null, aborted: false, timedOut: false }
   activeRuns.set(runId, runState)
-  if (!isExec) activeBuildRunId = runId
+  if (!isExec) activeBuildRunIds.add(runId)
+  if (!isExec && tagKeys.length > 0) {
+    activeBuildTagRuns.set(runId, { tagKeys, title: runTitle, noteId, projectId, envId })
+  }
   runBuffers.start(
     runId,
     { title: runTitle, cwd: resolvedCwd, shell: shellSpec.id, isExec, startedAt },
@@ -6474,6 +6541,9 @@ function executeRelayRun(ws, msg) {
       runId,
       title: runTitle,
       isExec,
+      ...(noteId ? { noteId } : {}),
+      ...(projectId ? { projectId } : {}),
+      ...(envId ? { envId } : {}),
       cwd: resolvedCwd,
       shell: shellSpec.id,
       shellLabel: shellSpec.label,
@@ -6561,7 +6631,8 @@ function executeRelayRun(ws, msg) {
     } finally {
       clearTimeout(runTimeout)
       activeRuns.delete(runId)
-      if (activeBuildRunId === runId) activeBuildRunId = null
+      activeBuildRunIds.delete(runId)
+      activeBuildTagRuns.delete(runId)
       const endEvt = { type: 'run_end', runId, ok, exitCode: finalExitCode, aborted: runState.aborted && !runState.timedOut, timedOut: runState.timedOut, completedEnvs, durationMs: Date.now() - startedAt }
       runBuffers.complete(runId, endEvt)
       emitEvent(endEvt)
@@ -6634,8 +6705,9 @@ function connectCloudRelay(onSettled) {
             data: {
               runs: runBuffers.list(),
               activeRuns: activeRuns.size,
-              activeBuilds: activeBuildRunId ? 1 : 0,
-              activeBuildRunId,
+              activeBuilds: activeBuildRunIds.size,
+              activeBuildRunId: getPrimaryActiveBuildRunId(),
+              activeBuildRunIds: Array.from(activeBuildRunIds),
               hostname: os.hostname(),
               platform: process.platform,
               version: AGENT_VERSION,
@@ -6856,8 +6928,9 @@ const server = http.createServer(async (req, res) => {
       defaultShell: SHELL_INFO.defaultShell,
       detectedShells: SHELL_INFO.detectedShells,
       activeRuns: activeRuns.size,
-      activeBuilds: activeBuildRunId ? 1 : 0,
-      activeBuildRunId,
+      activeBuilds: activeBuildRunIds.size,
+      activeBuildRunId: getPrimaryActiveBuildRunId(),
+      activeBuildRunIds: Array.from(activeBuildRunIds),
       cloudConnected,
       cloudProfileId: cloudCfg?.profileId || null,
       cloudProfileName: cloudCfg?.profileName || null,
@@ -7190,8 +7263,9 @@ const server = http.createServer(async (req, res) => {
     sendJson(res, 200, {
       runs: runBuffers.list(),
       activeRuns: activeRuns.size,
-      activeBuilds: activeBuildRunId ? 1 : 0,
-      activeBuildRunId,
+      activeBuilds: activeBuildRunIds.size,
+      activeBuildRunId: getPrimaryActiveBuildRunId(),
+      activeBuildRunIds: Array.from(activeBuildRunIds),
     })
     return
   }
@@ -7300,7 +7374,8 @@ function gracefulShutdown(signal) {
     if (runState.child) killProcessTree(runState.child)
   }
   activeRuns.clear()
-  activeBuildRunId = null
+  activeBuildRunIds.clear()
+  activeBuildTagRuns.clear()
   stopAllK8sLogStreams('shutdown')
   cleanupAllTempFiles()
   cleanupPidFile()

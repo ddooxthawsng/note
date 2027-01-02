@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { Folder } from '@/tools/notes/types/folder'
-import { subscribeToFolders } from '@/tools/notes/services/folderService'
+import { subscribeToFolders } from '@/tools/notes/services/folderSubscriptions'
 import { sortFoldersList } from '@/tools/notes/utils/noteCore'
 
 interface FolderState {

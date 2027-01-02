@@ -1,36 +1,33 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useModelTesting } from './useModelTesting'
+import { EnabledModels } from './EnabledModels'
+import { ProviderList } from './ProviderList'
+import { LoadedModelList } from './LoadedModelList'
+import { ProviderModelPicker } from './ProviderModelPicker'
+import { AiRetentionSettings } from './AiRetentionSettings'
+import { useCallback, useEffect, useState } from 'react'
 import {
   Check,
   FlaskConical,
   KeyRound,
-  Loader2,
-  MoreHorizontal,
-  Plus,
+  Loader2, Plus,
   RefreshCw,
   Send,
   Sparkles,
   Square,
   Trash2,
-  Zap,
+  Zap
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { useAuth } from '@/shared/hooks/useAuth'
 import { apiRequest } from '@/shared/lib/apiClient'
 import { notifyDataChanged } from '@/shared/lib/localCache'
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
   FloatingPopover,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
-  SelectValue,
-  Switch,
+  SelectValue
 } from '@/shared/ui'
 import { confirmDialog } from '@/shared/utils/dialog'
 import {
@@ -42,43 +39,15 @@ import {
   getAiConfig,
   getAiRetentionConfig,
   saveAiConfig,
-  saveAiRetentionConfig,
-  testAiModel,
-  type AiModality,
-  type AiModelInfo,
+  saveAiRetentionConfig, type AiModelInfo,
   type AiProvider,
   type AiQuotaStatus,
-  type AiRetentionConfig,
-  type TestAiModelResult,
+  type AiRetentionConfig
 } from '@/shared/utils/ai'
 import { hasFeaturePermission, isSuperAdmin } from '@/shared/utils/permissions'
 import { cn } from '@/shared/utils/cn'
 
-const MODALITY_LABELS: Record<string, string> = {
-  chat: 'Chat',
-  image: 'Ảnh',
-  video: 'Video',
-  audio: 'Audio',
-}
-
-const PROVIDER_DEFAULT_MODELS: Record<AiProvider, string[]> = {
-  cloudflare: [...FREE_AI_MODELS],
-  gemini: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash', 'gemini-2.5-flash-lite'],
-  groq: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'qwen/qwen3-32b'],
-  openrouter: [
-    'openrouter/free',
-    'meta-llama/llama-3.3-70b-instruct:free',
-    'google/gemma-3-27b-it:free',
-    'qwen/qwen3-coder:free',
-  ],
-  cerebras: ['llama3.1-8b', 'llama-3.3-70b', 'qwen-3-32b'],
-  mistral: ['mistral-small-latest', 'codestral-latest', 'pixtral-12b-2409'],
-  nvidia: [
-    'deepseek-ai/deepseek-r1',
-    'meta/llama-3.3-70b-instruct',
-    'qwen/qwen2.5-coder-32b-instruct',
-  ],
-}
+import { PROVIDER_DEFAULT_MODELS } from './providerModels'
 
 function isModelLikelyForProvider(provider: AiProvider, modelId: string): boolean {
   const m = modelId.trim().toLowerCase()
@@ -89,18 +58,6 @@ function isModelLikelyForProvider(provider: AiProvider, modelId: string): boolea
   if (provider === 'openrouter') return m.includes('/') || m === 'openrouter/free'
   return PROVIDER_DEFAULT_MODELS[provider].some((d) => d.toLowerCase() === m)
 }
-
-const AUTO_DELETE_OPTIONS = [
-  { value: 0, label: 'Không tự xóa' },
-  { value: 6, label: 'Sau 6 giờ' },
-  { value: 12, label: 'Sau 12 giờ' },
-  { value: 24, label: 'Sau 24 giờ' },
-  { value: 72, label: 'Sau 3 ngày' },
-  { value: 168, label: 'Sau 7 ngày' },
-]
-
-const TRASH_RETENTION_OPTIONS = [7, 14, 30]
-
 
 export default function AiSettingsTab() {
   const { user } = useAuth()
@@ -114,21 +71,6 @@ export default function AiSettingsTab() {
   const [hasKeyByProvider, setHasKeyByProvider] = useState<Partial<Record<AiProvider, boolean>>>({})
   const [loadedModels, setLoadedModels] = useState<AiModelInfo[]>([])
   const [enabledModels, setEnabledModels] = useState<AiModelInfo[]>([])
-  const [testingModelKey, setTestingModelKey] = useState<string | null>(null)
-  const [modelTestResults, setModelTestResults] = useState<Record<string, TestAiModelResult>>({})
-  const [quickPingRunning, setQuickPingRunning] = useState(false)
-  const [quickPingTarget, setQuickPingTarget] = useState<'loaded' | 'enabled' | null>(null)
-  const [quickPingLimit, setQuickPingLimit] = useState<number>(20)
-  const [quickPingStats, setQuickPingStats] = useState<{
-    done: number
-    total: number
-    ok: number
-    added: number
-    failed: number
-  } | null>(null)
-  const pingAbortRef = useRef(false)
-  const [modelSearch, setModelSearch] = useState('')
-  const [modelFreeOnly, setModelFreeOnly] = useState(false)
   const [loadingModels, setLoadingModels] = useState(false)
   const [aiQuota, setAiQuota] = useState<AiQuotaStatus | null>(null)
   const [aiRetention, setAiRetention] = useState<AiRetentionConfig>({
@@ -147,12 +89,6 @@ export default function AiSettingsTab() {
     x: number
     y: number
   } | null>(null)
-
-  useEffect(() => {
-    return () => {
-      pingAbortRef.current = true
-    }
-  }, [])
 
   const loadAiConfig = useCallback(async () => {
     if (!user) return
@@ -185,201 +121,16 @@ export default function AiSettingsTab() {
     void loadAiConfig()
   }, [loadAiConfig])
 
-  function modelCompositeKey(provider: AiProvider, modelId: string): string {
-    return `${provider}::${modelId.trim()}`
-  }
-
-  function isModelEnabled(provider: AiProvider, modelId: string): boolean {
-    const clean = modelId.trim()
-    return enabledModels.some((m) => m.provider === provider && m.id === clean)
-  }
-
-  function buildQuickModelInfo(provider: AiProvider, modelId: string): AiModelInfo {
-    const clean = modelId.trim()
-    const fromLoaded = loadedModels.find((m) => m.provider === provider && m.id === clean)
-    if (fromLoaded) return fromLoaded
-    const lower = clean.toLowerCase()
-    const mods: AiModality[] = ['chat']
-    if (
-      provider === 'gemini' ||
-      lower.includes('vision') ||
-      lower.includes('gemma-3') ||
-      lower.includes('pixtral') ||
-      lower.includes('vl')
-    ) {
-      mods.push('image')
-    }
-    if (provider === 'gemini' && lower.startsWith('gemini-')) {
-      mods.push('video', 'audio')
-    }
-    return {
-      id: clean,
-      label: clean,
-      provider,
-      free: provider !== 'openrouter' || lower.includes(':free') || lower === 'openrouter/free',
-      modalities: mods,
-    }
-  }
-
-  function toggleEnabledModel(item: AiModelInfo) {
-    const cleanId = item.id.trim()
-    if (!cleanId) return
-    setEnabledModels((prev) => {
-      const exists = prev.some((m) => m.provider === item.provider && m.id === cleanId)
-      if (exists) {
-        return prev.filter((m) => !(m.provider === item.provider && m.id === cleanId))
-      }
-      return [...prev, { ...item, id: cleanId, label: item.label || cleanId }]
-    })
-  }
-
-  async function handleTestSingleModel(provider: AiProvider, modelId: string) {
-    if (!isAdmin) return
-    const cleanId = modelId.trim()
-    if (!cleanId) {
-      toast.error('Chưa nhập model cần test.')
-      return
-    }
-    const key = modelCompositeKey(provider, cleanId)
-    setTestingModelKey(key)
-    try {
-      const res = await testAiModel({
-        provider,
-        model: cleanId,
-        apiKey: aiProviderKeys[provider]?.trim() || undefined,
-      })
-      setModelTestResults((prev) => ({ ...prev, [key]: res }))
-      if (res.ok) {
-        toast.success(`OK (${res.latencyMs}ms): ${cleanId}`)
-      } else {
-        toast.error(res.error || `Model ${cleanId} test thất bại`)
-      }
-    } catch (err) {
-      const msg = (err as Error).message || 'Không thể test model.'
-      setModelTestResults((prev) => ({
-        ...prev,
-        [key]: { ok: false, provider, model: cleanId, latencyMs: 0, error: msg },
-      }))
-      toast.error(msg)
-    } finally {
-      setTestingModelKey((curr) => (curr === key ? null : curr))
-    }
-  }
-
-  async function runQuickPingPool(
-    items: AiModelInfo[],
-    options: { autoAdd: boolean; target: 'loaded' | 'enabled' },
-  ) {
-    if (!isAdmin || quickPingRunning || items.length === 0) return
-    pingAbortRef.current = false
-    setQuickPingRunning(true)
-    setQuickPingTarget(options.target)
-
-    const workingEnabled = [...enabledModels]
-    const enabledKeySet = new Set(workingEnabled.map((m) => modelCompositeKey(m.provider, m.id)))
-    let cursor = 0
-    let doneCount = 0
-    let okCount = 0
-    let addedCount = 0
-    let failedCount = 0
-    setQuickPingStats({ done: 0, total: items.length, ok: 0, added: 0, failed: 0 })
-
-    const workers = Array.from({ length: Math.min(3, items.length) }, async () => {
-      while (!pingAbortRef.current) {
-        const idx = cursor++
-        if (idx >= items.length) break
-        const item = items[idx]
-        const key = modelCompositeKey(item.provider, item.id)
-        let outcome: TestAiModelResult
-        try {
-          outcome = await testAiModel({
-            provider: item.provider,
-            model: item.id,
-            apiKey: aiProviderKeys[item.provider]?.trim() || undefined,
-          })
-        } catch (err) {
-          outcome = {
-            ok: false,
-            provider: item.provider,
-            model: item.id,
-            latencyMs: 0,
-            error: (err as Error).message || 'Ping thất bại',
-          }
-        }
-        setModelTestResults((prev) => ({ ...prev, [key]: outcome }))
-        doneCount++
-        if (outcome.ok) {
-          okCount++
-          if (options.autoAdd && !enabledKeySet.has(key)) {
-            enabledKeySet.add(key)
-            workingEnabled.push({
-              ...item,
-              id: item.id.trim(),
-              label: item.label || item.id.trim(),
-            })
-            addedCount++
-            setEnabledModels([...workingEnabled])
-          }
-        } else {
-          failedCount++
-        }
-        setQuickPingStats({
-          done: doneCount,
-          total: items.length,
-          ok: okCount,
-          added: addedCount,
-          failed: failedCount,
-        })
-      }
-    })
-
-    try {
-      await Promise.all(workers)
-      if (options.autoAdd && addedCount > 0) {
-        const activeKey = aiProviderKeys[aiProvider]?.trim() || null
-        const saved = await saveAiConfig({
-          provider: aiProvider,
-          model: aiModel.trim() || FREE_AI_MODELS[0],
-          apiKey: aiProvider === 'cloudflare' ? null : activeKey,
-          providerKeys: aiProviderKeys,
-          enabledModels: workingEnabled,
-        })
-        if (saved.enabledModels) setEnabledModels(saved.enabledModels)
-        notifyDataChanged('config:ai')
-        toast.success(`Ping nhanh xong: +${addedCount} model sống đã tự thêm & lưu vào Chat (${failedCount} lỗi).`)
-      } else if (pingAbortRef.current) {
-        toast(`Đã dừng ping (${doneCount}/${items.length}): ${okCount} OK · ${failedCount} lỗi.`)
-      } else if (options.autoAdd) {
-        toast(`Ping xong ${doneCount} model: ${okCount} OK (đã có trong Chat) · ${failedCount} lỗi.`)
-      } else {
-        toast.success(`Đã ping ${doneCount}/${items.length} model: ${okCount} hoạt động · ${failedCount} lỗi.`)
-      }
-    } catch (err) {
-      toast.error((err as Error).message || 'Lỗi khi ping nhanh danh sách model.')
-    } finally {
-      setQuickPingRunning(false)
-      setQuickPingTarget(null)
-    }
-  }
-
-  async function handleQuickPingLoadedAndAdd() {
-    const unadded = filteredLoadedModels.filter((m) => !isModelEnabled(m.provider, m.id))
-    const basePool = unadded.length > 0 ? unadded : filteredLoadedModels
-    if (basePool.length === 0) {
-      toast.error('Không có model nào trong bộ lọc để ping.')
-      return
-    }
-    const sliced = quickPingLimit > 0 ? basePool.slice(0, quickPingLimit) : basePool
-    await runQuickPingPool(sliced, { autoAdd: true, target: 'loaded' })
-  }
-
-  async function handleQuickPingEnabled() {
-    if (enabledModels.length === 0) {
-      toast.error('Chưa có model nào được bật trong Chat.')
-      return
-    }
-    await runQuickPingPool(enabledModels, { autoAdd: false, target: 'enabled' })
-  }
+  const {
+    toggleEnabledModel, modelCompositeKey, modelTestResults, testingModelKey, isModelEnabled,
+    handleTestSingleModel, buildQuickModelInfo, filteredLoadedModels, modelSearch,
+    setModelSearch, setModelFreeOnly, modelFreeOnly, quickPingLimit, quickPingRunning,
+    setQuickPingLimit, quickPingTarget, pingAbortRef, handleQuickPingLoadedAndAdd,
+    quickPingStats, handleQuickPingEnabled, failedEnabledCount, handleRemoveFailedEnabled,
+  } = useModelTesting({
+    enabledModels, loadedModels, setEnabledModels, isAdmin, aiProviderKeys, aiProvider,
+    aiModel,
+  })
 
   function selectProvider(providerId: AiProvider) {
     setAiProvider(providerId)
@@ -433,36 +184,6 @@ export default function AiSettingsTab() {
       toast.success(`Đã xóa API Key của ${title}.`)
     } catch (err) {
       toast.error((err as Error).message || `Không thể xóa API Key của ${title}.`)
-    }
-  }
-
-  async function handleRemoveFailedEnabled() {
-    if (!isAdmin || quickPingRunning) return
-    const kept = enabledModels.filter(
-      (em) => modelTestResults[modelCompositeKey(em.provider, em.id)]?.ok !== false,
-    )
-    const removedCount = enabledModels.length - kept.length
-    if (removedCount === 0) return
-    const confirmed = await confirmDialog(
-      `Gỡ ${removedCount} model lỗi?`,
-      'Các model kiểm tra thất bại sẽ bị gỡ khỏi danh sách Chat AI và lưu lại.',
-      'Gỡ model lỗi',
-    )
-    if (!confirmed) return
-    setEnabledModels(kept)
-    try {
-      const activeKey = aiProviderKeys[aiProvider]?.trim() || null
-      await saveAiConfig({
-        provider: aiProvider,
-        model: aiModel.trim() || FREE_AI_MODELS[0],
-        apiKey: aiProvider === 'cloudflare' ? null : activeKey,
-        providerKeys: aiProviderKeys,
-        enabledModels: kept,
-      })
-      notifyDataChanged('config:ai')
-      toast.success(`Đã gỡ ${removedCount} model lỗi & lưu danh sách Chat!`)
-    } catch (err) {
-      toast.error((err as Error).message || 'Đã gỡ trên giao diện, hãy bấm Lưu cấu hình.')
     }
   }
 
@@ -573,15 +294,6 @@ export default function AiSettingsTab() {
 
   const activeProviderMeta =
     AI_PROVIDER_LIST.find((p) => p.id === aiProvider) ?? AI_PROVIDER_LIST[0]
-  const filteredLoadedModels = loadedModels.filter((m) => {
-    if (modelFreeOnly && !m.free) return false
-    if (!modelSearch.trim()) return true
-    const q = modelSearch.trim().toLowerCase()
-    return m.id.toLowerCase().includes(q) || m.label.toLowerCase().includes(q)
-  })
-  const failedEnabledCount = enabledModels.filter(
-    (em) => modelTestResults[modelCompositeKey(em.provider, em.id)]?.ok === false,
-  ).length
 
   return (
         <div className="space-y-6">
@@ -633,176 +345,29 @@ export default function AiSettingsTab() {
               </div>
             ) : (
               <div className="space-y-5">
-                <div>
-                  <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-ink-muted">
-                    Chọn Nhà cung cấp AI (Provider)
-                  </label>
-                  <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-                    {AI_PROVIDER_LIST.map((info) => {
-                      const selected = aiProvider === info.id
-                      const hasSavedKey = Boolean(hasKeyByProvider[info.id] || aiProviderKeys[info.id]?.trim())
-                      const targetModel = resolveProviderTargetModel(info.id)
-                      const providerTestKey = modelCompositeKey(info.id, targetModel)
-                      const providerTestRes = modelTestResults[providerTestKey]
-                      const isTestingProvider = testingModelKey === providerTestKey
-                      const isConfigured = !info.needsKey || hasSavedKey
-                      const targetEnabled = isModelEnabled(info.id, targetModel)
-                      return (
-                        <div
-                          key={info.id}
-                          role="group"
-                          onContextMenu={(e) => {
-                            e.preventDefault()
-                            setProviderCtxMenu({ info, x: e.clientX, y: e.clientY })
-                          }}
-                          className={cn(
-                            'group relative rounded-xl border p-3 text-left transition',
-                            selected
-                              ? 'border-accent/60 bg-accent/5 ring-1 ring-accent/20'
-                              : 'border-line bg-ground hover:border-accent/35',
-                          )}
-                        >
-                          <div className="flex items-start justify-between gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => selectProvider(info.id)}
-                              className="min-w-0 flex-1 text-left"
-                            >
-                              <div className="flex items-center gap-1.5">
-                                <span
-                                  className={cn(
-                                    'h-1.5 w-1.5 shrink-0 rounded-full',
-                                    providerTestRes
-                                      ? providerTestRes.ok
-                                        ? 'bg-emerald-500'
-                                        : 'bg-status-err'
-                                      : isConfigured
-                                        ? 'bg-emerald-500'
-                                        : 'bg-gray-300 dark:bg-gray-600',
-                                  )}
-                                />
-                                <span className="truncate text-xs font-semibold text-ink">
-                                  {info.title}
-                                </span>
-                              </div>
-                              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                                <span className="rounded-full border border-line bg-rail px-2 py-0.5 text-[10px] font-medium text-ink-muted">
-                                  {info.badge}
-                                </span>
-                                {info.needsKey && hasSavedKey && (
-                                  <span className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
-                                    Có Key
-                                  </span>
-                                )}
-                                {providerTestRes && (
-                                  <span
-                                    className={cn(
-                                      'text-[10px] font-medium',
-                                      providerTestRes.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-status-err',
-                                    )}
-                                  >
-                                    {providerTestRes.ok ? `${providerTestRes.latencyMs}ms` : 'Lỗi'}
-                                  </span>
-                                )}
-                              </div>
-                              <p className="mt-1.5 text-[11px] leading-snug text-ink-muted">{info.desc}</p>
-                            </button>
-
-                            <DropdownMenu modal={false}>
-                              <DropdownMenuTrigger asChild>
-                                <button
-                                  type="button"
-                                  aria-label={`Tùy chọn nhà cung cấp ${info.title}`}
-                                  onClick={(e) => e.stopPropagation()}
-                                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-ink-muted transition hover:bg-panel hover:text-ink"
-                                >
-                                  {isTestingProvider ? (
-                                    <Loader2 size={13} className="animate-spin text-accent-text" />
-                                  ) : (
-                                    <MoreHorizontal size={14} />
-                                  )}
-                                </button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="end" className="min-w-[204px]">
-                                <DropdownMenuLabel className="truncate">{info.title}</DropdownMenuLabel>
-                                <DropdownMenuItem onSelect={() => selectProvider(info.id)}>
-                                  <Sparkles size={13} className="text-ink-muted" />
-                                  <span>Chọn &amp; cấu hình</span>
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  disabled={loadingModels}
-                                  onSelect={() => void handleLoadProviderModelsFor(info.id)}
-                                >
-                                  <RefreshCw size={13} className="text-ink-muted" />
-                                  <span>Tải danh sách model</span>
-                                </DropdownMenuItem>
-                                {isAdmin && (
-                                  <>
-                                    <DropdownMenuSeparator />
-                                    <DropdownMenuItem
-                                      onSelect={() => {
-                                        if (info.id !== aiProvider) setLoadedModels([])
-                                        setAiProvider(info.id)
-                                        setAiModel(targetModel)
-                                        toast.success(
-                                          `Đã chọn mặc định: ${info.title} (bấm Lưu để áp dụng)`,
-                                        )
-                                      }}
-                                    >
-                                      <Check size={13} className={selected ? 'text-accent-text' : 'text-ink-muted'} />
-                                      <span>Đặt làm mặc định</span>
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem
-                                      disabled={isTestingProvider}
-                                      onSelect={() => void handleTestSingleModel(info.id, targetModel)}
-                                    >
-                                      <FlaskConical size={13} className="text-ink-muted" />
-                                      <span>Test kết nối</span>
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem
-                                      onSelect={() => {
-                                        const modelInfo = buildQuickModelInfo(info.id, targetModel)
-                                        if (targetEnabled) {
-                                          void handleRemoveEnabledModelWithConfirm(modelInfo)
-                                        } else {
-                                          toggleEnabledModel(modelInfo)
-                                        }
-                                      }}
-                                    >
-                                      {targetEnabled ? (
-                                        <>
-                                          <Trash2 size={13} className="text-ink-muted" />
-                                          <span>Tắt model khỏi Chat</span>
-                                        </>
-                                      ) : (
-                                        <>
-                                          <Plus size={13} className="text-ink-muted" />
-                                          <span>Bật model trong Chat</span>
-                                        </>
-                                      )}
-                                    </DropdownMenuItem>
-                                    {info.needsKey && hasSavedKey && (
-                                      <>
-                                        <DropdownMenuSeparator />
-                                        <DropdownMenuItem
-                                          className="text-status-err data-[highlighted]:bg-status-err/10 data-[highlighted]:text-status-err"
-                                          onSelect={() => void handleClearProviderKey(info.id, info.title)}
-                                        >
-                                          <KeyRound size={13} />
-                                          <span>Xóa API Key...</span>
-                                        </DropdownMenuItem>
-                                      </>
-                                    )}
-                                  </>
-                                )}
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          </div>
-                        </div>
-                      )
-                    })}
-                  </div>
-                </div>
+                <ProviderList
+                  aiProvider={aiProvider}
+                  hasKeyByProvider={hasKeyByProvider}
+                  aiProviderKeys={aiProviderKeys}
+                  resolveProviderTargetModel={resolveProviderTargetModel}
+                  modelCompositeKey={modelCompositeKey}
+                  modelTestResults={modelTestResults}
+                  testingModelKey={testingModelKey}
+                  isModelEnabled={isModelEnabled}
+                  setProviderCtxMenu={setProviderCtxMenu}
+                  selectProvider={selectProvider}
+                  loadingModels={loadingModels}
+                  handleLoadProviderModelsFor={handleLoadProviderModelsFor}
+                  isAdmin={isAdmin}
+                  setLoadedModels={setLoadedModels}
+                  setAiProvider={setAiProvider}
+                  setAiModel={setAiModel}
+                  handleTestSingleModel={handleTestSingleModel}
+                  buildQuickModelInfo={buildQuickModelInfo}
+                  handleRemoveEnabledModelWithConfirm={handleRemoveEnabledModelWithConfirm}
+                  toggleEnabledModel={toggleEnabledModel}
+                  handleClearProviderKey={handleClearProviderKey}
+                />
 
                 {aiProvider !== 'cloudflare' && (
                   <div className="rounded-xl border border-line bg-ground p-4">
@@ -936,362 +501,56 @@ export default function AiSettingsTab() {
                       </div>
                     )}
 
-                    <div className="grid max-h-80 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
-                      {filteredLoadedModels.map((m) => {
-                        const key = modelCompositeKey(m.provider, m.id)
-                        const testRes = modelTestResults[key]
-                        const isTesting = testingModelKey === key
-                        const inChat = isModelEnabled(m.provider, m.id)
-                        return (
-                          <div
-                            key={m.id}
-                            role="group"
-                            className={cn(
-                              'flex flex-col justify-between rounded-xl border p-2.5 text-left transition',
-                              aiModel === m.id
-                                ? 'border-accent bg-accent/15 shadow-xs'
-                                : 'border-line bg-ground hover:border-accent/40',
-                            )}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => setAiModel(m.id)}
-                              className="w-full text-left"
-                            >
-                              <div className="flex items-start justify-between gap-1.5">
-                                <span className="break-all font-mono text-[11px] font-semibold text-ink">
-                                  {m.id}
-                                </span>
-                                {m.free && (
-                                  <span className="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold text-emerald-500">
-                                    FREE
-                                  </span>
-                                )}
-                              </div>
-                              <div className="mt-1.5 flex flex-wrap gap-1">
-                                {m.modalities.map((mod) => (
-                                  <span
-                                    key={mod}
-                                    className="rounded bg-rail px-1.5 py-0.5 text-[10px] font-medium text-ink-muted"
-                                  >
-                                    {MODALITY_LABELS[mod] ?? mod}
-                                  </span>
-                                ))}
-                              </div>
-                            </button>
-
-                            {isAdmin && (
-                              <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 border-t border-line pt-2">
-                                <div className="flex items-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => void handleTestSingleModel(m.provider, m.id)}
-                                    disabled={isTesting}
-                                    className="inline-flex items-center gap-1 rounded-md border border-line px-2 py-0.5 text-[10px] font-medium text-ink-body hover:border-accent hover:text-accent-text disabled:opacity-50"
-                                    title="Kiểm tra nhanh kết nối model trước khi thêm"
-                                  >
-                                    {isTesting ? <Loader2 size={10} className="animate-spin" /> : <FlaskConical size={10} />}
-                                    <span>Test</span>
-                                  </button>
-                                  {testRes && (
-                                    <span
-                                      title={testRes.error || testRes.reply || ''}
-                                      className={cn(
-                                        'max-w-[110px] truncate rounded px-1.5 py-0.5 text-[10px] font-semibold',
-                                        testRes.ok
-                                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                                          : 'bg-status-err/15 text-status-err',
-                                      )}
-                                    >
-                                      {testRes.ok ? `✓ ${testRes.latencyMs}ms` : `✕ ${testRes.error || 'Lỗi'}`}
-                                    </span>
-                                  )}
-                                </div>
-
-                                <button
-                                  type="button"
-                                  onClick={() => toggleEnabledModel(m)}
-                                  className={cn(
-                                    'inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition',
-                                    inChat
-                                      ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-400'
-                                      : 'border-line bg-ground text-ink-body hover:border-accent/40 hover:text-accent-text',
-                                  )}
-                                >
-                                  {inChat ? <Check size={10} /> : <Plus size={10} />}
-                                  <span>{inChat ? 'Trong Chat' : 'Thêm Chat'}</span>
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        )
-                      })}
-                    </div>
+                    <LoadedModelList
+                      filteredLoadedModels={filteredLoadedModels}
+                      modelCompositeKey={modelCompositeKey}
+                      modelTestResults={modelTestResults}
+                      testingModelKey={testingModelKey}
+                      isModelEnabled={isModelEnabled}
+                      aiModel={aiModel}
+                      setAiModel={setAiModel}
+                      isAdmin={isAdmin}
+                      handleTestSingleModel={handleTestSingleModel}
+                      toggleEnabledModel={toggleEnabledModel}
+                    />
                   </div>
                 )}
 
-                <div>
-                  <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-ink-muted">
-                    Model mặc định đang chọn
-                  </label>
-                  <div className="mb-2 flex flex-wrap gap-1.5">
-                    {PROVIDER_DEFAULT_MODELS[aiProvider].map((m) => (
-                      <button
-                        key={m}
-                        type="button"
-                        onClick={() => setAiModel(m)}
-                        className={cn(
-                          'rounded-lg border px-2.5 py-1 text-xs font-mono transition',
-                          aiModel === m
-                            ? 'border-accent/60 bg-accent/10 font-semibold text-accent-text'
-                            : 'border-line bg-ground text-ink-body hover:border-accent/40',
-                        )}
-                      >
-                        {m}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                    <input
-                      value={aiModel}
-                      onChange={(e) => setAiModel(e.target.value)}
-                      disabled={!isAdmin}
-                      placeholder="Nhập model ID (VD: gemini-2.5-flash hoặc @cf/meta/llama-3.1-8b-instruct-fast)"
-                      className="min-w-0 flex-1 rounded-md border border-line bg-ground px-3 py-2 font-mono text-xs outline-none focus:border-accent disabled:opacity-60 text-ink"
-                    />
-                    {isAdmin && (
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => void handleTestSingleModel(aiProvider, aiModel)}
-                          disabled={!aiModel.trim() || testingModelKey === modelCompositeKey(aiProvider, aiModel)}
-                          className="inline-flex items-center gap-1.5 rounded-md border border-line bg-ground px-3 py-2 text-xs font-medium text-ink-body transition hover:border-accent hover:text-accent-text disabled:opacity-50"
-                        >
-                          {testingModelKey === modelCompositeKey(aiProvider, aiModel) ? (
-                            <Loader2 size={13} className="animate-spin" />
-                          ) : (
-                            <FlaskConical size={13} />
-                          )}
-                          <span>Test model này</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={!aiModel.trim()}
-                          onClick={() => toggleEnabledModel(buildQuickModelInfo(aiProvider, aiModel))}
-                          className={cn(
-                            'inline-flex items-center gap-1.5 rounded-md border px-3 py-2 text-xs font-medium transition disabled:opacity-50',
-                            isModelEnabled(aiProvider, aiModel)
-                              ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-400'
-                              : 'border-line bg-ground text-ink-body hover:border-accent/40 hover:text-accent-text',
-                          )}
-                        >
-                          {isModelEnabled(aiProvider, aiModel) ? <Check size={13} /> : <Plus size={13} />}
-                          <span>{isModelEnabled(aiProvider, aiModel) ? 'Đang hiện trong Chat' : 'Hiện trong Chat'}</span>
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                  {(() => {
-                    const activeResult = modelTestResults[modelCompositeKey(aiProvider, aiModel)]
-                    if (!activeResult) return null
-                    return (
-                      <div
-                        className={cn(
-                          'mt-2 rounded-lg border px-3 py-2 text-xs',
-                          activeResult.ok
-                            ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                            : 'border-status-err/40 bg-status-err/10 text-status-err',
-                        )}
-                      >
-                        {activeResult.ok ? (
-                          <span>
-                            <strong>✓ Test thành công ({activeResult.latencyMs}ms):</strong>{' '}
-                            {activeResult.reply || 'OK'}
-                          </span>
-                        ) : (
-                          <span>
-                            <strong>✕ Test thất bại:</strong> {activeResult.error}
-                          </span>
-                        )}
-                      </div>
-                    )
-                  })()}
-                </div>
+                <ProviderModelPicker
+                  aiProvider={aiProvider}
+                  setAiModel={setAiModel}
+                  aiModel={aiModel}
+                  isAdmin={isAdmin}
+                  handleTestSingleModel={handleTestSingleModel}
+                  testingModelKey={testingModelKey}
+                  modelCompositeKey={modelCompositeKey}
+                  toggleEnabledModel={toggleEnabledModel}
+                  buildQuickModelInfo={buildQuickModelInfo}
+                  isModelEnabled={isModelEnabled}
+                  modelTestResults={modelTestResults}
+                />
 
                 {/* Multi-provider enabled Chat AI models */}
-                <div className="rounded-xl border border-line bg-ground p-4">
-                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h4 className="text-xs font-semibold uppercase tracking-wider text-ink">
-                        Model hiển thị trong Chat AI (Đa nguồn)
-                      </h4>
-                      <p className="mt-0.5 text-[11px] text-ink-muted">
-                        Kết hợp đồng thời nhiều model từ Cloudflare, Gemini, OpenRouter, Groq, Cerebras, Mistral, NVIDIA NIM. Test trước khi lưu để chắc chắn không lỗi / rate-limit.
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {isAdmin && enabledModels.length > 0 && (
-                        <>
-                          {quickPingRunning && quickPingTarget === 'enabled' ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                pingAbortRef.current = true
-                              }}
-                              className="inline-flex items-center gap-1 rounded-lg bg-status-err px-2.5 py-1 text-[11px] font-semibold text-white"
-                            >
-                              <Square size={11} />
-                              <span>Dừng ping</span>
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={quickPingRunning}
-                              onClick={() => void handleQuickPingEnabled()}
-                              className="inline-flex items-center gap-1 rounded-lg border border-accent/40 bg-accent/10 px-2.5 py-1 text-[11px] font-semibold text-accent-text hover:bg-accent-hover hover:text-white disabled:opacity-50"
-                            >
-                              <Zap size={11} />
-                              <span>Ping nhanh tất cả</span>
-                            </button>
-                          )}
-                          {failedEnabledCount > 0 && (
-                            <button
-                              type="button"
-                              disabled={quickPingRunning}
-                              onClick={() => void handleRemoveFailedEnabled()}
-                              className="inline-flex items-center gap-1 rounded-lg border border-status-err/40 bg-status-err/10 px-2.5 py-1 text-[11px] font-semibold text-status-err hover:bg-status-err/20 disabled:opacity-50"
-                            >
-                              <Trash2 size={11} />
-                              <span>Gỡ {failedEnabledCount} model lỗi</span>
-                            </button>
-                          )}
-                        </>
-                      )}
-                      <span className="rounded-full bg-accent/15 px-2.5 py-0.5 text-[11px] font-semibold text-accent-text">
-                        {enabledModels.length} model đã bật
-                      </span>
-                    </div>
-                  </div>
-                  {quickPingStats && quickPingTarget === 'enabled' && (
-                    <div className="mb-2 flex items-center gap-1.5 rounded-lg border border-accent/30 bg-accent/10 px-3 py-1.5 text-xs font-medium text-ink">
-                      {quickPingRunning && <Loader2 size={12} className="animate-spin text-accent-text" />}
-                      <span>
-                        Đang ping danh sách đã bật {quickPingStats.done}/{quickPingStats.total} · ✓ OK: {quickPingStats.ok} · ✕ Lỗi: {quickPingStats.failed}
-                      </span>
-                    </div>
-                  )}
-
-                  {enabledModels.length === 0 ? (
-                    <div className="rounded-lg border border-dashed border-line px-3 py-3 text-xs text-ink-muted">
-                      Chưa chọn model riêng — Chat AI sẽ dùng danh sách Cloudflare mặc định + model mặc định đang chọn. Bấm <strong>+ Thêm Chat</strong> hoặc <strong>Hiện trong Chat</strong> ở trên để ghim model đa nguồn.
-                    </div>
-                  ) : (
-                    <div className="space-y-2">
-                      {enabledModels.map((em) => {
-                        const key = modelCompositeKey(em.provider, em.id)
-                        const res = modelTestResults[key]
-                        const isTesting = testingModelKey === key
-                        const isDefault = aiProvider === em.provider && aiModel.trim() === em.id
-                        return (
-                          <div
-                            key={key}
-                            className="flex items-center justify-between gap-2 rounded-lg border border-line bg-ground px-3 py-2"
-                          >
-                            <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span
-                                  className={cn(
-                                    'h-1.5 w-1.5 shrink-0 rounded-full',
-                                    res
-                                      ? res.ok
-                                        ? 'bg-emerald-500'
-                                        : 'bg-status-err'
-                                      : isDefault
-                                        ? 'bg-amber-500'
-                                        : 'bg-gray-300 dark:bg-gray-600',
-                                  )}
-                                />
-                                <span className="rounded border border-line bg-rail px-1.5 py-0.5 text-[10px] font-medium uppercase text-ink-muted">
-                                  {em.provider}
-                                </span>
-                                <span className="break-all font-mono text-xs font-medium text-ink">
-                                  {em.id}
-                                </span>
-                                {em.free && (
-                                  <span className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
-                                    Free
-                                  </span>
-                                )}
-                                {isDefault && (
-                                  <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
-                                    Mặc định
-                                  </span>
-                                )}
-                                {res && (
-                                  <span
-                                    title={res.error || res.reply || ''}
-                                    className={cn(
-                                      'max-w-[200px] truncate text-[10px] font-medium',
-                                      res.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-status-err',
-                                    )}
-                                  >
-                                    {res.ok ? `${res.latencyMs}ms` : res.error || 'Lỗi'}
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-
-                            {isAdmin && (
-                              <DropdownMenu modal={false}>
-                                <DropdownMenuTrigger asChild>
-                                  <button
-                                    type="button"
-                                    aria-label={`Tùy chọn model ${em.id}`}
-                                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-line bg-ground text-ink-muted transition hover:border-accent/40 hover:text-ink"
-                                  >
-                                    {isTesting ? (
-                                      <Loader2 size={13} className="animate-spin text-accent-text" />
-                                    ) : (
-                                      <MoreHorizontal size={14} />
-                                    )}
-                                  </button>
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent align="end" className="min-w-[180px]">
-                                  <DropdownMenuItem
-                                    disabled={isTesting}
-                                    onSelect={() => void handleTestSingleModel(em.provider, em.id)}
-                                  >
-                                    <FlaskConical size={13} className="text-ink-muted" />
-                                    <span>Test kết nối</span>
-                                  </DropdownMenuItem>
-                                  {!isDefault && (
-                                    <DropdownMenuItem
-                                      onSelect={() => {
-                                        setAiProvider(em.provider)
-                                        setAiModel(em.id)
-                                      }}
-                                    >
-                                      <Check size={13} className="text-ink-muted" />
-                                      <span>Đặt mặc định</span>
-                                    </DropdownMenuItem>
-                                  )}
-                                  <DropdownMenuSeparator />
-                                  <DropdownMenuItem
-                                    className="text-status-err data-[highlighted]:bg-status-err/10 data-[highlighted]:text-status-err"
-                                    onSelect={() => void handleRemoveEnabledModelWithConfirm(em)}
-                                  >
-                                    <Trash2 size={13} />
-                                    <span>Gỡ khỏi Chat...</span>
-                                  </DropdownMenuItem>
-                                </DropdownMenuContent>
-                              </DropdownMenu>
-                            )}
-                          </div>
-                        )
-                      })}
-                    </div>
-                  )}
-                </div>
+                <EnabledModels
+                  isAdmin={isAdmin}
+                  enabledModels={enabledModels}
+                  quickPingRunning={quickPingRunning}
+                  quickPingTarget={quickPingTarget}
+                  pingAbortRef={pingAbortRef}
+                  handleQuickPingEnabled={handleQuickPingEnabled}
+                  failedEnabledCount={failedEnabledCount}
+                  handleRemoveFailedEnabled={handleRemoveFailedEnabled}
+                  quickPingStats={quickPingStats}
+                  modelCompositeKey={modelCompositeKey}
+                  modelTestResults={modelTestResults}
+                  testingModelKey={testingModelKey}
+                  aiProvider={aiProvider}
+                  aiModel={aiModel}
+                  handleTestSingleModel={handleTestSingleModel}
+                  setAiProvider={setAiProvider}
+                  setAiModel={setAiModel}
+                  handleRemoveEnabledModelWithConfirm={handleRemoveEnabledModelWithConfirm}
+                />
 
                 {isAdmin && (
                   <div className="flex justify-end">
@@ -1311,100 +570,13 @@ export default function AiSettingsTab() {
           </section>
 
           {/* Admin Chat AI Retention & Telegram Trash Policy */}
-          <section className="rounded-xl border border-line bg-panel p-5">
-            <h3 className="mb-1 text-[18px] font-medium text-ink">
-              Tự động dọn Chat AI &amp; Thùng rác (Chỉ giữ Text · Backup Telegram)
-            </h3>
-            <p className="mb-4 text-xs text-ink-muted">
-              Chỉ Admin được cấu hình. Hội thoại quá hạn sẽ tự chuyển vào Thùng rác (loại bỏ ảnh/file, chỉ giữ text và đẩy bản sao text lên Telegram nếu bật), tự động xóa vĩnh viễn sau 7–30 ngày.
-            </p>
-            <div className="grid gap-4 md:grid-cols-2">
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-ink-body">
-                  Tự động chuyển vào Thùng rác sau
-                </label>
-                <div className="flex flex-wrap gap-1.5">
-                  {AUTO_DELETE_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      disabled={!isAdmin}
-                      onClick={() =>
-                        setAiRetention((prev) => ({ ...prev, autoDeleteHours: opt.value }))
-                      }
-                      className={cn(
-                        'rounded-lg border px-2.5 py-1.5 text-xs font-medium transition disabled:opacity-60',
-                        aiRetention.autoDeleteHours === opt.value
-                          ? 'border-accent/60 bg-accent/10 font-semibold text-accent-text'
-                          : 'border-line bg-ground text-ink-body hover:border-accent/40',
-                      )}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-ink-body">
-                  Giữ trong Thùng rác trước khi xóa vĩnh viễn
-                </label>
-                <div className="flex flex-wrap gap-2">
-                  {TRASH_RETENTION_OPTIONS.map((days) => (
-                    <button
-                      key={days}
-                      type="button"
-                      disabled={!isAdmin}
-                      onClick={() =>
-                        setAiRetention((prev) => ({ ...prev, trashRetentionDays: days }))
-                      }
-                      className={cn(
-                        'rounded-lg border px-3 py-1.5 text-xs font-medium transition disabled:opacity-60',
-                        aiRetention.trashRetentionDays === days
-                          ? 'border-accent/60 bg-accent/10 font-semibold text-accent-text'
-                          : 'border-line bg-ground text-ink-body hover:border-accent/40',
-                      )}
-                    >
-                      {days} ngày
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-ground px-4 py-3">
-              <div>
-                <div className="text-xs font-semibold text-ink">
-                  Lưu bản sao text sang Telegram khi vào Thùng rác
-                </div>
-                <div className="text-[11px] text-ink-muted">
-                  Tạo file `.txt` trên kênh Telegram Private để lưu trữ nhẹ trước khi hết hạn D1.
-                </div>
-              </div>
-              <Switch
-                checked={aiRetention.archiveToTelegram}
-                disabled={!isAdmin}
-                onCheckedChange={(checked) =>
-                  setAiRetention((prev) => ({ ...prev, archiveToTelegram: checked }))
-                }
-                aria-label="Lưu trữ Telegram trước khi hết hạn D1"
-              />
-            </div>
-
-            {isAdmin && (
-              <div className="mt-4 flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => void handleSaveRetention()}
-                  disabled={savingRetention}
-                  className="inline-flex items-center gap-2 rounded-md bg-accent px-4 py-2 text-sm font-medium text-white transition hover:bg-accent-hover disabled:opacity-60"
-                >
-                  {savingRetention && <Loader2 size={14} className="animate-spin" />}
-                  Lưu chính sách dọn Chat AI
-                </button>
-              </div>
-            )}
-          </section>
+          <AiRetentionSettings
+            isAdmin={isAdmin}
+            setAiRetention={setAiRetention}
+            aiRetention={aiRetention}
+            handleSaveRetention={handleSaveRetention}
+            savingRetention={savingRetention}
+          />
 
           {/* Test AI prompt */}
           <section className="rounded-xl border border-line bg-panel p-5">

@@ -16,7 +16,7 @@ updated: 2027-01-02
 > **Local Agent** · Một tệp `workspace-agent.mjs`, Node.js 20+ zero-dependency và Git. Máy kết nối ra ngoài qua HTTPS/WSS. Source, token máy và journal nằm tại máy.
 
 > [!IMPORTANT] Resume Here
-> - **Checkpoint hiện tại:** `[x] M0`–`[x] M5.3` và **`[x] M6 (M6.1–M6.4)`** đã hoàn tất & verify cục bộ (`2027-01-02`, migration D1 `0022`–`0025`, Local Agent `m6.0`). Xem [M6 Plan](06-m6-live-diff-git-skills.md) và [M6 Change Shard](../../changes/2027-01-02-agent-workspace-m6-live-diff-git-skills.md).
+> - **Checkpoint hiện tại:** `[x] M0`–`[x] M5.3` và **`[x] M6 (M6.1–M6.4)`** + **`[x] M6.1` (Folder Picker & Git Submodules)** + **`[x] M6.2` (Offline Mode & Auto-Resync)** đã hoàn tất & verify cục bộ (`2027-01-02`, migration D1 `0022`–`0025`, Local Agent `m6.2`). Xem [M6 Plan](06-m6-live-diff-git-skills.md), [M6.1 Change Shard](../../changes/2027-01-02-agent-workspace-m6-1-folder-picker-submodules.md), và [M6.2 Change Shard](../../changes/2027-01-02-agent-workspace-m6-2-offline-autosync.md).
 > - **Slice tiếp theo:** Triển khai production (M5.2 + M5.3 + M6, áp migration `0025_agent_workspace_mode.sql` trước khi deploy Worker) khi chủ dự án xác nhận.
 > - **Decision Gates:** (G1 · M2) `[x]` Mẫu workflow cố định có kiểm tra invariant; (G2 · M3) `[x]` Chốt `git clone --local --no-hardlinks` tách rời `.git` gốc trên Windows; (G3 · M5) `[x]` Kiểm chứng cô lập môi trường (`sanitizeCliEnv`), khóa origin (`verifyOriginUntouched`), dual opt-in `--allow-write` và custom `generic-cli` E2E thật.
 

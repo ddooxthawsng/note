@@ -1,27 +1,17 @@
+import { K8sEnvironmentConfig } from './K8sEnvironmentConfig'
+import { K8sScanTabs } from './K8sScanTabs'
+import { K8sScanLogs } from './K8sScanLogs'
+import { K8sScanResults } from './K8sScanResults'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  AlertTriangle,
-  ArrowUpRight,
-  CheckCircle2,
-  Copy,
-  Download,
-  FileSearch,
-  FileText,
-  HelpCircle,
-  History,
+  AlertTriangle, Download, FileText, History,
   Loader2,
-  RefreshCw,
-  Rocket,
-  RotateCcw,
-  ScanSearch,
-  ShieldAlert,
-  SlidersHorizontal,
+  RefreshCw, ScanSearch, SlidersHorizontal,
   Trash2,
   Upload,
-  X,
+  X
 } from 'lucide-react'
 import toast from 'react-hot-toast'
-import CustomSelect from '@/shared/components/CustomSelect'
 import { Dialog, DialogContent, DialogTitle } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 import { confirmDialog } from '@/shared/utils/dialog'
@@ -29,8 +19,7 @@ import { ENV_COLOR_STYLES } from '../buildEnvColors'
 import type { BuildTemplateSchema } from '../buildTemplateSchema'
 import {
   downloadWindowsOneClickInstaller,
-  type K8sEnvConfig,
-  type K8sSourceType,
+  type K8sEnvConfig
 } from '../localBuildAgentClient'
 import {
   isLikelyKubeconfigContent,
@@ -38,6 +27,8 @@ import {
   type K8sDriftStatus,
   type K8sVersionLogEntry,
 } from '../k8sVersionCheck'
+import { makeItemKey, isVersionOlder, hasEnvSource, getBaseName } from './k8sCheckUtils'
+
 
 export interface K8sEnvScanStatus {
   loading: boolean
@@ -84,51 +75,7 @@ interface K8sCheckPanelProps {
   onClearLogs: () => void
 }
 
-type StatusFilter = 'all' | K8sDriftStatus
-
-function makeItemKey(item: K8sDriftItem): string {
-  return `${item.projectId}::${item.envId}::${item.varKey}`
-}
-
-function formatTime(ts: number): string {
-  try {
-    return new Date(ts).toLocaleString('vi-VN', {
-      hour12: false,
-      day: '2-digit',
-      month: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    })
-  } catch {
-    return String(ts)
-  }
-}
-
-function isVersionOlder(current: string, target: string): boolean {
-  const pa = current.split('.').map((n) => Number.parseInt(n, 10) || 0)
-  const pb = target.split('.').map((n) => Number.parseInt(n, 10) || 0)
-  const len = Math.max(pa.length, pb.length)
-  for (let i = 0; i < len; i += 1) {
-    const na = pa[i] ?? 0
-    const nb = pb[i] ?? 0
-    if (na < nb) return true
-    if (na > nb) return false
-  }
-  return false
-}
-
-function hasEnvSource(cfg?: K8sEnvConfig): boolean {
-  if (!cfg) return false
-  return Boolean((cfg.fileContent || '').trim() || (cfg.path || '').trim())
-}
-
-function getBaseName(input: string): string {
-  const cleaned = input.trim().replace(/[\\/]+$/, '')
-  if (!cleaned) return ''
-  const parts = cleaned.split(/[\\/]/)
-  return parts[parts.length - 1] || cleaned
-}
+export type StatusFilter = 'all' | K8sDriftStatus
 
 function K8sCheckPanelInner({
   schema,
@@ -535,65 +482,12 @@ function K8sCheckPanelInner({
 
                 {/* Optional Advanced Settings */}
                 {showSettings && (
-                  <div className="flex flex-wrap items-center gap-1.5 border-t border-line pt-1.5">
-                    <CustomSelect
-                      size="sm"
-                      ariaLabel={`Nguồn K8s cho ${env.label}`}
-                      value={cfg.sourceType}
-                      onChange={(v) => onUpdateEnvConfig(env.id, { sourceType: v as K8sSourceType })}
-                      options={[
-                        { value: 'auto', label: 'Tự nhận diện' },
-                        { value: 'kubeconfig', label: 'Kubeconfig (Agent)' },
-                        { value: 'manifest', label: 'Manifest YAML' },
-                        { value: 'web-api', label: 'K8s API trực tiếp Web' },
-                        { value: 'web-file', label: 'Chỉ file đã lưu' },
-                      ]}
-                      className="w-[155px] shrink-0"
-                    />
-                    <input
-                      type="text"
-                      value={cfg.path}
-                      onChange={(e) => onUpdateEnvConfig(env.id, { path: e.target.value })}
-                      placeholder={cfg.sourceType === 'web-api' ? 'https://k8s-api:6443' : 'Đường dẫn file/thư mục (tuỳ chọn)'}
-                      className="min-w-[140px] flex-1 rounded-lg border border-line bg-ground px-2 py-1 font-mono text-[10px] outline-none focus:border-accent"
-                    />
-                    <input
-                      type="text"
-                      value={cfg.namespace || ''}
-                      onChange={(e) => onUpdateEnvConfig(env.id, { namespace: e.target.value })}
-                      placeholder="Namespace"
-                      className="w-[95px] rounded-lg border border-line bg-ground px-2 py-1 font-mono text-[10px] outline-none focus:border-accent"
-                    />
-                    {cfg.sourceType === 'web-api' ? (
-                      <input
-                        type="password"
-                        value={cfg.token || ''}
-                        onChange={(e) => onUpdateEnvConfig(env.id, { token: e.target.value })}
-                        placeholder="Bearer Token"
-                        className="w-[115px] rounded-lg border border-line bg-ground px-2 py-1 font-mono text-[10px] outline-none focus:border-accent"
-                      />
-                    ) : status?.contexts && status.contexts.length > 0 ? (
-                      <CustomSelect
-                        size="sm"
-                        ariaLabel={`Context kubeconfig cho ${env.label}`}
-                        value={cfg.context || ''}
-                        onChange={(v) => onUpdateEnvConfig(env.id, { context: v })}
-                        options={[
-                          { value: '', label: '(current-context)' },
-                          ...status.contexts.map((ctx) => ({ value: ctx, label: ctx })),
-                        ]}
-                        className="w-[130px] shrink-0"
-                      />
-                    ) : (
-                      <input
-                        type="text"
-                        value={cfg.context || ''}
-                        onChange={(e) => onUpdateEnvConfig(env.id, { context: e.target.value })}
-                        placeholder="Context"
-                        className="w-[95px] rounded-lg border border-line bg-ground px-2 py-1 font-mono text-[10px] outline-none focus:border-accent"
-                      />
-                    )}
-                  </div>
+                  <K8sEnvironmentConfig
+                    env={env}
+                    cfg={cfg}
+                    onUpdateEnvConfig={onUpdateEnvConfig}
+                    status={status}
+                  />
                 )}
 
                 {isAdmin && onUploadCloudK8s && (
@@ -763,523 +657,50 @@ function K8sCheckPanelInner({
             </div>
 
             {/* Modal Tab Bar (splits by environment when scanning all) */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-rail px-4 py-2">
-              <div className="flex flex-wrap items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => onSelectModalTab('all')}
-                  className={cn(
-                    'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition',
-                    modalActiveTab === 'all'
-                      ? 'bg-accent text-white shadow-sm'
-                      : 'bg-ground text-ink-body hover:text-accent-text',
-                  )}
-                >
-                  <span>Tất cả</span>
-                  <span className={cn('text-[10px]', modalActiveTab === 'all' ? 'opacity-90' : 'text-ink-muted')}>
-                    ({driftItems.length})
-                  </span>
-                </button>
-
-                {schema.environments.map((env) => {
-                  const active = modalActiveTab === env.id
-                  const envStatus = scanStatuses[env.id]
-                  const es = envStatsById[env.id]
-                  const envItemCount = es?.total ?? 0
-                  const envDiffs = es?.diffs ?? 0
-                  const styles = ENV_COLOR_STYLES[env.color] ?? ENV_COLOR_STYLES.sky
-
-                  return (
-                    <button
-                      key={env.id}
-                      type="button"
-                      onClick={() => onSelectModalTab(env.id)}
-                      className={cn(
-                        'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition',
-                        active
-                          ? 'bg-accent text-white shadow-sm'
-                          : 'bg-ground text-ink-body hover:text-accent-text',
-                      )}
-                    >
-                      {envStatus?.loading ? (
-                        <Loader2 size={10} className="animate-spin" />
-                      ) : (
-                        <span className={cn('h-1.5 w-1.5 rounded-full', active ? 'bg-white' : styles.dot)} />
-                      )}
-                      <span>{env.label}</span>
-                      {envStatus?.error ? (
-                        <span className="h-1.5 w-1.5 rounded-full bg-red-500" title={envStatus.error} />
-                      ) : envDiffs > 0 ? (
-                        <span
-                          className={cn(
-                            'rounded-full px-1.5 py-0 text-[9px] font-bold',
-                            active ? 'bg-white/25 text-white' : 'bg-amber-500/20 text-amber-800 dark:text-amber-200',
-                          )}
-                        >
-                          {envDiffs}
-                        </span>
-                      ) : envItemCount > 0 ? (
-                        <span className={cn('text-[10px]', active ? 'opacity-90' : 'text-ink-muted')}>
-                          ({envItemCount})
-                        </span>
-                      ) : null}
-                    </button>
-                  )
-                })}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => onSelectModalTab('logs')}
-                className={cn(
-                  'inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition',
-                  modalActiveTab === 'logs'
-                    ? 'bg-accent text-white shadow-sm'
-                    : 'bg-ground text-ink-body hover:text-accent-text',
-                )}
-              >
-                <History size={11} />
-                <span>Lịch sử Log ({logs.length})</span>
-              </button>
-            </div>
+            <K8sScanTabs
+              onSelectModalTab={onSelectModalTab}
+              modalActiveTab={modalActiveTab}
+              driftItems={driftItems}
+              schema={schema}
+              scanStatuses={scanStatuses}
+              envStatsById={envStatsById}
+              logs={logs}
+            />
 
             {/* Modal Body */}
             <div className="flex-1 overflow-y-auto p-4">
               {modalActiveTab === 'logs' ? (
-                <div className="flex flex-col gap-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-xs text-ink-muted">
-                      Snapshot tự động lưu vào localStorage trước mọi thao tác ghi đè (tối đa 80 bản ghi).
-                    </p>
-                    {logs.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => void handleClearLogsClick()}
-                        className="inline-flex items-center gap-1 rounded-lg border border-line bg-rail px-2.5 py-1 text-[11px] font-semibold text-ink-muted hover:text-status-err"
-                      >
-                        <Trash2 size={12} /> Xoá log
-                      </button>
-                    )}
-                  </div>
-
-                  {logs.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-line px-4 py-10 text-center text-xs text-ink-muted">
-                      Chưa có bản ghi snapshot nào.
-                    </div>
-                  ) : (
-                    <div className="flex flex-col gap-2">
-                      {logs.map((entry) => {
-                        const hasRevert = entry.changes.some((c) => c.wasRevertRisk)
-                        return (
-                          <div
-                            key={entry.id}
-                            className={cn(
-                              'rounded-xl border bg-ground p-3 text-xs',
-                              hasRevert ? 'border-amber-500/40' : 'border-line',
-                            )}
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span
-                                  className={cn(
-                                    'rounded-full px-2 py-0.5 text-[10px] font-bold uppercase',
-                                    entry.action === 'rollback-restore'
-                                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                                      : entry.action === 'k8s-deploy'
-                                        ? 'bg-purple-500/15 text-purple-700 dark:text-purple-300'
-                                        : entry.action === 'build-cancel-revert'
-                                          ? 'bg-amber-500/15 text-amber-800 dark:text-amber-200'
-                                          : 'bg-sky-500/15 text-sky-700 dark:text-sky-300',
-                                  )}
-                                >
-                                  {entry.action === 'rollback-restore'
-                                    ? 'Khôi phục'
-                                    : entry.action === 'k8s-deploy'
-                                      ? 'Deploy K8s'
-                                      : entry.action === 'build-cancel-revert'
-                                        ? 'Hoàn tác build'
-                                        : 'Ghi đè K8s'}
-                                </span>
-                                <span className="font-mono text-[11px] text-ink-muted">
-                                  {formatTime(entry.createdAt)}
-                                </span>
-                                <span className="text-[11px] text-ink-muted">· {entry.profileName}</span>
-                                {hasRevert && (
-                                  <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-200">
-                                    <AlertTriangle size={10} /> Revert risk
-                                  </span>
-                                )}
-                              </div>
-                              {entry.action !== 'k8s-deploy' && entry.action !== 'build-cancel-revert' && (
-                                <button
-                                  type="button"
-                                  disabled={!canEdit || savingOverwrite}
-                                  onClick={() => void onRestoreLog(entry)}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-600 hover:text-white disabled:opacity-45 dark:text-emerald-300"
-                                >
-                                  <RotateCcw size={11} /> Khôi phục ver trước
-                                </button>
-                              )}
-                            </div>
-
-                            {entry.sources.length > 0 && (
-                              <p className="mt-1 truncate font-mono text-[10px] text-ink-muted" title={entry.sources.join('\n')}>
-                                Nguồn: {entry.sources.join(' | ')}
-                              </p>
-                            )}
-
-                            <div className="mt-2 flex flex-wrap gap-1.5">
-                              {entry.changes.map((ch, idx) => (
-                                <span
-                                  key={`${entry.id}-${ch.varKey}-${idx}`}
-                                  className={cn(
-                                    'inline-flex items-center gap-1 rounded border px-2 py-0.5 font-mono text-[11px]',
-                                    ch.wasRevertRisk
-                                      ? 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200'
-                                      : 'border-line bg-panel text-ink-body',
-                                  )}
-                                >
-                                  <strong>{ch.varKey}</strong>: {ch.previousValue} → {ch.nextValue}
-                                </span>
-                              ))}
-                            </div>
-                          </div>
-                        )
-                      })}
-                    </div>
-                  )}
-                </div>
+                <K8sScanLogs
+                  logs={logs}
+                  handleClearLogsClick={handleClearLogsClick}
+                  canEdit={canEdit}
+                  savingOverwrite={savingOverwrite}
+                  onRestoreLog={onRestoreLog}
+                />
               ) : (
-                <div className="flex flex-col gap-3">
-                  {/* Per-env metadata / loading / error */}
-                  {activeEnvMeta && scanStatuses[activeEnvMeta.id]?.loading && tabDriftItems.length === 0 && (
-                    <div className="flex items-center justify-center gap-2 rounded-xl border border-line bg-rail py-10 text-xs text-ink-muted">
-                      <Loader2 size={16} className="animate-spin text-accent-text" />
-                      <span>Đang quét K8s cho môi trường <strong>{activeEnvMeta.label}</strong>...</span>
-                    </div>
-                  )}
-
-                  {activeEnvMeta && scanStatuses[activeEnvMeta.id]?.loading && tabDriftItems.length > 0 && (
-                    <div className="flex items-center gap-2 rounded-lg border border-accent/25 bg-accent/5 px-3 py-1.5 text-[11px] text-accent-text">
-                      <Loader2 size={12} className="animate-spin" />
-                      <span>Đang làm mới dữ liệu K8s <strong>{activeEnvMeta.label}</strong>...</span>
-                    </div>
-                  )}
-
-                  {activeEnvMeta && !scanStatuses[activeEnvMeta.id]?.loading && scanStatuses[activeEnvMeta.id]?.error && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300">
-                      <div className="flex items-start gap-2 min-w-0">
-                        <AlertTriangle size={15} className="mt-0.5 shrink-0" />
-                        <span className="break-words">{scanStatuses[activeEnvMeta.id].error}</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => onScanEnv(activeEnvMeta.id)}
-                        className="shrink-0 rounded-lg bg-red-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-red-700"
-                      >
-                        Thử lại
-                      </button>
-                    </div>
-                  )}
-
-                  {activeEnvMeta && scanStatuses[activeEnvMeta.id]?.scannedAt && !scanStatuses[activeEnvMeta.id]?.loading && (
-                    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-rail px-3 py-1.5 text-[11px] text-ink-muted">
-                      <span>
-                        Đã quét lúc <strong className="text-ink">{formatTime(scanStatuses[activeEnvMeta.id].scannedAt!)}</strong>
-                      </span>
-                      <span>·</span>
-                      <span>
-                        Nguồn: <code className="font-mono font-semibold text-ink">{scanStatuses[activeEnvMeta.id].resolvedPath || activeEnvMeta.label}</code>
-                      </span>
-                      {scanStatuses[activeEnvMeta.id].transport && (
-                        <span className="rounded bg-accent/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-accent-text">
-                          {scanStatuses[activeEnvMeta.id].transport}
-                        </span>
-                      )}
-                      <span>·</span>
-                      <span>
-                        Tìm thấy <strong>{scanStatuses[activeEnvMeta.id].imageCount ?? 0}</strong> image
-                      </span>
-                    </div>
-                  )}
-
-                  {tabDriftItems.length > 0 ? (
-                    <>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {(
-                            [
-                              { id: 'all', label: `Tất cả (${tabDriftItems.length})`, cls: 'bg-rail text-ink-body' },
-                              { id: 'match', label: `Khớp (${counts.match})`, cls: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' },
-                              { id: 'k8s-ahead', label: `K8s mới hơn (${counts['k8s-ahead']})`, cls: 'bg-sky-500/15 text-sky-700 dark:text-sky-300' },
-                              ...(counts['pending-deploy'] > 0
-                                ? [{ id: 'pending-deploy', label: `Chờ deploy (${counts['pending-deploy']})`, cls: 'bg-teal-500/15 text-teal-700 dark:text-teal-300' }]
-                                : []),
-                              { id: 'template-ahead', label: `Nghi revert (${counts['template-ahead']})`, cls: 'bg-amber-500/15 text-amber-700 dark:text-amber-300' },
-                              ...(counts.diff > 0
-                                ? [{ id: 'diff', label: `Khác (${counts.diff})`, cls: 'bg-purple-500/15 text-purple-700 dark:text-purple-300' }]
-                                : []),
-                              { id: 'not-found', label: `Không thấy (${counts['not-found']})`, cls: 'bg-rail text-ink-muted' },
-                            ] as Array<{ id: StatusFilter; label: string; cls: string }>
-                          ).map((pill) => (
-                            <button
-                              key={pill.id}
-                              type="button"
-                              onClick={() => setStatusFilter(pill.id)}
-                              className={cn(
-                                'rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition',
-                                pill.cls,
-                                statusFilter === pill.id ? 'ring-1 ring-accent' : 'opacity-80 hover:opacity-100',
-                              )}
-                            >
-                              {pill.label}
-                            </button>
-                          ))}
-                        </div>
-
-                        <button
-                          type="button"
-                          disabled={!canEdit || savingOverwrite || selectedItems.length === 0}
-                          onClick={() => void handleOverwriteBatch()}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-[11px] font-semibold text-white transition hover:bg-accent-hover disabled:opacity-45"
-                        >
-                          {savingOverwrite ? <Loader2 size={12} className="animate-spin" /> : <History size={12} />}
-                          <span>Ghi đè {selectedItems.length} mục đã chọn (tự lưu log ver trước)</span>
-                        </button>
-                      </div>
-
-                      {counts['pending-deploy'] > 0 && (
-                        <div className="flex items-start gap-2 rounded-lg border border-teal-500/35 bg-teal-500/10 px-3 py-2 text-[11px] text-teal-800 dark:text-teal-200">
-                          <Rocket size={14} className="mt-0.5 shrink-0 text-teal-600 dark:text-teal-400" />
-                          <span>
-                            Có <strong>{counts['pending-deploy']}</strong> mục vừa build xong, chưa đẩy lên K8s — bấm <strong>Update K8s</strong> để triển khai ngay.
-                          </span>
-                        </div>
-                      )}
-
-                      {counts['template-ahead'] > 0 && (
-                        <div className="flex items-start gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-200">
-                          <ShieldAlert size={14} className="mt-0.5 shrink-0 text-amber-500" />
-                          <span>
-                            Có <strong>{counts['template-ahead']}</strong> mục template cao hơn K8s (nghi bản cũ bị rollback/revert). Hệ thống <strong>không tự tick</strong> các mục này — kiểm tra kỹ trước khi ghi đè.
-                          </span>
-                        </div>
-                      )}
-
-                      <div className="overflow-x-auto rounded-xl border border-line">
-                        <table className="w-full min-w-[680px] border-collapse text-left text-xs">
-                          <thead className="bg-rail text-[10px] uppercase tracking-wider text-ink-muted">
-                            <tr>
-                              <th className="w-10 px-2.5 py-2 text-center">Chọn</th>
-                              <th className="px-2.5 py-2">Dự án / Môi trường</th>
-                              <th className="px-2.5 py-2">Biến</th>
-                              <th className="px-2.5 py-2">Template → K8s</th>
-                              <th className="px-2.5 py-2">Trạng thái</th>
-                              <th className="px-2.5 py-2 text-right">Thao tác</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-line ">
-                            {filteredItems.map((item) => {
-                              const key = makeItemKey(item)
-                              const canOverwrite = Boolean(
-                                item.k8sExtractedValue && item.status !== 'match' && item.status !== 'not-found',
-                              )
-                              const checked = selectedKeys.has(key)
-                              const envMeta = schema.environments.find((e) => e.id === item.envId)
-                              const styles = ENV_COLOR_STYLES[envMeta?.color ?? 'sky']
-                              const tooltip = [
-                                item.k8sImage ? `Image: ${item.k8sImage}` : '',
-                                item.workload ? `Workload: ${item.workload}` : '',
-                                item.namespace ? `NS: ${item.namespace}` : '',
-                                item.sourceFile ? `File: ${item.sourceFile}` : '',
-                              ]
-                                .filter(Boolean)
-                                .join('\n')
-
-                              return (
-                                <tr
-                                  key={key}
-                                  className={cn(
-                                    'hover:bg-rail',
-                                    item.isRevertRisk && 'bg-amber-500/5',
-                                    item.status === 'pending-deploy' && 'bg-teal-500/5',
-                                  )}
-                                >
-                                  <td className="px-2.5 py-2 text-center">
-                                    <input
-                                      type="checkbox"
-                                      disabled={!canOverwrite || !canEdit}
-                                      checked={checked}
-                                      onChange={() => toggleItemKey(item)}
-                                      className="rounded border-line text-accent-text disabled:opacity-30"
-                                    />
-                                  </td>
-                                  <td className="px-2.5 py-2">
-                                    <div className="flex items-center gap-1.5">
-                                      <span className="font-semibold text-ink">
-                                        {item.projectName}
-                                      </span>
-                                      <span className={cn('rounded px-1.5 py-0.5 text-[9px] font-bold uppercase', styles.badge)}>
-                                        {item.envLabel}
-                                      </span>
-                                    </div>
-                                    {(item.workload || item.sourceFile) && (
-                                      <p className="truncate font-mono text-[10px] text-ink-muted" title={tooltip}>
-                                        {item.workload || item.sourceFile}
-                                        {item.namespace ? ` (${item.namespace})` : ''}
-                                      </p>
-                                    )}
-                                  </td>
-                                  <td className="px-2.5 py-2 font-mono text-[11px] text-ink-muted">
-                                    {item.varKey}
-                                  </td>
-                                  <td className="px-2.5 py-2 font-mono text-xs whitespace-nowrap" title={tooltip}>
-                                    <span
-                                      className={cn(
-                                        item.status === 'pending-deploy'
-                                          ? 'font-semibold text-teal-700 dark:text-teal-300'
-                                          : 'text-ink-muted',
-                                      )}
-                                    >
-                                      {item.status === 'pending-deploy'
-                                        ? item.pendingDeployTag || item.templateFullTag
-                                        : item.templateFullTag}
-                                    </span>
-                                    {item.k8sTag ? (
-                                      <>
-                                        <span className="mx-1 text-ink-muted">→</span>
-                                        <span
-                                          className={cn(
-                                            'font-semibold',
-                                            item.status === 'match'
-                                              ? 'text-emerald-600 dark:text-emerald-400'
-                                              : item.status === 'k8s-ahead'
-                                                ? 'text-sky-600 dark:text-sky-400'
-                                                : item.status === 'pending-deploy'
-                                                  ? 'text-teal-600 dark:text-teal-300'
-                                                  : item.isRevertRisk
-                                                    ? 'text-amber-600 dark:text-amber-300'
-                                                    : 'text-ink',
-                                          )}
-                                        >
-                                          {item.k8sTag}
-                                        </span>
-                                      </>
-                                    ) : (
-                                      <span className="ml-1 text-ink-muted">—</span>
-                                    )}
-                                  </td>
-                                  <td className="px-2.5 py-2 whitespace-nowrap">
-                                    {item.status === 'match' ? (
-                                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
-                                        <CheckCircle2 size={11} /> Khớp
-                                      </span>
-                                    ) : item.status === 'k8s-ahead' ? (
-                                      <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300">
-                                        <ArrowUpRight size={11} /> K8s mới hơn
-                                      </span>
-                                    ) : item.status === 'pending-deploy' ? (
-                                      <span
-                                        className="inline-flex items-center gap-1 rounded-full bg-teal-500/20 px-2 py-0.5 text-[10px] font-semibold text-teal-800 dark:text-teal-200"
-                                        title={`Vừa build ${item.pendingDeployTag || item.templateFullTag} — K8s đang chạy ${item.k8sTag || '?'}`}
-                                      >
-                                        <Rocket size={11} /> Chờ deploy
-                                      </span>
-                                    ) : item.status === 'template-ahead' ? (
-                                      <span
-                                        className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-200"
-                                        title="Template cao hơn K8s — có thể K8s bị rollback/revert hoặc chưa deploy từ máy khác"
-                                      >
-                                        <AlertTriangle size={11} /> Nghi revert
-                                      </span>
-                                    ) : item.status === 'diff' ? (
-                                      <span className="inline-flex items-center gap-1 rounded-full bg-purple-500/15 px-2 py-0.5 text-[10px] font-semibold text-purple-700 dark:text-purple-300">
-                                        Khác định dạng
-                                      </span>
-                                    ) : (
-                                      <span className="inline-flex items-center gap-1 rounded-full bg-rail px-2 py-0.5 text-[10px] font-medium text-ink-muted">
-                                        <HelpCircle size={11} /> Không thấy
-                                      </span>
-                                    )}
-                                  </td>
-                                  <td className="px-2.5 py-2 text-right whitespace-nowrap">
-                                    <div className="inline-flex items-center justify-end gap-1.5">
-                                      {item.workload && item.targetImage && item.status !== 'match' && (
-                                        <>
-                                          <button
-                                            type="button"
-                                            disabled={deployingKeys.has(key)}
-                                            onClick={() => void onDeployK8sImage(item)}
-                                            className={cn(
-                                              'inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[10px] font-semibold transition disabled:opacity-45',
-                                              item.status === 'pending-deploy' || item.status === 'template-ahead'
-                                                ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                                                : 'border border-emerald-500/40 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-600 hover:text-white dark:text-emerald-300',
-                                            )}
-                                            title={`Cập nhật ${item.workload} → ${item.targetImage}`}
-                                          >
-                                            {deployingKeys.has(key) ? (
-                                              <Loader2 size={10} className="animate-spin" />
-                                            ) : (
-                                              <Rocket size={10} />
-                                            )}
-                                            <span>{deployingKeys.has(key) ? 'Đang cập nhật...' : 'Update K8s'}</span>
-                                          </button>
-                                          <button
-                                            type="button"
-                                            onClick={() => onCopyKubectlCommand(item)}
-                                            className="inline-flex h-6 w-6 items-center justify-center rounded border border-line bg-rail text-ink-muted hover:border-accent/40 hover:text-accent-text"
-                                            title="Copy lệnh kubectl set image"
-                                          >
-                                            <Copy size={11} />
-                                          </button>
-                                          {onViewPodLogs && (
-                                            <button
-                                              type="button"
-                                              onClick={() => onViewPodLogs(item)}
-                                              className="inline-flex h-6 items-center gap-1 rounded border border-sky-500/35 bg-sky-500/10 px-1.5 text-[10px] font-semibold text-sky-700 hover:bg-sky-500/20 dark:text-sky-300"
-                                              title={`Xem live log pod & phân tích AI cho ${item.workload}`}
-                                            >
-                                              <FileSearch size={11} /> Log Pod
-                                            </button>
-                                          )}
-                                        </>
-                                      )}
-                                      {canOverwrite && (
-                                        <button
-                                          type="button"
-                                          disabled={!canEdit || savingOverwrite}
-                                          onClick={() => void onOverwriteItems([item])}
-                                          className={cn(
-                                            'rounded-md border px-2.5 py-1 text-[10px] font-semibold transition disabled:opacity-45',
-                                            item.isRevertRisk
-                                              ? 'border-amber-500/50 bg-amber-500/15 text-amber-800 hover:bg-amber-600 hover:text-white dark:text-amber-200'
-                                              : 'border-accent/40 bg-accent/10 text-accent-text hover:bg-accent-hover hover:text-white',
-                                          )}
-                                        >
-                                          Ghi đè
-                                        </button>
-                                      )}
-                                      {!canOverwrite && !(item.workload && item.targetImage && item.status !== 'match') && (
-                                        <span className="text-[10px] text-ink-muted">—</span>
-                                      )}
-                                    </div>
-                                  </td>
-                                </tr>
-                              )
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
-                    </>
-                  ) : !activeEnvMeta || (!scanStatuses[activeEnvMeta.id]?.loading && !scanStatuses[activeEnvMeta.id]?.error) ? (
-                    <div className="rounded-xl border border-dashed border-line px-4 py-10 text-center text-xs text-ink-muted">
-                      {anyScanning
-                        ? 'Đang quét K8s...'
-                        : 'Chưa có dữ liệu đối chiếu cho tab này. Nhập file .kubeconfig / .yml rồi bấm "Quét".'}
-                    </div>
-                  ) : null}
-                </div>
+                <K8sScanResults
+                  activeEnvMeta={activeEnvMeta}
+                  scanStatuses={scanStatuses}
+                  tabDriftItems={tabDriftItems}
+                  onScanEnv={onScanEnv}
+                  counts={counts}
+                  setStatusFilter={setStatusFilter}
+                  statusFilter={statusFilter}
+                  canEdit={canEdit}
+                  savingOverwrite={savingOverwrite}
+                  selectedItems={selectedItems}
+                  handleOverwriteBatch={handleOverwriteBatch}
+                  filteredItems={filteredItems}
+                  selectedKeys={selectedKeys}
+                  schema={schema}
+                  toggleItemKey={toggleItemKey}
+                  deployingKeys={deployingKeys}
+                  onDeployK8sImage={onDeployK8sImage}
+                  onCopyKubectlCommand={onCopyKubectlCommand}
+                  onViewPodLogs={onViewPodLogs}
+                  onOverwriteItems={onOverwriteItems}
+                  anyScanning={anyScanning}
+                />
               )}
             </div>
         </DialogContent>

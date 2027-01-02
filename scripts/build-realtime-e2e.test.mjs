@@ -699,7 +699,7 @@ test('E2E-5: Security, duplicate runId, empty exec, bad cwd, 4001/4002 close, /a
   }
 })
 
-test('E2E-6: Single-build lock blocks 2nd build_run (ACCOUNT_BUILD_BUSY), allows concurrent build_exec, and exposes GET /api/runs', async () => {
+test('E2E-6: Different tags run in parallel while duplicate/overlapping tag is rejected with BUILD_TAG_BUSY', async () => {
   const h = await startAgentHarness()
   try {
     const pairOk = await h.pair()
@@ -707,40 +707,75 @@ test('E2E-6: Single-build lock blocks 2nd build_run (ACCOUNT_BUILD_BUSY), allows
     await h.hub.waitFor(() => Boolean(h.hub.latestAgent), 5000, 'agent connected')
     h.hub.clearMessages()
 
-    // Start slow build_run #1
+    // Start fe-dmtc / sit (#1)
     h.hub.latestAgent.sendJson({
       type: 'build_run',
-      runId: 'e2e-lock-1',
-      title: 'Slow Build 1',
+      runId: 'e2e-parallel-1',
+      title: 'FE DMTC · SIT',
+      templateNoteId: 'tpl-1',
+      projectId: 'fe-dmtc',
+      envId: 'sit',
       cwd: h.workDir,
-      steps: [{ id: 's1', label: 'Wait', command: nodePrintCmd("console.log('LOCK_1_START'); setTimeout(()=>console.log('LOCK_1_END'), 8000)") }],
+      steps: [{ id: 's1', label: 'Wait 1', command: nodePrintCmd("console.log('PARALLEL_1_START'); setTimeout(()=>console.log('PARALLEL_1_END'), 8000)") }],
     })
     await h.hub.waitFor(
-      () => h.hub.messages.some((m) => m.type === 'build_event' && m.event?.runId === 'e2e-lock-1' && m.event?.type === 'output' && m.event.data.includes('LOCK_1_START')),
+      () => h.hub.messages.some((m) => m.type === 'build_event' && m.event?.runId === 'e2e-parallel-1' && m.event?.type === 'output' && m.event.data.includes('PARALLEL_1_START')),
       5000,
       'build 1 started',
     )
 
-    // Attempt 2nd build_run while #1 is active -> rejected with ACCOUNT_BUILD_BUSY
+    // Start be-dmtc / sit (#2) and fe-dmtc / uat (#3) concurrently -> ALL 3 run in parallel
     h.hub.latestAgent.sendJson({
       type: 'build_run',
-      runId: 'e2e-lock-2',
-      title: 'Blocked Build 2',
+      runId: 'e2e-parallel-2',
+      title: 'BE DMTC · SIT',
+      templateNoteId: 'tpl-1',
+      projectId: 'be-dmtc',
+      envId: 'sit',
       cwd: h.workDir,
-      steps: [{ id: 's1', label: 'ShouldNotRun', command: nodePrintCmd("console.log('SHOULD_NOT_RUN')") }],
+      steps: [{ id: 's1', label: 'Wait 2', command: nodePrintCmd("console.log('PARALLEL_2_START'); setTimeout(()=>console.log('PARALLEL_2_END'), 8000)") }],
+    })
+    h.hub.latestAgent.sendJson({
+      type: 'build_run',
+      runId: 'e2e-parallel-3',
+      title: 'FE DMTC · UAT',
+      templateNoteId: 'tpl-1',
+      projectId: 'fe-dmtc',
+      envId: 'uat',
+      cwd: h.workDir,
+      steps: [{ id: 's1', label: 'Wait 3', command: nodePrintCmd("console.log('PARALLEL_3_START'); setTimeout(()=>console.log('PARALLEL_3_END'), 8000)") }],
     })
     await h.hub.waitFor(
-      () => h.hub.messages.some((m) => m.type === 'build_event' && m.event?.runId === 'e2e-lock-2' && m.event?.type === 'run_end'),
+      () =>
+        h.hub.messages.some((m) => m.type === 'build_event' && m.event?.runId === 'e2e-parallel-2' && m.event?.type === 'output' && m.event.data.includes('PARALLEL_2_START')) &&
+        h.hub.messages.some((m) => m.type === 'build_event' && m.event?.runId === 'e2e-parallel-3' && m.event?.type === 'output' && m.event.data.includes('PARALLEL_3_START')),
       5000,
-      'build 2 rejected as busy',
+      'builds 2 and 3 started concurrently',
     )
-    const busyEvt = h.hub.messages.find((m) => m.type === 'build_event' && m.event?.runId === 'e2e-lock-2' && m.event?.type === 'run_end')
+
+    // Overlapping combo fe-dmtc / sit+uat must be rejected with BUILD_TAG_BUSY
+    h.hub.latestAgent.sendJson({
+      type: 'build_run',
+      runId: 'e2e-conflict-combo',
+      title: 'FE DMTC · Build SIT + UAT',
+      templateNoteId: 'tpl-1',
+      projectId: 'fe-dmtc',
+      envId: 'sit+uat',
+      cwd: h.workDir,
+      steps: [{ id: 's1', label: 'Should not start', command: nodePrintCmd("console.log('SHOULD_NOT_RUN')") }],
+    })
+    await h.hub.waitFor(
+      () => h.hub.messages.some((m) => m.type === 'build_event' && m.event?.runId === 'e2e-conflict-combo' && m.event?.type === 'run_end'),
+      5000,
+      'overlapping combo rejected with BUILD_TAG_BUSY',
+    )
+    const busyEvt = h.hub.messages.find((m) => m.type === 'build_event' && m.event?.runId === 'e2e-conflict-combo' && m.event?.type === 'run_end')
     assert.ok(busyEvt)
     assert.equal(busyEvt.event.ok, false)
-    assert.equal(busyEvt.event.code, 'ACCOUNT_BUILD_BUSY')
-    assert.equal(busyEvt.event.activeRunId, 'e2e-lock-1')
+    assert.equal(busyEvt.event.code, 'BUILD_TAG_BUSY')
+    assert.equal(busyEvt.event.activeRunId, 'e2e-parallel-1')
 
-    // Concurrent quick build_exec still succeeds (Q3=A)
+    // Concurrent quick build_exec still succeeds
     h.hub.latestAgent.sendJson({
       type: 'build_exec',
       runId: 'e2e-exec-concurrent',
@@ -756,31 +791,40 @@ test('E2E-6: Single-build lock blocks 2nd build_run (ACCOUNT_BUILD_BUSY), allows
     assert.ok(execEnd)
     assert.equal(execEnd.event.ok, true)
 
-    // Local HTTP GET /api/runs and GET /api/runs/:id reflect active single build
+    // Local HTTP GET /api/runs and GET /api/runs/:id reflect all 3 active parallel builds
     const runsRes = await fetch(`${h.agentUrl}/api/runs`, { headers: h.headers() })
     assert.equal(runsRes.status, 200)
     const runsJson = await runsRes.json()
-    assert.equal(runsJson.activeBuilds, 1)
-    assert.equal(runsJson.activeBuildRunId, 'e2e-lock-1')
+    assert.equal(runsJson.activeBuilds, 3)
+    assert.ok(Array.isArray(runsJson.activeBuildRunIds))
+    assert.ok(runsJson.activeBuildRunIds.includes('e2e-parallel-1'))
+    assert.ok(runsJson.activeBuildRunIds.includes('e2e-parallel-2'))
+    assert.ok(runsJson.activeBuildRunIds.includes('e2e-parallel-3'))
 
-    const attachRes = await fetch(`${h.agentUrl}/api/runs/e2e-lock-1`, { headers: h.headers() })
+    const attachRes = await fetch(`${h.agentUrl}/api/runs/e2e-parallel-1`, { headers: h.headers() })
     assert.equal(attachRes.status, 200)
     const attachJson = await attachRes.json()
-    assert.equal(attachJson.runId, 'e2e-lock-1')
+    assert.equal(attachJson.runId, 'e2e-parallel-1')
     assert.equal(attachJson.active, true)
-    assert.ok(Array.isArray(attachJson.lines) && attachJson.lines.some((l) => l.data.includes('LOCK_1_START')))
+    assert.ok(Array.isArray(attachJson.lines) && attachJson.lines.some((l) => l.data.includes('PARALLEL_1_START')))
 
-    // Stop build #1 and confirm activeBuilds resets to 0
-    h.hub.latestAgent.sendJson({ type: 'build_stop', runId: 'e2e-lock-1' })
+    // Stop all 3 builds and confirm activeBuilds resets to 0
+    h.hub.latestAgent.sendJson({ type: 'build_stop', runId: 'e2e-parallel-1' })
+    h.hub.latestAgent.sendJson({ type: 'build_stop', runId: 'e2e-parallel-2' })
+    h.hub.latestAgent.sendJson({ type: 'build_stop', runId: 'e2e-parallel-3' })
     await h.hub.waitFor(
-      () => h.hub.messages.some((m) => m.type === 'build_event' && m.event?.runId === 'e2e-lock-1' && m.event?.type === 'run_end'),
+      () =>
+        h.hub.messages.some((m) => m.type === 'build_event' && m.event?.runId === 'e2e-parallel-1' && m.event?.type === 'run_end') &&
+        h.hub.messages.some((m) => m.type === 'build_event' && m.event?.runId === 'e2e-parallel-2' && m.event?.type === 'run_end') &&
+        h.hub.messages.some((m) => m.type === 'build_event' && m.event?.runId === 'e2e-parallel-3' && m.event?.type === 'run_end'),
       5000,
-      'build 1 stopped',
+      'all 3 builds stopped',
     )
     const runsAfterRes = await fetch(`${h.agentUrl}/api/runs`, { headers: h.headers() })
     const runsAfter = await runsAfterRes.json()
     assert.equal(runsAfter.activeBuilds, 0)
     assert.equal(runsAfter.activeBuildRunId, null)
+    assert.deepEqual(runsAfter.activeBuildRunIds, [])
   } finally {
     await h.cleanup()
   }

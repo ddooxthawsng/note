@@ -1,33 +1,13 @@
+import { usePodEnvironment } from './usePodEnvironment'
+import { PodStatus } from './PodStatus'
+import { PodApiTabs } from './PodApiTabs'
+import { PodMachinePicker } from './PodMachinePicker'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import {
-  CheckCircle2,
-  ChevronDown,
-  Globe,
-  KeyRound,
-  Loader2,
-  Monitor,
-  RefreshCw,
-  Settings2,
-  Variable,
-  Wifi,
-  WifiOff,
-} from 'lucide-react'
+import { Loader2, RefreshCw } from 'lucide-react'
 import toast from 'react-hot-toast'
-import CustomSelect from '@/shared/components/CustomSelect'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from '@/shared/ui'
 import { useAuth } from '@/shared/hooks/useAuth'
 import { CLIENT_TAB_ID } from '@/shared/lib/localCache'
-import { useUserPrefsStore } from '@/shared/store/userPrefsStore'
 import { cn } from '@/shared/utils/cn'
 import { isStaffAdmin } from '@/shared/utils/permissions'
 import {
@@ -73,8 +53,7 @@ import { useNoteStore } from '@/tools/notes/store/noteStore'
 import { detectPresetEnv } from '@/tools/build/podApiTokenLinks'
 import {
   buildLogicalEnvPairs,
-  expandSharedEnvWithActiveAliases,
-  type ActivePodEnv,
+  expandSharedEnvWithActiveAliases
 } from './podEnvVariables'
 
 const BuildShellTab = lazy(() => import('@/tools/build/components/BuildShellTab'))
@@ -112,55 +91,7 @@ export default function PodApiToolPage() {
     [setSearchParams],
   )
 
-  const remoteEnvPref = useUserPrefsStore((s) => s.prefs.podApi?.envFilter)
-  const prefsHydratedUid = useUserPrefsStore((s) => s.hydratedUid)
-  const [activeEnv, setActiveEnvState] = useState<ActivePodEnv>(() =>
-    remoteEnvPref === 'uat' || remoteEnvPref === 'ALL' ? remoteEnvPref : 'sit',
-  )
-  useEffect(() => {
-    if (!prefsHydratedUid) return
-    if (remoteEnvPref === 'sit' || remoteEnvPref === 'uat' || remoteEnvPref === 'ALL') {
-      setActiveEnvState(remoteEnvPref)
-    }
-  }, [prefsHydratedUid, remoteEnvPref])
-  const setActiveEnv = useCallback((nextEnv: ActivePodEnv) => {
-    setActiveEnvState(nextEnv)
-    useUserPrefsStore.getState().patchPrefs('podApi', { envFilter: nextEnv })
-  }, [])
-
-  const [personalEnvVars, setPersonalEnvVarsState] = useState<Record<string, string>>({})
-  useEffect(() => {
-    if (!user?.uid) {
-      setPersonalEnvVarsState({})
-      return
-    }
-    try {
-      const raw = window.localStorage.getItem(`tool-note:pod-api-personal-env:${user.uid}`)
-      if (raw) {
-        const parsed = JSON.parse(raw)
-        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-          setPersonalEnvVarsState(parsed as Record<string, string>)
-        }
-      }
-    } catch {
-      // ignore storage errors
-    }
-  }, [user?.uid])
-  const setPersonalEnvVars = useCallback(
-    (next: Record<string, string>) => {
-      setPersonalEnvVarsState(next)
-      if (!user?.uid) return
-      try {
-        window.localStorage.setItem(
-          `tool-note:pod-api-personal-env:${user.uid}`,
-          JSON.stringify(next),
-        )
-      } catch {
-        // ignore storage errors
-      }
-    },
-    [user?.uid],
-  )
+  const { activeEnv, personalEnvVars, setActiveEnv, setPersonalEnvVars } = usePodEnvironment({ user })
   const [authFocusIntent, setAuthFocusIntent] = useState<{
     presetId?: string
     createNew?: boolean
@@ -634,64 +565,13 @@ export default function PodApiToolPage() {
     <div className="flex w-full min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 py-2 sm:px-3 lg:h-full lg:overflow-hidden">
       {/* Single Compact 1-Line Top Header Bar */}
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-panel px-3 py-1.5 shadow-sm">
-        <div
-          className="flex min-w-0 flex-wrap items-center gap-2.5"
-          title="Gọi HTTP/cURL trực tiếp trong Pod K8s (HTTP-only an toàn), tự lấy IAM S2S Token & xem JSON Tree."
-        >
-          <div className="flex items-center gap-2">
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-sky-500/10 text-sky-600 dark:text-sky-400">
-              <Globe size={15} />
-            </div>
-            <h1 className="text-base font-semibold leading-none text-ink">
-              Pod API
-            </h1>
-          </div>
-
-          <div className="inline-flex rounded-lg border border-line bg-ground p-0.5">
-            <button
-              type="button"
-              onClick={() => setActiveTab('call')}
-              className={cn(
-                'inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11.5px] font-semibold transition',
-                activeTab === 'call'
-                  ? 'bg-panel text-ink shadow-sm ring-1 ring-line dark:ring-gray-700'
-                  : 'text-ink-muted hover:text-ink',
-              )}
-            >
-              <Globe size={12} className="text-sky-500" />
-              <span>Gọi API Pod</span>
-              <span className="font-mono text-[10px] font-medium text-ink-muted">{visibleEnvApiCount}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('auth')}
-              className={cn(
-                'inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11.5px] font-semibold transition',
-                activeTab === 'auth'
-                  ? 'bg-panel text-ink shadow-sm ring-1 ring-line dark:ring-gray-700'
-                  : 'text-ink-muted hover:text-ink',
-              )}
-            >
-              <KeyRound size={12} className="text-amber-500" />
-              <span>Authen</span>
-              <span className="font-mono text-[10px] font-medium text-ink-muted">{visibleEnvPresetCount}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('env')}
-              className={cn(
-                'inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11.5px] font-semibold transition',
-                activeTab === 'env'
-                  ? 'bg-panel text-ink shadow-sm ring-1 ring-line dark:ring-gray-700'
-                  : 'text-ink-muted hover:text-ink',
-              )}
-            >
-              <Variable size={12} className="text-emerald-500" />
-              <span>Env</span>
-              <span className="font-mono text-[10px] font-medium text-ink-muted">{logicalEnvPairsCount}</span>
-            </button>
-          </div>
-        </div>
+        <PodApiTabs
+          setActiveTab={setActiveTab}
+          activeTab={activeTab}
+          visibleEnvApiCount={visibleEnvApiCount}
+          visibleEnvPresetCount={visibleEnvPresetCount}
+          logicalEnvPairsCount={logicalEnvPairsCount}
+        />
 
         <div className="flex flex-wrap items-center gap-1.5">
           {/* Global Environment Switcher (calm neutral pill + 6px dot) */}
@@ -724,127 +604,23 @@ export default function PodApiToolPage() {
           </div>
 
           {/* Merged Agent + K8s Status Popover Pill */}
-          <Popover open={statusPopoverOpen} onOpenChange={setStatusPopoverOpen} modal={false}>
-            <PopoverTrigger asChild>
-              <button
-                type="button"
-                className={cn(
-                  'inline-flex h-8 max-w-[300px] items-center gap-1.5 rounded-lg border bg-ground px-2.5 text-[11px] font-medium text-ink-body transition hover:border-accent/50',
-                  hasActiveTarget
-                    ? 'border-line'
-                    : 'border-amber-500/45 text-amber-800 dark:text-amber-200',
-                )}
-                title="Chọn máy tính (Agent) thực thi & cấu hình K8s"
-              >
-                {checkingAgent ? (
-                  <Loader2 size={12} className="shrink-0 animate-spin text-ink-muted" />
-                ) : (
-                  <span
-                    className={cn(
-                      'h-1.5 w-1.5 shrink-0 rounded-full',
-                      hasActiveTarget ? 'bg-emerald-500' : 'bg-amber-500',
-                    )}
-                  />
-                )}
-                <span className="truncate font-semibold">{shortMachineLabel}</span>
-                {shortTemplateLabel && (
-                  <>
-                    <span className="text-ink-muted/60">·</span>
-                    <span className="max-w-[140px] truncate text-ink-muted">{shortTemplateLabel}</span>
-                  </>
-                )}
-                <ChevronDown size={12} className="shrink-0 text-ink-muted" />
-              </button>
-            </PopoverTrigger>
-            <PopoverContent align="end" className="w-80 space-y-3 p-3">
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-                    Máy thực thi (Agent)
-                  </span>
-                  <span
-                    className={cn(
-                      'inline-flex items-center gap-1 text-[10px] font-semibold',
-                      hasActiveTarget
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : 'text-amber-600 dark:text-amber-300',
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        'h-1.5 w-1.5 rounded-full',
-                        hasActiveTarget ? 'bg-emerald-500' : 'bg-amber-500',
-                      )}
-                    />
-                    {hasActiveTarget ? 'Online' : 'Offline'}
-                  </span>
-                </div>
-                <p className="truncate text-xs text-ink">{targetLabel}</p>
-                <button
-                  type="button"
-                  disabled={checkingAgent}
-                  onClick={() => {
-                    setStatusPopoverOpen(false)
-                    handleHeaderAgentClick()
-                  }}
-                  className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-line bg-panel px-2.5 text-xs font-semibold text-ink transition hover:border-accent/50 hover:text-accent-text disabled:opacity-50"
-                >
-                  {checkingAgent ? (
-                    <Loader2 size={12} className="animate-spin" />
-                  ) : activeRemoteAgent ? (
-                    <Monitor size={12} />
-                  ) : hasActiveTarget ? (
-                    <Wifi size={12} />
-                  ) : (
-                    <WifiOff size={12} />
-                  )}
-                  <span>
-                    {onlineAgents.length > 0 || isMobileMode || hasActiveTarget
-                      ? 'Chọn PC / Đổi Agent'
-                      : 'Kết nối Local Agent'}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setStatusPopoverOpen(false)
-                    navigate('/settings?tab=agent')
-                  }}
-                  className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-muted transition hover:text-accent-text"
-                >
-                  <Settings2 size={11} />
-                  <span>Cài đặt Local Agent →</span>
-                </button>
-              </div>
-
-              {templateOptions.length > 0 && (
-                <div className="space-y-1.5 border-t border-line pt-2.5">
-                  <span className="block text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-                    Cấu hình K8s
-                  </span>
-                  <CustomSelect
-                    size="sm"
-                    ariaLabel="Chọn cấu hình K8s"
-                    value={activeTemplateId}
-                    onChange={setActiveTemplateId}
-                    options={templateOptions.map((t) => ({ value: t.id, label: t.title }))}
-                    className="w-full"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setStatusPopoverOpen(false)
-                      navigate('/tools/build')
-                    }}
-                    className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-muted transition hover:text-accent-text"
-                  >
-                    <Settings2 size={11} />
-                    <span>Cấu hình K8s (Build Tool) →</span>
-                  </button>
-                </div>
-              )}
-            </PopoverContent>
-          </Popover>
+          <PodStatus
+            statusPopoverOpen={statusPopoverOpen}
+            setStatusPopoverOpen={setStatusPopoverOpen}
+            hasActiveTarget={hasActiveTarget}
+            checkingAgent={checkingAgent}
+            shortMachineLabel={shortMachineLabel}
+            shortTemplateLabel={shortTemplateLabel}
+            targetLabel={targetLabel}
+            handleHeaderAgentClick={handleHeaderAgentClick}
+            activeRemoteAgent={activeRemoteAgent}
+            onlineAgents={onlineAgents}
+            isMobileMode={isMobileMode}
+            navigate={navigate}
+            templateOptions={templateOptions}
+            activeTemplateId={activeTemplateId}
+            setActiveTemplateId={setActiveTemplateId}
+          />
 
           <button
             type="button"
@@ -996,111 +772,18 @@ export default function PodApiToolPage() {
       ) : null}
 
       {/* PC Picker Dialog */}
-      <Dialog open={pcPickerOpen} onOpenChange={setPcPickerOpen}>
-        <DialogContent size="md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Monitor size={16} className="text-accent-text" />
-              Chọn máy tính (Agent) thực thi
-            </DialogTitle>
-            <DialogDescription>
-              Dùng Local Agent trên máy hiện tại hoặc điều khiển qua Cloud Relay tới PC đang Online.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-2.5 pt-1">
-            {!isMobileMode && (
-              <div className="flex items-center justify-between gap-2 rounded-xl border border-line bg-ground p-3">
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold text-ink">
-                    Máy này ({effectiveProfile.name})
-                  </p>
-                  <p className="text-[11px] text-ink-muted">
-                    {agentHealth
-                      ? `Online · v${agentHealth.version} · ${agentHealth.defaultShell}`
-                      : 'Đang Offline'}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  disabled={checkingAgent}
-                  onClick={() => {
-                    if (agentHealth) {
-                      setSelectedRemoteProfileId(null)
-                      setPcPickerOpen(false)
-                    } else {
-                      void connectLocalAgent().then(() => setPcPickerOpen(false))
-                    }
-                  }}
-                  className={cn(
-                    'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold text-white',
-                    !selectedRemoteProfileId && agentHealth
-                      ? 'bg-emerald-600'
-                      : 'bg-accent hover:bg-accent-hover',
-                  )}
-                >
-                  {checkingAgent ? (
-                    <Loader2 size={12} className="animate-spin" />
-                  ) : agentHealth ? (
-                    <Wifi size={12} />
-                  ) : (
-                    <WifiOff size={12} />
-                  )}
-                  <span>
-                    {!selectedRemoteProfileId && agentHealth
-                      ? 'Đang chọn'
-                      : agentHealth
-                        ? 'Chọn máy này'
-                        : 'Kết nối'}
-                  </span>
-                </button>
-              </div>
-            )}
-
-            <div className="space-y-1.5">
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-                PC Online qua Cloud Relay ({onlineAgents.length})
-              </p>
-              {onlineAgents.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-line p-4 text-center text-xs text-ink-muted">
-                  Chưa có PC nào bật Build Agent Online trên Cloud.
-                </p>
-              ) : (
-                onlineAgents.map((agent) => {
-                  const selected = selectedRemoteProfileId === agent.profileId
-                  return (
-                    <button
-                      key={agent.profileId}
-                      type="button"
-                      onClick={() => {
-                        setSelectedRemoteProfileId(agent.profileId)
-                        setPcPickerOpen(false)
-                        toast.success(`Đã chọn PC: ${agent.machineName}`)
-                      }}
-                      className={cn(
-                        'flex w-full items-center justify-between gap-2 rounded-xl border p-3 text-left transition',
-                        selected
-                          ? 'border-emerald-500/60 bg-emerald-500/10'
-                          : 'border-line bg-ground hover:border-accent/50',
-                      )}
-                    >
-                      <div className="min-w-0">
-                        <p className="flex items-center gap-1.5 text-xs font-semibold text-ink">
-                          <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                          <span className="truncate">{agent.machineName}</span>
-                        </p>
-                        <p className="text-[10px] text-ink-muted">
-                          {agent.hostname || 'PC'} · v{agent.agentVersion || '?'} · {agent.defaultShell || 'shell'}
-                        </p>
-                      </div>
-                      {selected && <CheckCircle2 size={15} className="shrink-0 text-emerald-600" />}
-                    </button>
-                  )
-                })
-              )}
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <PodMachinePicker
+        pcPickerOpen={pcPickerOpen}
+        setPcPickerOpen={setPcPickerOpen}
+        isMobileMode={isMobileMode}
+        effectiveProfile={effectiveProfile}
+        agentHealth={agentHealth}
+        checkingAgent={checkingAgent}
+        setSelectedRemoteProfileId={setSelectedRemoteProfileId}
+        connectLocalAgent={connectLocalAgent}
+        selectedRemoteProfileId={selectedRemoteProfileId}
+        onlineAgents={onlineAgents}
+      />
     </div>
   )
 }

@@ -3,6 +3,7 @@
 ## 1. Session Bootstrap
 - Read `docs/00-Index.md` first (Anti Re-Init: never overwrite existing `docs/wiki/` files).
 - Follow `docs/wiki/conventions.md` for layering, security, and Ponytail limits.
+- **Required before every src change** Read the mandatory source modularity section in `docs/wiki/conventions.md`. For decompositions also read `docs/src-audit-2027-01-02.md` and its next steps. Apply one cohesive change at a time, preserve unrelated work and verify before continuing.
 - On Windows PowerShell 5.1, use `npm.cmd` and `;` (never `&&`).
 
 ## 2. Skills Vault Structure & Update Rules (`public/skills/` & `src/tools/skills/`)
@@ -95,7 +96,7 @@ npm.cmd run build
   - **Auth & WS:** `/api/files/:key` is header-only (`allow_query_token = false`); browser WS routes use 30s path-scoped tickets from `POST /api/auth/ws-ticket` (`resolveWsUrl`), and `verify_jwt_at` rejects `purpose.is_some()`. `USER_CACHE_TTL_MS <= 5_000` with uncached bypass on privileged/auth-mutation routes. ETag responses set `Cache-Control: private, no-cache`.
   - **Crypto & Rate Limit:** D1 secrets use `v2:<kid>:<nonce>:<ct+tag>` (HKDF-SHA256 + row AAD) with `prev_key` rotation & `v1:` fallback; always check via `is_encrypted_secret()`. Auth endpoints use distributed `ChatRoomDO` `POST /rate-limit`.
   - **Rust & TS Hygiene:** Zero production `.unwrap()`/`.expect()` and zero compiler warnings in `cloudflare/src/` & `rust-core/src/`. Zero explicit `any` in `src/shared/`, zero bare `catch {}`, mandatory `rel="noopener noreferrer"` on `target="_blank"`.
-  - **Performance & Modularity:** Keep `MotionProvider` async (`./motionFeatures`), bound in-memory caches (`MAX_CACHE_ENTRIES`, `MAX_MEMORY_SNAPSHOTS`), keep shared helpers in `src/shared/agent/` & `src/shared/utils/`, zero circular `build -> logs` imports, target `<= 800` lines for new pages/tabs.
+  - **Performance & Modularity:** Keep `MotionProvider` async (`./motionFeatures`), bound in-memory caches (`MAX_CACHE_ENTRIES`, `MAX_MEMORY_SNAPSHOTS`), keep shared helpers in `src/shared/agent/` & `src/shared/utils/`, zero circular `build -> logs` imports. Enforce at most 800 lines per handwritten TS/TSX file under `src/`. Keep `scripts/src-line-limits.json` empty (`{}`). Run `node --test scripts/src-line-limits.test.mjs scripts/src-imports.test.mjs` before handing off.
 - **Mandatory Verification After Any Arch/Security/Shared Change:**
 ```powershell
 node --test scripts/architecture-security-guard.test.mjs

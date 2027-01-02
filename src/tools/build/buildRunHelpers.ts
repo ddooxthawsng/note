@@ -15,22 +15,49 @@ export function loadUiPrefsLocal(): {
   layoutMode: BuildLayoutMode
   cardDensity: BuildCardDensity
   cardColumns: BuildCardColumns
+  checkK8sBeforeBuild: boolean
 } {
   try {
     const raw = localStorage.getItem(UI_PREFS_STORAGE_KEY)
-    if (!raw) return { layoutMode: 'vertical', cardDensity: 'full', cardColumns: 4 }
+    if (!raw) {
+      return {
+        layoutMode: 'vertical',
+        cardDensity: 'full',
+        cardColumns: 4,
+        checkK8sBeforeBuild: false,
+      }
+    }
     const p = JSON.parse(raw) as Partial<{
       layoutMode: BuildLayoutMode
       cardDensity: BuildCardDensity
       cardColumns: BuildCardColumns
+      checkK8sBeforeBuild: boolean
     }>
     return {
       layoutMode: p.layoutMode === 'horizontal' ? 'horizontal' : 'vertical',
       cardDensity: p.cardDensity === 'compact' ? 'compact' : 'full',
       cardColumns: isValidCardColumns(p.cardColumns) ? p.cardColumns : 4,
+      checkK8sBeforeBuild: p.checkK8sBeforeBuild === true,
     }
   } catch {
-    return { layoutMode: 'vertical', cardDensity: 'full', cardColumns: 4 }
+    return {
+      layoutMode: 'vertical',
+      cardDensity: 'full',
+      cardColumns: 4,
+      checkK8sBeforeBuild: false,
+    }
+  }
+}
+
+export function saveCheckK8sBeforeBuildLocal(checked: boolean): void {
+  try {
+    const current = loadUiPrefsLocal()
+    localStorage.setItem(
+      UI_PREFS_STORAGE_KEY,
+      JSON.stringify({ ...current, checkK8sBeforeBuild: checked }),
+    )
+  } catch {
+    // ignore
   }
 }
 
@@ -65,6 +92,7 @@ export interface RunRetryMeta {
   cwd: string
   allowHomeFallback?: boolean
   steps: BuildCommandStep[]
+  templateNoteId?: string
   projectId?: string
   envId?: string
   versionValue?: string

@@ -1,20 +1,22 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  buildTagKeys,
+  countActiveBuildsForTarget,
   createPlaceholderObserverRun,
-  isBuildBusyState,
+  findConflictingBuildTag,
+  hasActiveAccountBuilds,
   resolveBuildTransport,
   shouldWarnOnBuildUnload,
 } from '../src/tools/build/buildRuntimeHelpers.ts'
 
-test('shouldWarnOnBuildUnload follows Q2=B owner/sole-tab semantics', () => {
+test('shouldWarnOnBuildUnload follows Q2=B owner/sole-tab semantics for multi-session builds', () => {
   // No active build -> never warn
   assert.equal(
     shouldWarnOnBuildUnload({
       hasActiveBuild: false,
       hasActiveLocalRun: false,
-      sessionOriginClientId: 'tab-1',
-      currentClientTabId: 'tab-1',
+      ownsAnyActiveSession: true,
       webClientCount: 1,
     }),
     false,
@@ -25,20 +27,18 @@ test('shouldWarnOnBuildUnload follows Q2=B owner/sole-tab semantics', () => {
     shouldWarnOnBuildUnload({
       hasActiveBuild: true,
       hasActiveLocalRun: true,
-      sessionOriginClientId: null,
-      currentClientTabId: 'tab-1',
+      ownsAnyActiveSession: false,
       webClientCount: 3,
     }),
     true,
   )
 
-  // Owner tab with multiple open tabs -> warn & stop on pagehide
+  // Owner of at least one active/queued session with multiple open tabs -> warn & stop on pagehide
   assert.equal(
     shouldWarnOnBuildUnload({
       hasActiveBuild: true,
       hasActiveLocalRun: false,
-      sessionOriginClientId: 'tab-1',
-      currentClientTabId: 'tab-1',
+      ownsAnyActiveSession: true,
       webClientCount: 2,
     }),
     true,
@@ -49,8 +49,7 @@ test('shouldWarnOnBuildUnload follows Q2=B owner/sole-tab semantics', () => {
     shouldWarnOnBuildUnload({
       hasActiveBuild: true,
       hasActiveLocalRun: false,
-      sessionOriginClientId: 'tab-1',
-      currentClientTabId: 'tab-2',
+      ownsAnyActiveSession: false,
       webClientCount: 2,
     }),
     false,
@@ -61,8 +60,7 @@ test('shouldWarnOnBuildUnload follows Q2=B owner/sole-tab semantics', () => {
     shouldWarnOnBuildUnload({
       hasActiveBuild: true,
       hasActiveLocalRun: false,
-      sessionOriginClientId: 'tab-1',
-      currentClientTabId: 'tab-2',
+      ownsAnyActiveSession: false,
       webClientCount: 1,
     }),
     true,
@@ -123,59 +121,123 @@ test('resolveBuildTransport routes through Cloud Hub whenever matching agent is 
   )
 })
 
-test('isBuildBusyState enforces Q1=A single build while Q3=A allows quick exec', () => {
-  // Quick exec alone does NOT block new builds
+test('hasActiveAccountBuilds ignores quick exec and tracks running/queued builds & multi-sessions', () => {
+  // Quick exec alone does NOT mark an active build
   assert.equal(
-    isBuildBusyState({
-      accountSession: null,
-      hasActiveLocalRun: false,
+    hasActiveAccountBuilds({
+      accountSessions: [],
+      activeLocalRunCount: 0,
       runs: [{ status: 'running', isExec: true }],
       now: 1000,
     }),
     false,
   )
 
-  // Active non-exec run blocks
+  // Active non-exec run or queued run counts
   assert.equal(
-    isBuildBusyState({
-      accountSession: null,
-      hasActiveLocalRun: false,
+    hasActiveAccountBuilds({
+      accountSessions: [],
+      activeLocalRunCount: 0,
       runs: [{ status: 'running', isExec: false }],
       now: 1000,
     }),
     true,
   )
-
-  // Active non-expired accountSession blocks
   assert.equal(
-    isBuildBusyState({
-      accountSession: {
-        runId: 'r1',
-        profileId: 'p1',
-        startedAt: 100,
-        expiresAt: 2000,
-      },
-      hasActiveLocalRun: false,
+    hasActiveAccountBuilds({
+      accountSessions: [],
+      activeLocalRunCount: 0,
+      runs: [{ status: 'queued', isExec: false }],
+      now: 1000,
+    }),
+    true,
+  )
+
+  // Multiple accountSessions with at least one unexpired counts
+  assert.equal(
+    hasActiveAccountBuilds({
+      accountSessions: [
+        { runId: 'r1', profileId: 'p1', startedAt: 100, expiresAt: 999 },
+        { runId: 'r2', profileId: 'p2', startedAt: 200, expiresAt: 2000 },
+      ],
+      activeLocalRunCount: 0,
       runs: [],
       now: 1000,
     }),
     true,
   )
 
-  // Expired accountSession does NOT block
+  // All expired accountSessions -> false
   assert.equal(
-    isBuildBusyState({
-      accountSession: {
-        runId: 'r1',
-        profileId: 'p1',
-        startedAt: 100,
-        expiresAt: 999,
-      },
-      hasActiveLocalRun: false,
+    hasActiveAccountBuilds({
+      accountSessions: [
+        { runId: 'r1', profileId: 'p1', startedAt: 100, expiresAt: 999 },
+        { runId: 'r2', profileId: 'p1', startedAt: 200, expiresAt: 500 },
+      ],
+      activeLocalRunCount: 0,
       runs: [],
       now: 1000,
     }),
     false,
+  )
+})
+
+test('countActiveBuildsForTarget deduplicates per profile and isolates targets', () => {
+  const remoteMap = new Map([
+    ['r1', 'pc-1'],
+    ['r2', 'pc-1'],
+    ['r3', 'pc-2'],
+    ['exec-1', 'pc-1'],
+  ])
+  const accountSessions = [
+    { runId: 'r1', profileId: 'pc-1', startedAt: 100, expiresAt: 5000 },
+    { runId: 'r-expired', profileId: 'pc-1', startedAt: 100, expiresAt: 500 },
+    { runId: 'r3', profileId: 'pc-2', startedAt: 100, expiresAt: 5000 },
+  ]
+  const runs = [
+    { id: 'r1', agentRunId: 'r1', status: 'running', isExec: false },
+    { id: 'r2', agentRunId: 'r2', status: 'running', isExec: false },
+    { id: 'exec-1', agentRunId: 'exec-1', status: 'running', isExec: true },
+    { id: 'q1', agentRunId: null, status: 'queued', isExec: false },
+  ]
+
+  // pc-1 has r1 (deduped across session + run) + r2 = 2 (ignores expired, exec, queued, pc-2)
+  assert.equal(
+    countActiveBuildsForTarget({
+      targetKey: 'pc-1',
+      accountSessions,
+      activeLocalRunCount: 3,
+      runs,
+      remoteRunProfileByRunId: remoteMap,
+      now: 1000,
+    }),
+    2,
+  )
+
+  // pc-2 has r3 = 1
+  assert.equal(
+    countActiveBuildsForTarget({
+      targetKey: 'pc-2',
+      accountSessions,
+      activeLocalRunCount: 3,
+      runs,
+      remoteRunProfileByRunId: remoteMap,
+      now: 1000,
+    }),
+    1,
+  )
+
+  // __local__ uses activeLocalRunCount
+  assert.equal(
+    countActiveBuildsForTarget({
+      targetKey: '__local__',
+      accountSessions,
+      activeLocalRunCount: 3,
+      runs,
+      remoteRunProfileByRunId: remoteMap,
+      now: 1000,
+    }),
+    3,
   )
 })
 
@@ -193,4 +255,134 @@ test('createPlaceholderObserverRun produces valid mid-build observer session', (
   assert.equal(run.title, 'Portal · SIT')
   assert.deepEqual(run.lines, [])
   assert.deepEqual(run.steps, [])
+})
+
+test('buildTagKeys normalizes single env, combos, dedupe, and empty/untagged inputs', () => {
+  assert.deepEqual(buildTagKeys('n1', 'fe-dmtc', ' SIT '), ['n1::fe-dmtc::sit'])
+  assert.deepEqual(buildTagKeys('n1', 'fe-dmtc', 'UAT + sit + UAT'), [
+    'n1::fe-dmtc::sit',
+    'n1::fe-dmtc::uat',
+  ])
+  assert.deepEqual(buildTagKeys(null, 'fe-dmtc', 'sit'), ['fe-dmtc::sit'])
+  assert.deepEqual(buildTagKeys('n1', '', 'sit'), [])
+  assert.deepEqual(buildTagKeys('n1', 'fe-dmtc', '  '), [])
+})
+
+test('findConflictingBuildTag blocks overlapping tags across sessions/local/runs and allows parallel distinct tags', () => {
+  const accountSessions = [
+    {
+      runId: 's-1',
+      profileId: 'pc-1',
+      machineName: 'PC-A',
+      title: 'FE DMTC · SIT',
+      noteId: 'n1',
+      projectId: 'fe-dmtc',
+      envId: 'sit',
+      tagKeys: ['n1::fe-dmtc::sit'],
+      startedAt: 100,
+      expiresAt: 5000,
+    },
+    {
+      runId: 's-expired',
+      profileId: 'pc-1',
+      machineName: 'PC-A',
+      title: 'Expired UAT',
+      noteId: 'n1',
+      projectId: 'fe-dmtc',
+      envId: 'uat',
+      tagKeys: ['n1::fe-dmtc::uat'],
+      startedAt: 100,
+      expiresAt: 500,
+    },
+  ]
+
+  // Same tag blocked
+  const sameTag = findConflictingBuildTag({
+    incomingTagKeys: buildTagKeys('n1', 'fe-dmtc', 'sit'),
+    accountSessions,
+    activeLocalRuns: [],
+    runs: [],
+    now: 1000,
+  })
+  assert.equal(sameTag?.runId, 's-1')
+
+  // Combo sit+uat overlaps with running sit -> blocked
+  const comboOverlap = findConflictingBuildTag({
+    incomingTagKeys: buildTagKeys('n1', 'fe-dmtc', 'sit+uat'),
+    accountSessions,
+    activeLocalRuns: [],
+    runs: [],
+    now: 1000,
+  })
+  assert.equal(comboOverlap?.runId, 's-1')
+
+  // Retry of same runId (excludeRunId) -> allowed
+  assert.equal(
+    findConflictingBuildTag({
+      incomingTagKeys: buildTagKeys('n1', 'fe-dmtc', 'sit'),
+      excludeRunId: 's-1',
+      accountSessions,
+      activeLocalRuns: [],
+      runs: [],
+      now: 1000,
+    }),
+    null,
+  )
+
+  // Different env on same service (uat vs sit, expired uat ignored) -> allowed in parallel
+  assert.equal(
+    findConflictingBuildTag({
+      incomingTagKeys: buildTagKeys('n1', 'fe-dmtc', 'uat'),
+      accountSessions,
+      activeLocalRuns: [],
+      runs: [],
+      now: 1000,
+    }),
+    null,
+  )
+
+  // Different service on same env -> allowed in parallel
+  assert.equal(
+    findConflictingBuildTag({
+      incomingTagKeys: buildTagKeys('n1', 'be-dmtc', 'sit'),
+      accountSessions,
+      activeLocalRuns: [],
+      runs: [],
+      now: 1000,
+    }),
+    null,
+  )
+
+  // Different template noteId -> allowed in parallel
+  assert.equal(
+    findConflictingBuildTag({
+      incomingTagKeys: buildTagKeys('n2', 'fe-dmtc', 'sit'),
+      accountSessions,
+      activeLocalRuns: [],
+      runs: [],
+      now: 1000,
+    }),
+    null,
+  )
+
+  // Queued run blocks duplicate click for same tag
+  const queuedConflict = findConflictingBuildTag({
+    incomingTagKeys: buildTagKeys('n1', 'be-dmtc', 'uat'),
+    accountSessions: [],
+    activeLocalRuns: [],
+    runs: [
+      {
+        id: 'q-1',
+        agentRunId: null,
+        title: 'BE DMTC · UAT',
+        status: 'queued',
+        isExec: false,
+        noteId: 'n1',
+        projectId: 'be-dmtc',
+        envId: 'uat',
+      },
+    ],
+    now: 1000,
+  })
+  assert.equal(queuedConflict?.runId, 'q-1')
 })

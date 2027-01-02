@@ -1,20 +1,18 @@
+import { LogLevelMenu } from './LogLevelMenu'
+import { LogDisplayOptions } from './LogDisplayOptions'
+import { LogEvents } from './LogEvents'
+import { LogClusters } from './LogClusters'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  AlertTriangle,
-  Check,
-  ChevronDown,
+  AlertTriangle, ChevronDown,
   ChevronRight,
   Copy,
   Download,
   Filter,
   Loader2,
-  MoreHorizontal,
-  RefreshCw,
-  Search,
-  SlidersHorizontal,
-  Sparkles,
+  MoreHorizontal, Search, Sparkles,
   Trash2,
-  X,
+  X
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import {
@@ -23,11 +21,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  FloatingPopover,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-  Switch,
+  FloatingPopover
 } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 import { confirmDialog } from '@/shared/utils/dialog'
@@ -69,9 +63,6 @@ interface LogViewerPanelProps {
   streaming: boolean
 }
 
-const LEVEL_OPTIONS: LogLevel[] = ['FATAL', 'ERROR', 'WARN', 'INFO', 'DEBUG']
-const ALL_LOG_LEVELS: LogLevel[] = ['FATAL', 'ERROR', 'WARN', 'INFO', 'DEBUG', 'TRACE', 'UNKNOWN']
-
 const LEVEL_BADGE_CLASS: Record<LogLevel, string> = {
   FATAL: 'bg-rose-600 text-white',
   ERROR: 'bg-red-500/20 text-red-700 dark:text-red-300',
@@ -80,16 +71,6 @@ const LEVEL_BADGE_CLASS: Record<LogLevel, string> = {
   DEBUG: 'bg-gray-500/15 text-gray-600',
   TRACE: 'bg-gray-500/10 text-gray-500',
   UNKNOWN: 'bg-gray-500/10 text-gray-600',
-}
-
-const LEVEL_DOT_CLASS: Record<LogLevel, string> = {
-  FATAL: 'bg-rose-500',
-  ERROR: 'bg-red-500',
-  WARN: 'bg-amber-500',
-  INFO: 'bg-sky-500',
-  DEBUG: 'bg-gray-400',
-  TRACE: 'bg-gray-400/70',
-  UNKNOWN: 'bg-gray-400/70',
 }
 
 const WINDOW_STEP = 250
@@ -145,8 +126,6 @@ export default function LogViewerPanel({
     setLocalSubTab(tab)
     onChangeSubTab?.(tab)
   }
-  const [levelsOpen, setLevelsOpen] = useState(false)
-  const [displayOpen, setDisplayOpen] = useState(false)
   const [wrapLines, setWrapLines] = useState(true)
   const [autoScroll, setAutoScroll] = useState(true)
   const [expandedStacks, setExpandedStacks] = useState<Set<number>>(() => new Set())
@@ -182,47 +161,7 @@ export default function LogViewerPanel({
 
   const noiseCount = useMemo(() => entries.filter((e) => e.isNoise).length, [entries])
 
-  const levelCounts = useMemo(() => {
-    const counts: Partial<Record<LogLevel, number>> = {}
-    for (const e of entries) {
-      counts[e.level] = (counts[e.level] ?? 0) + 1
-    }
-    return counts
-  }, [entries])
-
-  const activeLevelList = useMemo(
-    () => LEVEL_OPTIONS.filter((lvl) => activeLevels.has(lvl)),
-    [activeLevels],
-  )
-
-  const levelSummaryLabel = useMemo(() => {
-    if (activeLevelList.length === LEVEL_OPTIONS.length) return 'Tất cả mức'
-    if (activeLevelList.length === 0) return '0 mức'
-    if (activeLevelList.length <= 2) return activeLevelList.join(', ')
-    return `${activeLevelList.length} mức`
-  }, [activeLevelList])
-
-  const levelSummaryDot = useMemo(() => {
-    if (activeLevelList.length === 0) return 'bg-gray-400/60'
-    if (activeLevelList.every((l) => l === 'FATAL' || l === 'ERROR')) return 'bg-red-500'
-    if (activeLevelList.length < LEVEL_OPTIONS.length) return 'bg-amber-500'
-    return 'bg-emerald-500'
-  }, [activeLevelList])
-
   const hasDisplayFilterActive = hideNoise || foldFramework || !wrapLines || !autoScroll
-
-  function applyLevelPreset(targetLevels: LogLevel[]) {
-    if (onSetLevels) {
-      onSetLevels(targetLevels)
-      return
-    }
-    const targetSet = new Set(targetLevels)
-    for (const lvl of ALL_LOG_LEVELS) {
-      if (activeLevels.has(lvl) !== targetSet.has(lvl)) {
-        onToggleLevel(lvl)
-      }
-    }
-  }
 
   async function handleConfirmClearLog() {
     const ok = await confirmDialog(
@@ -255,67 +194,14 @@ export default function LogViewerPanel({
     <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden rounded-xl border border-line bg-panel p-3 shadow-sm">
       {/* Error Clusters Strip */}
       {clusters.length > 0 && subTab === 'logs' && (
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 [scrollbar-width:thin]">
-          <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-            Cụm lỗi ({clusters.length}):
-          </span>
-          {selectedClusterFp && (
-            <button
-              type="button"
-              onClick={() => onSelectClusterFp(null)}
-              className="shrink-0 rounded-full border border-line bg-ground px-2 py-0.5 text-[11px] font-medium text-ink-muted hover:text-ink"
-            >
-              Hiện tất cả
-            </button>
-          )}
-          {clusters.slice(0, 10).map((c) => {
-            const active = selectedClusterFp === c.fingerprint
-            return (
-              <div
-                key={c.fingerprint}
-                onContextMenu={(e) => {
-                  e.preventDefault()
-                  e.stopPropagation()
-                  setEntryCtxMenu(null)
-                  setClusterCtxMenu({ point: { x: e.clientX, y: e.clientY }, cluster: c })
-                }}
-                className={cn(
-                  'inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] transition',
-                  active
-                    ? 'border-accent bg-accent/15 text-accent-text font-semibold'
-                    : c.level === 'FATAL'
-                      ? 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300'
-                      : c.level === 'ERROR'
-                        ? 'border-red-500/35 bg-red-500/10 text-red-700 dark:text-red-300'
-                        : 'border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300',
-                )}
-              >
-                <button
-                  type="button"
-                  onClick={() => onSelectClusterFp(active ? null : c.fingerprint)}
-                  className="inline-flex max-w-[260px] items-center gap-1 truncate"
-                  title={`${c.title}${c.topAppFrame ? ` @ ${c.topAppFrame}` : ''}`}
-                >
-                  <span className="font-bold">×{c.count}</span>
-                  {c.oraCodes[0] && (
-                    <span className="rounded bg-black/10 px-1 font-mono text-[10px] dark:bg-white/10">
-                      {c.oraCodes[0]}
-                    </span>
-                  )}
-                  <span className="truncate">{c.title}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onAnalyzeCluster(c)}
-                  title="Phân tích riêng cụm lỗi này bằng AI"
-                  className="ml-0.5 rounded-full p-0.5 opacity-80 transition hover:bg-accent/20 hover:opacity-100"
-                >
-                  <Sparkles size={11} />
-                </button>
-              </div>
-            )
-          })}
-        </div>
+        <LogClusters
+          clusters={clusters}
+          selectedClusterFp={selectedClusterFp}
+          onSelectClusterFp={onSelectClusterFp}
+          setEntryCtxMenu={setEntryCtxMenu}
+          setClusterCtxMenu={setClusterCtxMenu}
+          onAnalyzeCluster={onAnalyzeCluster}
+        />
       )}
 
       {/* Sub-tabs & Toolbar (5 clean clusters) */}
@@ -357,74 +243,12 @@ export default function LogViewerPanel({
         )}
 
         {/* 2. Mức log Popover */}
-        <Popover open={levelsOpen} onOpenChange={setLevelsOpen} modal={false}>
-          <PopoverTrigger asChild>
-            <button
-              type="button"
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-line bg-ground px-2.5 py-1.5 text-xs font-medium text-ink transition hover:border-accent/40"
-              title="Chọn mức log hiển thị"
-            >
-              <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', levelSummaryDot)} />
-              <span>{levelSummaryLabel}</span>
-              <ChevronDown size={12} className="text-ink-muted" />
-            </button>
-          </PopoverTrigger>
-          <PopoverContent align="start" sideOffset={6} className="w-56 p-2.5 shadow-2xl">
-            <div className="mb-2 flex items-center justify-between gap-1.5">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-                Mức log
-              </span>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => applyLevelPreset(['FATAL', 'ERROR'])}
-                  className="rounded-md border border-red-500/30 bg-red-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-red-700 transition hover:bg-red-500/20 dark:text-red-300"
-                >
-                  Chỉ lỗi
-                </button>
-                <button
-                  type="button"
-                  onClick={() => applyLevelPreset(ALL_LOG_LEVELS)}
-                  className="rounded-md border border-line bg-panel px-1.5 py-0.5 text-[10px] font-medium text-ink-body transition hover:text-ink"
-                >
-                  Tất cả
-                </button>
-              </div>
-            </div>
-            <div className="flex flex-col gap-0.5">
-              {LEVEL_OPTIONS.map((lvl) => {
-                const on = activeLevels.has(lvl)
-                const cnt = levelCounts[lvl] ?? 0
-                return (
-                  <button
-                    key={lvl}
-                    type="button"
-                    onClick={() => onToggleLevel(lvl)}
-                    className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-xs transition hover:bg-panel"
-                  >
-                    <span className="inline-flex items-center gap-2">
-                      <span
-                        className={cn(
-                          'inline-flex h-4 w-4 items-center justify-center rounded border transition',
-                          on
-                            ? 'border-accent bg-accent text-white'
-                            : 'border-line bg-ground dark:border-gray-600',
-                        )}
-                      >
-                        {on && <Check size={11} />}
-                      </span>
-                      <span className={cn('h-1.5 w-1.5 rounded-full', LEVEL_DOT_CLASS[lvl])} />
-                      <span className="font-mono text-[11px] font-semibold text-ink">
-                        {lvl}
-                      </span>
-                    </span>
-                    <span className="font-mono text-[10px] text-ink-muted">{cnt}</span>
-                  </button>
-                )
-              })}
-            </div>
-          </PopoverContent>
-        </Popover>
+        <LogLevelMenu
+          entries={entries}
+          activeLevels={activeLevels}
+          onSetLevels={onSetLevels}
+          onToggleLevel={onToggleLevel}
+        />
 
         {/* 3. Search input with .* Regex toggle & clear X */}
         <div className="relative min-w-[160px] flex-1">
@@ -466,99 +290,20 @@ export default function LogViewerPanel({
         </div>
 
         {/* 4. Lọc & Hiển thị Popover */}
-        <Popover open={displayOpen} onOpenChange={setDisplayOpen} modal={false}>
-          <PopoverTrigger asChild>
-            <button
-              type="button"
-              title="Lọc & Hiển thị"
-              className="relative inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-line bg-ground px-2.5 py-1.5 text-xs font-medium text-ink transition hover:border-accent/40"
-            >
-              <SlidersHorizontal size={13} className="text-ink-muted" />
-              <span className="hidden sm:inline">Lọc &amp; Hiển thị</span>
-              {hasDisplayFilterActive && (
-                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
-              )}
-              <ChevronDown size={12} className="text-ink-muted" />
-            </button>
-          </PopoverTrigger>
-          <PopoverContent align="end" sideOffset={6} className="w-72 p-3 shadow-2xl">
-            <div className="flex flex-col gap-2.5 text-xs">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-                Lọc nhiễu &amp; Stack trace
-              </div>
-
-              <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="font-medium text-ink">
-                    Ẩn noise{noiseCount > 0 ? ` (${noiseCount})` : ''}
-                  </div>
-                  <div className="text-[10.5px] text-ink-muted">
-                    /actuator/health, /healthz, /metrics, DEBUG
-                  </div>
-                </div>
-                <Switch
-                  checked={hideNoise}
-                  onCheckedChange={() => onToggleHideNoise()}
-                  aria-label="Ẩn noise"
-                />
-              </div>
-
-              <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="font-medium text-ink">Gập framework</div>
-                  <div className="text-[10.5px] text-ink-muted">
-                    Gập gọn frame Spring/Tomcat/Hibernate/JDK
-                  </div>
-                </div>
-                <Switch
-                  checked={foldFramework}
-                  onCheckedChange={() => onToggleFoldFramework()}
-                  aria-label="Gập framework"
-                />
-              </div>
-
-              <div className="flex flex-col gap-1">
-                <label className="text-[11px] font-medium text-ink-body">
-                  Package prefix
-                </label>
-                <input
-                  type="text"
-                  value={appPackagePrefix}
-                  onChange={(e) => onChangeAppPackagePrefix(e.target.value)}
-                  placeholder="com.viettel"
-                  title="Tiền tố package code của bạn (phân cách bởi dấu phẩy) để highlight app frames"
-                  className="w-full rounded-lg border border-line bg-ground px-2.5 py-1.5 font-mono text-[11px] text-ink outline-none focus:border-accent"
-                />
-              </div>
-
-              <div className="border-t border-line pt-2">
-                <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-                  Hiển thị
-                </div>
-                <div className="flex flex-col gap-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-medium text-ink">
-                      Xuống dòng tự động (Wrap)
-                    </span>
-                    <Switch
-                      checked={wrapLines}
-                      onCheckedChange={setWrapLines}
-                      aria-label="Xuống dòng tự động"
-                    />
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-medium text-ink">Auto-scroll</span>
-                    <Switch
-                      checked={autoScroll}
-                      onCheckedChange={setAutoScroll}
-                      aria-label="Auto-scroll"
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-          </PopoverContent>
-        </Popover>
+        <LogDisplayOptions
+          hasDisplayFilterActive={hasDisplayFilterActive}
+          noiseCount={noiseCount}
+          hideNoise={hideNoise}
+          onToggleHideNoise={onToggleHideNoise}
+          foldFramework={foldFramework}
+          onToggleFoldFramework={onToggleFoldFramework}
+          appPackagePrefix={appPackagePrefix}
+          onChangeAppPackagePrefix={onChangeAppPackagePrefix}
+          wrapLines={wrapLines}
+          setWrapLines={setWrapLines}
+          autoScroll={autoScroll}
+          setAutoScroll={setAutoScroll}
+        />
 
         {/* 5. More actions DropdownMenu */}
         <DropdownMenu modal={false}>
@@ -610,77 +355,11 @@ export default function LogViewerPanel({
 
       {/* Main Viewer Body */}
       {subTab === 'events' ? (
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-line bg-ground">
-          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line px-2.5 py-1.5">
-            <span className="text-[11px] font-medium text-ink-muted">
-              K8s Events ({events.length})
-            </span>
-            {onLoadEvents && (
-              <button
-                type="button"
-                onClick={onLoadEvents}
-                disabled={loadingEvents}
-                title="Tải lại K8s Events"
-                aria-label="Tải lại K8s Events"
-                className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-line bg-ground text-ink-muted transition hover:border-accent/40 hover:text-ink disabled:opacity-50"
-              >
-                <RefreshCw size={12} className={cn(loadingEvents && 'animate-spin')} />
-              </button>
-            )}
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto p-2">
-            {loadingEvents && events.length === 0 ? (
-              <div className="flex items-center justify-center gap-2 py-8 text-xs text-ink-muted">
-                <Loader2 size={14} className="animate-spin" />
-                Đang tải K8s events...
-              </div>
-            ) : events.length === 0 ? (
-              <p className="py-8 text-center text-xs text-ink-muted">
-                Chưa có K8s event nào. Nhấn nút tải lại <strong>↻</strong> phía trên để lấy sự kiện.
-              </p>
-            ) : (
-              <div className="flex flex-col gap-1.5">
-                {events.map((ev, idx) => (
-                  <div
-                    key={`${ev.reason}-${idx}`}
-                    className={cn(
-                      'rounded-lg border p-2.5 text-xs',
-                      ev.type === 'Warning'
-                        ? 'border-amber-500/35 bg-amber-500/10'
-                        : 'border-line bg-panel',
-                    )}
-                  >
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className={cn(
-                          'rounded px-1.5 py-0.5 text-[10px] font-bold uppercase',
-                          ev.type === 'Warning'
-                            ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
-                            : 'bg-sky-500/15 text-sky-700 dark:text-sky-300',
-                        )}
-                      >
-                        {ev.type}
-                      </span>
-                      <span className="font-semibold text-ink">{ev.reason}</span>
-                      <span className="rounded bg-black/5 px-1.5 py-0.5 font-mono text-[10px] dark:bg-white/10">
-                        ×{ev.count}
-                      </span>
-                      {ev.sourceComponent && (
-                        <span className="text-[11px] text-ink-muted">{ev.sourceComponent}</span>
-                      )}
-                      <span className="ml-auto font-mono text-[10px] text-ink-muted">
-                        {ev.lastTimestamp || ev.firstTimestamp}
-                      </span>
-                    </div>
-                    <p className="mt-1 whitespace-pre-wrap font-mono text-[11px] text-ink-body">
-                      {ev.message}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
+        <LogEvents
+          events={events}
+          onLoadEvents={onLoadEvents}
+          loadingEvents={loadingEvents}
+        />
       ) : (
         <div
           ref={scrollRef}

@@ -1,5 +1,5 @@
 import toast from 'react-hot-toast'
-import { ApiError, apiRequest, getAuthToken, invalidateApiCachePrefix } from '@/shared/lib/apiClient'
+import { ApiError, apiRequest, getAuthToken } from '@/shared/lib/apiClient'
 import {
   CLIENT_TAB_ID,
   broadcastToOtherTabs,
@@ -8,26 +8,21 @@ import {
   getFreshSnapshot,
   getSnapshot,
   isOfflineLikeError,
-  notifyDataChanged,
-  onDataChanged,
-  setSnapshot,
+  notifyDataChanged,setSnapshot
 } from '@/shared/lib/localCache'
-import { waitForActiveBootstrap } from '@/shared/services/authService'
-import { isRealtimeEventsConnected } from '@/shared/lib/realtimeEvents'
 import { useNoteStore } from '@/tools/notes/store/noteStore'
 import { countWords, normalizeSharePayload } from '@/tools/notes/utils/noteCore'
 import { appendCoalescedNoteHistory } from '@/tools/notes/utils/noteHistory'
 import type { Note, NoteDoc, NewNoteInput, NoteHistoryEntry, NoteUpdateOptions } from '@/tools/notes/types/note'
+import { activeUserId, setActiveUser, notesCacheKey, trashCacheKey } from './noteSubscriptions'
+
+export { subscribeToNotes, subscribeToTrash } from './noteSubscriptions'
+
 
 const MAX_HISTORY = 30
 const HISTORY_FIELDS = ['title', 'content', 'type'] as const
-const POLL_INTERVAL_MS = 120_000
-const VISIBILITY_COOLDOWN_WS_CONNECTED_MS = 180_000
-const VISIBILITY_COOLDOWN_FALLBACK_MS = 15_000
 const RECENT_CREATE_TTL_MS = 10_000
 const PREFETCH_COOLDOWN_MS = 120_000
-
-let activeUserId: string | null = null
 const pendingNoteCreates = new Map<string, Promise<Note | null>>()
 const recentlyCreatedNoteIds = new Map<string, number>()
 const deletedBeforeCreateIds = new Set<string>()
@@ -64,14 +59,6 @@ export async function waitForPendingNoteCreate(noteId: string): Promise<Note | n
   const fromStore = useNoteStore.getState().notes.find((n) => n.id === noteId) ?? null
   if (fromStore) return fromStore
   return await getSnapshot<Note>(noteCacheKey(noteId))
-}
-
-function notesCacheKey(userId: string): string {
-  return `notes:${userId}`
-}
-
-function trashCacheKey(userId: string): string {
-  return `trash:${userId}`
 }
 
 function toSlimNote(note: Note): Note {
@@ -145,110 +132,8 @@ function historyEntry(d: Note): NoteHistoryEntry {
 
 export { countWords }
 
-/** Live subscription to a user's own non-deleted notes + notes shared with them. */
-export function subscribeToNotes(
-  userId: string,
-  _userEmail: string | null | undefined,
-  cb: (notes: Note[]) => void,
-  onError?: (err: Error) => void,
-): () => void {
-  activeUserId = userId
-  let stopped = false
-  let lastFetchedAt = 0
-  const cacheKey = notesCacheKey(userId)
-
-  const refresh = async (force = false) => {
-    if (stopped || !getAuthToken()) return
-    if (typeof navigator !== 'undefined' && !navigator.onLine) return
-    if (!force && lastFetchedAt > 0 && Date.now() - lastFetchedAt < 5_000) return
-    try {
-      const res = await apiRequest<{ notes: Note[] }>(
-        '/api/notes',
-        force ? { cache: 'no-store' } : undefined,
-      )
-      if (stopped) return
-      lastFetchedAt = Date.now()
-      const notes = res.notes ?? []
-      void setSnapshot(cacheKey, notes)
-      cb(notes)
-    } catch (err) {
-      if (stopped || isOfflineLikeError(err)) return
-      onError?.(err as Error)
-    }
-  }
-
-  void getFreshSnapshot<Note[]>(cacheKey, 20_000).then(async (fresh) => {
-    if (stopped) return
-    if (fresh) {
-      lastFetchedAt = Date.now()
-      cb(fresh)
-      return
-    }
-    const cached = await getSnapshot<Note[]>(cacheKey)
-    if (!stopped && cached) cb(cached)
-    const boot = await waitForActiveBootstrap()
-    if (stopped) return
-    if (boot && Array.isArray(boot.notes)) {
-      lastFetchedAt = Date.now()
-      cb(boot.notes)
-      return
-    }
-    void refresh(true)
-  })
-
-  const unsubEvent = onDataChanged('notes', () => {
-    void getFreshSnapshot<Note[]>(cacheKey, 5_000).then((fresh) => {
-      if (stopped) return
-      if (fresh) {
-        lastFetchedAt = Date.now()
-        cb(fresh)
-        return
-      }
-      invalidateApiCachePrefix('/api/notes')
-      void refresh(true)
-    })
-  })
-  const unsubRemote = onDataChanged('notes:remote', () => {
-    invalidateApiCachePrefix('/api/notes')
-    void refresh(true)
-  })
-  const handleVisibility = () => {
-    const cooldown = isRealtimeEventsConnected()
-      ? VISIBILITY_COOLDOWN_WS_CONNECTED_MS
-      : VISIBILITY_COOLDOWN_FALLBACK_MS
-    if (
-      typeof document !== 'undefined' &&
-      document.visibilityState === 'visible' &&
-      Date.now() - lastFetchedAt >= cooldown
-    ) {
-      void refresh()
-    }
-  }
-  if (typeof document !== 'undefined') {
-    document.addEventListener('visibilitychange', handleVisibility)
-  }
-  const timer = setInterval(() => {
-    if (
-      !isRealtimeEventsConnected() &&
-      (typeof document === 'undefined' || document.visibilityState === 'visible')
-    ) {
-      void refresh()
-    }
-  }, POLL_INTERVAL_MS)
-
-  return () => {
-    stopped = true
-    unsubEvent()
-    unsubRemote()
-    if (typeof document !== 'undefined') {
-      document.removeEventListener('visibilitychange', handleVisibility)
-    }
-    clearInterval(timer)
-  }
-}
-
 export async function createNote(userId: string, input: NewNoteInput = {}): Promise<string> {
-  activeUserId = userId
+  setActiveUser(userId)
   const id = crypto.randomUUID()
   const now = Date.now()
   const content = input.content ?? ''
@@ -637,75 +522,6 @@ export async function togglePin(noteId: string, isPinned: boolean): Promise<void
 
 export async function toggleFavorite(noteId: string, isFavorite: boolean): Promise<void> {
   await updateNote(noteId, { isFavorite })
-}
-
-/** Live subscription to a user's trashed notes, most recently deleted first. */
-export function subscribeToTrash(
-  userId: string,
-  cb: (notes: Note[]) => void,
-  onError?: (err: Error) => void,
-): () => void {
-  activeUserId = userId
-  let stopped = false
-  let lastFetchedAt = 0
-  const cacheKey = trashCacheKey(userId)
-
-  void getSnapshot<Note[]>(cacheKey).then((cached) => {
-    if (!stopped && cached) cb(cached)
-  })
-
-  const refresh = async () => {
-    if (stopped || !getAuthToken()) return
-    if (typeof navigator !== 'undefined' && !navigator.onLine) return
-    try {
-      const res = await apiRequest<{ notes: Note[] }>('/api/notes?deleted=true')
-      if (stopped) return
-      lastFetchedAt = Date.now()
-      const notes = res.notes ?? []
-      void setSnapshot(cacheKey, notes)
-      cb(notes)
-    } catch (err) {
-      if (stopped || isOfflineLikeError(err)) return
-      onError?.(err as Error)
-    }
-  }
-
-  void refresh()
-  const unsubTrash = onDataChanged('trash', () => void refresh())
-  const unsubNotes = onDataChanged('notes', () => void refresh())
-  const handleVisibility = () => {
-    const cooldown = isRealtimeEventsConnected()
-      ? VISIBILITY_COOLDOWN_WS_CONNECTED_MS
-      : VISIBILITY_COOLDOWN_FALLBACK_MS
-    if (
-      typeof document !== 'undefined' &&
-      document.visibilityState === 'visible' &&
-      Date.now() - lastFetchedAt >= cooldown
-    ) {
-      void refresh()
-    }
-  }
-  if (typeof document !== 'undefined') {
-    document.addEventListener('visibilitychange', handleVisibility)
-  }
-  const timer = setInterval(() => {
-    if (
-      !isRealtimeEventsConnected() &&
-      (typeof document === 'undefined' || document.visibilityState === 'visible')
-    ) {
-      void refresh()
-    }
-  }, POLL_INTERVAL_MS)
-
-  return () => {
-    stopped = true
-    unsubTrash()
-    unsubNotes()
-    if (typeof document !== 'undefined') {
-      document.removeEventListener('visibilitychange', handleVisibility)
-    }
-    clearInterval(timer)
-  }
 }
 
 /** Restore a soft-deleted note back to the active list. */

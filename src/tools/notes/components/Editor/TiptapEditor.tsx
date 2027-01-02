@@ -1,19 +1,17 @@
+import { editorClipboard } from './editorClipboard'
+import { EditorContextMenu } from './EditorContextMenu'
+import { useEditorAi } from './useEditorAi'
+import { useFindReplace } from './useFindReplace'
+import { useEditorLinks } from './useEditorLinks'
+import { EditorFindReplace } from './EditorFindReplace'
+import { EditorLinkMenu } from './EditorLinkMenu'
+import { EditorComparisonDialog } from './EditorComparisonDialog'
 import { useEditor, EditorContent } from '@tiptap/react'
-import { Mark, Node, mergeAttributes } from '@tiptap/react'
-import type { EditorState } from '@tiptap/pm/state'
-import StarterKit from '@tiptap/starter-kit'
-import Placeholder from '@tiptap/extension-placeholder'
 import { useEffect, useRef, useState } from 'react'
-import { escapeHtml } from '@/shared/utils/format'
-import { sanitizeRichHtml } from '@/shared/utils/sanitizeHtml'
 import {
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  FloatingPopover,
   Popover,
   PopoverContent,
-  PopoverTrigger,
+  PopoverTrigger
 } from '@/shared/ui'
 import {
   Bold,
@@ -27,13 +25,7 @@ import {
   Code2,
   Undo2,
   Redo2,
-  Search,
-  RefreshCw,
-  X,
-  Scissors,
-  Copy,
-  Clipboard,
-  Sparkles,
+  Search, X, Sparkles,
   Wand2,
   Loader2,
   History,
@@ -43,145 +35,19 @@ import {
   ClipboardCopy,
   Bot,
   Send,
-  Link2,
-  ExternalLink,
-  Edit3,
-  Unlink,
-  Check,
+  Link2, Unlink,
+  Check
 } from 'lucide-react'
 import { cn } from '@/shared/utils/cn'
-import toast from 'react-hot-toast'
 import { useUiStore } from '@/shared/store/uiStore'
-import { askAiCustomNote, askGeminiToFormat, askGeminiToSummarize } from '@/shared/utils/ai'
-import { CopyBlockNode, CopyNumberMark, TelegramMediaNode } from '@/tools/notes/components/Editor/EditorNodes'
-import { LinkMark } from '@/tools/notes/components/Editor/LinkMark'
 import {
   autoLinkifyHtml,
-  normalizeLinkUrl,
-  truncateLinkLabel,
+  normalizeLinkUrl
 } from '@/tools/notes/utils/noteLinks'
 import type { NoteAttachment } from '@/tools/notes/types/note'
+import { highlightColors, toChecklistHtml, EDITOR_EXTENSIONS, BUILD_EDITOR_EXTENSIONS, findLinkMarkRange } from './editorExtensions'
 
-const highlightColors = ['red', 'amber', 'teal', 'blue', 'purple'] as const
-
-const HighlightMark = Mark.create({
-  name: 'highlightMark',
-  addAttributes() {
-    return {
-      color: {
-        default: null,
-        parseHTML: (element) => {
-          const className = element.getAttribute('class') || ''
-          return highlightColors.find((c) => className.split(/\s+/).includes(c)) || null
-        },
-        renderHTML: (attributes) => attributes.color ? { class: attributes.color } : {},
-      },
-    }
-  },
-  parseHTML() {
-    return [{ tag: 'mark' }]
-  },
-  renderHTML({ HTMLAttributes }) {
-    return ['mark', mergeAttributes(HTMLAttributes), 0]
-  },
-})
-
-const ChecklistItem = Node.create({
-  name: 'checklistItem',
-  group: 'block',
-  content: 'inline*',
-  defining: true,
-  addAttributes() {
-    return {
-      checked: {
-        default: false,
-        parseHTML: (element) => element.getAttribute('data-checked') === 'true',
-        renderHTML: (attributes) => ({ 'data-checked': attributes.checked ? 'true' : 'false' }),
-      },
-    }
-  },
-  parseHTML() {
-    return [{ tag: '[data-type="check-item"]' }]
-  },
-  renderHTML({ node, HTMLAttributes }) {
-    const inputAttrs: Record<string, string> = { type: 'checkbox' }
-    if (node.attrs.checked) inputAttrs.checked = 'checked'
-    return [
-      'div',
-      mergeAttributes(HTMLAttributes, { 'data-type': 'check-item', class: 'check-item' }),
-      ['label', { class: 'check-item-label' }, ['input', inputAttrs], ['span', 0]],
-    ]
-  },
-})
-
-export function toChecklistHtml(lines: string[]) {
-  return lines
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((line) => `<div data-type="check-item" data-checked="false"><label class="check-item-label"><input type="checkbox"><span>${escapeHtml(line)}</span></label></div>`)
-    .join('')
-}
-
-const EDITOR_EXTENSIONS = [
-  StarterKit,
-  LinkMark,
-  HighlightMark,
-  ChecklistItem,
-  TelegramMediaNode,
-  CopyBlockNode.configure({ enableEnvTools: false }),
-  CopyNumberMark,
-  Placeholder.configure({ placeholder: 'Start writing…' }),
-]
-
-const BUILD_EDITOR_EXTENSIONS = [
-  StarterKit,
-  LinkMark,
-  HighlightMark,
-  ChecklistItem,
-  TelegramMediaNode,
-  CopyBlockNode.configure({ enableEnvTools: true }),
-  CopyNumberMark,
-  Placeholder.configure({ placeholder: 'Nhập template build hoặc dán lệnh…' }),
-]
-
-function findLinkMarkRange(
-  state: EditorState,
-  pos: number,
-  href?: string,
-): { from: number; to: number; href: string } | null {
-  const linkType = state.schema.marks.link
-  if (!linkType) return null
-  const safePos = Math.max(0, Math.min(pos, state.doc.content.size))
-  const $pos = state.doc.resolve(safePos)
-  const parent = $pos.parent
-  const parentStart = $pos.start()
-
-  const runs: Array<{ from: number; to: number; href: string }> = []
-  let cursor = parentStart
-  parent.forEach((child) => {
-    const childFrom = cursor
-    const childTo = cursor + child.nodeSize
-    cursor = childTo
-    if (!child.isText) return
-    const mark = child.marks.find(
-      (m) => m.type === linkType && (!href || m.attrs.href === href),
-    )
-    if (!mark) return
-    const markHref = typeof mark.attrs.href === 'string' ? mark.attrs.href : ''
-    const prev = runs[runs.length - 1]
-    if (prev && prev.to === childFrom && prev.href === markHref) {
-      prev.to = childTo
-    } else {
-      runs.push({ from: childFrom, to: childTo, href: markHref })
-    }
-  })
-
-  return (
-    runs.find((r) => safePos >= r.from && safePos <= r.to) ??
-    runs.find((r) => safePos + 1 >= r.from && safePos <= r.to + 1) ??
-    null
-  )
-}
+export { toChecklistHtml } from './editorExtensions'
 
 interface Props {
   content: string
@@ -260,12 +126,6 @@ export default function TiptapEditor({
   uploading = false,
   enableBuildEnvTools = false,
 }: Props) {
-  const [searchOpen, setSearchOpen] = useState(false)
-  const [findText, setFindText] = useState('')
-  const [replaceText, setReplaceText] = useState('')
-  const [aiLoading, setAiLoading] = useState(false)
-  const [aiPromptOpen, setAiPromptOpen] = useState(false)
-  const [aiPromptText, setAiPromptText] = useState('')
   const fileInput = useRef<HTMLInputElement>(null)
   const uploadFiles = useRef(onUploadFiles)
   uploadFiles.current = onUploadFiles
@@ -274,27 +134,8 @@ export default function TiptapEditor({
   const editableRef = useRef(editable)
   editableRef.current = editable
 
-  interface HistoryItem {
-    id: string
-    content: string
-    timestamp: number
-  }
-  const [aiHistory, setAiHistory] = useState<HistoryItem[]>([])
-  const [comparisonData, setComparisonData] = useState<{
-    oldText: string
-    newText: string
-    isSelectionOnly: boolean
-    from?: number
-    to?: number
-  } | null>(null)
-  const [historyOpen, setHistoryOpen] = useState(false)
-
   const setContextMenu = useUiStore((s) => s.setContextMenu)
   const [editorMenuCoords, setEditorMenuCoords] = useState<{ x: number; y: number } | null>(null)
-  const [linkPopoverOpen, setLinkPopoverOpen] = useState(false)
-  const [linkUrlInput, setLinkUrlInput] = useState('')
-  const [linkTextInput, setLinkTextInput] = useState('')
-  const [linkEditRange, setLinkEditRange] = useState<{ from: number; to: number } | null>(null)
   const [activeLink, setActiveLink] = useState<{
     href: string
     from: number
@@ -391,6 +232,12 @@ export default function TiptapEditor({
     editor.chain().focus().insertContentAt(targetPos, nodes).run()
   }
 
+  const {
+    historyOpen, setHistoryOpen, aiLoading, handleAiAssist, aiPromptOpen, setAiPromptOpen,
+    aiHistory, setAiHistory, handleCompareHistory, handleAiCustomPrompt, aiPromptText,
+    setAiPromptText, comparisonData, setComparisonData, handleApplyAiEditor,
+  } = useEditorAi({ editor, editable, setEditorMenuCoords })
+
   useEffect(() => {
     if (!getHtmlRef) return
     getHtmlRef.current = editor && !editor.isDestroyed ? () => editor.getHTML() : null
@@ -400,6 +247,20 @@ export default function TiptapEditor({
   }, [editor, getHtmlRef])
 
   // Sync editable state dynamically without emitting a synthetic update event
+  const {
+    setLinkPopoverOpen, openLinkEditor, linkPopoverOpen, applyToolbarLink, linkUrlInput,
+    setLinkUrlInput, linkTextInput, setLinkTextInput, linkEditRange, removeToolbarLink,
+    saveActiveLinkUrl, handleCopyActiveLink, removeActiveLink,
+  } = useEditorLinks({
+    editor, editable, setActiveLink, setActiveLinkEditing, setEditorMenuCoords, activeLink,
+    activeLinkUrlInput,
+  })
+
+  const {
+    setSearchOpen, searchOpen, setFindText, handleReplaceAll, findText, handleFindNext,
+    replaceText, setReplaceText, handleReplace, currentIdx, matches,
+  } = useFindReplace({ editor, editable })
+
   useEffect(() => {
     if (!editor) return
     if (editor.isEditable !== editable) {
@@ -439,16 +300,6 @@ export default function TiptapEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [content, contentVersion, editor])
 
-  // Auto-focus find input when search bar opens
-  useEffect(() => {
-    if (searchOpen) {
-      setTimeout(() => {
-        const findInput = document.getElementById('editor-find-input')
-        if (findInput) (findInput as HTMLInputElement).focus()
-      }, 50)
-    }
-  }, [searchOpen])
-
   // Close editor context menu on click away
   useEffect(() => {
     if (!editorMenuCoords) return
@@ -479,281 +330,7 @@ export default function TiptapEditor({
 
   if (!editor) return null
 
-  const findMatches = (find: string): { from: number; to: number }[] => {
-    if (!find || !editor) return []
-    const matches: { from: number; to: number }[] = []
-    try {
-      const regex = new RegExp(find.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&'), 'g')
-      editor.state.doc.descendants((node, pos) => {
-        if (node.isText && node.text) {
-          let match
-          while ((match = regex.exec(node.text)) !== null) {
-            const start = pos + match.index
-            const end = start + match[0].length
-            matches.push({ from: start, to: end })
-          }
-        }
-      })
-    } catch {
-      // ignore invalid regex
-    }
-    return matches
-  }
-
-  const matches = searchOpen && findText ? findMatches(findText) : []
-  const currentIdx = editor
-    ? matches.findIndex((m) => m.from === editor.state.selection.from && m.to === editor.state.selection.to)
-    : -1
-
-  async function handleCut() {
-    if (!editor || !editable) return
-    const { from, to } = editor.state.selection
-    const text = editor.state.doc.textBetween(from, to, ' ')
-    if (text) {
-      try {
-        await navigator.clipboard.writeText(text)
-        editor.chain().focus().deleteSelection().run()
-        toast.success('Cut selection')
-      } catch {
-        toast.error('Cut failed')
-      }
-    }
-    setEditorMenuCoords(null)
-  }
-
-  async function handleCopy() {
-    if (!editor) return
-    const { from, to } = editor.state.selection
-    const text = editor.state.doc.textBetween(from, to, ' ')
-    if (text) {
-      try {
-        await navigator.clipboard.writeText(text)
-        toast.success('Copied selection')
-      } catch {
-        toast.error('Copy failed')
-      }
-    }
-    setEditorMenuCoords(null)
-  }
-
-  async function handlePaste() {
-    if (!editor || !editable) return
-    try {
-      const text = await navigator.clipboard.readText()
-      if (text) {
-        editor.chain().focus().insertContent(text).run()
-      }
-    } catch {
-      toast.error('Clipboard permission denied')
-    }
-    setEditorMenuCoords(null)
-  }
-
-  function handleEditorContextMenu(e: React.MouseEvent) {
-    if (!editable) return
-    e.preventDefault()
-    e.stopPropagation()
-    
-    // Close global context menu
-    setContextMenu(null)
-
-    // Position menu at cursor
-    const menuWidth = 200
-    const menuHeight = 280
-    let posX = e.clientX
-    let posY = e.clientY
-
-    if (posX + menuWidth > window.innerWidth) {
-      posX = window.innerWidth - menuWidth - 10
-    }
-    if (posY + menuHeight > window.innerHeight) {
-      posY = window.innerHeight - menuHeight - 10
-    }
-
-    setEditorMenuCoords({ x: Math.max(10, posX), y: Math.max(10, posY) })
-  }
-
-  function handleReplace(e?: React.FormEvent) {
-    if (e) e.preventDefault()
-    if (!editor || !editable || !findText) return
-
-    const { state, view } = editor
-    const { selection } = state
-    const currentMatches = findMatches(findText)
-
-    if (currentMatches.length === 0) {
-      toast.error('No matches found')
-      return
-    }
-
-    const selectedText = state.doc.textBetween(selection.from, selection.to, ' ')
-    const isCurrentMatch = selectedText === findText
-
-    if (isCurrentMatch) {
-      const tr = state.tr
-      tr.replaceWith(selection.from, selection.to, state.schema.text(replaceText))
-      view.dispatch(tr)
-
-      const newMatches = findMatches(findText)
-      if (newMatches.length > 0) {
-        const nextPos = selection.from + replaceText.length
-        const nextMatch = newMatches.find((m) => m.from >= nextPos) || newMatches[0]
-        editor.commands.setTextSelection({ from: nextMatch.from, to: nextMatch.to })
-      } else {
-        toast.success('Replaced! No more matches found.')
-      }
-    } else {
-      const nextMatch = currentMatches.find((m) => m.from >= selection.from) || currentMatches[0]
-      editor.commands.setTextSelection({ from: nextMatch.from, to: nextMatch.to })
-    }
-  }
-
-  function handleFindNext(e?: React.FormEvent) {
-    if (e) e.preventDefault()
-    if (!editor || !findText) return
-    const currentMatches = findMatches(findText)
-    if (currentMatches.length === 0) {
-      toast.error('No matches found')
-      return
-    }
-    const { selection } = editor.state
-    const nextMatch = currentMatches.find((m) => m.from > selection.from) || currentMatches[0]
-    editor.commands.setTextSelection({ from: nextMatch.from, to: nextMatch.to })
-  }
-
-  function handleReplaceAll(e: React.FormEvent) {
-    e.preventDefault()
-    if (!editor || !editable || !findText) return
-    const { state, view } = editor
-    const { tr } = state
-    const currentMatches = findMatches(findText)
-
-    if (currentMatches.length === 0) {
-      toast.error('No matches found')
-      return
-    }
-
-    for (let i = currentMatches.length - 1; i >= 0; i--) {
-      const { from, to } = currentMatches[i]
-      tr.replaceWith(from, to, state.schema.text(replaceText))
-    }
-
-    if (tr.docChanged) {
-      view.dispatch(tr)
-      toast.success(`Successfully replaced ${currentMatches.length} occurrences!`)
-      setFindText('')
-      setReplaceText('')
-      setSearchOpen(false)
-    }
-  }
-
-  async function handleAiAssist(action: 'format' | 'summarize') {
-    if (!editor || !editable) return
-    const { from, to } = editor.state.selection
-    const hasSelection = from !== to
-    const contentToProcess = hasSelection
-      ? editor.state.doc.textBetween(from, to, ' ')
-      : editor.getHTML()
-    const plain = editor.state.doc.textBetween(
-      hasSelection ? from : 0,
-      hasSelection ? to : editor.state.doc.content.size,
-      ' ',
-    ).trim()
-    if (!plain) {
-      toast.error('Ghi chú đang trống. Hãy nhập nội dung hoặc dùng "Hỏi AI" để tạo mới.')
-      return
-    }
-
-    setAiLoading(true)
-    setEditorMenuCoords(null)
-    const toastId = toast.loading('AI is processing your request...')
-    try {
-      let result = ''
-      if (action === 'format') {
-        result = await askGeminiToFormat(contentToProcess)
-      } else {
-        result = await askGeminiToSummarize(contentToProcess)
-      }
-
-      setComparisonData({
-        oldText: contentToProcess,
-        newText: result,
-        isSelectionOnly: hasSelection,
-        from: hasSelection ? from : undefined,
-        to: hasSelection ? to : undefined,
-      })
-      toast.success('AI generation complete. Review changes to apply.', { id: toastId })
-    } catch (err) {
-      toast.error((err as Error).message, { id: toastId })
-    } finally {
-      setAiLoading(false)
-    }
-  }
-
-  async function handleAiCustomPrompt(e?: React.FormEvent) {
-    if (e) e.preventDefault()
-    if (!editor || !editable) return
-    const instruction = aiPromptText.trim()
-    if (!instruction) {
-      toast.error('Nhập yêu cầu cho AI (VD: Viết tiếp, Dịch sang tiếng Anh, Tạo checklist...)')
-      return
-    }
-    setAiLoading(true)
-    setEditorMenuCoords(null)
-    const toastId = toast.loading('AI đang xử lý ghi chú...')
-    try {
-      const { from, to } = editor.state.selection
-      const hasSelection = from !== to
-      const contentToProcess = hasSelection
-        ? editor.state.doc.textBetween(from, to, ' ')
-        : editor.getHTML()
-      const plainFull = editor.getText().trim()
-      const result = await askAiCustomNote(instruction, plainFull || hasSelection ? contentToProcess : '')
-
-      setComparisonData({
-        oldText: plainFull || hasSelection ? contentToProcess : '(Ghi chú trống)',
-        newText: result,
-        isSelectionOnly: hasSelection,
-        from: hasSelection ? from : undefined,
-        to: hasSelection ? to : undefined,
-      })
-      setAiPromptOpen(false)
-      setAiPromptText('')
-      toast.success('AI hoàn tất. Kiểm tra và nhấn Apply để áp dụng.', { id: toastId })
-    } catch (err) {
-      toast.error((err as Error).message, { id: toastId })
-    } finally {
-      setAiLoading(false)
-    }
-  }
-
-  function handleApplyAiEditor(newText: string, isSelectionOnly: boolean, from?: number, to?: number) {
-    if (!editor) return
-    const currentFullContent = editor.getHTML()
-    const newItem: HistoryItem = {
-      id: Math.random().toString(36).substring(2) + Date.now().toString(),
-      content: currentFullContent,
-      timestamp: Date.now(),
-    }
-    setAiHistory((prev) => [newItem, ...prev].slice(0, 10))
-
-    if (isSelectionOnly && typeof from === 'number' && typeof to === 'number') {
-      editor.chain().focus().insertContentAt({ from, to }, newText).run()
-    } else {
-      editor.commands.setContent(newText, true)
-    }
-    setComparisonData(null)
-    toast.success('Applied AI changes!')
-  }
-
-  function handleCompareHistory(historyContent: string) {
-    if (!editor) return
-    setComparisonData({
-      oldText: editor.getHTML(),
-      newText: historyContent,
-      isSelectionOnly: false,
-    })
-  }
+  const { handleEditorContextMenu, handleCut, handleCopy, handlePaste } = editorClipboard({ editor, editable, setEditorMenuCoords, setContextMenu })
 
   function handleHighlight(color: typeof highlightColors[number]) {
     if (!editor || !editable) return
@@ -786,116 +363,6 @@ export default function TiptapEditor({
       editor.chain().focus().insertContentAt({ from, to }, contentNode).run()
     } else {
       editor.chain().focus().insertContent(contentNode).run()
-    }
-  }
-
-  function openLinkEditor() {
-    if (!editor || !editable || editor.isActive('copyBlock') || editor.isActive('codeBlock')) return
-    const { from, to, empty } = editor.state.selection
-    const existing = findLinkMarkRange(editor.state, from)
-    if (existing && (empty || (from >= existing.from && to <= existing.to))) {
-      setLinkUrlInput(existing.href)
-      setLinkTextInput(editor.state.doc.textBetween(existing.from, existing.to, ' '))
-      setLinkEditRange({ from: existing.from, to: existing.to })
-    } else {
-      setLinkUrlInput('')
-      setLinkTextInput(empty ? '' : editor.state.doc.textBetween(from, to, ' '))
-      setLinkEditRange(empty ? null : { from, to })
-    }
-    setActiveLink(null)
-    setActiveLinkEditing(false)
-    setEditorMenuCoords(null)
-    setLinkPopoverOpen(true)
-  }
-
-  function applyToolbarLink(e?: React.FormEvent) {
-    if (e) e.preventDefault()
-    if (!editor || !editable) return
-    const normalized = normalizeLinkUrl(linkUrlInput)
-    if (!normalized) {
-      toast.error('URL không hợp lệ (hỗ trợ http, https, mailto)')
-      return
-    }
-    const linkType = editor.state.schema.marks.link
-    if (!linkType) return
-    const isExternal = /^https?:\/\//i.test(normalized)
-    const attrs = {
-      href: normalized,
-      target: isExternal ? '_blank' : null,
-      rel: isExternal ? 'noopener noreferrer' : null,
-    }
-    const displayText = linkTextInput.trim()
-
-    if (linkEditRange && linkEditRange.to > linkEditRange.from) {
-      const currentText = editor.state.doc.textBetween(linkEditRange.from, linkEditRange.to, ' ')
-      if (!displayText || displayText === currentText) {
-        editor.chain().focus().setTextSelection(linkEditRange).setNoteLink(normalized).run()
-      } else {
-        const node = editor.state.schema.text(displayText, [linkType.create(attrs)])
-        editor.view.dispatch(editor.state.tr.replaceWith(linkEditRange.from, linkEditRange.to, node))
-        editor.commands.focus()
-      }
-    } else {
-      const label = displayText || normalized
-      const node = editor.state.schema.text(label, [linkType.create(attrs)])
-      editor.view.dispatch(editor.state.tr.replaceSelectionWith(node, false))
-      editor.commands.focus()
-    }
-
-    setLinkPopoverOpen(false)
-    setLinkUrlInput('')
-    setLinkTextInput('')
-    setLinkEditRange(null)
-  }
-
-  function removeToolbarLink() {
-    if (!editor || !editable) return
-    if (linkEditRange && linkEditRange.to > linkEditRange.from) {
-      editor.chain().focus().setTextSelection(linkEditRange).unsetNoteLink().run()
-    } else {
-      editor.chain().focus().unsetNoteLink().run()
-    }
-    setLinkPopoverOpen(false)
-    setLinkUrlInput('')
-    setLinkTextInput('')
-    setLinkEditRange(null)
-  }
-
-  function saveActiveLinkUrl(e?: React.FormEvent) {
-    if (e) e.preventDefault()
-    if (!editor || !editable || !activeLink) return
-    const normalized = normalizeLinkUrl(activeLinkUrlInput)
-    if (!normalized) {
-      toast.error('URL không hợp lệ (hỗ trợ http, https, mailto)')
-      return
-    }
-    if (activeLink.to > activeLink.from) {
-      editor.chain().focus().setTextSelection({ from: activeLink.from, to: activeLink.to }).setNoteLink(normalized).run()
-    } else {
-      editor.chain().focus().setNoteLink(normalized).run()
-    }
-    setActiveLinkEditing(false)
-    setActiveLink(null)
-  }
-
-  function removeActiveLink() {
-    if (!editor || !editable || !activeLink) return
-    if (activeLink.to > activeLink.from) {
-      editor.chain().focus().setTextSelection({ from: activeLink.from, to: activeLink.to }).unsetNoteLink().run()
-    } else {
-      editor.chain().focus().unsetNoteLink().run()
-    }
-    setActiveLinkEditing(false)
-    setActiveLink(null)
-  }
-
-  async function handleCopyActiveLink() {
-    if (!activeLink) return
-    try {
-      await navigator.clipboard.writeText(activeLink.href)
-      toast.success('Đã copy liên kết')
-    } catch {
-      toast.error('Không thể copy liên kết')
     }
   }
 
@@ -1251,81 +718,18 @@ export default function TiptapEditor({
 
           {/* Find & Replace Panel */}
           {searchOpen && (
-            <form onSubmit={handleReplaceAll} className="flex flex-wrap items-center gap-3 border-t border-line py-2.5 animate-slide-down">
-              <div className="flex flex-1 min-w-[200px] items-center gap-2">
-                <input
-                  id="editor-find-input"
-                  type="text"
-                  value={findText}
-                  onChange={(e) => setFindText(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault()
-                      handleFindNext()
-                    }
-                  }}
-                  placeholder="Find text..."
-                  className="w-full rounded-md border border-line bg-ground px-2.5 py-1 text-sm outline-none focus:border-accent"
-                />
-              </div>
-              <div className="flex flex-1 min-w-[200px] items-center gap-2">
-                <input
-                  id="editor-replace-input"
-                  type="text"
-                  value={replaceText}
-                  onChange={(e) => setReplaceText(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault()
-                      handleReplace()
-                    }
-                  }}
-                  placeholder="Replace with..."
-                  className="w-full rounded-md border border-line bg-ground px-2.5 py-1 text-sm outline-none focus:border-accent"
-                />
-              </div>
-              <div className="flex items-center gap-2">
-                {findText && (
-                  <span className="text-xs text-ink-muted font-medium mr-1 select-none">
-                    {currentIdx >= 0 ? `${currentIdx + 1} of ${matches.length}` : `${matches.length} matches`}
-                  </span>
-                )}
-                <button
-                  type="button"
-                  onClick={() => handleFindNext()}
-                  disabled={!findText || matches.length === 0}
-                  className="flex items-center gap-1 rounded-md border border-line bg-ground px-2.5 py-1 text-xs font-semibold text-ink-body transition hover:bg-panel active:scale-95 disabled:opacity-40 disabled:pointer-events-none"
-                >
-                  Find Next
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleReplace()}
-                  disabled={!findText || matches.length === 0}
-                  className="flex items-center gap-1 rounded-md border border-line bg-ground px-2.5 py-1 text-xs font-semibold text-ink-body transition hover:bg-panel active:scale-95 disabled:opacity-40 disabled:pointer-events-none"
-                >
-                  Replace
-                </button>
-                <button
-                  type="submit"
-                  disabled={!findText || matches.length === 0}
-                  className="flex items-center gap-1 rounded-md bg-accent px-3 py-1 text-xs font-semibold text-white transition hover:bg-accent-hover active:scale-95 disabled:opacity-40 disabled:pointer-events-none"
-                >
-                  <RefreshCw size={12} /> Replace All
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchOpen(false)
-                    setFindText('')
-                    setReplaceText('')
-                  }}
-                  className="rounded-md p-1 text-ink-muted hover:bg-panel hover:text-ink"
-                >
-                  <X size={14} />
-                </button>
-              </div>
-            </form>
+            <EditorFindReplace
+              handleReplaceAll={handleReplaceAll}
+              findText={findText}
+              setFindText={setFindText}
+              handleFindNext={handleFindNext}
+              replaceText={replaceText}
+              setReplaceText={setReplaceText}
+              handleReplace={handleReplace}
+              currentIdx={currentIdx}
+              matches={matches}
+              setSearchOpen={setSearchOpen}
+            />
           )}
         </div>
       )}
@@ -1333,333 +737,39 @@ export default function TiptapEditor({
         <EditorContent editor={editor} />
       </div>
 
-      <FloatingPopover
-        open={Boolean(editorMenuCoords)}
-        point={editorMenuCoords ? { x: editorMenuCoords.x, y: editorMenuCoords.y } : null}
-        onOpenChange={(open) => {
-          if (!open) setEditorMenuCoords(null)
-        }}
-        className="w-52 select-none text-ink"
-      >
-        <div className="flex flex-col gap-0.5">
-            <button
-              onClick={handleCut}
-              disabled={editor.state.selection.empty}
-              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-panel disabled:opacity-40 disabled:pointer-events-none"
-            >
-              <div className="flex items-center gap-2">
-                <Scissors size={15} />
-                <span>Cut</span>
-              </div>
-              <span className="text-xs text-ink-muted">Ctrl+X</span>
-            </button>
-            <button
-              onClick={handleCopy}
-              disabled={editor.state.selection.empty}
-              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-panel disabled:opacity-40 disabled:pointer-events-none"
-            >
-              <div className="flex items-center gap-2">
-                <Copy size={15} />
-                <span>Copy</span>
-              </div>
-              <span className="text-xs text-ink-muted">Ctrl+C</span>
-            </button>
-            <button
-              onClick={handlePaste}
-              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-panel"
-            >
-              <div className="flex items-center gap-2">
-                <Clipboard size={15} />
-                <span>Paste</span>
-              </div>
-              <span className="text-xs text-ink-muted">Ctrl+V</span>
-            </button>
+      <EditorContextMenu
+        editorMenuCoords={editorMenuCoords}
+        setEditorMenuCoords={setEditorMenuCoords}
+        handleCut={handleCut}
+        editor={editor}
+        handleCopy={handleCopy}
+        handlePaste={handlePaste}
+        openLinkEditor={openLinkEditor}
+        setFindText={setFindText}
+        setSearchOpen={setSearchOpen}
+        handleAiAssist={handleAiAssist}
+        aiLoading={aiLoading}
+      />
 
-            <div className="my-1 border-t border-line" />
-
-            <button
-              onClick={() => {
-                editor.chain().focus().toggleBold().run()
-                setEditorMenuCoords(null)
-              }}
-              className={cn(
-                "flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-panel",
-                editor.isActive('bold') && "bg-accent/10 text-accent-text hover:bg-accent/15"
-              )}
-            >
-              <div className="flex items-center gap-2">
-                <Bold size={15} />
-                <span>Bold</span>
-              </div>
-              <span className="text-xs text-ink-muted">Ctrl+B</span>
-            </button>
-            <button
-              onClick={() => {
-                editor.chain().focus().toggleItalic().run()
-                setEditorMenuCoords(null)
-              }}
-              className={cn(
-                "flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-panel",
-                editor.isActive('italic') && "bg-accent/10 text-accent-text hover:bg-accent/15"
-              )}
-            >
-              <div className="flex items-center gap-2">
-                <Italic size={15} />
-                <span>Italic</span>
-              </div>
-              <span className="text-xs text-ink-muted">Ctrl+I</span>
-            </button>
-            <button
-              onClick={() => {
-                editor.chain().focus().toggleStrike().run()
-                setEditorMenuCoords(null)
-              }}
-              className={cn(
-                "flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-panel",
-                editor.isActive('strike') && "bg-accent/10 text-accent-text hover:bg-accent/15"
-              )}
-            >
-              <div className="flex items-center gap-2">
-                <Strikethrough size={15} />
-                <span>Strikethrough</span>
-              </div>
-              <span className="text-xs text-ink-muted"></span>
-            </button>
-            <button
-              onClick={openLinkEditor}
-              disabled={editor.isActive('copyBlock') || editor.isActive('codeBlock')}
-              className={cn(
-                "flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-panel disabled:pointer-events-none disabled:opacity-40",
-                editor.isActive('link') && "bg-accent/10 text-accent-text hover:bg-accent/15"
-              )}
-            >
-              <div className="flex items-center gap-2">
-                <Link2 size={15} />
-                <span>Chèn / Sửa liên kết</span>
-              </div>
-              <span className="text-[10px] text-ink-muted">Ctrl+Shift+K</span>
-            </button>
-
-            <div className="my-1 border-t border-line" />
-
-            <button
-              onClick={() => {
-                const { from, to } = editor.state.selection
-                const selectedText = editor.state.doc.textBetween(from, to, ' ')
-                if (selectedText && selectedText.trim()) {
-                  setFindText(selectedText)
-                }
-                setSearchOpen(true)
-                setEditorMenuCoords(null)
-              }}
-              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-panel"
-            >
-              <div className="flex items-center gap-2">
-                <Search size={15} />
-                <span>Find & Replace</span>
-              </div>
-              <span className="text-xs text-ink-muted">Ctrl+F</span>
-            </button>
-
-            <div className="my-1 border-t border-line" />
-
-            <button
-              onClick={() => handleAiAssist('format')}
-              disabled={aiLoading}
-              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-panel"
-            >
-              <div className="flex items-center gap-2">
-                <Sparkles size={15} className="text-accent-text animate-pulse" />
-                <span>AI Clean & Format</span>
-              </div>
-            </button>
-            <button
-              onClick={() => handleAiAssist('summarize')}
-              disabled={aiLoading}
-              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-panel"
-            >
-              <div className="flex items-center gap-2">
-                <Wand2 size={15} className="text-status-ok" />
-                <span>AI Summarize</span>
-              </div>
-            </button>
-        </div>
-      </FloatingPopover>
-
-      <FloatingPopover
-        modal={false}
-        open={Boolean(activeLink && editable)}
-        anchorEl={activeLink?.anchorEl ?? null}
-        onOpenChange={(open) => {
-          if (!open) {
-            setActiveLink(null)
-            setActiveLinkEditing(false)
-          }
-        }}
-        sideOffset={6}
-        className="max-w-[340px] p-2 text-ink"
-      >
-        {activeLink && (
-          activeLinkEditing ? (
-            <form onSubmit={saveActiveLinkUrl} className="flex items-center gap-1.5">
-              <input
-                type="text"
-                autoFocus
-                value={activeLinkUrlInput}
-                onChange={(e) => setActiveLinkUrlInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') {
-                    e.stopPropagation()
-                    setActiveLinkEditing(false)
-                  }
-                }}
-                placeholder="https://example.com"
-                className="min-w-[180px] flex-1 rounded-md border border-line bg-ground px-2 py-1 text-xs text-ink outline-none focus:border-accent"
-              />
-              <button
-                type="submit"
-                aria-label="Lưu liên kết"
-                className="rounded-md bg-accent p-1.5 text-white transition hover:bg-accent-hover"
-              >
-                <Check size={13} />
-              </button>
-              <button
-                type="button"
-                aria-label="Hủy"
-                onClick={() => setActiveLinkEditing(false)}
-                className="rounded-md p-1.5 text-ink-muted transition hover:bg-rail hover:text-ink"
-              >
-                <X size={13} />
-              </button>
-            </form>
-          ) : (
-            <div className="flex flex-wrap items-center gap-1">
-              <span
-                title={activeLink.href}
-                className="max-w-[180px] truncate px-1.5 font-mono text-[11px] text-ink-muted"
-              >
-                {truncateLinkLabel(activeLink.href, 40)}
-              </span>
-              <span className="mx-0.5 h-4 w-px bg-line" />
-              <button
-                type="button"
-                onClick={() => {
-                  window.open(activeLink.href, '_blank', 'noopener,noreferrer')
-                }}
-                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-accent-text transition hover:bg-accent/10"
-              >
-                <ExternalLink size={12} /> Mở
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleCopyActiveLink()}
-                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-ink-body transition hover:bg-rail"
-              >
-                <Copy size={12} /> Copy
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveLinkUrlInput(activeLink.href)
-                  setActiveLinkEditing(true)
-                }}
-                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-ink-body transition hover:bg-rail"
-              >
-                <Edit3 size={12} /> Sửa
-              </button>
-              <button
-                type="button"
-                onClick={removeActiveLink}
-                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-status-err transition hover:bg-status-err/10"
-              >
-                <Unlink size={12} /> Bỏ link
-              </button>
-            </div>
-          )
-        )}
-      </FloatingPopover>
+      <EditorLinkMenu
+        activeLink={activeLink}
+        editable={editable}
+        setActiveLink={setActiveLink}
+        setActiveLinkEditing={setActiveLinkEditing}
+        activeLinkEditing={activeLinkEditing}
+        saveActiveLinkUrl={saveActiveLinkUrl}
+        activeLinkUrlInput={activeLinkUrlInput}
+        setActiveLinkUrlInput={setActiveLinkUrlInput}
+        handleCopyActiveLink={handleCopyActiveLink}
+        removeActiveLink={removeActiveLink}
+      />
 
       {/* Comparison Modal Overlay */}
-      <Dialog
-        open={Boolean(comparisonData)}
-        onOpenChange={(open) => {
-          if (!open) setComparisonData(null)
-        }}
-      >
-        <DialogContent size="4xl" hideCloseButton className="h-[80dvh] max-h-[85dvh] p-4 sm:p-6">
-          <div className="mb-4 flex items-center justify-between border-b border-line pb-3">
-            <DialogTitle className="flex items-center gap-1.5 text-lg font-medium text-ink">
-              <Sparkles size={20} className="text-accent-text" /> Compare AI Changes
-            </DialogTitle>
-            <button
-              type="button"
-              onClick={() => setComparisonData(null)}
-              className="rounded-full p-1 text-ink-muted hover:bg-panel"
-            >
-              <X size={20} />
-            </button>
-          </div>
-
-          {comparisonData && (
-            <>
-              <div className="mb-5 flex min-h-0 flex-1 flex-col gap-4 overflow-hidden sm:flex-row">
-                {/* Before Column */}
-                <div className="flex flex-1 flex-col overflow-hidden rounded-xl border border-line bg-rail p-4">
-                  <span className="mb-2 select-none text-[10px] font-bold uppercase tracking-wider text-ink-muted">Before (Original)</span>
-                  <div className="flex-1 overflow-y-auto pr-1">
-                    {comparisonData.isSelectionOnly ? (
-                      <div className="whitespace-pre-wrap break-all font-mono text-sm text-ink-body">
-                        {comparisonData.oldText}
-                      </div>
-                    ) : (
-                      <div
-                        className="prose max-w-none break-words pr-1 text-xs text-ink-body dark:prose-invert"
-                        dangerouslySetInnerHTML={{
-                          __html: sanitizeRichHtml(comparisonData.oldText || '<p class="italic text-ink-muted/50">Empty document</p>'),
-                        }}
-                      />
-                    )}
-                  </div>
-                </div>
-
-                {/* After Column */}
-                <div className="flex flex-1 flex-col overflow-hidden rounded-xl border border-accent/20 bg-accent/5 p-4">
-                  <span className="mb-2 select-none text-[10px] font-bold uppercase tracking-wider text-accent-text">After (AI Proposal)</span>
-                  <div className="flex-1 overflow-y-auto pr-1">
-                    {comparisonData.isSelectionOnly ? (
-                      <div className="whitespace-pre-wrap break-all font-mono text-sm font-semibold text-ink-body">
-                        {comparisonData.newText}
-                      </div>
-                    ) : (
-                      <div
-                        className="prose max-w-none break-words pr-1 text-xs font-semibold text-ink-body dark:prose-invert"
-                        dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(comparisonData.newText) }}
-                      />
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-3 border-t border-line pt-4">
-                <button
-                  type="button"
-                  onClick={() => setComparisonData(null)}
-                  className="rounded-lg bg-panel px-4 py-2 text-sm font-semibold text-ink-body transition hover:bg-active"
-                >
-                  Discard Suggestion
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleApplyAiEditor(comparisonData.newText, comparisonData.isSelectionOnly, comparisonData.from, comparisonData.to)}
-                  className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white shadow-md transition hover:bg-accent-hover active:scale-95"
-                >
-                  Apply Changes
-                </button>
-              </div>
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
+      <EditorComparisonDialog
+        comparisonData={comparisonData}
+        setComparisonData={setComparisonData}
+        handleApplyAiEditor={handleApplyAiEditor}
+      />
     </div>
   )
 }

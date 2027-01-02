@@ -1,3 +1,16 @@
+export function dragIds(id: string, keys: ReadonlySet<string>, selected: string[]) {
+  return keys.has(`file:${id}`) ? selected : [id]
+}
+
+export function workspaceMoveIds(
+  ids: string[],
+  files: readonly { id: string; folderId?: string | null }[],
+  destination: string | null,
+) {
+  const folders = new Map(files.map(file => [file.id, file.folderId ?? null]))
+  return ids.filter(id => folders.has(id) && folders.get(id) !== (destination ?? null))
+}
+
 export interface RectBox {
   left: number
   top: number

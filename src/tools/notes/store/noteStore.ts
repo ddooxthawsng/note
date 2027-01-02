@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { Note } from '@/tools/notes/types/note'
-import { subscribeToNotes } from '@/tools/notes/services/noteService'
+import { subscribeToNotes } from '@/tools/notes/services/noteSubscriptions'
 import { filterAndSortNotes } from '@/tools/notes/utils/noteCore'
 import { isHiddenBuildOnlyNote } from '@/tools/build/buildNoteParser'
 

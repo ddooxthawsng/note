@@ -1,25 +1,17 @@
+import { LogConnectionStatus } from './LogConnectionStatus'
+import { LogSourceActions } from './LogSourceActions'
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  ChevronDown,
-  Download,
-  FileText,
-  FlaskConical,
-  Loader2,
-  RefreshCw,
-  Server,
-  Sparkles,
-  Upload,
+  FileText, Server,
+  Sparkles
 } from 'lucide-react'
 import toast from 'react-hot-toast'
-import CustomSelect from '@/shared/components/CustomSelect'
 import { useUserPrefsStore } from '@/shared/store/userPrefsStore'
 import { useAuth } from '@/shared/hooks/useAuth'
-import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 import { hasFeaturePermission } from '@/shared/utils/permissions'
-import { downloadWindowsOneClickInstaller } from '@/tools/build/localBuildAgentClient'
 import { useNoteStore } from '@/tools/notes/store/noteStore'
 import { isBuildTemplateNote } from '@/tools/build/buildNoteParser'
 import { clusterLogErrors, filterLogEntries, parseRawLogText } from './logParser'
@@ -46,30 +38,6 @@ const MAX_LOG_RAW_LINES = 10_000
 const MAX_DROP_FILE_BYTES = 10 * 1024 * 1024
 const APP_PKG_STORAGE_KEY = 'tool_logs_app_pkg_v1'
 const DEFAULT_LEVELS: LogLevel[] = ['FATAL', 'ERROR', 'WARN', 'INFO', 'DEBUG', 'TRACE', 'UNKNOWN']
-
-const DEMO_JAVA_ORACLE_LOG = `2026-12-26T03:12:00.100Z 2026-12-26 10:12:00.100  INFO 1 --- [http-nio-8080-exec-1] c.v.health : GET /actuator/health 200 OK kube-probe/1.28
-2026-12-26T03:12:01.020Z 2026-12-26 10:12:01.020  INFO 1 --- [http-nio-8080-exec-5] c.v.o.OrderController : POST /api/v1/orders Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyMSJ9.abc123def456
-2026-12-26T03:12:01.410Z 2026-12-26 10:12:01.410 DEBUG 1 --- [http-nio-8080-exec-5] o.h.SQL : update inventory set qty = qty - 1 where sku_id = 40219
-2026-12-26T03:12:04.512Z 2026-12-26 10:12:04.512  WARN 1 --- [http-nio-8080-exec-5] c.z.h.pool.ProxyConnection : HikariPool-1 - Connection jdbc:oracle:thin:app_order/MyDbPass2026@oracle-sit:1521/ORCL slow query 3092ms
-2026-12-26T03:12:04.600Z 2026-12-26 10:12:04.600 ERROR 1 --- [http-nio-8080-exec-5] c.v.o.OrderService : Failed to commit order id=991823 req=550e8400-e29b-41d4-a716-446655440001
-org.springframework.web.util.NestedServletException: Request processing failed
-\tat org.springframework.web.servlet.FrameworkServlet.service(FrameworkServlet.java:897)
-\tat org.apache.catalina.core.ApplicationFilterChain.doFilter(ApplicationFilterChain.java:162)
-\tat com.viettel.order.OrderController.create(OrderController.java:74)
-\tat com.viettel.order.OrderService.saveOrder(OrderService.java:142)
-Caused by: java.sql.SQLException: ORA-00060: deadlock detected while waiting for resource
-\tat oracle.jdbc.driver.T4CTTIoer11.processError(T4CTTIoer11.java:509)
-\tat com.viettel.order.OrderRepo.updateInventory(OrderRepo.java:88)
-2026-12-26T03:12:06.100Z 2026-12-26 10:12:06.100 ERROR 1 --- [http-nio-8080-exec-8] c.v.o.OrderService : Failed to commit order id=991829 req=550e8400-e29b-41d4-a716-446655440009
-org.springframework.web.util.NestedServletException: Request processing failed
-\tat org.springframework.web.servlet.FrameworkServlet.service(FrameworkServlet.java:897)
-\tat org.apache.catalina.core.ApplicationFilterChain.doFilter(ApplicationFilterChain.java:162)
-\tat com.viettel.order.OrderController.create(OrderController.java:74)
-\tat com.viettel.order.OrderService.saveOrder(OrderService.java:142)
-Caused by: java.sql.SQLException: ORA-00060: deadlock detected while waiting for resource
-\tat oracle.jdbc.driver.T4CTTIoer11.processError(T4CTTIoer11.java:509)
-\tat com.viettel.order.OrderRepo.updateInventory(OrderRepo.java:88)
-2026-12-26T03:12:08.200Z 2026-12-26 10:12:08.200  INFO 1 --- [http-nio-8080-exec-1] c.v.health : GET /actuator/prometheus 200 OK`
 
 function capRawLines(text: string): { text: string; lineCount: number; truncated: boolean } {
   const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n')
@@ -338,8 +306,6 @@ export default function LogAnalyzerPage() {
     window.setTimeout(() => URL.revokeObjectURL(url), 1500)
   }
 
-  const useEnvPills = k8s.envOptions.length > 0 && k8s.envOptions.length <= 4
-
   return (
     <div
       className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2.5 pb-20 sm:p-3 lg:overflow-hidden lg:pb-3"
@@ -394,261 +360,28 @@ export default function LogAnalyzerPage() {
         </div>
 
         {sourceMode === 'k8s' && hasBuildToolPerm && (
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <Popover open={connPopoverOpen} onOpenChange={setConnPopoverOpen} modal={false}>
-              <PopoverTrigger asChild>
-                <button
-                  type="button"
-                  title={`${k8s.connAgentShort} · ${k8s.connConfigShort} · ${k8s.connNsShort}`}
-                  className="inline-flex h-8 max-w-full items-center gap-1.5 rounded-lg border border-line bg-ground px-2.5 text-xs font-medium text-ink transition hover:border-accent/40"
-                >
-                  <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', k8s.connDotClass)} />
-                  <span className="shrink-0">{k8s.connAgentShort}</span>
-                  <span className="text-ink-muted/60">·</span>
-                  <span className="max-w-[140px] truncate">{k8s.connConfigShort}</span>
-                  <span className="hidden text-ink-muted/60 sm:inline">·</span>
-                  <span className="hidden max-w-[115px] truncate font-mono text-[11px] text-ink-muted sm:inline">
-                    {k8s.connNsShort}
-                  </span>
-                  <ChevronDown size={12} className="shrink-0 text-ink-muted" />
-                </button>
-              </PopoverTrigger>
-              <PopoverContent align="start" sideOffset={6} className="w-80 p-3 shadow-2xl">
-                <div className="flex flex-col gap-3 text-xs">
-                  <div className="flex flex-col gap-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-ink">
-                        <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', k8s.connDotClass)} />
-                        <span className="truncate">
-                          {k8s.transportMode === 'local'
-                            ? `Local Agent ${k8s.localAgentHealth.version ? `v${k8s.localAgentHealth.version}` : ''}`
-                            : k8s.transportMode === 'cloud-relay'
-                              ? `Cloud Relay: ${k8s.activeRelayAgent?.machineName || ''}`
-                              : 'Chưa kết nối Agent'}
-                        </span>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => void k8s.connectLocal()}
-                        className="shrink-0 rounded-md border border-line bg-ground px-2 py-1 text-[10.5px] font-medium text-ink-body transition hover:border-accent/40 hover:text-ink"
-                      >
-                        {k8s.localAgentHealth.connected ? 'Kết nối lại' : 'Kết nối Local'}
-                      </button>
-                    </div>
-
-                    {k8s.onlineAgents.length > 0 && (
-                      <div className="flex flex-col gap-1">
-                        <span className="text-[10.5px] font-medium text-ink-muted">Chọn Agent</span>
-                        <CustomSelect
-                          size="sm"
-                          className="w-full"
-                          value={k8s.transportMode === 'local' ? '__local__' : k8s.selectedRelayProfileId}
-                          onChange={(val) => {
-                            if (val === '__local__') void k8s.connectLocal()
-                            else {
-                              k8s.setLocalAgentHealth((p) => ({ ...p, connected: false }))
-                              k8s.setSelectedRelayProfileId(val)
-                              k8s.resetAutoFetchPods()
-                            }
-                          }}
-                          options={[
-                            ...(k8s.localAgentHealth.connected
-                              ? [{ label: `Local Agent (${k8s.localAgentHealth.version || 'ok'})`, value: '__local__' }]
-                              : []),
-                            ...k8s.onlineAgents.map((a) => ({
-                              label: `Relay: ${a.machineName}`,
-                              value: a.profileId,
-                            })),
-                          ]}
-                        />
-                      </div>
-                    )}
-
-                    {k8s.needsAgentUpgrade && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void downloadWindowsOneClickInstaller().catch((err) =>
-                            toast.error((err as Error).message),
-                          )
-                        }}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-accent/40 bg-accent/10 px-2.5 py-1.5 text-[11px] font-semibold text-accent-text transition hover:bg-accent/20"
-                      >
-                        <Download size={12} /> Cập nhật Agent v2.1+
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => navigate('/settings?tab=agent')}
-                      className="inline-flex items-center gap-1 self-start text-[11px] font-medium text-ink-muted transition hover:text-accent-text"
-                    >
-                      <span>Cài đặt Local Agent →</span>
-                    </button>
-                  </div>
-
-                  <div className="border-t border-line pt-2.5">
-                    <div className="flex flex-col gap-2.5">
-                      <div className="flex flex-col gap-1">
-                        <span className="text-[10.5px] font-medium text-ink-muted">Cấu hình K8s</span>
-                        <CustomSelect
-                          size="sm"
-                          className="w-full"
-                          value={k8s.selectedConfigId}
-                          onChange={k8s.handleSelectConfigId}
-                          options={k8s.groupedConfigOptions}
-                          searchable
-                          searchPlaceholder="Tìm cấu hình K8s..."
-                          emptyText="Không thấy cấu hình phù hợp"
-                          menuMinWidth={260}
-                        />
-                      </div>
-
-                      <div className="flex flex-col gap-1">
-                        <span className="text-[10.5px] font-medium text-ink-muted">Namespace</span>
-                        <CustomSelect
-                          size="sm"
-                          className="w-full"
-                          value={k8s.selectedNamespace}
-                          onChange={k8s.handleSelectNamespace}
-                          options={k8s.groupedNamespaceOptions}
-                          searchable
-                          searchPlaceholder="Tìm namespace..."
-                          emptyText="Không thấy namespace"
-                          menuMinWidth={240}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </PopoverContent>
-            </Popover>
-
-            {useEnvPills ? (
-              <div className="inline-flex h-8 shrink-0 items-center gap-0.5 rounded-lg border border-line bg-ground p-0.5">
-                {k8s.envOptions.map((e) => {
-                  const active = e.envId === k8s.selectedEnvId
-                  return (
-                    <button
-                      key={e.envId}
-                      type="button"
-                      onClick={() => k8s.handleSelectEnvId(e.envId)}
-                      title={e.namespace ? `${e.envId.toUpperCase()} (${e.namespace})` : e.envId.toUpperCase()}
-                      className={cn(
-                        'inline-flex h-full items-center gap-1.5 rounded-md border px-2 text-[11px] font-semibold uppercase transition',
-                        active
-                          ? 'border-line bg-panel text-ink shadow-sm dark:border-gray-600/80'
-                          : 'border-transparent text-ink-muted hover:text-ink',
-                      )}
-                    >
-                      <span
-                        className={cn(
-                          'h-1.5 w-1.5 rounded-full',
-                          active ? 'bg-emerald-500' : 'bg-gray-400/50',
-                        )}
-                      />
-                      {e.envId}
-                    </button>
-                  )
-                })}
-              </div>
-            ) : k8s.envOptions.length > 4 ? (
-              <CustomSelect
-                size="sm"
-                className="min-w-[100px]"
-                value={k8s.selectedEnvId}
-                onChange={k8s.handleSelectEnvId}
-                options={k8s.envOptions.map((e) => ({
-                  label: e.envId.toUpperCase(),
-                  description: e.namespace ? `ns mặc định: ${e.namespace}` : undefined,
-                  value: e.envId,
-                  keywords: `${e.envId} ${e.namespace || ''}`,
-                }))}
-                searchable
-                searchPlaceholder="Tìm môi trường..."
-                menuMinWidth={170}
-              />
-            ) : null}
-
-            <button
-              type="button"
-              onClick={() => void k8s.handleRefreshPods()}
-              disabled={k8s.loadingPods || !k8s.selectedEnvId || k8s.transportMode === 'none'}
-              title="Tải lại danh sách Pods"
-              aria-label="Tải lại danh sách Pods"
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-ground text-ink-muted transition hover:border-accent/40 hover:text-ink disabled:opacity-50"
-            >
-              {k8s.loadingPods ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
-            </button>
-          </div>
+          <LogConnectionStatus
+            k8s={k8s}
+            connPopoverOpen={connPopoverOpen}
+            setConnPopoverOpen={setConnPopoverOpen}
+            navigate={navigate}
+          />
         )}
 
-        <div className="ml-auto flex shrink-0 flex-wrap items-center gap-1.5">
-          {sourceMode === 'paste' && (
-            <>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".log,.txt,.out,.json,text/*"
-                className="hidden"
-                onChange={(e) => {
-                  handleFilePicked(e.target.files?.[0])
-                  e.target.value = ''
-                }}
-              />
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-ground px-2.5 text-xs font-medium text-ink transition hover:border-accent/40"
-              >
-                <Upload size={13} /> Mở file .log
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  handleApplyRawText(DEMO_JAVA_ORACLE_LOG, 'Demo: Spring Boot + Oracle ORA-00060')
-                  toast.success('Đã nạp log mẫu!')
-                }}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-ground px-2.5 text-xs font-medium text-ink-body transition hover:border-accent/40 hover:text-accent-text"
-              >
-                <FlaskConical size={13} className="text-accent-text" /> Log mẫu
-              </button>
-              {entries.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setPasteDraftOpen((o) => !o)}
-                  className="inline-flex h-8 items-center rounded-lg border border-line bg-ground px-2.5 text-xs text-ink-muted transition hover:text-ink"
-                >
-                  {pasteDraftOpen ? 'Ẩn ô dán' : 'Sửa log dán'}
-                </button>
-              )}
-            </>
-          )}
-
-          <button
-            type="button"
-            onClick={() => {
-              setAiPanelOpen((prev) => {
-                const next = !prev
-                setMobilePane(next ? 'ai' : 'logs')
-                return next
-              })
-            }}
-            title={aiPanelOpen ? 'Ẩn bảng Chẩn đoán AI' : 'Mở bảng Chẩn đoán AI'}
-            className={cn(
-              'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition',
-              aiPanelOpen
-                ? 'border-accent/40 bg-accent/10 text-accent-text'
-                : 'border-line bg-ground text-ink-body hover:border-accent/40 hover:text-ink',
-            )}
-          >
-            <Sparkles size={13} className={aiPanelOpen ? 'text-accent-text' : 'text-ink-muted'} />
-            <span>AI</span>
-            {!aiPanelOpen && (ai.diagnosis || focusLabel) && (
-              <span className="h-1.5 w-1.5 rounded-full bg-accent" />
-            )}
-          </button>
-        </div>
+        <LogSourceActions
+          sourceMode={sourceMode}
+          fileInputRef={fileInputRef}
+          handleFilePicked={handleFilePicked}
+          handleApplyRawText={handleApplyRawText}
+          entries={entries}
+          setPasteDraftOpen={setPasteDraftOpen}
+          pasteDraftOpen={pasteDraftOpen}
+          setAiPanelOpen={setAiPanelOpen}
+          setMobilePane={setMobilePane}
+          aiPanelOpen={aiPanelOpen}
+          ai={ai}
+          focusLabel={focusLabel}
+        />
       </div>
 
       {/* Row 2: Slim K8s Pod Picker */}

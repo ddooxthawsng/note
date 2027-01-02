@@ -49,8 +49,9 @@ test('public/sw.js bypasses cache-first for agent script, extensions, and skills
 test('all dangerouslySetInnerHTML sinks pass through sanitizeRichHtml', () => {
   const files = [
     'src/tools/notes/pages/ShareNotePage.tsx',
-    'src/tools/notes/components/Editor/EditorModal.tsx',
-    'src/tools/notes/components/Editor/TiptapEditor.tsx',
+    'src/tools/notes/components/Editor/NoteConflictPanel.tsx',
+    'src/tools/notes/components/Editor/EditorComparisonDialog.tsx',
+    'src/tools/notes/components/Editor/NoteHistoryDialog.tsx',
     'src/tools/markdown/DocumentToMarkdownPage.tsx',
   ]
   for (const rel of files) {

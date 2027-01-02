@@ -202,9 +202,13 @@ test('new Swiss Precision shell components use canonical primitives when present
 
   if (fs.existsSync(railPath)) {
     const rail = fs.readFileSync(railPath, 'utf-8')
-    assert.match(rail, /SharedIndicator/, 'AppSidebarRail must use SharedIndicator')
+    assert.match(rail, /<RailLinkItem\b/)
+    const link = fs.readFileSync(path.join(SRC_DIR, 'app', 'layout', 'RailLinkItem.tsx'), 'utf-8')
+    assert.match(link, /<SharedIndicator\b/, 'RailLinkItem must use SharedIndicator')
     assert.match(rail, /Tooltip/, 'AppSidebarRail must use Tooltip for collapsed mode')
-    assert.match(rail, /FloatingPopover/, 'AppSidebarRail must use FloatingPopover for context menus')
+    assert.match(rail, /<SidebarMenu\b/)
+    const menu = fs.readFileSync(path.join(SRC_DIR, 'app', 'layout', 'SidebarMenu.tsx'), 'utf-8')
+    assert.match(menu, /<FloatingPopover\b/, 'SidebarMenu must use FloatingPopover')
   }
   if (fs.existsSync(topBarPath)) {
     const topBar = fs.readFileSync(topBarPath, 'utf-8')

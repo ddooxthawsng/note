@@ -8,14 +8,14 @@ import {
   onDataChanged,
   setSnapshot,
 } from '@/shared/lib/localCache'
-import { waitForActiveBootstrap } from '@/shared/services/authService'
+import { waitForActiveBootstrap } from '@/shared/services/bootstrapState'
 import type {
-  NewTaskInput,
-  Task,
-  TaskBatchAction,
-  TaskPriority,
-  TaskStatus,
-  TaskUpdatePatch,
+NewTaskInput,
+Task,
+TaskBatchAction,
+TaskPriority,
+TaskStatus,
+TaskUpdatePatch,
 } from '@/tools/notes/tasks/types/task'
 
 const POLL_INTERVAL_MS = 600_000

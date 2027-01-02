@@ -47,6 +47,9 @@ export interface TerminalRunSession {
   isExec?: boolean
   remoteLabel?: string
   canRetry?: boolean
+  noteId?: string
+  projectId?: string
+  envId?: string
 }
 
 export const MAX_TERMINAL_LINES = 4000

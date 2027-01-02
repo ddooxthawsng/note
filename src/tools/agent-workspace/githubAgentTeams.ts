@@ -359,6 +359,7 @@ export interface GithubTeamApiClient {
   saveDefinition: (body: {
     kind: 'agent' | 'team'
     id: string
+    version?: number
     name: string
     spec: AgentSpec | TeamSpec
   }) => Promise<{ kind: string; id: string; version: number; state: string }>
@@ -371,12 +372,18 @@ export interface GithubTeamApiClient {
 
 export async function installGithubTeamPreset(
   preset: GithubAgentTeamPreset,
-  options: { cli: string; model?: string; api: GithubTeamApiClient },
-): Promise<{ teamId: string; version: number }> {
-  const { api } = options
+  options: {
+    cli: string
+    model?: string
+    api: GithubTeamApiClient
+    resolveNextVersion?: (kind: 'agent' | 'team', id: string) => number
+  },
+): Promise<{ teamId: string; version: number; queued?: boolean }> {
+  const { api, resolveNextVersion } = options
   const cli = options.cli.trim() || 'sim'
   const model = options.model?.trim()
   const members = []
+  let queued = false
 
   for (const role of preset.roles) {
     const spec: AgentSpec = {
@@ -387,17 +394,21 @@ export async function installGithubTeamPreset(
       skills: role.skills.slice(0, 8),
       allowedAreas: role.maxAccess === 'workspace-write' ? role.allowedAreas : [],
     }
+    const version = resolveNextVersion ? resolveNextVersion('agent', role.agentId) : undefined
     const saved = await api.saveDefinition({
       kind: 'agent',
       id: role.agentId,
+      ...(version !== undefined ? { version } : {}),
       name: role.agentName.slice(0, 60),
       spec,
     })
-    await api.publishDefinition({
+    if ((saved as { queued?: boolean }).queued) queued = true
+    const pub = await api.publishDefinition({
       kind: 'agent',
       id: role.agentId,
       version: saved.version,
     })
+    if ((pub as { queued?: boolean }).queued) queued = true
     members.push({
       role: role.role,
       agentId: role.agentId,
@@ -410,16 +421,20 @@ export async function installGithubTeamPreset(
     lead: 'planner',
     members,
   }
+  const teamVersion = resolveNextVersion ? resolveNextVersion('team', preset.teamId) : undefined
   const savedTeam = await api.saveDefinition({
     kind: 'team',
     id: preset.teamId,
+    ...(teamVersion !== undefined ? { version: teamVersion } : {}),
     name: preset.teamName.slice(0, 60),
     spec: teamSpec,
   })
-  await api.publishDefinition({
+  if ((savedTeam as { queued?: boolean }).queued) queued = true
+  const pubTeam = await api.publishDefinition({
     kind: 'team',
     id: preset.teamId,
     version: savedTeam.version,
   })
-  return { teamId: preset.teamId, version: savedTeam.version }
+  if ((pubTeam as { queued?: boolean }).queued) queued = true
+  return { teamId: preset.teamId, version: savedTeam.version, ...(queued ? { queued: true } : {}) }
 }

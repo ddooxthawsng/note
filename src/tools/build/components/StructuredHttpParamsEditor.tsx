@@ -1,41 +1,30 @@
+import { HttpRowMenu } from './HttpRowMenu'
+import { HttpQueryEditor } from './HttpQueryEditor'
+import { HttpBasicAuth } from './HttpBasicAuth'
+import { HttpBodyEditor } from './HttpBodyEditor'
+import { HttpHeadersEditor } from './HttpHeadersEditor'
 import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   ChevronDown,
   ChevronRight,
   ClipboardPaste,
-  Code2,
-  Copy,
-  CopyPlus,
-  Eye,
-  EyeOff,
-  KeyRound,
-  Plus,
-  ToggleLeft,
-  Trash2,
+  Code2, KeyRound,
+  Plus
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import CustomSelect from '@/shared/components/CustomSelect'
-import { FloatingPopover, Switch, Tabs, TabsContent, TabsList, TabsTrigger } from '@/shared/ui'
-import { cn } from '@/shared/utils/cn'
-import {
-  buildCurlFromStructured,
-  parseCurlToStructured,
-  type CurlBasicAuth,
-} from '../curlParser'
+import { Switch, Tabs, TabsContent, TabsList, TabsTrigger } from '@/shared/ui'
 import {
   buildFormUrlencodedBody,
-  buildJsonObjectBody,
-  buildUrlWithQueryParams,
-  detectHttpBodyMode,
-  makeParamRowId,
+  buildJsonObjectBody, makeParamRowId,
   parseFormUrlencodedRows,
   parseJsonObjectRows,
   splitUrlAndQueryParams,
-  type HttpBodyEditorMode,
-  type JsonKeyValueRow,
-  type JsonValueType,
-  type KeyValueParamRow,
+  type HttpBodyEditorMode
 } from '../httpParamsCodec'
+import { hydrateFromCommand, serializeSnapshot, ensureContentTypeHeader } from './httpEditorSnapshot'
+import type { HttpMethod, EditorSnapshot } from './httpEditorSnapshot'
+
 
 export type StructuredRequestTab = 'params' | 'auth' | 'headers' | 'body' | 'curl'
 
@@ -57,7 +46,7 @@ export interface StructuredHttpParamsEditorProps {
   onParseClipboardCurlRef?: (fn: (() => Promise<void>) | null) => void
 }
 
-type RowContextMenuState = {
+export type RowContextMenuState = {
   section: 'query' | 'form' | 'json' | 'header'
   rowId: string
   key: string
@@ -66,118 +55,6 @@ type RowContextMenuState = {
   x: number
   y: number
 } | null
-
-type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD'
-
-interface EditorSnapshot {
-  method: HttpMethod
-  baseUrl: string
-  urlHash: string
-  queryRows: KeyValueParamRow[]
-  headerRows: KeyValueParamRow[]
-  basicAuthEnabled: boolean
-  basicUsername: string
-  basicPassword: string
-  bodyMode: HttpBodyEditorMode
-  formBodyRows: KeyValueParamRow[]
-  jsonBodyRows: JsonKeyValueRow[]
-  rawBodyText: string
-  insecure: boolean
-  followRedirects: boolean
-  hasUnsupportedFlags: boolean
-  unsupportedFlags: string[]
-}
-
-function hydrateFromCommand(command: string): EditorSnapshot {
-  const parsed = parseCurlToStructured(command)
-  const { baseUrl, hash, queryRows } = splitUrlAndQueryParams(parsed.url)
-  const bodyMode = detectHttpBodyMode(parsed.body, parsed.headers)
-  const formBodyRows = bodyMode === 'form' ? parseFormUrlencodedRows(parsed.body) : []
-  const jsonParsed = bodyMode === 'json-kv' ? parseJsonObjectRows(parsed.body) : { ok: true as const, rows: [] }
-  const jsonBodyRows = jsonParsed.ok ? jsonParsed.rows : []
-  const finalBodyMode: HttpBodyEditorMode =
-    bodyMode === 'json-kv' && !jsonParsed.ok ? 'raw' : bodyMode
-
-  return {
-    method: parsed.method,
-    baseUrl,
-    urlHash: hash,
-    queryRows,
-    headerRows: parsed.headers.map((h) => ({
-      id: makeParamRowId(),
-      key: h.key,
-      value: h.value,
-      enabled: true,
-    })),
-    basicAuthEnabled: Boolean(parsed.basicAuth && (parsed.basicAuth.username || parsed.basicAuth.password)),
-    basicUsername: parsed.basicAuth?.username ?? '',
-    basicPassword: parsed.basicAuth?.password ?? '',
-    bodyMode: finalBodyMode,
-    formBodyRows,
-    jsonBodyRows,
-    rawBodyText: parsed.body,
-    insecure: parsed.insecure,
-    followRedirects: parsed.followRedirects,
-    hasUnsupportedFlags: parsed.hasUnsupportedFlags,
-    unsupportedFlags: parsed.unsupportedFlags,
-  }
-}
-
-function serializeSnapshot(snap: EditorSnapshot): string {
-  const fullUrl = buildUrlWithQueryParams(snap.baseUrl, snap.queryRows, snap.urlHash)
-  const headers = snap.headerRows
-    .filter((h) => h.enabled && h.key.trim())
-    .map((h) => ({ key: h.key.trim(), value: h.value }))
-
-  let body = ''
-  if (snap.bodyMode === 'form') {
-    body = buildFormUrlencodedBody(snap.formBodyRows)
-  } else if (snap.bodyMode === 'json-kv') {
-    body = buildJsonObjectBody(snap.jsonBodyRows)
-  } else if (snap.bodyMode === 'raw') {
-    body = snap.rawBodyText
-  }
-
-  const basicAuth: CurlBasicAuth | null =
-    snap.basicAuthEnabled && (snap.basicUsername || snap.basicPassword)
-      ? { username: snap.basicUsername, password: snap.basicPassword }
-      : null
-
-  return buildCurlFromStructured({
-    method: snap.method,
-    url: fullUrl,
-    headers,
-    body,
-    basicAuth,
-    insecure: snap.insecure,
-    followRedirects: snap.followRedirects,
-  })
-}
-
-function ensureContentTypeHeader(
-  rows: KeyValueParamRow[],
-  targetContentType: string,
-): KeyValueParamRow[] {
-  const hasCt = rows.some((r) => r.key.trim().toLowerCase() === 'content-type')
-  if (hasCt) return rows
-  return [
-    ...rows,
-    {
-      id: makeParamRowId(),
-      key: 'Content-Type',
-      value: targetContentType,
-      enabled: true,
-    },
-  ]
-}
-
-const JSON_TYPE_OPTIONS: Array<{ value: JsonValueType; label: string }> = [
-  { value: 'string', label: 'Text' },
-  { value: 'number', label: 'Number' },
-  { value: 'boolean', label: 'Bool' },
-  { value: 'json', label: 'JSON' },
-  { value: 'null', label: 'Null' },
-]
 
 function StructuredHttpParamsEditorInner({
   command,
@@ -450,76 +327,13 @@ function StructuredHttpParamsEditorInner({
   }
 
   const renderRowContextMenu = () => (
-    <FloatingPopover
-      open={Boolean(rowCtxMenu)}
-      onOpenChange={(open) => {
-        if (!open) setRowCtxMenu(null)
-      }}
-      point={rowCtxMenu ? { x: rowCtxMenu.x, y: rowCtxMenu.y } : null}
-      className="w-48 select-none p-1.5"
-      modal={false}
-    >
-      {rowCtxMenu && (
-        <div className="flex flex-col gap-0.5 text-xs">
-          <button
-            type="button"
-            onClick={() => {
-              const { section, rowId } = rowCtxMenu
-              setRowCtxMenu(null)
-              handleToggleRowEnabled(section, rowId)
-            }}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
-          >
-            <ToggleLeft size={13} className="text-ink-muted" />
-            <span>{rowCtxMenu.enabled ? 'Tắt dòng này' : 'Bật dòng này'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              const { section, rowId } = rowCtxMenu
-              setRowCtxMenu(null)
-              handleDuplicateRow(section, rowId)
-            }}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
-          >
-            <CopyPlus size={13} className="text-ink-muted" />
-            <span>Nhân bản dòng</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              const text = rowCtxMenu.section === 'header'
-                ? `${rowCtxMenu.key}: ${rowCtxMenu.value}`
-                : `${rowCtxMenu.key}=${rowCtxMenu.value}`
-              setRowCtxMenu(null)
-              void navigator.clipboard
-                .writeText(text)
-                .then(() => toast.success(`Đã copy "${text}"`))
-                .catch(() => toast.error('Không copy được'))
-            }}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
-          >
-            <Copy size={13} className="text-ink-muted" />
-            <span>
-              Copy &quot;{rowCtxMenu.section === 'header' ? 'key: value' : 'key=value'}&quot;
-            </span>
-          </button>
-          <div className="my-1 h-px bg-line dark:bg-gray-800" />
-          <button
-            type="button"
-            onClick={() => {
-              const { section, rowId } = rowCtxMenu
-              setRowCtxMenu(null)
-              handleDeleteRow(section, rowId)
-            }}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-red-600 transition hover:bg-red-500/10 dark:text-red-400"
-          >
-            <Trash2 size={13} />
-            <span>Xoá dòng</span>
-          </button>
-        </div>
-      )}
-    </FloatingPopover>
+    <HttpRowMenu
+      rowCtxMenu={rowCtxMenu}
+      setRowCtxMenu={setRowCtxMenu}
+      handleToggleRowEnabled={handleToggleRowEnabled}
+      handleDuplicateRow={handleDuplicateRow}
+      handleDeleteRow={handleDeleteRow}
+    />
   )
 
   if (layout !== 'tabbed' && snap.hasUnsupportedFlags) {
@@ -553,456 +367,38 @@ function StructuredHttpParamsEditorInner({
         : 0
 
   const renderQueryRowsContent = (compactHeader = false) => (
-    <div className="space-y-1.5">
-      {!compactHeader ? null : (
-        <div className="flex items-center justify-between gap-1.5">
-          <span className="text-[11px] text-ink-muted">Query Params trên URL (<code className="font-mono">?key=value</code>)</span>
-          <button
-            type="button"
-            onClick={() =>
-              commit((prev) => ({
-                ...prev,
-                queryRows: [
-                  ...prev.queryRows,
-                  { id: makeParamRowId(), key: '', value: '', enabled: true },
-                ],
-              }))
-            }
-            className="inline-flex h-6 items-center gap-1 rounded-md border border-line bg-ground px-2 text-[10.5px] font-semibold text-ink-body transition hover:border-accent/50 hover:text-accent-text"
-          >
-            <Plus size={11} /> Thêm Param
-          </button>
-        </div>
-      )}
-      {snap.queryRows.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-line px-3 py-3 text-center text-[11px] text-ink-muted">
-          Chưa có query param — bấm <strong>+ Thêm Param</strong> để thêm <code className="font-mono">?key=value</code>.
-        </p>
-      ) : (
-        <div className="space-y-1">
-          {snap.queryRows.map((row) => {
-            const updateRow = (patch: Partial<KeyValueParamRow>) =>
-              commit((prev) => ({
-                ...prev,
-                queryRows: prev.queryRows.map((r) => (r.id === row.id ? { ...r, ...patch } : r)),
-              }))
-            return (
-              <div
-                key={row.id}
-                onContextMenu={(e) => openRowContextMenu(e, 'query', row)}
-                className="grid grid-cols-12 items-center gap-1.5"
-              >
-                <div className="col-span-5 flex items-center gap-1.5">
-                  <input
-                    type="checkbox"
-                    checked={row.enabled}
-                    onChange={(e) => updateRow({ enabled: e.target.checked })}
-                    className="h-3.5 w-3.5 shrink-0 cursor-pointer accent-emerald-600"
-                    title={row.enabled ? 'Bỏ tick để tạm tắt param này' : 'Tick để bật param này'}
-                  />
-                  <input
-                    type="text"
-                    value={row.key}
-                    onFocus={(e) => trackFocus(e.currentTarget, (v) => updateRow({ key: v }))}
-                    onChange={(e) => updateRow({ key: e.target.value })}
-                    placeholder="Key (vd: year)"
-                    className={cn(
-                      'min-w-0 flex-1 rounded-lg border border-line bg-panel px-2 py-1 font-mono text-[11.5px] outline-none focus:border-accent',
-                      !row.enabled && 'opacity-50 line-through',
-                    )}
-                  />
-                </div>
-                <div className="col-span-7 flex items-center gap-1">
-                  <input
-                    type="text"
-                    value={row.value}
-                    onFocus={(e) => trackFocus(e.currentTarget, (v) => updateRow({ value: v }))}
-                    onChange={(e) => updateRow({ value: e.target.value })}
-                    placeholder="Value (vd: 2026, {{VAR}})"
-                    className={cn(
-                      'min-w-0 flex-1 rounded-lg border border-line bg-panel px-2 py-1 font-mono text-[11.5px] outline-none focus:border-accent',
-                      !row.enabled && 'opacity-50',
-                    )}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteRow('query', row.id)}
-                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-status-err/10 hover:text-status-err"
-                    title="Xoá param"
-                  >
-                    <Trash2 size={12} />
-                  </button>
-                </div>
-              </div>
-            )
-          })}
-        </div>
-      )}
-    </div>
+    <HttpQueryEditor
+      compactHeader={compactHeader}
+      commit={commit}
+      snap={snap}
+      openRowContextMenu={openRowContextMenu}
+      trackFocus={trackFocus}
+      handleDeleteRow={handleDeleteRow}
+    />
   )
 
   const renderBasicAuthCard = () =>
     snap.basicAuthEnabled ? (
-      <div className="space-y-1.5 rounded-xl border border-amber-500/35 bg-amber-500/5 p-2.5 dark:border-amber-500/25 dark:bg-amber-950/15">
-        <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-amber-800 dark:text-amber-200">
-            <KeyRound size={11} /> Basic Auth (<code className="font-mono">-u user:secret</code>)
-          </span>
-          <button
-            type="button"
-            onClick={() =>
-              commit((prev) => ({
-                ...prev,
-                basicAuthEnabled: false,
-                basicUsername: '',
-                basicPassword: '',
-              }))
-            }
-            className="text-[10.5px] font-semibold text-ink-muted hover:text-status-err"
-          >
-            Xoá -u
-          </button>
-        </div>
-        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-12">
-          <input
-            type="text"
-            value={snap.basicUsername}
-            onFocus={(e) =>
-              trackFocus(e.currentTarget, (v) => commit((prev) => ({ ...prev, basicUsername: v })))
-            }
-            onChange={(e) => commit((prev) => ({ ...prev, basicUsername: e.target.value }))}
-            placeholder="Username / App gửi (vd: APP_012)"
-            className="rounded-lg border border-line bg-panel px-2.5 py-1.5 font-mono text-[11.5px] outline-none focus:border-amber-500 sm:col-span-5"
-          />
-          <div className="flex items-center gap-1 sm:col-span-7">
-            <input
-              type={showBasicSecret ? 'text' : 'password'}
-              value={snap.basicPassword}
-              onFocus={(e) =>
-                trackFocus(e.currentTarget, (v) => commit((prev) => ({ ...prev, basicPassword: v })))
-              }
-              onChange={(e) => commit((prev) => ({ ...prev, basicPassword: e.target.value }))}
-              placeholder="Password / Client Secret"
-              className="min-w-0 flex-1 rounded-lg border border-line bg-panel px-2.5 py-1.5 font-mono text-[11.5px] outline-none focus:border-amber-500"
-            />
-            <button
-              type="button"
-              onClick={() => setShowBasicSecret((v) => !v)}
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-panel text-ink-muted hover:text-ink"
-              title={showBasicSecret ? 'Ẩn Secret' : 'Hiện Secret'}
-            >
-              {showBasicSecret ? <EyeOff size={13} /> : <Eye size={13} />}
-            </button>
-          </div>
-        </div>
-      </div>
+      <HttpBasicAuth
+        commit={commit}
+        snap={snap}
+        trackFocus={trackFocus}
+        showBasicSecret={showBasicSecret}
+        setShowBasicSecret={setShowBasicSecret}
+      />
     ) : null
 
   const renderBodyEditorContent = (hideLabel = false) => (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-1.5">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {!hideLabel && (
-            <span className="text-[10.5px] font-semibold uppercase tracking-wider text-ink-muted">
-              Body Params
-            </span>
-          )}
-          {!hideLabel && activeBodyCount > 0 && (
-            <span className="rounded bg-sky-500/15 px-1.5 py-0 font-mono text-[10px] font-bold text-sky-700 dark:text-sky-300">
-              {activeBodyCount}
-            </span>
-          )}
-          <div className="inline-flex rounded-lg border border-line bg-ground p-0.5 text-[10.5px]">
-            {(
-              [
-                { id: 'none', label: 'Không' },
-                { id: 'form', label: 'Form KV' },
-                { id: 'json-kv', label: 'JSON KV' },
-                { id: 'raw', label: 'Raw' },
-              ] as const
-            ).map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => handleSwitchBodyMode(m.id)}
-                className={cn(
-                  'rounded-md px-2 py-0.5 font-semibold transition',
-                  snap.bodyMode === m.id
-                    ? 'bg-panel text-ink shadow-sm ring-1 ring-line dark:ring-gray-700'
-                    : 'text-ink-muted hover:text-ink',
-                )}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {snap.bodyMode === 'form' && (
-          <button
-            type="button"
-            onClick={() =>
-              commit((prev) => ({
-                ...prev,
-                formBodyRows: [
-                  ...prev.formBodyRows,
-                  { id: makeParamRowId(), key: '', value: '', enabled: true },
-                ],
-              }))
-            }
-            className="inline-flex h-6 items-center gap-1 rounded-md border border-line bg-ground px-2 text-[10.5px] font-semibold text-ink-body hover:border-accent/50 hover:text-accent-text"
-          >
-            <Plus size={11} /> Thêm Body Param
-          </button>
-        )}
-        {snap.bodyMode === 'json-kv' && (
-          <button
-            type="button"
-            onClick={() =>
-              commit((prev) => ({
-                ...prev,
-                jsonBodyRows: [
-                  ...prev.jsonBodyRows,
-                  { id: makeParamRowId(), key: '', value: '', valueType: 'string', enabled: true },
-                ],
-              }))
-            }
-            className="inline-flex h-6 items-center gap-1 rounded-md border border-line bg-ground px-2 text-[10.5px] font-semibold text-ink-body hover:border-accent/50 hover:text-accent-text"
-          >
-            <Plus size={11} /> Thêm trường JSON
-          </button>
-        )}
-        {snap.bodyMode === 'raw' && (
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => {
-                const parsed = parseJsonObjectRows(snap.rawBodyText)
-                if (!parsed.ok) {
-                  toast.error('Body Raw không phải JSON Object ({...}) hợp lệ.')
-                  return
-                }
-                commit((prev) => ({
-                  ...prev,
-                  bodyMode: 'json-kv',
-                  jsonBodyRows: parsed.rows,
-                }))
-              }}
-              className="rounded-md border border-line bg-ground px-2 py-0.5 text-[10px] font-semibold text-ink-body hover:border-accent/50 hover:text-accent-text"
-            >
-              → JSON KV
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const raw = snap.rawBodyText.trim()
-                if (!raw) return
-                try {
-                  commit((prev) => ({
-                    ...prev,
-                    rawBodyText: JSON.stringify(JSON.parse(raw), null, 2),
-                  }))
-                  toast.success('Đã format JSON!')
-                } catch {
-                  toast.error('Body không phải JSON hợp lệ.')
-                }
-              }}
-              className="rounded-md border border-line bg-ground px-2 py-0.5 text-[10px] font-semibold text-ink-muted hover:text-accent-text"
-            >
-              Format JSON
-            </button>
-          </div>
-        )}
-      </div>
-
-      {snap.bodyMode === 'none' && !hideLabel && (
-        <p className="px-0.5 text-[11px] text-ink-muted">
-          Request không gửi Body. Chọn <strong>Form KV</strong> hoặc <strong>JSON KV</strong> nếu cần truyền param trong body.
-        </p>
-      )}
-
-      {snap.bodyMode === 'form' && (
-        <div className="space-y-1">
-          {snap.formBodyRows.map((row) => {
-            const updateRow = (patch: Partial<KeyValueParamRow>) =>
-              commit((prev) => ({
-                ...prev,
-                formBodyRows: prev.formBodyRows.map((r) => (r.id === row.id ? { ...r, ...patch } : r)),
-              }))
-            return (
-              <div
-                key={row.id}
-                onContextMenu={(e) => openRowContextMenu(e, 'form', row)}
-                className="grid grid-cols-12 items-center gap-1.5"
-              >
-                <div className="col-span-5 flex items-center gap-1.5">
-                  <input
-                    type="checkbox"
-                    checked={row.enabled}
-                    onChange={(e) => updateRow({ enabled: e.target.checked })}
-                    className="h-3.5 w-3.5 shrink-0 cursor-pointer accent-sky-600"
-                  />
-                  <input
-                    type="text"
-                    value={row.key}
-                    onFocus={(e) => trackFocus(e.currentTarget, (v) => updateRow({ key: v }))}
-                    onChange={(e) => updateRow({ key: e.target.value })}
-                    placeholder="Key (vd: grant_type, audience)"
-                    className={cn(
-                      'min-w-0 flex-1 rounded-lg border border-line bg-panel px-2 py-1 font-mono text-[11.5px] outline-none focus:border-sky-500',
-                      !row.enabled && 'opacity-50 line-through',
-                    )}
-                  />
-                </div>
-                <div className="col-span-7 flex items-center gap-1">
-                  <input
-                    type="text"
-                    value={row.value}
-                    onFocus={(e) => trackFocus(e.currentTarget, (v) => updateRow({ value: v }))}
-                    onChange={(e) => updateRow({ value: e.target.value })}
-                    placeholder="Value (vd: client_credentials, GDTCK)"
-                    className={cn(
-                      'min-w-0 flex-1 rounded-lg border border-line bg-panel px-2 py-1 font-mono text-[11.5px] outline-none focus:border-sky-500',
-                      !row.enabled && 'opacity-50',
-                    )}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteRow('form', row.id)}
-                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-status-err/10 hover:text-status-err"
-                    title="Xoá body param"
-                  >
-                    <Trash2 size={12} />
-                  </button>
-                </div>
-              </div>
-            )
-          })}
-        </div>
-      )}
-
-      {snap.bodyMode === 'json-kv' && (
-        <div className="space-y-1">
-          {snap.jsonBodyRows.map((row) => {
-            const updateRow = (patch: Partial<JsonKeyValueRow>) =>
-              commit((prev) => ({
-                ...prev,
-                jsonBodyRows: prev.jsonBodyRows.map((r) => (r.id === row.id ? { ...r, ...patch } : r)),
-              }))
-            return (
-              <div
-                key={row.id}
-                onContextMenu={(e) => openRowContextMenu(e, 'json', row)}
-                className="grid grid-cols-12 items-center gap-1.5"
-              >
-                <div className="col-span-4 flex items-center gap-1.5">
-                  <input
-                    type="checkbox"
-                    checked={row.enabled}
-                    onChange={(e) => updateRow({ enabled: e.target.checked })}
-                    className="h-3.5 w-3.5 shrink-0 cursor-pointer accent-sky-600"
-                  />
-                  <input
-                    type="text"
-                    value={row.key}
-                    onFocus={(e) => trackFocus(e.currentTarget, (v) => updateRow({ key: v }))}
-                    onChange={(e) => updateRow({ key: e.target.value })}
-                    placeholder="Field key"
-                    className={cn(
-                      'min-w-0 flex-1 rounded-lg border border-line bg-panel px-2 py-1 font-mono text-[11.5px] outline-none focus:border-sky-500',
-                      !row.enabled && 'opacity-50 line-through',
-                    )}
-                  />
-                </div>
-                <div className="col-span-3">
-                  <CustomSelect
-                    size="sm"
-                    ariaLabel="Kiểu dữ liệu JSON"
-                    value={row.valueType}
-                    onChange={(v) => {
-                      const nextType = v as JsonValueType
-                      updateRow({
-                        valueType: nextType,
-                        value:
-                          nextType === 'boolean'
-                            ? 'true'
-                            : nextType === 'null'
-                              ? 'null'
-                              : row.value === 'null'
-                                ? ''
-                                : row.value,
-                      })
-                    }}
-                    options={JSON_TYPE_OPTIONS}
-                    className="w-full"
-                  />
-                </div>
-                <div className="col-span-5 flex items-center gap-1">
-                  {row.valueType === 'boolean' ? (
-                    <div className="min-w-0 flex-1">
-                      <CustomSelect
-                        size="sm"
-                        ariaLabel="Giá trị boolean"
-                        value={row.value.toLowerCase() === 'false' ? 'false' : 'true'}
-                        onChange={(v) => updateRow({ value: v })}
-                        options={[
-                          { value: 'true', label: 'true' },
-                          { value: 'false', label: 'false' },
-                        ]}
-                        className="w-full"
-                      />
-                    </div>
-                  ) : row.valueType === 'null' ? (
-                    <span className="flex-1 rounded-lg border border-dashed border-line bg-ground px-2 py-1 font-mono text-[11px] italic text-ink-muted">
-                      null
-                    </span>
-                  ) : (
-                    <input
-                      type="text"
-                      value={row.value}
-                      onFocus={(e) => trackFocus(e.currentTarget, (v) => updateRow({ value: v }))}
-                      onChange={(e) => updateRow({ value: e.target.value })}
-                      placeholder={
-                        row.valueType === 'number'
-                          ? '2026'
-                          : row.valueType === 'json'
-                            ? '[1,2] hoặc {"a":1}'
-                            : 'Giá trị'
-                      }
-                      className={cn(
-                        'min-w-0 flex-1 rounded-lg border border-line bg-panel px-2 py-1 font-mono text-[11.5px] outline-none focus:border-sky-500',
-                        !row.enabled && 'opacity-50',
-                      )}
-                    />
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteRow('json', row.id)}
-                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-status-err/10 hover:text-status-err"
-                    title="Xoá trường JSON"
-                  >
-                    <Trash2 size={12} />
-                  </button>
-                </div>
-              </div>
-            )
-          })}
-        </div>
-      )}
-
-      {snap.bodyMode === 'raw' && (
-        <textarea
-          rows={5}
-          value={snap.rawBodyText}
-          onFocus={(e) =>
-            trackFocus(e.currentTarget, (v) => commit((prev) => ({ ...prev, rawBodyText: v })))
-          }
-          onChange={(e) => commit((prev) => ({ ...prev, rawBodyText: e.target.value }))}
-          placeholder='{"key": "value"}'
-          className="w-full rounded-lg border border-line bg-[#0d1117] p-2.5 font-mono text-xs text-gray-100 placeholder:text-gray-500 outline-none focus:border-accent"
-        />
-      )}
-    </div>
+    <HttpBodyEditor
+      hideLabel={hideLabel}
+      activeBodyCount={activeBodyCount}
+      handleSwitchBodyMode={handleSwitchBodyMode}
+      snap={snap}
+      commit={commit}
+      openRowContextMenu={openRowContextMenu}
+      trackFocus={trackFocus}
+      handleDeleteRow={handleDeleteRow}
+    />
   )
 
   const renderHeaderRowsContent = () =>
@@ -1011,63 +407,13 @@ function StructuredHttpParamsEditorInner({
         Chưa có header tuỳ chỉnh nào.
       </p>
     ) : (
-      <div className="space-y-1">
-        {snap.headerRows.map((row) => {
-          const updateRow = (patch: Partial<KeyValueParamRow>) =>
-            commit((prev) => ({
-              ...prev,
-              headerRows: prev.headerRows.map((r) => (r.id === row.id ? { ...r, ...patch } : r)),
-            }))
-          return (
-            <div
-              key={row.id}
-              onContextMenu={(e) => openRowContextMenu(e, 'header', row)}
-              className="grid grid-cols-12 items-center gap-1.5"
-            >
-              <div className="col-span-5 flex items-center gap-1.5">
-                <input
-                  type="checkbox"
-                  checked={row.enabled}
-                  onChange={(e) => updateRow({ enabled: e.target.checked })}
-                  className="h-3.5 w-3.5 shrink-0 cursor-pointer accent-accent"
-                />
-                <input
-                  type="text"
-                  value={row.key}
-                  onFocus={(e) => trackFocus(e.currentTarget, (v) => updateRow({ key: v }))}
-                  onChange={(e) => updateRow({ key: e.target.value })}
-                  placeholder="Header Key"
-                  className={cn(
-                    'min-w-0 flex-1 rounded-lg border border-line bg-panel px-2 py-1 font-mono text-[11.5px] outline-none focus:border-accent',
-                    !row.enabled && 'opacity-50 line-through',
-                  )}
-                />
-              </div>
-              <div className="col-span-7 flex items-center gap-1">
-                <input
-                  type="text"
-                  value={row.value}
-                  onFocus={(e) => trackFocus(e.currentTarget, (v) => updateRow({ value: v }))}
-                  onChange={(e) => updateRow({ value: e.target.value })}
-                  placeholder="Header Value"
-                  className={cn(
-                    'min-w-0 flex-1 rounded-lg border border-line bg-panel px-2 py-1 font-mono text-[11.5px] outline-none focus:border-accent',
-                    !row.enabled && 'opacity-50',
-                  )}
-                />
-                <button
-                  type="button"
-                  onClick={() => handleDeleteRow('header', row.id)}
-                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-status-err/10 hover:text-status-err"
-                  title="Xoá header"
-                >
-                  <Trash2 size={12} />
-                </button>
-              </div>
-            </div>
-          )
-        })}
-      </div>
+      <HttpHeadersEditor
+        snap={snap}
+        commit={commit}
+        openRowContextMenu={openRowContextMenu}
+        trackFocus={trackFocus}
+        handleDeleteRow={handleDeleteRow}
+      />
     )
 
   if (layout === 'tabbed') {

@@ -1,134 +1,24 @@
+import {
+  HEARTBEAT_MS,
+  PONG_TIMEOUT_MS,
+  WAKE_PROBE_TIMEOUT_MS,
+  INITIAL_RECONNECT_MS,
+  MAX_RECONNECT_MS,
+  DISCONNECT_GRACE_MS,
+} from './buildSocketTiming.ts'
 import { AUTH_EXPIRED_EVENT, getApiBaseUrl, getAuthToken, resolveWsUrl } from '@/shared/lib/apiClient'
 import { CLIENT_TAB_ID } from '@/shared/lib/localCache'
-import type { AgentStreamEvent } from './localBuildAgentClient'
 import type { OnlinePcAgent } from './buildApiClient'
+import type { AccountBuildSession, RelayedBuildEvent, RelayedK8sLogEvent, SharedEnvChangedEvent, BuildHubHandlers, RemoteRunSummary, RemoteRunAttachPayload } from './buildHubContracts.ts'
+export {
+  connectBuildTemplateLive,
+  sendTemplateLiveMessage,
+} from './buildTemplateSocket.ts'
 
-const HEARTBEAT_MS = 45_000
-const PONG_TIMEOUT_MS = 12_000
-const WAKE_PROBE_TIMEOUT_MS = 4_000
-const INITIAL_RECONNECT_MS = 1_500
-const MAX_RECONNECT_MS = 30_000
-const DISCONNECT_GRACE_MS = 250
+export { type AccountBuildSession, type RelayedBuildEvent, type RelayedK8sLogEvent, type SharedEnvChangedEvent, type BuildHubHandlers, type ActiveBuildPresence, type BuildTemplateLiveHandlers, type RemoteRunSummary, type RemoteRunAttachPayload } from './buildHubContracts.ts'
+
+
 const DEFAULT_RPC_TIMEOUT_MS = 35_000
-
-export interface AccountBuildSession {
-  runId: string
-  profileId: string
-  machineName?: string
-  originClientId?: string
-  title?: string
-  noteId?: string
-  projectId?: string
-  envId?: string
-  versionValue?: string
-  startedAt: number
-  expiresAt: number
-}
-
-export interface RelayedBuildEvent {
-  originClientId?: string
-  profileId?: string
-  event: AgentStreamEvent & {
-    timedOut?: boolean
-    error?: string
-    code?: string
-    activeSession?: AccountBuildSession
-    activeRunId?: string
-  }
-}
-
-export interface RelayedK8sLogEvent {
-  originClientId?: string
-  profileId?: string
-  event: {
-    type: 'log_start' | 'log_chunk' | 'log_end' | 'log_error'
-    streamId: string
-    data?: string
-    ok?: boolean
-    reason?: string
-    error?: string
-    namespace?: string
-    pod?: string
-    container?: string
-    follow?: boolean
-    previous?: boolean
-    transport?: string
-  }
-}
-
-export interface SharedEnvChangedEvent {
-  envKey?: string
-  deleted?: boolean
-  updatedBy?: string
-  updatedAt?: number
-  actorClientId?: string
-}
-
-export interface BuildHubHandlers {
-  onAgentsOnline?: (agents: OnlinePcAgent[]) => void
-  onAccountSessionSnapshot?: (payload: {
-    session: AccountBuildSession | null
-    webClientCount: number
-  }) => void
-  onAccountSessionChanged?: (payload: {
-    session: AccountBuildSession | null
-    webClientCount?: number
-    endedRunId?: string
-  }) => void
-  onWebClientsCount?: (count: number) => void
-  onBuildEvent?: (payload: RelayedBuildEvent) => void
-  onK8sLogEvent?: (payload: RelayedK8sLogEvent) => void
-  onAgentStatus?: (payload: {
-    profileId?: string
-    activeRuns?: number
-    activeBuilds?: number
-    hostname?: string
-    platform?: string
-    agentVersion?: string
-    defaultShell?: string
-    detectedShells?: Array<{ id: string; label: string; bin: string }>
-  }) => void
-  onSharedEnvChanged?: (payload: SharedEnvChangedEvent) => void
-  onProfilesChanged?: (payload: { profileId?: string; action?: string }) => void
-  onShellCommandsChanged?: (payload: { commandId?: string; scope?: string }) => void
-  onTokenPresetsChanged?: (payload: { presetId?: string; scope?: string; action?: string }) => void
-  onConnectionChange?: (connected: boolean) => void
-}
-
-export interface ActiveBuildPresence {
-  projectId: string
-  envId: string
-  versionValue?: string
-  machineName?: string
-  userName?: string
-  userId?: string
-  startedAt: number
-  expiresAt: number
-}
-
-export interface BuildTemplateLiveHandlers {
-  onConnectionChange?: (connected: boolean) => void
-  onActiveBuildsSnapshot?: (builds: ActiveBuildPresence[]) => void
-  onBuildStarted?: (build: ActiveBuildPresence) => void
-  onBuildFinished?: (payload: { projectId: string; envId: string; status?: string }) => void
-  onVersionUpdated?: (payload: {
-    noteId: string
-    updatedAt?: number
-    reason?: string
-    envId?: string
-    actorClientId?: string
-    lastEditedBy?: string
-    variables?: Record<string, string>
-  }) => void
-  onK8sSynced?: (payload: {
-    projectId: string
-    envId: string
-    versionTag?: string
-    syncState?: string
-    machineName?: string
-    actorClientId?: string
-  }) => void
-}
 
 interface PendingRpc {
   resolve: (value: unknown) => void
@@ -152,8 +42,21 @@ let hubReconnectDelayMs = INITIAL_RECONNECT_MS
 let hubListenersAttached = false
 let hubKeepAliveInBackground = false
 let lastOnlineAgents: OnlinePcAgent[] | null = null
-let lastAccountSession: AccountBuildSession | null | undefined = undefined
+let lastAccountSessions: AccountBuildSession[] | undefined = undefined
 let lastWebClientCount: number | null = null
+
+function parseAccountSessions(data: Record<string, unknown>): AccountBuildSession[] {
+  if (Array.isArray(data.sessions)) {
+    return data.sessions.filter(
+      (item): item is AccountBuildSession =>
+        Boolean(item && typeof item === 'object' && typeof (item as { runId?: unknown }).runId === 'string'),
+    )
+  }
+  if (data.session && typeof data.session === 'object') {
+    return [data.session as AccountBuildSession]
+  }
+  return []
+}
 
 export function setBuildHubKeepAliveInBackground(active: boolean): void {
   hubKeepAliveInBackground = active
@@ -164,6 +67,7 @@ export function setBuildHubKeepAliveInBackground(active: boolean): void {
 
 export function sendStopSessionKeepalive(payload: {
   runId?: string
+  runIds?: string[]
   profileId?: string
   originClientId?: string
   forceClear?: boolean
@@ -353,28 +257,35 @@ function attachHubSocketHandlers(ws: WebSocket): void {
       return
     }
     if (type === 'account_session_snapshot') {
-      const session = (data.session && typeof data.session === 'object'
-        ? (data.session as AccountBuildSession)
-        : null)
+      const sessions = parseAccountSessions(data)
+      const session = sessions[0] ?? null
       const webClientCount = typeof data.webClientCount === 'number' ? data.webClientCount : 1
-      lastAccountSession = session
+      lastAccountSessions = sessions
       lastWebClientCount = webClientCount
       for (const sub of hubSubs.values()) {
-        sub.handlers.onAccountSessionSnapshot?.({ session, webClientCount })
+        sub.handlers.onAccountSessionSnapshot?.({ sessions, session, webClientCount })
       }
       return
     }
     if (type === 'account_session_changed') {
-      const session = (data.session && typeof data.session === 'object'
-        ? (data.session as AccountBuildSession)
-        : null)
+      const sessions = parseAccountSessions(data)
+      const session = sessions[0] ?? null
       const webClientCount =
         typeof data.webClientCount === 'number' ? data.webClientCount : undefined
       const endedRunId = typeof data.endedRunId === 'string' ? data.endedRunId : undefined
-      lastAccountSession = session
+      const endedRunIds = Array.isArray(data.endedRunIds)
+        ? data.endedRunIds.filter((id): id is string => typeof id === 'string' && id.length > 0)
+        : undefined
+      lastAccountSessions = sessions
       if (webClientCount !== undefined) lastWebClientCount = webClientCount
       for (const sub of hubSubs.values()) {
-        sub.handlers.onAccountSessionChanged?.({ session, webClientCount, endedRunId })
+        sub.handlers.onAccountSessionChanged?.({
+          sessions,
+          session,
+          webClientCount,
+          endedRunId,
+          endedRunIds,
+        })
       }
       return
     }
@@ -544,7 +455,7 @@ function onHubOnline(): void {
 
 function onHubAuthExpired(): void {
   lastOnlineAgents = null
-  lastAccountSession = undefined
+  lastAccountSessions = undefined
   lastWebClientCount = null
   hubKeepAliveInBackground = false
   closeHubSocket()
@@ -582,7 +493,7 @@ function syncHubConnection(): void {
         if (hubSubs.size > 0) return
         hubUserId = null
         lastOnlineAgents = null
-        lastAccountSession = undefined
+        lastAccountSessions = undefined
         lastWebClientCount = null
         closeHubSocket()
         detachHubWindowListeners()
@@ -598,7 +509,7 @@ function syncHubConnection(): void {
   if (desiredUser !== hubUserId) {
     hubUserId = desiredUser
     lastOnlineAgents = null
-    lastAccountSession = undefined
+    lastAccountSessions = undefined
     lastWebClientCount = null
     hubReconnectDelayMs = INITIAL_RECONNECT_MS
     closeHubSocket()
@@ -619,9 +530,10 @@ export function connectBuildHub(userId: string, handlers: BuildHubHandlers): () 
     if (lastOnlineAgents !== null) {
       handlers.onAgentsOnline?.(lastOnlineAgents)
     }
-    if (lastAccountSession !== undefined) {
+    if (lastAccountSessions !== undefined) {
       handlers.onAccountSessionSnapshot?.({
-        session: lastAccountSession,
+        sessions: lastAccountSessions,
+        session: lastAccountSessions[0] ?? null,
         webClientCount: lastWebClientCount ?? 1,
       })
     } else if (lastWebClientCount !== null) {
@@ -685,40 +597,6 @@ export function sendBuildRpc<T = unknown>(
   })
 }
 
-export interface RemoteRunSummary {
-  runId: string
-  title: string
-  cwd: string
-  shell: string
-  isExec: boolean
-  status: 'running' | 'success' | 'error' | 'aborted'
-  active: boolean
-  startedAt: number
-  durationMs: number | null
-  lineCount: number
-  updatedAt: number
-}
-
-export interface RemoteRunAttachPayload {
-  runId: string
-  title?: string
-  cwd?: string
-  shell?: string
-  status?: 'running' | 'success' | 'error' | 'aborted'
-  active?: boolean
-  startedAt?: number
-  durationMs?: number | null
-  steps?: Array<{
-    id: string
-    label: string
-    status: 'pending' | 'running' | 'success' | 'error'
-    durationMs?: number
-  }>
-  lines: Array<{ stream: 'stdout' | 'stderr'; data: string }>
-  linesTruncated?: boolean
-  pendingCompletion: (AgentStreamEvent & { timedOut?: boolean; error?: string }) | null
-}
-
 export function sendRunAttach<T = RemoteRunAttachPayload>(
   targetProfileId: string,
   runId: string,
@@ -734,341 +612,4 @@ export function sendListRuns(
     { type: 'list_runs' },
     10_000,
   )
-}
-
-// ============================================================================
-// Template Live Socket (`build-template:{noteId}`)
-// ============================================================================
-let tplNoteId: string | null = null
-let tplSocket: WebSocket | null = null
-let tplPingTimer: ReturnType<typeof setInterval> | null = null
-let tplPongTimer: ReturnType<typeof setTimeout> | null = null
-let tplReconnectTimer: ReturnType<typeof setTimeout> | null = null
-let tplGraceTimer: ReturnType<typeof setTimeout> | null = null
-let tplReconnectDelayMs = INITIAL_RECONNECT_MS
-let tplListenersAttached = false
-let lastActiveBuilds: ActiveBuildPresence[] | null = null
-const tplSubs = new Map<symbol, { noteId: string; handlers: BuildTemplateLiveHandlers }>()
-
-function clearTplPongTimer(): void {
-  if (tplPongTimer !== null) {
-    clearTimeout(tplPongTimer)
-    tplPongTimer = null
-  }
-}
-
-function scheduleTplReconnect(): void {
-  if (!tplNoteId || tplReconnectTimer !== null) return
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return
-  if (typeof document !== 'undefined' && document.hidden) return
-  if (!getAuthToken()) return
-  const delay = tplReconnectDelayMs
-  tplReconnectDelayMs = Math.min(tplReconnectDelayMs * 2, MAX_RECONNECT_MS)
-  tplReconnectTimer = setTimeout(() => {
-    tplReconnectTimer = null
-    openTplSocket()
-  }, delay)
-}
-
-function sendTplPing(timeoutMs = PONG_TIMEOUT_MS): void {
-  const ws = tplSocket
-  if (!ws || ws.readyState !== WebSocket.OPEN) return
-  try {
-    ws.send(JSON.stringify({ type: 'ping' }))
-  } catch {
-    return
-  }
-  clearTplPongTimer()
-  tplPongTimer = setTimeout(() => {
-    tplPongTimer = null
-    if (tplSocket !== ws) return
-    try {
-      ws.close(4000, 'pong_timeout')
-    } catch {
-      // ignore
-    }
-    if (tplSocket === ws) {
-      tplSocket = null
-      if (tplPingTimer !== null) {
-        clearInterval(tplPingTimer)
-        tplPingTimer = null
-      }
-      scheduleTplReconnect()
-      for (const sub of tplSubs.values()) sub.handlers.onConnectionChange?.(false)
-    }
-  }, timeoutMs)
-}
-
-function forceTplReconnectOrProbe(): void {
-  if (!tplNoteId) return
-  if (!tplSocket || tplSocket.readyState === WebSocket.CLOSED || tplSocket.readyState === WebSocket.CLOSING) {
-    if (tplReconnectTimer !== null) {
-      clearTimeout(tplReconnectTimer)
-      tplReconnectTimer = null
-    }
-    tplReconnectDelayMs = INITIAL_RECONNECT_MS
-    openTplSocket()
-  } else if (tplSocket.readyState === WebSocket.OPEN) {
-    sendTplPing(WAKE_PROBE_TIMEOUT_MS)
-  }
-}
-
-function onTplVisibility(): void {
-  if (!tplNoteId || typeof document === 'undefined') return
-  if (document.hidden) {
-    clearTplPongTimer()
-    return
-  }
-  forceTplReconnectOrProbe()
-}
-
-function onTplOnline(): void {
-  forceTplReconnectOrProbe()
-}
-
-function onTplAuthExpired(): void {
-  lastActiveBuilds = null
-  closeTplSocket()
-}
-
-function attachTplWindowListeners(): void {
-  if (tplListenersAttached || typeof window === 'undefined') return
-  window.addEventListener('online', onTplOnline)
-  window.addEventListener(AUTH_EXPIRED_EVENT, onTplAuthExpired)
-  if (typeof document !== 'undefined') {
-    document.addEventListener('visibilitychange', onTplVisibility)
-  }
-  tplListenersAttached = true
-}
-
-function detachTplWindowListeners(): void {
-  if (!tplListenersAttached || typeof window === 'undefined') return
-  window.removeEventListener('online', onTplOnline)
-  window.removeEventListener(AUTH_EXPIRED_EVENT, onTplAuthExpired)
-  if (typeof document !== 'undefined') {
-    document.removeEventListener('visibilitychange', onTplVisibility)
-  }
-  tplListenersAttached = false
-}
-
-function closeTplSocket(): void {
-  if (tplPingTimer !== null) {
-    clearInterval(tplPingTimer)
-    tplPingTimer = null
-  }
-  clearTplPongTimer()
-  if (tplReconnectTimer !== null) {
-    clearTimeout(tplReconnectTimer)
-    tplReconnectTimer = null
-  }
-  const current = tplSocket
-  tplSocket = null
-  if (current) {
-    current.onmessage = null
-    current.onclose = null
-    current.onerror = null
-    if (current.readyState === WebSocket.OPEN) {
-      current.onopen = null
-      try {
-        current.close(1000, 'client_disconnect')
-      } catch {
-        // ignore
-      }
-    } else if (current.readyState === WebSocket.CONNECTING) {
-      current.onopen = () => {
-        try {
-          current.close(1000, 'client_disconnect')
-        } catch {
-          // ignore
-        }
-      }
-    } else {
-      current.onopen = null
-    }
-  }
-  for (const sub of tplSubs.values()) {
-    sub.handlers.onConnectionChange?.(false)
-  }
-}
-
-function openTplSocket(): void {
-  if (!tplNoteId || typeof WebSocket === 'undefined' || !getAuthToken()) return
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return
-  if (typeof document !== 'undefined' && document.hidden) return
-  if (tplSocket && (tplSocket.readyState === WebSocket.OPEN || tplSocket.readyState === WebSocket.CONNECTING)) {
-    return
-  }
-  const targetNoteId = tplNoteId
-  void resolveWsUrl(`/api/build/template/${encodeURIComponent(targetNoteId)}/ws`)
-    .then((wsUrl) => {
-      if (!targetNoteId || tplNoteId !== targetNoteId || tplSocket) return
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) return
-      if (typeof document !== 'undefined' && document.hidden) return
-      if (!getAuthToken()) return
-      let ws: WebSocket
-      try {
-        ws = new WebSocket(wsUrl)
-      } catch {
-        scheduleTplReconnect()
-        return
-      }
-      tplSocket = ws
-      attachTplSocketHandlers(ws)
-    })
-    .catch(() => {
-      if (tplNoteId === targetNoteId) scheduleTplReconnect()
-    })
-}
-
-function attachTplSocketHandlers(ws: WebSocket): void {
-
-  ws.onopen = () => {
-    if (tplSocket !== ws) return
-    tplReconnectDelayMs = INITIAL_RECONNECT_MS
-    for (const sub of tplSubs.values()) sub.handlers.onConnectionChange?.(true)
-    if (tplPingTimer !== null) clearInterval(tplPingTimer)
-    tplPingTimer = setInterval(() => {
-      if (typeof document !== 'undefined' && document.hidden) return
-      if (tplSocket === ws && ws.readyState === WebSocket.OPEN) {
-        sendTplPing(PONG_TIMEOUT_MS)
-      }
-    }, HEARTBEAT_MS)
-  }
-
-  ws.onmessage = (evt) => {
-    if (tplSocket !== ws || typeof evt.data !== 'string') return
-    clearTplPongTimer()
-    let data: Record<string, unknown>
-    try {
-      data = JSON.parse(evt.data) as Record<string, unknown>
-    } catch {
-      return
-    }
-    const type = typeof data.type === 'string' ? data.type : ''
-    if (type === 'pong') return
-    if (type === 'active_builds_snapshot' && Array.isArray(data.builds)) {
-      lastActiveBuilds = data.builds as ActiveBuildPresence[]
-    } else if (type === 'build_started') {
-      const started = data as unknown as ActiveBuildPresence
-      lastActiveBuilds = [
-        ...(lastActiveBuilds ?? []).filter(
-          (b) => !(b.projectId === started.projectId && b.envId === started.envId),
-        ),
-        started,
-      ]
-    } else if (type === 'build_finished') {
-      const pId = String(data.projectId || '')
-      const eId = String(data.envId || '')
-      if (lastActiveBuilds) {
-        lastActiveBuilds = lastActiveBuilds.filter((b) => !(b.projectId === pId && b.envId === eId))
-      }
-    }
-    for (const sub of tplSubs.values()) {
-      if (type === 'active_builds_snapshot' && Array.isArray(data.builds)) {
-        sub.handlers.onActiveBuildsSnapshot?.(lastActiveBuilds ?? [])
-      } else if (type === 'build_started') {
-        sub.handlers.onBuildStarted?.(data as unknown as ActiveBuildPresence)
-      } else if (type === 'build_finished') {
-        sub.handlers.onBuildFinished?.({
-          projectId: String(data.projectId || ''),
-          envId: String(data.envId || ''),
-          status: typeof data.status === 'string' ? data.status : undefined,
-        })
-      } else if (type === 'template_version_updated') {
-        let variables: Record<string, string> | undefined
-        if (data.variables && typeof data.variables === 'object' && !Array.isArray(data.variables)) {
-          const clean: Record<string, string> = {}
-          for (const [k, v] of Object.entries(data.variables as Record<string, unknown>)) {
-            if (typeof v === 'string') clean[k] = v
-          }
-          if (Object.keys(clean).length > 0) variables = clean
-        }
-        sub.handlers.onVersionUpdated?.({
-          noteId: String(data.noteId || tplNoteId || ''),
-          updatedAt: typeof data.updatedAt === 'number' ? data.updatedAt : undefined,
-          reason: typeof data.reason === 'string' ? data.reason : undefined,
-          envId: typeof data.envId === 'string' ? data.envId : undefined,
-          actorClientId: typeof data.actorClientId === 'string' ? data.actorClientId : undefined,
-          lastEditedBy: typeof data.lastEditedBy === 'string' ? data.lastEditedBy : undefined,
-          ...(variables ? { variables } : {}),
-        })
-      } else if (type === 'k8s_synced') {
-        sub.handlers.onK8sSynced?.({
-          projectId: String(data.projectId || ''),
-          envId: String(data.envId || ''),
-          versionTag: typeof data.versionTag === 'string' ? data.versionTag : undefined,
-          syncState: typeof data.syncState === 'string' ? data.syncState : undefined,
-          machineName: typeof data.machineName === 'string' ? data.machineName : undefined,
-          actorClientId: typeof data.actorClientId === 'string' ? data.actorClientId : undefined,
-        })
-      }
-    }
-  }
-
-  ws.onclose = () => {
-    if (tplSocket !== ws) return
-    tplSocket = null
-    if (tplPingTimer !== null) {
-      clearInterval(tplPingTimer)
-      tplPingTimer = null
-    }
-    clearTplPongTimer()
-    scheduleTplReconnect()
-    for (const sub of tplSubs.values()) sub.handlers.onConnectionChange?.(false)
-  }
-}
-
-export function connectBuildTemplateLive(
-  noteId: string,
-  handlers: BuildTemplateLiveHandlers,
-): () => void {
-  const token = Symbol('build-template')
-  tplSubs.set(token, { noteId, handlers })
-  if (tplGraceTimer !== null) {
-    clearTimeout(tplGraceTimer)
-    tplGraceTimer = null
-  }
-  attachTplWindowListeners()
-  if (tplNoteId !== noteId) {
-    tplNoteId = noteId
-    lastActiveBuilds = null
-    tplReconnectDelayMs = INITIAL_RECONNECT_MS
-    closeTplSocket()
-    openTplSocket()
-  } else if (!tplSocket) {
-    openTplSocket()
-  } else if (tplSocket.readyState === WebSocket.OPEN) {
-    handlers.onConnectionChange?.(true)
-    if (lastActiveBuilds !== null) {
-      handlers.onActiveBuildsSnapshot?.(lastActiveBuilds)
-    }
-  }
-
-  return () => {
-    tplSubs.delete(token)
-    if (tplSubs.size === 0 && tplGraceTimer === null) {
-      tplGraceTimer = setTimeout(() => {
-        tplGraceTimer = null
-        if (tplSubs.size > 0) return
-        tplNoteId = null
-        lastActiveBuilds = null
-        closeTplSocket()
-        detachTplWindowListeners()
-      }, DISCONNECT_GRACE_MS)
-    }
-  }
-}
-
-export function sendTemplateLiveMessage(payload: Record<string, unknown>): void {
-  if (!tplSocket || tplSocket.readyState !== WebSocket.OPEN) return
-  try {
-    tplSocket.send(
-      JSON.stringify({
-        actorClientId: CLIENT_TAB_ID,
-        ...payload,
-      }),
-    )
-  } catch {
-    // ignore
-  }
 }

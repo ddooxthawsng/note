@@ -26,6 +26,7 @@ import {
   type WorkflowSpec,
 } from './workspaceApi'
 import { isWorkflowReadOnly, WORKFLOW_TEMPLATES } from './workflowUtils'
+import { nextDefinitionVersion, runOrQueueWorkspaceMutation } from './workspaceOffline'
 
 interface Props {
   data: Snapshot
@@ -131,8 +132,17 @@ export function TeamsWorkflowsTab({ data, disabled, submit }: Props) {
 
   const publishItem = (item: DefinitionRecord) =>
     submit(async () => {
-      await workspaceApi.publishDefinition({ kind: item.kind, id: item.id, version: item.version })
-      toast.success(`Đã xuất bản ${item.name} v${item.version}`)
+      const payload = { kind: item.kind, id: item.id, version: item.version }
+      const outcome = await runOrQueueWorkspaceMutation({
+        online: typeof navigator === 'undefined' || navigator.onLine,
+        action: () => workspaceApi.publishDefinition(payload),
+        fallbackOp: { method: 'POST', path: '/api/workspace/definitions/publish', body: payload },
+      })
+      toast.success(
+        outcome.queued
+          ? `Đã xếp hàng xuất bản ${item.name} v${item.version} (chờ có mạng)`
+          : `Đã xuất bản ${item.name} v${item.version}`,
+      )
     })
 
   const stateBadge = (d: DefinitionRecord) => {
@@ -432,8 +442,19 @@ export function TeamsWorkflowsTab({ data, disabled, submit }: Props) {
                     ? agentAreas.split(',').map((s) => s.trim()).filter(Boolean)
                     : [],
                 }
-                const saved = await workspaceApi.saveDefinition({ kind: 'agent', id: agentId, name: agentName.trim(), spec })
-                toast.success(`Đã lưu nháp ${agentName} v${saved.version}`)
+                const version = nextDefinitionVersion(data, 'agent', agentId)
+                const body = { kind: 'agent' as const, id: agentId, version, name: agentName.trim(), spec }
+                const outcome = await runOrQueueWorkspaceMutation({
+                  online: typeof navigator === 'undefined' || navigator.onLine,
+                  action: () => workspaceApi.saveDefinition(body),
+                  fallbackOp: { method: 'POST', path: '/api/workspace/definitions', body },
+                })
+                const savedVer = outcome.queued ? version : outcome.result.version
+                toast.success(
+                  outcome.queued
+                    ? `Đã lưu nháp offline ${agentName} v${savedVer} (chờ có mạng)`
+                    : `Đã lưu nháp ${agentName} v${savedVer}`,
+                )
                 setAgentOpen(false)
                 setAgentName('')
                 setAgentId('')
@@ -486,8 +507,19 @@ export function TeamsWorkflowsTab({ data, disabled, submit }: Props) {
                   { role: 'reviewer', agentId: r.id, agentVersion: r.version, maxAccess: 'read' },
                 ]
                 const spec: TeamSpec = { lead: 'planner', members }
-                const saved = await workspaceApi.saveDefinition({ kind: 'team', id: teamId, name: teamName.trim(), spec })
-                toast.success(`Đã lưu nháp ${teamName} v${saved.version}`)
+                const version = nextDefinitionVersion(data, 'team', teamId)
+                const body = { kind: 'team' as const, id: teamId, version, name: teamName.trim(), spec }
+                const outcome = await runOrQueueWorkspaceMutation({
+                  online: typeof navigator === 'undefined' || navigator.onLine,
+                  action: () => workspaceApi.saveDefinition(body),
+                  fallbackOp: { method: 'POST', path: '/api/workspace/definitions', body },
+                })
+                const savedVer = outcome.queued ? version : outcome.result.version
+                toast.success(
+                  outcome.queued
+                    ? `Đã lưu nháp offline ${teamName} v${savedVer} (chờ có mạng)`
+                    : `Đã lưu nháp ${teamName} v${savedVer}`,
+                )
                 setTeamOpen(false)
                 setTeamName('')
                 setTeamId('')
@@ -579,8 +611,19 @@ export function TeamsWorkflowsTab({ data, disabled, submit }: Props) {
                   maxActiveMinutes,
                   steps: selectedWfTemplate.buildSteps(wfPreset || 'unit'),
                 }
-                const saved = await workspaceApi.saveDefinition({ kind: 'workflow', id: wfId, name: wfName.trim(), spec })
-                toast.success(`Đã lưu nháp ${wfName} v${saved.version}`)
+                const version = nextDefinitionVersion(data, 'workflow', wfId)
+                const body = { kind: 'workflow' as const, id: wfId, version, name: wfName.trim(), spec }
+                const outcome = await runOrQueueWorkspaceMutation({
+                  online: typeof navigator === 'undefined' || navigator.onLine,
+                  action: () => workspaceApi.saveDefinition(body),
+                  fallbackOp: { method: 'POST', path: '/api/workspace/definitions', body },
+                })
+                const savedVer = outcome.queued ? version : outcome.result.version
+                toast.success(
+                  outcome.queued
+                    ? `Đã lưu nháp offline ${wfName} v${savedVer} (chờ có mạng)`
+                    : `Đã lưu nháp ${wfName} v${savedVer}`,
+                )
                 setWfOpen(false)
                 setWfName('')
                 setWfId('')
