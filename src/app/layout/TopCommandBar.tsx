@@ -1,15 +1,16 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
   BarChart3,
   ChevronDown,
+  Download,
   LayoutDashboard,
   LogOut,
   Moon,
   RefreshCw,
   Search,
   Settings,
-  SlidersHorizontal,
+  Smartphone,
   Sun,
   Users,
   WifiOff,
@@ -17,9 +18,11 @@ import {
 import toast from 'react-hot-toast'
 import { useShallow } from 'zustand/react/shallow'
 import { useAuth } from '@/shared/hooks/useAuth'
+import { useAppUpdateStore } from '@/shared/store/appUpdateStore'
 import { useNetworkStore } from '@/shared/store/networkStore'
 import { useUiStore } from '@/shared/store/uiStore'
 import { useWorkspaceNavStore } from '@/shared/store/workspaceNavStore'
+import { compareSemver } from '@/shared/utils/semver'
 import { logOut } from '@/shared/services/authService'
 import {
   DropdownMenu,
@@ -28,8 +31,13 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
 } from '@/shared/ui'
+import { cn } from '@/shared/utils/cn'
 import { TOOLS_REGISTRY } from '@/app/navigation/toolsRegistry'
+import { prefetchRoute } from '@/app/navigation/routePrefetch'
 import { FaroMark } from '@/shared/components/FaroLogo'
 
 function getUserInitials(displayName?: string | null, email?: string | null): string {
@@ -59,7 +67,35 @@ export default function TopCommandBar() {
   const hasPendingWrites = useNetworkStore((s) => s.hasPendingWrites)
   const syncNow = useNetworkStore((s) => s.syncNow)
   const config = useWorkspaceNavStore((s) => s.config)
-  const openConfigModal = useWorkspaceNavStore((s) => s.openConfigModal)
+  const {
+    installedVersion,
+    isAndroidApk,
+    release,
+    updateStatus,
+    updatePercent,
+    webUpdateReady,
+    checkForUpdate,
+    quickUpdate,
+  } = useAppUpdateStore(
+    useShallow((s) => ({
+      installedVersion: s.installedVersion,
+      isAndroidApk: s.isAndroidApk,
+      release: s.release,
+      updateStatus: s.status,
+      updatePercent: s.percent,
+      webUpdateReady: s.webUpdateReady,
+      checkForUpdate: s.checkForUpdate,
+      quickUpdate: s.quickUpdate,
+    })),
+  )
+
+  useEffect(() => {
+    void checkForUpdate(false)
+  }, [checkForUpdate])
+
+  const hasNewerApk = Boolean(release && compareSemver(release.tagName, installedVersion) > 0)
+  const showQuickUpdatePill =
+    isAndroidApk || hasNewerApk || webUpdateReady || updateStatus === 'downloading'
 
   const displayName = user?.displayName?.trim() || user?.email?.split('@')[0] || 'Tài khoản'
   const userInitials = useMemo(
@@ -72,14 +108,18 @@ export default function TopCommandBar() {
     if (pathname === '/') {
       return { group: null, label: 'Dashboard', icon: LayoutDashboard }
     }
+    if (pathname.startsWith('/download')) {
+      return { group: 'Ứng dụng', label: 'Tải Android APK', icon: Smartphone }
+    }
     if (pathname.startsWith('/settings')) {
+      const tab = new URLSearchParams(location.search).get('tab')
+      if (tab === 'users') {
+        return { group: 'Cài đặt', label: 'Quản lý Users', icon: Users }
+      }
+      if (tab === 'cloudflare') {
+        return { group: 'Cài đặt', label: 'Cloudflare Monitor', icon: BarChart3 }
+      }
       return { group: 'Hệ thống', label: 'Cài đặt', icon: Settings }
-    }
-    if (pathname.startsWith('/users')) {
-      return { group: 'Admin', label: 'Quản lý Users', icon: Users }
-    }
-    if (pathname.startsWith('/admin/cloudflare')) {
-      return { group: 'Admin', label: 'Cloudflare Monitor', icon: BarChart3 }
     }
     const matched = TOOLS_REGISTRY.find(
       (t) => pathname === t.href || pathname.startsWith(`${t.href}/`),
@@ -93,7 +133,7 @@ export default function TopCommandBar() {
       }
     }
     return { group: null, label: 'FARO', icon: LayoutDashboard }
-  }, [config.groups, location.pathname])
+  }, [config.groups, location.pathname, location.search])
 
   const ActiveIcon = routeMeta.icon
 
@@ -189,6 +229,67 @@ export default function TopCommandBar() {
           </span>
         ) : null}
 
+        {/* Quick In-App Update pill */}
+        {showQuickUpdatePill && (
+          <button
+            type="button"
+            disabled={updateStatus === 'downloading'}
+            onClick={() => void quickUpdate({ onOpenDownload: () => navigate('/download') })}
+            title={
+              updateStatus === 'downloading'
+                ? `Đang tải bản cập nhật (${updatePercent}%)`
+                : hasNewerApk
+                  ? `Cập nhật nhanh lên ${release?.tagName}`
+                  : webUpdateReady
+                    ? 'Tải lại để nhận bản web mới nhất'
+                    : `Kiểm tra & cập nhật nhanh (v${installedVersion})`
+            }
+            className={cn(
+              'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-semibold transition-colors disabled:opacity-75',
+              hasNewerApk || webUpdateReady || updateStatus === 'downloading'
+                ? 'border-accent/40 bg-accent-soft text-accent-text hover:bg-accent/20'
+                : 'border-line bg-panel text-ink-body hover:border-line-strong hover:text-ink',
+            )}
+          >
+            {updateStatus === 'downloading' || updateStatus === 'checking' ? (
+              <RefreshCw size={12} className="animate-spin shrink-0" />
+            ) : (
+              <Download size={12} className="shrink-0" />
+            )}
+            <span className="tabular-nums">
+              {updateStatus === 'downloading'
+                ? `${updatePercent}%`
+                : hasNewerApk
+                  ? `Cập nhật ${release?.tagName}`
+                  : webUpdateReady
+                    ? 'Cập nhật web'
+                    : 'Cập nhật'}
+            </span>
+          </button>
+        )}
+
+        {/* Android App Download shortcut */}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Link
+              to="/download"
+              aria-label="Tải ứng dụng Android (APK)"
+              aria-current={location.pathname.startsWith('/download') ? 'page' : undefined}
+              onMouseEnter={() => prefetchRoute('/download')}
+              onFocus={() => prefetchRoute('/download')}
+              className={cn(
+                'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors',
+                location.pathname.startsWith('/download')
+                  ? 'bg-accent-soft text-accent-text'
+                  : 'text-ink-muted hover:bg-subtle hover:text-ink',
+              )}
+            >
+              <Smartphone size={15} />
+            </Link>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">Tải ứng dụng Android (APK)</TooltipContent>
+        </Tooltip>
+
         {/* Theme toggle */}
         <button
           type="button"
@@ -234,9 +335,15 @@ export default function TopCommandBar() {
               )}
               <span>{theme === 'dark' ? 'Chế độ Sáng' : 'Chế độ Tối'}</span>
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={openConfigModal}>
-              <SlidersHorizontal size={14} className="shrink-0 text-ink-muted" />
-              <span>Tùy chỉnh menu &amp; nhóm</span>
+            <DropdownMenuItem
+              onSelect={() => void quickUpdate({ onOpenDownload: () => navigate('/download') })}
+            >
+              <Download size={14} className="shrink-0 text-ink-muted" />
+              <span>
+                {hasNewerApk
+                  ? `Cập nhật nhanh ${release?.tagName}`
+                  : `Cập nhật nhanh (v${installedVersion})`}
+              </span>
             </DropdownMenuItem>
             <DropdownMenuItem asChild>
               <Link to="/settings">
@@ -244,24 +351,6 @@ export default function TopCommandBar() {
                 <span>Cài đặt hệ thống</span>
               </Link>
             </DropdownMenuItem>
-            {user?.role === 'admin' && (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuLabel>Quản trị</DropdownMenuLabel>
-                <DropdownMenuItem asChild>
-                  <Link to="/users">
-                    <Users size={14} className="shrink-0 text-ink-muted" />
-                    <span>Quản lý Users</span>
-                  </Link>
-                </DropdownMenuItem>
-                <DropdownMenuItem asChild>
-                  <Link to="/admin/cloudflare">
-                    <BarChart3 size={14} className="shrink-0 text-ink-muted" />
-                    <span>Cloudflare Monitor</span>
-                  </Link>
-                </DropdownMenuItem>
-              </>
-            )}
             <DropdownMenuSeparator />
             <DropdownMenuItem
               onSelect={() => void handleLogout()}

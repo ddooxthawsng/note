@@ -2,15 +2,14 @@ import {
   Blocks,
   FileCode2,
   FileSearch,
-  Flame,
   Globe,
   HardDrive,
   MessageSquareText,
   NotebookPen,
   Puzzle,
-  Smartphone,
   Sparkles,
   Terminal,
+  Workflow,
   type LucideIcon,
 } from 'lucide-react'
 import type { AppUser } from '@/shared/types/user'
@@ -103,18 +102,6 @@ export const TOOLS_REGISTRY: readonly ToolDefinition[] = [
     feature: 'storage',
   },
   {
-    id: 'trending',
-    title: 'GitHub Trending',
-    desktopLabel: 'GitHub Trending',
-    mobileLabel: 'Trending',
-    description:
-      'Theo dõi các repository GitHub nổi bật theo ngày/tuần, lọc ngôn ngữ & tìm ý tưởng mới.',
-    ctaLabel: 'Mở Trending',
-    href: '/tools/trending',
-    icon: Flame,
-    feature: 'githubTrending',
-  },
-  {
     id: 'jira',
     title: 'Dev Toolkit (Jira & Sonar)',
     desktopLabel: 'Dev Toolkit',
@@ -124,6 +111,18 @@ export const TOOLS_REGISTRY: readonly ToolDefinition[] = [
     ctaLabel: 'Mở Dev Toolkit',
     href: '/tools/jira',
     icon: Puzzle,
+  },
+  {
+    id: 'agentWorkspace',
+    title: 'Agent Workspace',
+    desktopLabel: 'Agent Workspace',
+    mobileLabel: 'Agents',
+    description:
+      'Điều phối đội AI đa CLI (Codex/Claude/Gemini/custom), 7 workflow mặc định, duyệt A1/A2 từ điện thoại, Live Log/Diff & Git 1-Click.',
+    ctaLabel: 'Mở Agent Workspace',
+    href: '/tools/agent-workspace',
+    icon: Workflow,
+    feature: 'agentWorkspace',
   },
   {
     id: 'build',
@@ -160,16 +159,6 @@ export const TOOLS_REGISTRY: readonly ToolDefinition[] = [
     href: '/tools/logs',
     icon: FileSearch,
     anyFeature: ['ai', 'buildTool'],
-  },
-  {
-    id: 'android',
-    title: 'Android App',
-    desktopLabel: 'Android',
-    mobileLabel: 'APK',
-    description: 'Tải file cài đặt Android APK phiên bản mới nhất với đầy đủ tính năng đồng bộ.',
-    ctaLabel: 'Download APK',
-    href: '/download',
-    icon: Smartphone,
   },
 ]
 

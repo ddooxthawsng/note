@@ -1,6 +1,6 @@
 export { Button, buttonVariants, type ButtonProps } from './Button'
 export { Input, Textarea, type InputProps, type TextareaProps } from './Input'
-export { Badge, badgeVariants, type BadgeProps } from './Badge'
+export { Badge, type BadgeProps } from './Badge'
 export { Portal, type PortalProps } from './Portal'
 export { Skeleton } from './Skeleton'
 export { EmptyState, type EmptyStateProps } from './EmptyState'

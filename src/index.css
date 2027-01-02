@@ -295,6 +295,17 @@ a {
 .ProseMirror pre code {
   @apply bg-transparent p-0;
 }
+.ProseMirror a,
+.shared-note-content a {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.ProseMirror a:hover,
+.shared-note-content a:hover {
+  color: var(--accent-hover);
+}
 
 .copy-block {
   border: 1px solid color-mix(in oklch, var(--accent) 30%, transparent);

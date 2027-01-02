@@ -12,6 +12,7 @@ use crate::http::now_ms;
 pub const MAX_WEB_SOCKETS_PER_USER: usize = 20;
 pub const ACTIVE_BUILD_TTL_MS: i64 = 30 * 60 * 1000;
 const ACTIVE_BUILDS_STORAGE_KEY: &str = "active_builds_v1";
+const ACCOUNT_BUILD_SESSION_KEY: &str = "account_build_session_v1";
 const RATE_LIMIT_STORAGE_KEY: &str = "rate_limit_v1";
 const MAX_WS_HUB_MSG_BYTES: usize = 1024 * 1024;
 const MAX_WS_OTHER_MSG_BYTES: usize = 64 * 1024;
@@ -54,7 +55,56 @@ struct SocketAttachment {
     #[serde(default)]
     active_runs: Option<i64>,
     #[serde(default)]
+    active_builds: Option<i64>,
+    #[serde(default)]
     connected_at: Option<i64>,
+}
+
+pub fn is_account_build_session_active(session: &Value, now: i64) -> bool {
+    session
+        .get("expiresAt")
+        .and_then(|v| v.as_i64())
+        .map(|exp| exp > now)
+        .unwrap_or(false)
+        && session
+            .get("runId")
+            .and_then(|v| v.as_str())
+            .map(|s| !s.is_empty())
+            .unwrap_or(false)
+}
+
+pub fn build_account_busy_reply(data: &Value, active_session: &Value) -> Value {
+    let run_id = data
+        .get("runId")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let machine_name = active_session
+        .get("machineName")
+        .and_then(|v| v.as_str())
+        .unwrap_or("PC khác");
+    let title = active_session
+        .get("title")
+        .and_then(|v| v.as_str())
+        .unwrap_or("build");
+    serde_json::json!({
+        "type": "build_event",
+        "originClientId": data.get("originClientId").cloned().unwrap_or(Value::Null),
+        "profileId": data.get("targetProfileId").cloned().unwrap_or(Value::Null),
+        "event": {
+            "type": "run_end",
+            "runId": run_id,
+            "ok": false,
+            "exitCode": 125,
+            "aborted": false,
+            "completedEnvs": [],
+            "durationMs": 0,
+            "code": "ACCOUNT_BUILD_BUSY",
+            "activeSession": active_session,
+            "error": format!(
+                "Tài khoản đang có 1 phiên build khác đang chạy ({title} · {machine_name}). Chỉ cho phép 1 phiên build tại 1 thời điểm."
+            ),
+        },
+    })
 }
 
 pub fn build_started_broadcast_payload(entry: &Value) -> Value {
@@ -175,7 +225,7 @@ pub fn evaluate_sliding_window_rate_limit(
 }
 
 pub fn can_mutate_build_template(access_role: Option<&str>) -> bool {
-    matches!(access_role, Some("admin" | "owner" | "edit"))
+    matches!(access_role, Some("admin" | "sub_admin" | "owner" | "edit"))
 }
 
 pub fn should_forward_agent_event(sender_kind: Option<&str>, msg_type: &str) -> bool {
@@ -251,9 +301,109 @@ impl DurableObject for ChatRoomDO {
             return Response::from_json(&serde_json::json!({ "ok": true }));
         }
 
+        if path == "/workspace-wake" && req.method() == Method::Post {
+            let target = req.text().await?;
+            for socket in self.state.get_websockets() {
+                if let Ok(Some(meta)) = socket.deserialize_attachment::<SocketAttachment>() {
+                    if meta.room_kind.as_deref() == Some("workspace-hub")
+                        && meta.profile_id.as_deref() == Some(target.as_str())
+                    {
+                        let _ = socket.send_with_str(r#"{"type":"inbox"}"#);
+                    }
+                }
+            }
+            return Response::from_json(&serde_json::json!({ "ok": true }));
+        }
+
         if path == "/online-agents" && req.method() == Method::Get {
             let agents = self.collect_online_agents(&[]);
             return Response::from_json(&serde_json::json!({ "agents": agents }));
+        }
+
+        if path == "/session-stop" && req.method() == Method::Post {
+            let body = req.text().await.unwrap_or_default();
+            let parsed = serde_json::from_str::<Value>(&body).unwrap_or(Value::Null);
+            let req_run_id = parsed
+                .get("runId")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let origin_client_id = parsed
+                .get("originClientId")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let force_clear = parsed
+                .get("forceClear")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+
+            let Some(active) = self.load_account_build_session().await else {
+                return Response::from_json(&serde_json::json!({ "ok": true, "stopped": false }));
+            };
+            let active_run_id = active
+                .get("runId")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let active_profile_id = active
+                .get("profileId")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let active_origin = active
+                .get("originClientId")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+
+            if let Some(rid) = req_run_id {
+                if !active_run_id.is_empty() && active_run_id != rid {
+                    return Response::from_json(&serde_json::json!({ "ok": true, "stopped": false }));
+                }
+            }
+
+            if !force_clear {
+                if let (Some(req_origin), Some(owner_origin)) = (origin_client_id, active_origin) {
+                    if req_origin != owner_origin && self.count_web_clients(&[]) > 0 {
+                        return Response::from_json(&serde_json::json!({ "ok": true, "stopped": false }));
+                    }
+                }
+            }
+
+            let mut delivered = false;
+            if !active_profile_id.is_empty() && !active_run_id.is_empty() {
+                let stop_msg = serde_json::json!({
+                    "type": "build_stop",
+                    "targetProfileId": active_profile_id,
+                    "runId": active_run_id,
+                    "reason": if force_clear { "force_clear" } else { "tab_closed" },
+                })
+                .to_string();
+                for sock in self.state.get_websockets() {
+                    if let Ok(Some(sm)) = sock.deserialize_attachment::<SocketAttachment>() {
+                        if sm.client_kind.as_deref() == Some("agent")
+                            && sm.profile_id.as_deref() == Some(active_profile_id)
+                            && sock.send_with_str(&stop_msg).is_ok()
+                        {
+                            delivered = true;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if !delivered || force_clear {
+                self.clear_account_build_session().await;
+                self.broadcast_account_session(
+                    None,
+                    Some(("endedRunId", Value::String(active_run_id.to_string()))),
+                );
+            }
+            return Response::from_json(&serde_json::json!({
+                "ok": true,
+                "stopped": true,
+                "delivered": delivered,
+                "cleared": !delivered || force_clear,
+            }));
         }
 
         if path == "/kick-all" && req.method() == Method::Post {
@@ -358,7 +508,7 @@ impl DurableObject for ChatRoomDO {
 
             // Deduplicate agent sockets & enforce web socket cap for build-hub rooms
             let mut replaced_sockets: Vec<WebSocket> = Vec::new();
-            if room_kind.as_deref() == Some("build-hub") {
+            if matches!(room_kind.as_deref(), Some("build-hub" | "workspace-hub")) {
                 if client_kind.as_deref() == Some("agent") {
                     if let Some(ref pid) = profile_id {
                         for existing in self.state.get_websockets() {
@@ -416,10 +566,12 @@ impl DurableObject for ChatRoomDO {
                 default_shell,
                 detected_shells,
                 active_runs: Some(0),
+                active_builds: Some(0),
                 connected_at: Some(connected_at),
             });
 
             match room_kind.as_deref() {
+                Some("workspace-hub") => {}
                 Some("build-hub") => {
                     if client_kind.as_deref() == Some("agent") {
                         let replaced_refs: Vec<&WebSocket> = replaced_sockets.iter().collect();
@@ -432,6 +584,42 @@ impl DurableObject for ChatRoomDO {
                         })
                         .to_string();
                         let _ = pair.server.send_with_str(&snapshot);
+
+                        let now = now_ms();
+                        let mut active_session = self.load_account_build_session().await;
+                        if let Some(ref s) = active_session {
+                            let sid = s.get("profileId").and_then(|v| v.as_str()).unwrap_or("");
+                            if !is_account_build_session_active(s, now)
+                                || (!sid.is_empty() && !self.has_online_agent(sid, &[]))
+                            {
+                                self.clear_account_build_session().await;
+                                active_session = None;
+                            }
+                        }
+                        let web_count = self.count_web_clients(&[]);
+                        let session_snapshot = serde_json::json!({
+                            "type": "account_session_snapshot",
+                            "session": active_session,
+                            "webClientCount": web_count,
+                        })
+                        .to_string();
+                        let _ = pair.server.send_with_str(&session_snapshot);
+
+                        let count_msg = serde_json::json!({
+                            "type": "web_clients_count",
+                            "count": web_count,
+                        })
+                        .to_string();
+                        for sock in self.state.get_websockets() {
+                            if sock == pair.server {
+                                continue;
+                            }
+                            if let Ok(Some(sm)) = sock.deserialize_attachment::<SocketAttachment>() {
+                                if sm.client_kind.as_deref() == Some("web") {
+                                    let _ = sock.send_with_str(&count_msg);
+                                }
+                            }
+                        }
                     }
                 }
                 Some("build-template") => {
@@ -489,10 +677,97 @@ impl DurableObject for ChatRoomDO {
             return Ok(());
         }
 
+        // Workspace sockets only receive invalidations. Mutations require fresh HTTP auth.
+        if room_kind == Some("workspace-hub") {
+            return Ok(());
+        }
+
         if room_kind == Some("build-hub") {
             match msg_type {
-                // Web -> Target Agent relay
-                "build_run" | "build_exec" | "build_stop" | "check_paths" | "k8s_collect"
+                // Single-session lock for build_run (Q1=A, Q3=A: build_exec & RPCs stay unblocked)
+                "build_run" => {
+                    if sender_kind != Some("web") {
+                        return Ok(());
+                    }
+                    let now = now_ms();
+                    let incoming_run_id = data
+                        .get("runId")
+                        .and_then(|v| v.as_str())
+                        .map(str::trim)
+                        .unwrap_or("");
+                    if let Some(existing) = self.load_account_build_session().await {
+                        let existing_profile = existing
+                            .get("profileId")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("");
+                        let existing_run_id = existing
+                            .get("runId")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("");
+                        let still_alive = is_account_build_session_active(&existing, now)
+                            && (existing_profile.is_empty()
+                                || self.has_online_agent(existing_profile, &[]));
+                        if !still_alive {
+                            self.clear_account_build_session().await;
+                        } else if existing_run_id != incoming_run_id {
+                            let busy_reply = build_account_busy_reply(&data, &existing);
+                            let _ = ws.send_with_str(&busy_reply.to_string());
+                            let snap = serde_json::json!({
+                                "type": "account_session_snapshot",
+                                "session": existing,
+                                "webClientCount": self.count_web_clients(&[]),
+                            });
+                            let _ = ws.send_with_str(&snap.to_string());
+                            return Ok(());
+                        }
+                    }
+
+                    let target_profile = data
+                        .get("targetProfileId")
+                        .and_then(|v| v.as_str())
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty());
+                    let mut delivered = false;
+                    let mut target_machine_name: Option<String> = None;
+                    if let Some(pid) = target_profile {
+                        for sock in self.state.get_websockets() {
+                            if let Ok(Some(sm)) = sock.deserialize_attachment::<SocketAttachment>() {
+                                if sm.client_kind.as_deref() == Some("agent")
+                                    && sm.profile_id.as_deref() == Some(pid)
+                                {
+                                    if sock.send_with_str(&text).is_ok() {
+                                        delivered = true;
+                                        target_machine_name = sm.machine_name.clone();
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if delivered {
+                        if let Some(pid) = target_profile {
+                            let session = serde_json::json!({
+                                "runId": incoming_run_id,
+                                "profileId": pid,
+                                "machineName": target_machine_name.unwrap_or_else(|| "PC Remote".to_string()),
+                                "originClientId": data.get("originClientId").cloned().unwrap_or(Value::Null),
+                                "title": data.get("title").and_then(|v| v.as_str()).map(|s| truncate_str(s.trim(), 120)),
+                                "noteId": data.get("templateNoteId").and_then(|v| v.as_str()).map(|s| truncate_str(s.trim(), 128)),
+                                "projectId": data.get("projectId").and_then(|v| v.as_str()).map(|s| truncate_str(s.trim(), 128)),
+                                "envId": data.get("envId").and_then(|v| v.as_str()).map(|s| truncate_str(s.trim(), 128)),
+                                "versionValue": data.get("versionValue").and_then(|v| v.as_str()).map(|s| truncate_str(s.trim(), 64)),
+                                "startedAt": now,
+                                "expiresAt": now + ACTIVE_BUILD_TTL_MS,
+                            });
+                            self.save_account_build_session(&session).await;
+                            self.broadcast_account_session(Some(&session), None);
+                        }
+                    } else if let Some(reply) = build_offline_delivery_reply(msg_type, &data) {
+                        let _ = ws.send_with_str(&reply.to_string());
+                    }
+                }
+                // Web -> Target Agent relay (unblocked by single-build lock per Q3=A)
+                "build_exec" | "build_stop" | "check_paths" | "k8s_collect"
                 | "k8s_set_image" | "run_attach" | "list_runs" | "k8s_list_pods"
                 | "k8s_pod_events" | "k8s_logs_start" | "k8s_logs_stop" | "k8s_pod_http" => {
                     if sender_kind != Some("web") {
@@ -518,7 +793,32 @@ impl DurableObject for ChatRoomDO {
                             }
                         }
                     }
-                    if !delivered {
+                    if msg_type == "build_stop" {
+                        let force_clear = data
+                            .get("forceClear")
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(false);
+                        if force_clear || !delivered {
+                            let req_run_id = data
+                                .get("runId")
+                                .and_then(|v| v.as_str())
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty());
+                            if let Some(active) = self.load_account_build_session().await {
+                                let active_run_id = active
+                                    .get("runId")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("");
+                                if req_run_id.is_none() || req_run_id == Some(active_run_id) || force_clear {
+                                    self.clear_account_build_session().await;
+                                    self.broadcast_account_session(
+                                        None,
+                                        Some(("endedRunId", Value::String(active_run_id.to_string()))),
+                                    );
+                                }
+                            }
+                        }
+                    } else if !delivered {
                         if let Some(reply) = build_offline_delivery_reply(msg_type, &data) {
                             let _ = ws.send_with_str(&reply.to_string());
                         }
@@ -529,6 +829,7 @@ impl DurableObject for ChatRoomDO {
                     if !should_forward_agent_event(sender_kind, msg_type) {
                         return Ok(());
                     }
+                    let sender_profile_id = meta.as_ref().and_then(|m| m.profile_id.as_deref());
                     let mut meta_changed = false;
                     if msg_type == "agent_status" {
                         if let Some(mut updated_meta) = meta.clone() {
@@ -568,12 +869,94 @@ impl DurableObject for ChatRoomDO {
                                     meta_changed = true;
                                 }
                             }
+                            if let Some(n) = data.get("activeBuilds").and_then(|x| x.as_i64()) {
+                                if updated_meta.active_builds != Some(n) {
+                                    updated_meta.active_builds = Some(n);
+                                    meta_changed = true;
+                                }
+                            }
                             if meta_changed {
                                 let _ = ws.serialize_attachment(&updated_meta);
                             }
                         }
+
+                        // Clear stale account session if this agent reports 0 active builds after grace period
+                        let reported_zero = data
+                            .get("activeBuilds")
+                            .and_then(|v| v.as_i64())
+                            .map(|n| n == 0)
+                            .unwrap_or_else(|| {
+                                data.get("activeRuns")
+                                    .and_then(|v| v.as_i64())
+                                    .map(|n| n == 0)
+                                    .unwrap_or(false)
+                            });
+                        if reported_zero {
+                            if let (Some(pid), Some(active)) =
+                                (sender_profile_id, self.load_account_build_session().await)
+                            {
+                                let active_pid = active.get("profileId").and_then(|v| v.as_str()).unwrap_or("");
+                                let started_at = active.get("startedAt").and_then(|v| v.as_i64()).unwrap_or(0);
+                                if active_pid == pid && now_ms().saturating_sub(started_at) > 5_000 {
+                                    let ended_id = active
+                                        .get("runId")
+                                        .and_then(|v| v.as_str())
+                                        .unwrap_or("")
+                                        .to_string();
+                                    self.clear_account_build_session().await;
+                                    self.broadcast_account_session(
+                                        None,
+                                        Some(("endedRunId", Value::String(ended_id))),
+                                    );
+                                }
+                            }
+                        }
                     }
-                    let enriched = match (meta.as_ref().and_then(|m| m.profile_id.as_deref()), data.as_object()) {
+
+                    // Keep account_build_session_v1 in sync for mirrored Local HTTP runs too
+                    if msg_type == "build_event" {
+                        if let Some(evt) = data.get("event") {
+                            let evt_type = evt.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                            let evt_run_id = evt.get("runId").and_then(|v| v.as_str()).unwrap_or("");
+                            let is_exec = evt.get("isExec").and_then(|v| v.as_bool()).unwrap_or(false);
+                            if evt_type == "run_start" && !is_exec && !evt_run_id.is_empty() {
+                                let now = now_ms();
+                                let existing = self.load_account_build_session().await;
+                                let should_set = match existing.as_ref() {
+                                    Some(s) => {
+                                        !is_account_build_session_active(s, now)
+                                            || s.get("runId").and_then(|v| v.as_str()) == Some(evt_run_id)
+                                    }
+                                    None => true,
+                                };
+                                if should_set {
+                                    let session = serde_json::json!({
+                                        "runId": evt_run_id,
+                                        "profileId": sender_profile_id.unwrap_or(""),
+                                        "machineName": meta.as_ref().and_then(|m| m.machine_name.as_deref()).unwrap_or("PC"),
+                                        "originClientId": data.get("originClientId").cloned().unwrap_or(Value::Null),
+                                        "title": evt.get("title").and_then(|v| v.as_str()).map(|s| truncate_str(s.trim(), 120)),
+                                        "startedAt": evt.get("startedAt").and_then(|v| v.as_i64()).unwrap_or(now),
+                                        "expiresAt": now + ACTIVE_BUILD_TTL_MS,
+                                    });
+                                    self.save_account_build_session(&session).await;
+                                    self.broadcast_account_session(Some(&session), None);
+                                }
+                            } else if evt_type == "run_end" && !evt_run_id.is_empty() {
+                                if let Some(active) = self.load_account_build_session().await {
+                                    if active.get("runId").and_then(|v| v.as_str()) == Some(evt_run_id) {
+                                        self.clear_account_build_session().await;
+                                        self.broadcast_account_session(
+                                            None,
+                                            Some(("endedRunId", Value::String(evt_run_id.to_string()))),
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    let enriched = match (sender_profile_id, data.as_object()) {
                         (Some(pid), Some(obj)) => {
                             let mut cloned = obj.clone();
                             cloned.insert("profileId".to_string(), Value::String(pid.to_string()));
@@ -660,7 +1043,7 @@ impl DurableObject for ChatRoomDO {
                         Some(existing) => {
                             let owner_uid = existing.get("userId").and_then(|v| v.as_str());
                             let actor_uid = meta.as_ref().map(|m| m.user_id.as_str());
-                            matches!(access_role, Some("admin" | "owner"))
+                            matches!(access_role, Some("admin" | "sub_admin" | "owner"))
                                 || owner_uid.is_none()
                                 || owner_uid == actor_uid
                         }
@@ -738,46 +1121,69 @@ impl DurableObject for ChatRoomDO {
     ) -> Result<()> {
         let meta = ws.deserialize_attachment::<SocketAttachment>().ok().flatten();
         let _ = ws.close(None, None::<&str>);
-        self.on_socket_disconnected(&ws, meta.as_ref());
+        self.on_socket_disconnected(&ws, meta.as_ref()).await;
         Ok(())
     }
 
     async fn websocket_error(&self, ws: WebSocket, _error: Error) -> Result<()> {
         let meta = ws.deserialize_attachment::<SocketAttachment>().ok().flatten();
         let _ = ws.close(None, None::<&str>);
-        self.on_socket_disconnected(&ws, meta.as_ref());
+        self.on_socket_disconnected(&ws, meta.as_ref()).await;
         Ok(())
     }
 }
 
 impl ChatRoomDO {
-    fn on_socket_disconnected(&self, ws: &WebSocket, meta: Option<&SocketAttachment>) {
+    async fn on_socket_disconnected(&self, ws: &WebSocket, meta: Option<&SocketAttachment>) {
         match meta.and_then(|m| m.room_kind.as_deref()) {
             Some("build-hub") => {
                 let kind = meta.and_then(|m| m.client_kind.as_deref());
                 if kind == Some("agent") {
+                    if let Some(pid) = meta.and_then(|m| m.profile_id.as_deref()) {
+                        if !self.has_online_agent(pid, &[ws]) {
+                            if let Some(active) = self.load_account_build_session().await {
+                                if active.get("profileId").and_then(|v| v.as_str()) == Some(pid) {
+                                    let ended_id = active
+                                        .get("runId")
+                                        .and_then(|v| v.as_str())
+                                        .unwrap_or("")
+                                        .to_string();
+                                    self.clear_account_build_session().await;
+                                    self.broadcast_account_session(
+                                        None,
+                                        Some(("endedRunId", Value::String(ended_id))),
+                                    );
+                                }
+                            }
+                        }
+                    }
                     self.broadcast_agents_online(&[ws]);
                 } else if kind == Some("web") {
-                    let remaining_web = self
-                        .state
-                        .get_websockets()
-                        .into_iter()
-                        .filter(|s| {
-                            if s == ws {
-                                return false;
+                    let remaining_web = self.count_web_clients(&[ws]);
+                    let count_msg = serde_json::json!({
+                        "type": "web_clients_count",
+                        "count": remaining_web,
+                    })
+                    .to_string();
+                    for sock in self.state.get_websockets() {
+                        if sock == *ws {
+                            continue;
+                        }
+                        if let Ok(Some(sm)) = sock.deserialize_attachment::<SocketAttachment>() {
+                            if sm.client_kind.as_deref() == Some("web") {
+                                let _ = sock.send_with_str(&count_msg);
                             }
-                            s.deserialize_attachment::<SocketAttachment>()
-                                .ok()
-                                .flatten()
-                                .and_then(|m| m.client_kind)
-                                .as_deref()
-                                == Some("web")
-                        })
-                        .count();
+                        }
+                    }
                     if remaining_web == 0 {
                         let payload = serde_json::json!({ "type": "web_clients_empty" }).to_string();
                         self.broadcast_to_kind(&payload, "agent");
                     }
+                }
+            }
+            Some("workspace-hub") => {
+                if let Some(machine) = meta {
+                    crate::workspace::notify(&self.env, &machine.user_id).await;
                 }
             }
             Some("build-template") => {}
@@ -785,6 +1191,76 @@ impl ChatRoomDO {
                 self.broadcast_presence(Some(ws));
             }
         }
+    }
+
+    async fn load_account_build_session(&self) -> Option<Value> {
+        self.state
+            .storage()
+            .get::<Value>(ACCOUNT_BUILD_SESSION_KEY)
+            .await
+            .ok()
+            .flatten()
+    }
+
+    async fn save_account_build_session(&self, session: &Value) {
+        let _ = self
+            .state
+            .storage()
+            .put(ACCOUNT_BUILD_SESSION_KEY, session)
+            .await;
+    }
+
+    async fn clear_account_build_session(&self) {
+        let _ = self
+            .state
+            .storage()
+            .delete(ACCOUNT_BUILD_SESSION_KEY)
+            .await;
+    }
+
+    fn count_web_clients(&self, exclude: &[&WebSocket]) -> usize {
+        self.state
+            .get_websockets()
+            .into_iter()
+            .filter(|s| {
+                if exclude.iter().any(|ex| *ex == s) {
+                    return false;
+                }
+                s.deserialize_attachment::<SocketAttachment>()
+                    .ok()
+                    .flatten()
+                    .and_then(|m| m.client_kind)
+                    .as_deref()
+                    == Some("web")
+            })
+            .count()
+    }
+
+    fn has_online_agent(&self, profile_id: &str, exclude: &[&WebSocket]) -> bool {
+        self.state.get_websockets().into_iter().any(|s| {
+            if exclude.iter().any(|ex| *ex == &s) {
+                return false;
+            }
+            match s.deserialize_attachment::<SocketAttachment>().ok().flatten() {
+                Some(m) => {
+                    m.client_kind.as_deref() == Some("agent")
+                        && m.profile_id.as_deref() == Some(profile_id)
+                }
+                None => false,
+            }
+        })
+    }
+
+    fn broadcast_account_session(&self, session: Option<&Value>, extra: Option<(&str, Value)>) {
+        let mut payload = serde_json::json!({
+            "type": "account_session_changed",
+            "session": session,
+            "webClientCount": self.count_web_clients(&[]),
+        });
+        if let (Some((k, v)), Some(obj)) = (extra, payload.as_object_mut()) {
+            obj.insert(k.to_string(), v);
+        }
+        self.broadcast_to_kind(&payload.to_string(), "web");
     }
 
     async fn load_active_builds(&self) -> BTreeMap<String, Value> {
@@ -827,6 +1303,7 @@ impl ChatRoomDO {
                         "defaultShell": meta.default_shell,
                         "detectedShells": meta.detected_shells.unwrap_or_default(),
                         "activeRuns": meta.active_runs.unwrap_or(0),
+                        "activeBuilds": meta.active_builds.unwrap_or(0),
                         "connectedAt": connected_at,
                     }),
                 ));
@@ -948,6 +1425,7 @@ mod tests {
     #[test]
     fn test_can_mutate_build_template_blocks_viewers() {
         assert!(can_mutate_build_template(Some("admin")));
+        assert!(can_mutate_build_template(Some("sub_admin")));
         assert!(can_mutate_build_template(Some("owner")));
         assert!(can_mutate_build_template(Some("edit")));
         assert!(!can_mutate_build_template(Some("view")));
@@ -1068,5 +1546,50 @@ mod tests {
         let pong_json: Value = serde_json::from_str(WS_AUTO_PONG_PAYLOAD).expect("valid pong json");
         assert_eq!(ping_json.get("type").and_then(|v| v.as_str()), Some("ping"));
         assert_eq!(pong_json.get("type").and_then(|v| v.as_str()), Some("pong"));
+    }
+
+    #[test]
+    fn test_account_build_session_active_and_expired() {
+        let active = serde_json::json!({
+            "runId": "run-123",
+            "profileId": "prof-a",
+            "expiresAt": 5000,
+        });
+        assert!(is_account_build_session_active(&active, 4999));
+        assert!(!is_account_build_session_active(&active, 5000));
+        assert!(!is_account_build_session_active(&active, 6000));
+
+        let empty_run = serde_json::json!({
+            "runId": "",
+            "expiresAt": 9999,
+        });
+        assert!(!is_account_build_session_active(&empty_run, 1000));
+    }
+
+    #[test]
+    fn test_build_account_busy_reply_shape() {
+        let active_session = serde_json::json!({
+            "runId": "run-active",
+            "profileId": "prof-1",
+            "machineName": "PC-Work",
+            "title": "CMS · SIT",
+        });
+        let req = serde_json::json!({
+            "runId": "run-new",
+            "originClientId": "tab-2",
+            "targetProfileId": "prof-2",
+        });
+        let reply = build_account_busy_reply(&req, &active_session);
+        assert_eq!(reply.get("type").and_then(|v| v.as_str()), Some("build_event"));
+        assert_eq!(reply.get("originClientId").and_then(|v| v.as_str()), Some("tab-2"));
+        assert_eq!(reply.pointer("/event/type").and_then(|v| v.as_str()), Some("run_end"));
+        assert_eq!(reply.pointer("/event/runId").and_then(|v| v.as_str()), Some("run-new"));
+        assert_eq!(reply.pointer("/event/ok").and_then(|v| v.as_bool()), Some(false));
+        assert_eq!(reply.pointer("/event/exitCode").and_then(|v| v.as_i64()), Some(125));
+        assert_eq!(reply.pointer("/event/code").and_then(|v| v.as_str()), Some("ACCOUNT_BUILD_BUSY"));
+        assert_eq!(
+            reply.pointer("/event/activeSession/runId").and_then(|v| v.as_str()),
+            Some("run-active")
+        );
     }
 }

@@ -1,5 +1,6 @@
 import { useEditor, EditorContent } from '@tiptap/react'
 import { Mark, Node, mergeAttributes } from '@tiptap/react'
+import type { EditorState } from '@tiptap/pm/state'
 import StarterKit from '@tiptap/starter-kit'
 import Placeholder from '@tiptap/extension-placeholder'
 import { useEffect, useRef, useState } from 'react'
@@ -42,12 +43,23 @@ import {
   ClipboardCopy,
   Bot,
   Send,
+  Link2,
+  ExternalLink,
+  Edit3,
+  Unlink,
+  Check,
 } from 'lucide-react'
 import { cn } from '@/shared/utils/cn'
 import toast from 'react-hot-toast'
 import { useUiStore } from '@/shared/store/uiStore'
 import { askAiCustomNote, askGeminiToFormat, askGeminiToSummarize } from '@/shared/utils/ai'
 import { CopyBlockNode, CopyNumberMark, TelegramMediaNode } from '@/tools/notes/components/Editor/EditorNodes'
+import { LinkMark } from '@/tools/notes/components/Editor/LinkMark'
+import {
+  autoLinkifyHtml,
+  normalizeLinkUrl,
+  truncateLinkLabel,
+} from '@/tools/notes/utils/noteLinks'
 import type { NoteAttachment } from '@/tools/notes/types/note'
 
 const highlightColors = ['red', 'amber', 'teal', 'blue', 'purple'] as const
@@ -112,6 +124,7 @@ export function toChecklistHtml(lines: string[]) {
 
 const EDITOR_EXTENSIONS = [
   StarterKit,
+  LinkMark,
   HighlightMark,
   ChecklistItem,
   TelegramMediaNode,
@@ -122,6 +135,7 @@ const EDITOR_EXTENSIONS = [
 
 const BUILD_EDITOR_EXTENSIONS = [
   StarterKit,
+  LinkMark,
   HighlightMark,
   ChecklistItem,
   TelegramMediaNode,
@@ -129,6 +143,45 @@ const BUILD_EDITOR_EXTENSIONS = [
   CopyNumberMark,
   Placeholder.configure({ placeholder: 'Nhập template build hoặc dán lệnh…' }),
 ]
+
+function findLinkMarkRange(
+  state: EditorState,
+  pos: number,
+  href?: string,
+): { from: number; to: number; href: string } | null {
+  const linkType = state.schema.marks.link
+  if (!linkType) return null
+  const safePos = Math.max(0, Math.min(pos, state.doc.content.size))
+  const $pos = state.doc.resolve(safePos)
+  const parent = $pos.parent
+  const parentStart = $pos.start()
+
+  const runs: Array<{ from: number; to: number; href: string }> = []
+  let cursor = parentStart
+  parent.forEach((child) => {
+    const childFrom = cursor
+    const childTo = cursor + child.nodeSize
+    cursor = childTo
+    if (!child.isText) return
+    const mark = child.marks.find(
+      (m) => m.type === linkType && (!href || m.attrs.href === href),
+    )
+    if (!mark) return
+    const markHref = typeof mark.attrs.href === 'string' ? mark.attrs.href : ''
+    const prev = runs[runs.length - 1]
+    if (prev && prev.to === childFrom && prev.href === markHref) {
+      prev.to = childTo
+    } else {
+      runs.push({ from: childFrom, to: childTo, href: markHref })
+    }
+  })
+
+  return (
+    runs.find((r) => safePos >= r.from && safePos <= r.to) ??
+    runs.find((r) => safePos + 1 >= r.from && safePos <= r.to + 1) ??
+    null
+  )
+}
 
 interface Props {
   content: string
@@ -148,7 +201,7 @@ function ToolbarButton({
   label,
   children,
 }: {
-  onClick: () => void
+  onClick?: () => void
   active?: boolean
   disabled?: boolean
   label: string
@@ -238,18 +291,66 @@ export default function TiptapEditor({
 
   const setContextMenu = useUiStore((s) => s.setContextMenu)
   const [editorMenuCoords, setEditorMenuCoords] = useState<{ x: number; y: number } | null>(null)
+  const [linkPopoverOpen, setLinkPopoverOpen] = useState(false)
+  const [linkUrlInput, setLinkUrlInput] = useState('')
+  const [linkTextInput, setLinkTextInput] = useState('')
+  const [linkEditRange, setLinkEditRange] = useState<{ from: number; to: number } | null>(null)
+  const [activeLink, setActiveLink] = useState<{
+    href: string
+    from: number
+    to: number
+    anchorEl: HTMLElement
+  } | null>(null)
+  const [activeLinkEditing, setActiveLinkEditing] = useState(false)
+  const [activeLinkUrlInput, setActiveLinkUrlInput] = useState('')
+  const initialHtmlRef = useRef<string | null>(null)
+  if (initialHtmlRef.current === null) {
+    initialHtmlRef.current = autoLinkifyHtml(content)
+  }
 
   const editor = useEditor({
     extensions: enableBuildEnvTools ? BUILD_EDITOR_EXTENSIONS : EDITOR_EXTENSIONS,
-    content,
+    content: initialHtmlRef.current,
     editable,
     onUpdate: ({ transaction }) => {
       if (!transaction.docChanged) return
+      setActiveLink(null)
+      setActiveLinkEditing(false)
       onDocChangeRef.current()
     },
     editorProps: {
       attributes: {
         class: 'prose max-w-none focus:outline-none',
+      },
+      handleClick: (view, pos, event) => {
+        const target = event.target as HTMLElement | null
+        const anchor = target?.closest('a[href]') as HTMLAnchorElement | null
+        if (!anchor || !view.dom.contains(anchor)) {
+          setActiveLink(null)
+          setActiveLinkEditing(false)
+          return false
+        }
+        const href = normalizeLinkUrl(anchor.getAttribute('href') || '')
+        if (!href) return false
+        if (!editableRef.current || event.ctrlKey || event.metaKey) {
+          if (/^https?:\/\//i.test(href)) {
+            event.preventDefault()
+            window.open(href, '_blank', 'noopener,noreferrer')
+            return true
+          }
+          return false
+        }
+        event.preventDefault()
+        const range = findLinkMarkRange(view.state, pos, href)
+        setActiveLinkEditing(false)
+        setActiveLinkUrlInput(href)
+        setActiveLink({
+          href,
+          from: range?.from ?? pos,
+          to: range?.to ?? pos,
+          anchorEl: anchor,
+        })
+        return true
       },
       handleDrop: (view, event) => {
         if (!editableRef.current) return false
@@ -307,16 +408,23 @@ export default function TiptapEditor({
     if (!editable) {
       setSearchOpen(false)
       setEditorMenuCoords(null)
+      setLinkPopoverOpen(false)
+      setActiveLink(null)
+      setActiveLinkEditing(false)
     }
   }, [editor, editable])
 
   // Sync external content changes only when contentVersion explicitly increments
   useEffect(() => {
     if (!editor || contentVersion === 0) return
-    if (content !== editor.getHTML()) {
+    const nextHtml = autoLinkifyHtml(content)
+    const currentHtml = editor.getHTML()
+    if (content !== currentHtml && nextHtml !== currentHtml) {
       const wasFocused = editor.isFocused
       const prevSel = wasFocused ? { from: editor.state.selection.from, to: editor.state.selection.to } : null
-      editor.commands.setContent(content, false)
+      editor.commands.setContent(nextHtml, false)
+      setActiveLink(null)
+      setActiveLinkEditing(false)
       if (prevSel) {
         try {
           const maxPos = editor.state.doc.content.size
@@ -681,8 +789,124 @@ export default function TiptapEditor({
     }
   }
 
+  function openLinkEditor() {
+    if (!editor || !editable || editor.isActive('copyBlock') || editor.isActive('codeBlock')) return
+    const { from, to, empty } = editor.state.selection
+    const existing = findLinkMarkRange(editor.state, from)
+    if (existing && (empty || (from >= existing.from && to <= existing.to))) {
+      setLinkUrlInput(existing.href)
+      setLinkTextInput(editor.state.doc.textBetween(existing.from, existing.to, ' '))
+      setLinkEditRange({ from: existing.from, to: existing.to })
+    } else {
+      setLinkUrlInput('')
+      setLinkTextInput(empty ? '' : editor.state.doc.textBetween(from, to, ' '))
+      setLinkEditRange(empty ? null : { from, to })
+    }
+    setActiveLink(null)
+    setActiveLinkEditing(false)
+    setEditorMenuCoords(null)
+    setLinkPopoverOpen(true)
+  }
+
+  function applyToolbarLink(e?: React.FormEvent) {
+    if (e) e.preventDefault()
+    if (!editor || !editable) return
+    const normalized = normalizeLinkUrl(linkUrlInput)
+    if (!normalized) {
+      toast.error('URL không hợp lệ (hỗ trợ http, https, mailto)')
+      return
+    }
+    const linkType = editor.state.schema.marks.link
+    if (!linkType) return
+    const isExternal = /^https?:\/\//i.test(normalized)
+    const attrs = {
+      href: normalized,
+      target: isExternal ? '_blank' : null,
+      rel: isExternal ? 'noopener noreferrer' : null,
+    }
+    const displayText = linkTextInput.trim()
+
+    if (linkEditRange && linkEditRange.to > linkEditRange.from) {
+      const currentText = editor.state.doc.textBetween(linkEditRange.from, linkEditRange.to, ' ')
+      if (!displayText || displayText === currentText) {
+        editor.chain().focus().setTextSelection(linkEditRange).setNoteLink(normalized).run()
+      } else {
+        const node = editor.state.schema.text(displayText, [linkType.create(attrs)])
+        editor.view.dispatch(editor.state.tr.replaceWith(linkEditRange.from, linkEditRange.to, node))
+        editor.commands.focus()
+      }
+    } else {
+      const label = displayText || normalized
+      const node = editor.state.schema.text(label, [linkType.create(attrs)])
+      editor.view.dispatch(editor.state.tr.replaceSelectionWith(node, false))
+      editor.commands.focus()
+    }
+
+    setLinkPopoverOpen(false)
+    setLinkUrlInput('')
+    setLinkTextInput('')
+    setLinkEditRange(null)
+  }
+
+  function removeToolbarLink() {
+    if (!editor || !editable) return
+    if (linkEditRange && linkEditRange.to > linkEditRange.from) {
+      editor.chain().focus().setTextSelection(linkEditRange).unsetNoteLink().run()
+    } else {
+      editor.chain().focus().unsetNoteLink().run()
+    }
+    setLinkPopoverOpen(false)
+    setLinkUrlInput('')
+    setLinkTextInput('')
+    setLinkEditRange(null)
+  }
+
+  function saveActiveLinkUrl(e?: React.FormEvent) {
+    if (e) e.preventDefault()
+    if (!editor || !editable || !activeLink) return
+    const normalized = normalizeLinkUrl(activeLinkUrlInput)
+    if (!normalized) {
+      toast.error('URL không hợp lệ (hỗ trợ http, https, mailto)')
+      return
+    }
+    if (activeLink.to > activeLink.from) {
+      editor.chain().focus().setTextSelection({ from: activeLink.from, to: activeLink.to }).setNoteLink(normalized).run()
+    } else {
+      editor.chain().focus().setNoteLink(normalized).run()
+    }
+    setActiveLinkEditing(false)
+    setActiveLink(null)
+  }
+
+  function removeActiveLink() {
+    if (!editor || !editable || !activeLink) return
+    if (activeLink.to > activeLink.from) {
+      editor.chain().focus().setTextSelection({ from: activeLink.from, to: activeLink.to }).unsetNoteLink().run()
+    } else {
+      editor.chain().focus().unsetNoteLink().run()
+    }
+    setActiveLinkEditing(false)
+    setActiveLink(null)
+  }
+
+  async function handleCopyActiveLink() {
+    if (!activeLink) return
+    try {
+      await navigator.clipboard.writeText(activeLink.href)
+      toast.success('Đã copy liên kết')
+    } catch {
+      toast.error('Không thể copy liên kết')
+    }
+  }
+
   function handleKeyDown(e: React.KeyboardEvent) {
     if (!editor) return
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'k') {
+      if (!editable) return
+      e.preventDefault()
+      openLinkEditor()
+      return
+    }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
       e.preventDefault()
       if (searchOpen) {
@@ -741,6 +965,81 @@ export default function TiptapEditor({
             <ToolbarButton label="Khối Copy Nhanh" active={editor.isActive('copyBlock')} onClick={handleCopyBlock}>
               <ClipboardCopy size={18} />
             </ToolbarButton>
+            <Popover
+              modal={false}
+              open={linkPopoverOpen}
+              onOpenChange={(open) => {
+                if (open) {
+                  openLinkEditor()
+                } else {
+                  setLinkPopoverOpen(false)
+                }
+              }}
+            >
+              <PopoverTrigger asChild>
+                <span className="inline-flex">
+                  <ToolbarButton
+                    label="Chèn / Sửa liên kết (Ctrl+Shift+K)"
+                    active={linkPopoverOpen || editor.isActive('link')}
+                    disabled={editor.isActive('copyBlock') || editor.isActive('codeBlock')}
+                  >
+                    <Link2 size={18} />
+                  </ToolbarButton>
+                </span>
+              </PopoverTrigger>
+              <PopoverContent align="start" className="w-80 p-3 text-ink">
+                <form onSubmit={applyToolbarLink} className="flex flex-col gap-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-ink">Chèn / Sửa liên kết</span>
+                    <span className="text-[10px] text-ink-muted">Ctrl+Shift+K</span>
+                  </div>
+                  <input
+                    type="text"
+                    autoFocus
+                    value={linkUrlInput}
+                    onChange={(e) => setLinkUrlInput(e.target.value)}
+                    placeholder="https://example.com"
+                    className="w-full rounded-md border border-line bg-ground px-2.5 py-1.5 text-sm text-ink outline-none focus:border-accent"
+                  />
+                  <input
+                    type="text"
+                    value={linkTextInput}
+                    onChange={(e) => setLinkTextInput(e.target.value)}
+                    placeholder="Văn bản hiển thị (tùy chọn)"
+                    className="w-full rounded-md border border-line bg-ground px-2.5 py-1.5 text-sm text-ink outline-none focus:border-accent"
+                  />
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                    {Boolean(linkEditRange) || editor.isActive('link') ? (
+                      <button
+                        type="button"
+                        onClick={removeToolbarLink}
+                        className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-status-err transition hover:bg-status-err/10"
+                      >
+                        <Unlink size={13} /> Bỏ link
+                      </button>
+                    ) : (
+                      <span />
+                    )}
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setLinkPopoverOpen(false)}
+                        className="rounded-md px-2.5 py-1 text-xs font-medium text-ink-muted transition hover:bg-rail hover:text-ink"
+                      >
+                        Hủy
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={!linkUrlInput.trim()}
+                        className="inline-flex items-center gap-1 rounded-md bg-accent px-3 py-1 text-xs font-semibold text-white transition hover:bg-accent-hover disabled:opacity-40"
+                      >
+                        <Check size={13} /> Áp dụng
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              </PopoverContent>
+            </Popover>
             {onUploadFiles && (
               <>
                 <ToolbarButton
@@ -1126,6 +1425,20 @@ export default function TiptapEditor({
               </div>
               <span className="text-xs text-ink-muted"></span>
             </button>
+            <button
+              onClick={openLinkEditor}
+              disabled={editor.isActive('copyBlock') || editor.isActive('codeBlock')}
+              className={cn(
+                "flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-sm text-ink-body hover:bg-panel disabled:pointer-events-none disabled:opacity-40",
+                editor.isActive('link') && "bg-accent/10 text-accent-text hover:bg-accent/15"
+              )}
+            >
+              <div className="flex items-center gap-2">
+                <Link2 size={15} />
+                <span>Chèn / Sửa liên kết</span>
+              </div>
+              <span className="text-[10px] text-ink-muted">Ctrl+Shift+K</span>
+            </button>
 
             <div className="my-1 border-t border-line" />
 
@@ -1171,6 +1484,99 @@ export default function TiptapEditor({
               </div>
             </button>
         </div>
+      </FloatingPopover>
+
+      <FloatingPopover
+        modal={false}
+        open={Boolean(activeLink && editable)}
+        anchorEl={activeLink?.anchorEl ?? null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setActiveLink(null)
+            setActiveLinkEditing(false)
+          }
+        }}
+        sideOffset={6}
+        className="max-w-[340px] p-2 text-ink"
+      >
+        {activeLink && (
+          activeLinkEditing ? (
+            <form onSubmit={saveActiveLinkUrl} className="flex items-center gap-1.5">
+              <input
+                type="text"
+                autoFocus
+                value={activeLinkUrlInput}
+                onChange={(e) => setActiveLinkUrlInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    e.stopPropagation()
+                    setActiveLinkEditing(false)
+                  }
+                }}
+                placeholder="https://example.com"
+                className="min-w-[180px] flex-1 rounded-md border border-line bg-ground px-2 py-1 text-xs text-ink outline-none focus:border-accent"
+              />
+              <button
+                type="submit"
+                aria-label="Lưu liên kết"
+                className="rounded-md bg-accent p-1.5 text-white transition hover:bg-accent-hover"
+              >
+                <Check size={13} />
+              </button>
+              <button
+                type="button"
+                aria-label="Hủy"
+                onClick={() => setActiveLinkEditing(false)}
+                className="rounded-md p-1.5 text-ink-muted transition hover:bg-rail hover:text-ink"
+              >
+                <X size={13} />
+              </button>
+            </form>
+          ) : (
+            <div className="flex flex-wrap items-center gap-1">
+              <span
+                title={activeLink.href}
+                className="max-w-[180px] truncate px-1.5 font-mono text-[11px] text-ink-muted"
+              >
+                {truncateLinkLabel(activeLink.href, 40)}
+              </span>
+              <span className="mx-0.5 h-4 w-px bg-line" />
+              <button
+                type="button"
+                onClick={() => {
+                  window.open(activeLink.href, '_blank', 'noopener,noreferrer')
+                }}
+                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-accent-text transition hover:bg-accent/10"
+              >
+                <ExternalLink size={12} /> Mở
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleCopyActiveLink()}
+                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-ink-body transition hover:bg-rail"
+              >
+                <Copy size={12} /> Copy
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveLinkUrlInput(activeLink.href)
+                  setActiveLinkEditing(true)
+                }}
+                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-ink-body transition hover:bg-rail"
+              >
+                <Edit3 size={12} /> Sửa
+              </button>
+              <button
+                type="button"
+                onClick={removeActiveLink}
+                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-status-err transition hover:bg-status-err/10"
+              >
+                <Unlink size={12} /> Bỏ link
+              </button>
+            </div>
+          )
+        )}
       </FloatingPopover>
 
       {/* Comparison Modal Overlay */}

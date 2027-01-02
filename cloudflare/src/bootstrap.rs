@@ -24,7 +24,7 @@ pub async fn handle_bootstrap_routes(
     }
 
     let user = authenticate(req, env, false, true, false).await?;
-    let can_notes = user.role == "admin" || user.permissions.notes;
+    let can_notes = user.is_staff() || user.permissions.notes;
 
     let (notes, folders, tasks): (Vec<NoteDto>, Vec<FolderDto>, Vec<TaskDto>) = if can_notes {
         let normalized_email = normalize_email(Some(&user.email));

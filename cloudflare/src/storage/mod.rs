@@ -4,7 +4,7 @@ pub use helpers::{
     sanitize_header_filename, verify_file_key_ownership,
 };
 use helpers::{
-    apply_file_response_headers, build_in_placeholders, decode_key_from_path, dedup_trim_ids,
+    apply_file_response_headers, decode_key_from_path,
     delete_blob_object, delete_blob_objects_bulk, store_uploaded_file, TgChunkDeleteRow,
     D1_IN_CHUNK, MAX_TG_DELETE_PER_REQUEST,
 };
@@ -29,8 +29,8 @@ use crate::domain::{
 };
 use crate::error::AppError;
 use crate::http::{
-    d1_bool, d1_i64, d1_opt_i64, d1_opt_str, d1_str, decode_uri_component,
-    json_response, now_ms, read_json_body,
+    build_in_placeholders, d1_bool, d1_i64, d1_opt_i64, d1_opt_str, d1_str, decode_uri_component,
+    dedup_trim_ids, is_missing_column_error, json_response, now_ms, read_json_body,
 };
 
 fn check_windows_sync(req: &Request, user: &AuthUser) -> Result<(), AppError> {
@@ -42,12 +42,121 @@ fn check_windows_sync(req: &Request, user: &AuthUser) -> Result<(), AppError> {
     Ok(())
 }
 
+const MAX_STORAGE_TAGS: usize = 15;
+const MAX_STORAGE_TAG_LEN: usize = 32;
+const MAX_BATCH_RENAME_ITEMS: usize = 200;
+const MAX_FILENAME_LEN: usize = 255;
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct BatchRenameEntry {
+    pub id: String,
+    pub file_name: String,
+}
+
+#[derive(Deserialize)]
+struct StorageFileTagsRow {
+    id: String,
+    #[serde(default)]
+    tags_json: Option<String>,
+}
+
+fn sanitize_single_storage_tag(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let truncated: String = trimmed.chars().take(MAX_STORAGE_TAG_LEN).collect();
+    let final_tag = truncated.trim();
+    if final_tag.is_empty() {
+        None
+    } else {
+        Some(final_tag.to_string())
+    }
+}
+
+pub(crate) fn sanitize_storage_tags(val: &Value) -> Vec<String> {
+    let Some(arr) = val.as_array() else {
+        return Vec::new();
+    };
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut out: Vec<String> = Vec::new();
+    for item in arr {
+        let Some(raw) = item.as_str() else {
+            continue;
+        };
+        let Some(tag) = sanitize_single_storage_tag(raw) else {
+            continue;
+        };
+        let key = tag.to_lowercase();
+        if seen.insert(key) {
+            out.push(tag);
+            if out.len() >= MAX_STORAGE_TAGS {
+                break;
+            }
+        }
+    }
+    out
+}
+
+fn validate_single_file_name(raw: &str) -> Result<String, AppError> {
+    let name = raw.trim();
+    if name.is_empty() || name == "." || name == ".." {
+        return Err(AppError::BadRequest(
+            "File name must not be empty, '.', or '..'".to_string(),
+        ));
+    }
+    if name.chars().count() > MAX_FILENAME_LEN {
+        return Err(AppError::BadRequest(format!(
+            "File name exceeds maximum length of {MAX_FILENAME_LEN} characters"
+        )));
+    }
+    if name
+        .chars()
+        .any(|c| c == '/' || c == '\\' || (c as u32) < 0x20 || c == '\x7f')
+    {
+        return Err(AppError::BadRequest(
+            "File name contains forbidden characters (/, \\, or control characters)".to_string(),
+        ));
+    }
+    Ok(name.to_string())
+}
+
+pub(crate) fn validate_batch_rename_entries(
+    entries: &[BatchRenameEntry],
+) -> Result<Vec<(String, String)>, AppError> {
+    if entries.is_empty() {
+        return Err(AppError::BadRequest(
+            "renames array is required".to_string(),
+        ));
+    }
+    if entries.len() > MAX_BATCH_RENAME_ITEMS {
+        return Err(AppError::BadRequest(format!(
+            "Too many rename entries; maximum is {MAX_BATCH_RENAME_ITEMS}"
+        )));
+    }
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut out: Vec<(String, String)> = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let id = entry.id.trim();
+        if id.is_empty() {
+            return Err(AppError::BadRequest(
+                "Rename entry id must not be empty".to_string(),
+            ));
+        }
+        let name = validate_single_file_name(&entry.file_name)?;
+        if seen.insert(id.to_string()) {
+            out.push((id.to_string(), name));
+        }
+    }
+    Ok(out)
+}
+
 
 #[derive(Deserialize)]
 struct BlobMetaRow {
     original_name: String,
     mime_type: String,
-    #[allow(dead_code)]
     #[serde(default)]
     size_bytes: Option<i64>,
 }
@@ -77,8 +186,6 @@ struct TelegramUploadSessionRow {
     file_key: String,
     file_name: String,
     mime_type: String,
-    #[allow(dead_code)]
-    total_size: i64,
     total_chunks: i64,
     folder_id: Option<String>,
     source_type: String,
@@ -152,6 +259,12 @@ struct BatchFilesBody {
     action: Option<String>,
     #[serde(default)]
     folder_id: Option<String>,
+    #[serde(default)]
+    renames: Vec<BatchRenameEntry>,
+    #[serde(default)]
+    tags: Option<Value>,
+    #[serde(default)]
+    tag: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -727,14 +840,7 @@ pub async fn handle_storage_routes(
         check_windows_sync(req, &user)?;
 
         let body: BatchDeleteFoldersBody = read_json_body(req).await?;
-        let mut seen = HashSet::new();
-        let ids: Vec<String> = body
-            .ids
-            .into_iter()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty() && seen.insert(s.clone()))
-            .take(200)
-            .collect();
+        let ids = dedup_trim_ids(body.ids, 200);
         if ids.is_empty() {
             return Err(AppError::BadRequest("ids array is required".to_string()));
         }
@@ -774,7 +880,7 @@ pub async fn handle_storage_routes(
                 .first::<StorageFolderRow>(None)
                 .await?
                 .ok_or_else(|| AppError::NotFound("Storage folder not found".to_string()))?;
-            if existing.user_id != user.uid && user.role != "admin" {
+            if existing.user_id != user.uid && !user.is_staff() {
                 return Err(AppError::Forbidden("Forbidden".to_string()));
             }
 
@@ -1073,7 +1179,7 @@ pub async fn handle_storage_routes(
             .first::<TelegramUploadSessionRow>(None)
             .await?
             .ok_or_else(|| AppError::NotFound("Phiên upload Telegram không tồn tại hoặc đã hết hạn".to_string()))?;
-        if session.user_id != user.uid && user.role != "admin" {
+        if session.user_id != user.uid && !user.is_staff() {
             return Err(AppError::Forbidden("Forbidden".to_string()));
         }
         if chunk_index < 0 || chunk_index >= session.total_chunks {
@@ -1146,7 +1252,7 @@ pub async fn handle_storage_routes(
             .first::<TelegramUploadSessionRow>(None)
             .await?
             .ok_or_else(|| AppError::NotFound("Phiên upload Telegram không tồn tại".to_string()))?;
-        if session.user_id != user.uid && user.role != "admin" {
+        if session.user_id != user.uid && !user.is_staff() {
             return Err(AppError::Forbidden("Forbidden".to_string()));
         }
 
@@ -1218,6 +1324,7 @@ pub async fn handle_storage_routes(
             is_deleted: Some(0),
             deleted_at: None,
             compressed_from_bytes: body.compressed_from_bytes,
+            tags_json: None,
             created_at: Some(now),
             updated_at: Some(now),
         });
@@ -1238,7 +1345,7 @@ pub async fn handle_storage_routes(
             .first::<TelegramUploadSessionRow>(None)
             .await?
         {
-            if session.user_id != user.uid && user.role != "admin" {
+            if session.user_id != user.uid && !user.is_staff() {
                 return Err(AppError::Forbidden("Forbidden".to_string()));
             }
             delete_blob_object(env, &db, &session.file_key).await?;
@@ -1381,18 +1488,243 @@ pub async fn handle_storage_routes(
             .to_lowercase();
         if !matches!(
             action.as_str(),
-            "move" | "star" | "unstar" | "trash" | "restore" | "delete"
+            "move"
+                | "star"
+                | "unstar"
+                | "trash"
+                | "restore"
+                | "delete"
+                | "batch_rename"
+                | "set_tags"
+                | "add_tag"
+                | "remove_tag"
         ) {
             return Err(AppError::BadRequest(
-                "Invalid batch action; expected move, star, unstar, trash, restore, or delete"
+                "Invalid batch action; expected move, star, unstar, trash, restore, delete, batch_rename, set_tags, add_tag, or remove_tag"
                     .to_string(),
             ));
+        }
+
+        if action == "batch_rename" {
+            let entries = validate_batch_rename_entries(&body.renames)?;
+            let ids: Vec<String> = entries.iter().map(|(id, _)| id.clone()).collect();
+            let mut owned_set: HashSet<String> = HashSet::new();
+            for chunk in ids.chunks(D1_IN_CHUNK) {
+                let ph = build_in_placeholders(chunk.len());
+                let mut select_binds = Vec::with_capacity(1 + chunk.len());
+                select_binds.push(d1_str(&user.uid));
+                for id in chunk {
+                    select_binds.push(d1_str(id));
+                }
+                let chunk_rows = db
+                    .prepare(format!(
+                        "SELECT id, user_id, file_key FROM storage_files WHERE user_id = ? AND id IN ({ph})"
+                    ))
+                    .bind(&select_binds)?
+                    .all()
+                    .await?
+                    .results::<StorageFileKeyOwnerRow>()?;
+                for r in chunk_rows {
+                    owned_set.insert(r.id);
+                }
+            }
+            let now = now_ms();
+            let mut updated: Vec<Value> = Vec::new();
+            let mut stmts: Vec<D1PreparedStatement> = Vec::new();
+            for (id, file_name) in entries {
+                if !owned_set.contains(&id) {
+                    continue;
+                }
+                stmts.push(
+                    db.prepare(
+                        "UPDATE storage_files SET file_name = ?, updated_at = ? WHERE user_id = ? AND id = ?",
+                    )
+                    .bind(&[
+                        d1_str(&file_name),
+                        d1_i64(now),
+                        d1_str(&user.uid),
+                        d1_str(&id),
+                    ])?,
+                );
+                updated.push(serde_json::json!({ "id": id, "fileName": file_name }));
+                if stmts.len() >= D1_IN_CHUNK {
+                    let batch = std::mem::take(&mut stmts);
+                    db.batch(batch).await?;
+                }
+            }
+            if !stmts.is_empty() {
+                db.batch(stmts).await?;
+            }
+            let quota = compute_storage_quota(env, &db, has_r2, &user).await?;
+            return Ok(Some(json_response(
+                &serde_json::json!({
+                    "ok": true,
+                    "affected": updated.len(),
+                    "updated": updated,
+                    "quota": quota,
+                }),
+                200,
+            )?));
         }
 
         const MAX_BATCH_FILE_IDS: usize = 500;
         let ids = dedup_trim_ids(body.ids, MAX_BATCH_FILE_IDS);
         if ids.is_empty() {
             return Err(AppError::BadRequest("ids array is required".to_string()));
+        }
+
+        if matches!(action.as_str(), "set_tags" | "add_tag" | "remove_tag") {
+            let now = now_ms();
+            if action == "set_tags" {
+                let tags = body
+                    .tags
+                    .as_ref()
+                    .map(sanitize_storage_tags)
+                    .unwrap_or_default();
+                let tags_json = serde_json::to_string(&tags).unwrap_or_else(|_| "[]".to_string());
+                let mut owned_ids: Vec<String> = Vec::new();
+                for chunk in ids.chunks(D1_IN_CHUNK) {
+                    let ph = build_in_placeholders(chunk.len());
+                    let mut select_binds = Vec::with_capacity(1 + chunk.len());
+                    select_binds.push(d1_str(&user.uid));
+                    for id in chunk {
+                        select_binds.push(d1_str(id));
+                    }
+                    let chunk_rows = db
+                        .prepare(format!(
+                            "SELECT id, user_id, file_key FROM storage_files WHERE user_id = ? AND id IN ({ph})"
+                        ))
+                        .bind(&select_binds)?
+                        .all()
+                        .await?
+                        .results::<StorageFileKeyOwnerRow>()?;
+                    owned_ids.extend(chunk_rows.into_iter().map(|r| r.id));
+                }
+                let mut stmts: Vec<D1PreparedStatement> = Vec::new();
+                for chunk in owned_ids.chunks(D1_IN_CHUNK) {
+                    let ph = build_in_placeholders(chunk.len());
+                    let mut binds = Vec::with_capacity(3 + chunk.len());
+                    binds.push(d1_str(&tags_json));
+                    binds.push(d1_i64(now));
+                    binds.push(d1_str(&user.uid));
+                    for id in chunk {
+                        binds.push(d1_str(id));
+                    }
+                    stmts.push(
+                        db.prepare(format!(
+                            "UPDATE storage_files SET tags_json = ?, updated_at = ? WHERE user_id = ? AND id IN ({ph})"
+                        ))
+                        .bind(&binds)?,
+                    );
+                }
+                if !stmts.is_empty() {
+                    if let Err(err) = db.batch(stmts).await {
+                        if is_missing_column_error(&err.to_string(), Some("tags_json")) {
+                            return Err(AppError::BadRequest(
+                                "Database migration required: please apply 0021_storage_tags_and_folders.sql before updating tags.".to_string(),
+                            ));
+                        }
+                        return Err(err.into());
+                    }
+                }
+                let quota = compute_storage_quota(env, &db, has_r2, &user).await?;
+                return Ok(Some(json_response(
+                    &serde_json::json!({
+                        "ok": true,
+                        "affected": owned_ids.len(),
+                        "quota": quota,
+                    }),
+                    200,
+                )?));
+            } else {
+                let target_tag = body
+                    .tag
+                    .as_deref()
+                    .and_then(sanitize_single_storage_tag)
+                    .ok_or_else(|| AppError::BadRequest("tag is required".to_string()))?;
+                let target_lower = target_tag.to_lowercase();
+                let mut tag_rows: Vec<StorageFileTagsRow> = Vec::new();
+                for chunk in ids.chunks(D1_IN_CHUNK) {
+                    let ph = build_in_placeholders(chunk.len());
+                    let mut select_binds = Vec::with_capacity(1 + chunk.len());
+                    select_binds.push(d1_str(&user.uid));
+                    for id in chunk {
+                        select_binds.push(d1_str(id));
+                    }
+                    let res = db
+                        .prepare(format!(
+                            "SELECT id, tags_json FROM storage_files WHERE user_id = ? AND id IN ({ph})"
+                        ))
+                        .bind(&select_binds)?
+                        .all()
+                        .await;
+                    match res {
+                        Ok(qr) => {
+                            tag_rows.extend(qr.results::<StorageFileTagsRow>()?);
+                        }
+                        Err(err) => {
+                            if is_missing_column_error(&err.to_string(), Some("tags_json")) {
+                                return Err(AppError::BadRequest(
+                                    "Database migration required: please apply 0021_storage_tags_and_folders.sql before updating tags.".to_string(),
+                                ));
+                            }
+                            return Err(err.into());
+                        }
+                    }
+                }
+                let mut stmts: Vec<D1PreparedStatement> = Vec::new();
+                let mut affected = 0usize;
+                for row in tag_rows {
+                    let mut current: Vec<String> =
+                        crate::domain::safe_json_parse(row.tags_json.as_deref(), Vec::new());
+                    let changed = if action == "add_tag" {
+                        if current.iter().any(|t| t.to_lowercase() == target_lower)
+                            || current.len() >= MAX_STORAGE_TAGS
+                        {
+                            false
+                        } else {
+                            current.push(target_tag.clone());
+                            true
+                        }
+                    } else {
+                        let prev_len = current.len();
+                        current.retain(|t| t.to_lowercase() != target_lower);
+                        current.len() != prev_len
+                    };
+                    if changed {
+                        let next_json =
+                            serde_json::to_string(&current).unwrap_or_else(|_| "[]".to_string());
+                        stmts.push(
+                            db.prepare(
+                                "UPDATE storage_files SET tags_json = ?, updated_at = ? WHERE user_id = ? AND id = ?",
+                            )
+                            .bind(&[
+                                d1_str(&next_json),
+                                d1_i64(now),
+                                d1_str(&user.uid),
+                                d1_str(&row.id),
+                            ])?,
+                        );
+                        affected += 1;
+                        if stmts.len() >= D1_IN_CHUNK {
+                            let batch = std::mem::take(&mut stmts);
+                            db.batch(batch).await?;
+                        }
+                    }
+                }
+                if !stmts.is_empty() {
+                    db.batch(stmts).await?;
+                }
+                let quota = compute_storage_quota(env, &db, has_r2, &user).await?;
+                return Ok(Some(json_response(
+                    &serde_json::json!({
+                        "ok": true,
+                        "affected": affected,
+                        "quota": quota,
+                    }),
+                    200,
+                )?));
+            }
         }
 
         let mut owned_rows: Vec<StorageFileKeyOwnerRow> = Vec::new();
@@ -1535,7 +1867,7 @@ pub async fn handle_storage_routes(
                 .first::<StorageFileRow>(None)
                 .await?
                 .ok_or_else(|| AppError::NotFound("File not found".to_string()))?;
-            if existing.user_id != user.uid && user.role != "admin" {
+            if existing.user_id != user.uid && !user.is_staff() {
                 return Err(AppError::Forbidden("Forbidden".to_string()));
             }
 
@@ -1550,13 +1882,14 @@ pub async fn handle_storage_routes(
                 } else {
                     existing.folder_id.clone()
                 };
-                let next_file_name = body
-                    .get("fileName")
-                    .and_then(|v| v.as_str())
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or(&existing.file_name)
-                    .to_string();
+                let next_file_name = if let Some(val) = body.get("fileName") {
+                    match val.as_str() {
+                        Some(raw) => validate_single_file_name(raw)?,
+                        None => existing.file_name.clone(),
+                    }
+                } else {
+                    existing.file_name.clone()
+                };
                 let next_is_starred = body
                     .get("isStarred")
                     .map(js_truthy)
@@ -1575,23 +1908,77 @@ pub async fn handle_storage_routes(
                 } else {
                     existing.deleted_at
                 };
+                let has_tags = body.contains_key("tags");
+                let mut next_tags_json = if has_tags {
+                    let tags = body
+                        .get("tags")
+                        .map(sanitize_storage_tags)
+                        .unwrap_or_default();
+                    Some(serde_json::to_string(&tags).unwrap_or_else(|_| "[]".to_string()))
+                } else {
+                    existing.tags_json.clone()
+                };
 
-                db.prepare(
-                    "UPDATE storage_files
-                     SET folder_id = ?, file_name = ?, is_starred = ?, is_deleted = ?, deleted_at = ?, updated_at = ?
-                     WHERE id = ?",
-                )
-                .bind(&[
-                    d1_opt_str(next_folder_id.as_deref()),
-                    d1_str(&next_file_name),
-                    d1_bool(next_is_starred),
-                    d1_bool(next_is_deleted),
-                    d1_opt_i64(next_deleted_at),
-                    d1_i64(now),
-                    d1_str(&file_id),
-                ])?
-                .run()
-                .await?;
+                if has_tags {
+                    let update_res = db
+                        .prepare(
+                            "UPDATE storage_files
+                             SET folder_id = ?, file_name = ?, is_starred = ?, is_deleted = ?, deleted_at = ?, tags_json = ?, updated_at = ?
+                             WHERE id = ?",
+                        )
+                        .bind(&[
+                            d1_opt_str(next_folder_id.as_deref()),
+                            d1_str(&next_file_name),
+                            d1_bool(next_is_starred),
+                            d1_bool(next_is_deleted),
+                            d1_opt_i64(next_deleted_at),
+                            d1_opt_str(next_tags_json.as_deref()),
+                            d1_i64(now),
+                            d1_str(&file_id),
+                        ])?
+                        .run()
+                        .await;
+                    if let Err(err) = update_res {
+                        if is_missing_column_error(&err.to_string(), Some("tags_json")) {
+                            next_tags_json = existing.tags_json.clone();
+                            db.prepare(
+                                "UPDATE storage_files
+                                 SET folder_id = ?, file_name = ?, is_starred = ?, is_deleted = ?, deleted_at = ?, updated_at = ?
+                                 WHERE id = ?",
+                            )
+                            .bind(&[
+                                d1_opt_str(next_folder_id.as_deref()),
+                                d1_str(&next_file_name),
+                                d1_bool(next_is_starred),
+                                d1_bool(next_is_deleted),
+                                d1_opt_i64(next_deleted_at),
+                                d1_i64(now),
+                                d1_str(&file_id),
+                            ])?
+                            .run()
+                            .await?;
+                        } else {
+                            return Err(err.into());
+                        }
+                    }
+                } else {
+                    db.prepare(
+                        "UPDATE storage_files
+                         SET folder_id = ?, file_name = ?, is_starred = ?, is_deleted = ?, deleted_at = ?, updated_at = ?
+                         WHERE id = ?",
+                    )
+                    .bind(&[
+                        d1_opt_str(next_folder_id.as_deref()),
+                        d1_str(&next_file_name),
+                        d1_bool(next_is_starred),
+                        d1_bool(next_is_deleted),
+                        d1_opt_i64(next_deleted_at),
+                        d1_i64(now),
+                        d1_str(&file_id),
+                    ])?
+                    .run()
+                    .await?;
+                }
 
                 let dto = map_storage_file_row(StorageFileRow {
                     id: existing.id,
@@ -1611,6 +1998,7 @@ pub async fn handle_storage_routes(
                     is_deleted: Some(if next_is_deleted { 1 } else { 0 }),
                     deleted_at: next_deleted_at,
                     compressed_from_bytes: existing.compressed_from_bytes,
+                    tags_json: next_tags_json,
                     created_at: existing.created_at,
                     updated_at: Some(now),
                 });
@@ -1699,7 +2087,7 @@ pub async fn handle_storage_routes(
                 .first::<StorageFileRow>(None)
                 .await?;
 
-            if user.role != "admin" {
+            if !user.is_staff() {
                 let mut allowed = match file_row {
                     Some(ref r) => r.user_id == user.uid && user.permissions.storage,
                     None => {
@@ -1708,11 +2096,6 @@ pub async fn handle_storage_routes(
                 };
 
                 if !allowed && user.permissions.chat {
-                    #[derive(Deserialize)]
-                    struct OneRow {
-                        #[allow(dead_code)]
-                        ok: i64,
-                    }
                     let has_chat_access = db
                         .prepare(
                             "SELECT 1 AS ok
@@ -1722,7 +2105,7 @@ pub async fn handle_storage_routes(
                              LIMIT 1",
                         )
                         .bind(&[d1_str(&user.uid), d1_str(&key)])?
-                        .first::<OneRow>(None)
+                        .first::<Value>(None)
                         .await?
                         .is_some();
                     if has_chat_access {
@@ -1902,7 +2285,7 @@ pub async fn handle_storage_routes(
                 Some(ref r) => r.user_id == user.uid,
                 None => key.starts_with(&format!("{}/", user.uid)),
             };
-            if !is_owner && user.role != "admin" {
+            if !is_owner && !user.is_staff() {
                 return Err(AppError::Forbidden("Forbidden".to_string()));
             }
 
@@ -2005,6 +2388,63 @@ mod tests {
         assert_eq!(build_in_placeholders(3), "?,?,?");
         assert_eq!((0..1249).collect::<Vec<usize>>().chunks(D1_IN_CHUNK).count(), 16);
         assert_eq!((0..500).collect::<Vec<usize>>().chunks(D1_IN_CHUNK).count(), 7);
+    }
+
+    #[test]
+    fn sanitize_storage_tags_trims_dedups_and_caps() {
+        let raw = serde_json::json!([
+            "  Work ",
+            "work",
+            "",
+            "   ",
+            123,
+            "a".repeat(50),
+            "t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9", "t10", "t11", "t12", "t13", "t14"
+        ]);
+        let cleaned = sanitize_storage_tags(&raw);
+        assert_eq!(cleaned.len(), MAX_STORAGE_TAGS);
+        assert_eq!(cleaned[0], "Work");
+        assert_eq!(cleaned[1].len(), MAX_STORAGE_TAG_LEN);
+    }
+
+    #[test]
+    fn validate_batch_rename_entries_enforces_safety_rules() {
+        let ok = validate_batch_rename_entries(&[
+            BatchRenameEntry {
+                id: " f1 ".to_string(),
+                file_name: " report_v2.pdf ".to_string(),
+            },
+            BatchRenameEntry {
+                id: "f1".to_string(),
+                file_name: "dup.pdf".to_string(),
+            },
+        ]);
+        assert_eq!(
+            ok.ok(),
+            Some(vec![("f1".to_string(), "report_v2.pdf".to_string())])
+        );
+
+        assert!(validate_batch_rename_entries(&[]).is_err());
+        assert!(validate_batch_rename_entries(&[BatchRenameEntry {
+            id: "f1".to_string(),
+            file_name: "../evil.pdf".to_string(),
+        }])
+        .is_err());
+        assert!(validate_batch_rename_entries(&[BatchRenameEntry {
+            id: "f1".to_string(),
+            file_name: "a\\b.pdf".to_string(),
+        }])
+        .is_err());
+        assert!(validate_batch_rename_entries(&[BatchRenameEntry {
+            id: "f1".to_string(),
+            file_name: ".".to_string(),
+        }])
+        .is_err());
+        assert!(validate_batch_rename_entries(&[BatchRenameEntry {
+            id: "f1".to_string(),
+            file_name: "bad\nname.txt".to_string(),
+        }])
+        .is_err());
     }
 }
 

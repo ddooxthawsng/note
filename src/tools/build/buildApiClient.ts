@@ -165,6 +165,7 @@ export interface OnlinePcAgent {
   defaultShell?: string | null
   detectedShells?: Array<{ id: string; label: string; bin: string }>
   activeRuns?: number
+  activeBuilds?: number
   connectedAt: number
 }
 

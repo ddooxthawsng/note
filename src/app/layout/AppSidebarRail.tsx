@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState, type DragEvent, type FormEvent, type MouseEvent } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import {
-  BarChart3,
   Check,
   ChevronDown,
   ChevronRight,
@@ -19,7 +18,6 @@ import {
   Search,
   Settings,
   SlidersHorizontal,
-  Users,
   X,
   type LucideIcon,
 } from 'lucide-react'
@@ -1066,56 +1064,6 @@ export default function AppSidebarRail() {
           onMouseLeave={() => setHoveredKey(null)}
           className="shrink-0 space-y-0.5 border-t border-line px-2 py-2"
         >
-          {user?.role === 'admin' && (
-            <>
-              <RailLinkItem
-                itemKey="admin-users"
-                to="/users"
-                label="Quản lý Users"
-                icon={Users}
-                active={isPathActive(location.pathname, '/users')}
-                collapsed={sidebarCollapsed}
-                isHovered={hoveredKey === 'admin-users'}
-                onHoverChange={setHoveredKey}
-              />
-              <RailLinkItem
-                itemKey="admin-cf"
-                to="/admin/cloudflare"
-                label="Cloudflare Monitor"
-                icon={BarChart3}
-                active={isPathActive(location.pathname, '/admin/cloudflare')}
-                collapsed={sidebarCollapsed}
-                isHovered={hoveredKey === 'admin-cf'}
-                onHoverChange={setHoveredKey}
-              />
-            </>
-          )}
-
-          {sidebarCollapsed ? (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  onClick={openConfigModal}
-                  aria-label="Tùy chỉnh workspace"
-                  className="mx-auto flex h-9 w-9 items-center justify-center rounded-md text-ink-body transition-colors hover:bg-subtle hover:text-ink"
-                >
-                  <SlidersHorizontal size={16} className="text-ink-muted" />
-                </button>
-              </TooltipTrigger>
-              <TooltipContent side="right">Tùy chỉnh workspace</TooltipContent>
-            </Tooltip>
-          ) : (
-            <button
-              type="button"
-              onClick={openConfigModal}
-              className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-[13px] font-medium text-ink-body transition-colors hover:bg-subtle hover:text-ink"
-            >
-              <SlidersHorizontal size={16} className="shrink-0 text-ink-muted" />
-              <span className="truncate">Tùy chỉnh menu</span>
-            </button>
-          )}
-
           <RailLinkItem
             itemKey="settings"
             to="/settings"

@@ -92,19 +92,6 @@ export function parseIsoDate(value: string): Date {
   return new Date(value)
 }
 
-export function isDatePast(date: Date): boolean {
-  return date.getTime() < Date.now()
-}
-
-export function isDateToday(date: Date): boolean {
-  const now = new Date()
-  return (
-    date.getFullYear() === now.getFullYear() &&
-    date.getMonth() === now.getMonth() &&
-    date.getDate() === now.getDate()
-  )
-}
-
 export function formatTaskDueDate(date: Date, includeTime: boolean): string {
   return includeTime
     ? EN_TASK_DATETIME_FORMATTER.format(date)

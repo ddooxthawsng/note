@@ -197,16 +197,19 @@ test('Guard 9: async MotionProvider (no static domMax) and bounded memory caches
   assert.ok(read('src/shared/lib/localCache.ts').includes('MAX_MEMORY_SNAPSHOTS'))
 })
 
-test('Guard 10: zero circular build -> logs imports & shared helpers promoted', () => {
-  const buildFiles = walkFiles('src/tools/build', ['.ts', '.tsx'])
+test('Guard 10: zero build -> logs or pod-api -> logs imports & shared helpers promoted', () => {
+  const checkedFiles = [
+    ...walkFiles('src/tools/build', ['.ts', '.tsx']),
+    ...walkFiles('src/tools/pod-api', ['.ts', '.tsx']),
+  ]
   const offenders = []
-  for (const rel of buildFiles) {
+  for (const rel of checkedFiles) {
     const src = read(rel)
     if (/from\s+['"](@\/tools\/logs\/|\.\.\/logs\/)/.test(src)) {
       offenders.push(rel)
     }
   }
-  assert.deepEqual(offenders, [], `Circular build -> logs imports:\n${offenders.join('\n')}`)
+  assert.deepEqual(offenders, [], `Disallowed -> logs imports:\n${offenders.join('\n')}`)
   assert.ok(fs.existsSync(path.join(ROOT, 'src/shared/agent/agentTransport.ts')))
   assert.ok(fs.existsSync(path.join(ROOT, 'src/shared/utils/clipboard.ts')))
   assert.ok(!fs.existsSync(path.join(ROOT, 'src/tools/build/agentHttp.ts')))

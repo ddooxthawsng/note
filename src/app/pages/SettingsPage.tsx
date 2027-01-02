@@ -1,17 +1,30 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { AlertTriangle, HardDrive, Shield, Sparkles, Terminal, User } from 'lucide-react'
+import { AlertTriangle, BarChart3, HardDrive, Shield, Sparkles, Terminal, User, Users } from 'lucide-react'
 import { useAuth } from '@/shared/hooks/useAuth'
 import { Skeleton, Tabs, TabsList, TabsTrigger } from '@/shared/ui'
-import { hasFeaturePermission } from '@/shared/utils/permissions'
+import { hasFeaturePermission, isStaffAdmin, isSuperAdmin } from '@/shared/utils/permissions'
+import {
+  loadCloudflareMonitorPage,
+  loadUserManagementPage,
+} from '@/app/navigation/routePrefetch'
 import ProfileSettingsTab from './settings/ProfileSettingsTab'
 import AiSettingsTab from './settings/AiSettingsTab'
 import StorageTelegramSettingsTab from './settings/StorageTelegramSettingsTab'
 import PermissionsSettingsTab from './settings/PermissionsSettingsTab'
 
 const LocalAgentSettingsTab = lazy(() => import('./settings/LocalAgentSettingsTab'))
+const UserManagementTab = lazy(loadUserManagementPage)
+const CloudflareMonitorTab = lazy(loadCloudflareMonitorPage)
 
-type SettingsTab = 'profile' | 'ai' | 'storage' | 'agent' | 'permissions'
+type SettingsTab =
+  | 'profile'
+  | 'ai'
+  | 'storage'
+  | 'agent'
+  | 'users'
+  | 'permissions'
+  | 'cloudflare'
 
 function isSettingsTab(value: string | null): value is SettingsTab {
   return (
@@ -19,15 +32,18 @@ function isSettingsTab(value: string | null): value is SettingsTab {
     value === 'ai' ||
     value === 'storage' ||
     value === 'agent' ||
-    value === 'permissions'
+    value === 'users' ||
+    value === 'permissions' ||
+    value === 'cloudflare'
   )
 }
 
 export default function SettingsPage() {
   const { user } = useAuth()
-  const isAdmin = user?.role === 'admin'
+  const isSuper = isSuperAdmin(user)
+  const isStaff = isStaffAdmin(user)
   const canUseAgent =
-    isAdmin || hasFeaturePermission(user, 'buildTool') || hasFeaturePermission(user, 'ai')
+    isStaff || hasFeaturePermission(user, 'buildTool') || hasFeaturePermission(user, 'ai')
   const [searchParams, setSearchParams] = useSearchParams()
 
   const visibleTabs = useMemo(() => {
@@ -41,10 +57,12 @@ export default function SettingsPage() {
       { id: 'ai', label: 'AI & Nhà cung cấp', icon: Sparkles, visible: true },
       { id: 'storage', label: 'Kho, Nén ảnh & Telegram', icon: HardDrive, visible: true },
       { id: 'agent', label: 'Local Agent & PC', icon: Terminal, visible: canUseAgent },
-      { id: 'permissions', label: 'Phân quyền chức năng', icon: Shield, visible: isAdmin },
+      { id: 'users', label: 'Quản lý Users', icon: Users, visible: isStaff },
+      { id: 'permissions', label: 'Phân quyền chức năng', icon: Shield, visible: isStaff },
+      { id: 'cloudflare', label: 'Cloudflare Monitor', icon: BarChart3, visible: isSuper },
     ]
     return tabs.filter((t) => t.visible)
-  }, [canUseAgent, isAdmin])
+  }, [canUseAgent, isStaff, isSuper])
 
   const resolveTabFromParam = (raw: string | null): SettingsTab => {
     if (isSettingsTab(raw) && visibleTabs.some((t) => t.id === raw)) return raw
@@ -57,8 +75,14 @@ export default function SettingsPage() {
 
   useEffect(() => {
     const raw = searchParams.get('tab')
+    if (!raw) {
+      setActiveTab('profile')
+      return
+    }
     if (isSettingsTab(raw) && visibleTabs.some((t) => t.id === raw)) {
       setActiveTab(raw)
+    } else {
+      setActiveTab((prev) => (visibleTabs.some((t) => t.id === prev) ? prev : 'profile'))
     }
   }, [searchParams, visibleTabs])
 
@@ -76,7 +100,11 @@ export default function SettingsPage() {
         <div>
           <h1 className="font-display text-2xl font-semibold tracking-normal text-ink">Settings</h1>
           <p className="mt-1 text-[13px] text-ink-muted">
-            Quản lý tài khoản, nhà cung cấp AI đa nền tảng, cấu hình Telegram Fallback (&gt;X MB), nén ảnh, Local Agent &amp; PC và phân quyền hệ thống.
+            {isSuper
+              ? 'Quản lý tài khoản, nhà cung cấp AI đa nền tảng, cấu hình Telegram Fallback (>X MB), nén ảnh, Local Agent & PC, Quản lý Users, phân quyền và Cloudflare Monitor.'
+              : isStaff
+                ? 'Quản lý tài khoản, nhà cung cấp AI, cấu hình lưu trữ, Local Agent & PC, Quản lý Users và phân quyền.'
+                : 'Quản lý tài khoản, giao diện, nhà cung cấp AI, lưu trữ và Local Agent & PC.'}
           </p>
         </div>
       </div>
@@ -120,7 +148,33 @@ export default function SettingsPage() {
           <LocalAgentSettingsTab />
         </Suspense>
       )}
-      {activeTab === 'permissions' && isAdmin && <PermissionsSettingsTab />}
+      {activeTab === 'users' && isStaff && (
+        <Suspense
+          fallback={
+            <div className="space-y-3 rounded-xl border border-line bg-panel p-6">
+              <Skeleton className="h-5 w-48" />
+              <Skeleton className="h-24 w-full" />
+              <Skeleton className="h-16 w-full" />
+            </div>
+          }
+        >
+          <UserManagementTab />
+        </Suspense>
+      )}
+      {activeTab === 'permissions' && isStaff && <PermissionsSettingsTab />}
+      {activeTab === 'cloudflare' && isSuper && (
+        <Suspense
+          fallback={
+            <div className="space-y-3 rounded-xl border border-line bg-panel p-6">
+              <Skeleton className="h-5 w-48" />
+              <Skeleton className="h-24 w-full" />
+              <Skeleton className="h-16 w-full" />
+            </div>
+          }
+        >
+          <CloudflareMonitorTab />
+        </Suspense>
+      )}
     </div>
   )
 }

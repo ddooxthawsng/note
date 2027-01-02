@@ -15,6 +15,7 @@ import { apiRequest } from '@/shared/lib/apiClient'
 import { notifyDataChanged } from '@/shared/lib/localCache'
 import { Switch } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
+import { isSuperAdmin } from '@/shared/utils/permissions'
 
 type StorageFormat = 'auto' | 'jpeg' | 'png' | 'webp'
 
@@ -44,7 +45,7 @@ const FORMAT_OPTIONS: Array<{ value: StorageFormat; label: string }> = [
 
 export default function StorageTelegramSettingsTab() {
   const { user } = useAuth()
-  const isAdmin = user?.role === 'admin'
+  const isAdmin = isSuperAdmin(user)
 
   // Tab 3: Storage & Squoosh & Telegram Bot Admin Config
   const [storageConfig, setStorageConfig] = useState<StorageCompressionConfig>(DEFAULT_STORAGE_CONFIG)

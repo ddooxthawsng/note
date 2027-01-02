@@ -20,7 +20,6 @@ import {
 import {
   resolveTargetCwd,
   revertNoteEnvVarSafely,
-  stopBuildRun,
   type AgentHealthResponse,
   type BuildMachineProfile,
   type BuildToolStoreState,
@@ -31,7 +30,8 @@ import {
   type CloudSharedEnvItem,
   type OnlinePcAgent,
 } from '../buildApiClient'
-import { isBuildHubConnected, sendHubMessage } from '../buildHubSocket'
+import { useBuildRuntimeStore } from '../buildRuntimeStore'
+import { resolveBuildTransport } from '../buildRuntimeHelpers'
 import {
   evaluatePendingDeployGuard,
   reconcilePreBuildVersions,
@@ -50,12 +50,6 @@ import {
 import type { TerminalRunSession } from '../components/AnsiTerminalPanel'
 import type { PendingGuardState } from '../components/BuildPendingGuardModal'
 import type { PlannedVarInfo } from '../components/BuildTargetCard'
-import {
-  appendLinesWithCap,
-  appendSessionWithCap,
-  type QueuedRunJob,
-  type RunRetryMeta,
-} from '../buildRunHelpers'
 
 export interface UseBuildRunOrchestratorParams {
   activeNoteId: string
@@ -93,18 +87,10 @@ export interface UseBuildRunOrchestratorParams {
       plannedMapSnapshot?: Record<string, PlannedVarInfo>,
     ) => Promise<string | null>
   >
-  runRetryMetaRef: MutableRefObject<Map<string, RunRetryMeta>>
   selectedRemoteProfileIdRef: MutableRefObject<string | null>
   onlineAgentsRef: MutableRefObject<OnlinePcAgent[]>
   agentHealthRef: MutableRefObject<AgentHealthResponse | null>
   pendingBuildActionRef: MutableRefObject<((pickedRemoteId: string | null) => void) | null>
-  lineSeqRef: MutableRefObject<number>
-  remoteRunCallbacksRef: MutableRefObject<Map<string, { sessionId: string; isExec?: boolean; rawOutput: string }>>
-  activeRemoteRunsRef: MutableRefObject<Map<string, { profileId: string; sessionId: string }>>
-  activeRunningIdsRef: MutableRefObject<Set<string>>
-  maxConcurrentRunsRef: MutableRefObject<number>
-  queuedJobsRef: MutableRefObject<QueuedRunJob[]>
-  abortControllersRef: MutableRefObject<Map<string, AbortController>>
   executeRunProjectEnvDirect: (
     project: TemplateProject,
     envId: string,
@@ -142,7 +128,6 @@ export interface UseBuildRunOrchestratorParams {
   }) => Promise<void>
   loadNote: (targetId: string, silent?: boolean, bypassCache?: boolean) => Promise<void>
   handleOpenLocalAgent: () => Promise<void>
-  drainRunQueue: () => void
   setPendingGuard: (val: PendingGuardState | null) => void
   setK8sLogs: (next: K8sVersionLogEntry[]) => void
   setRecentBuilds: (next: Record<string, RecentBuildRecord>) => void
@@ -150,10 +135,6 @@ export interface UseBuildRunOrchestratorParams {
   setPreBuildCheckingProjectIds: Dispatch<SetStateAction<Set<string>>>
   setCloudSharedEnv: (items: CloudSharedEnvItem[]) => void
   setPcPickerOpen: (open: boolean) => void
-  setRuns: Dispatch<SetStateAction<TerminalRunSession[]>>
-  setTerminalOpen: (open: boolean) => void
-  setTerminalCollapsed: (collapsed: boolean) => void
-  setActiveRunId: (id: string | null) => void
 }
 
 export function useBuildRunOrchestrator({
@@ -181,25 +162,16 @@ export function useBuildRunOrchestrator({
   sharedEnvEtagRef,
   handleScanK8sRef,
   syncCompletedProjectEnvsRef,
-  runRetryMetaRef,
   selectedRemoteProfileIdRef,
   onlineAgentsRef,
   agentHealthRef,
   pendingBuildActionRef,
-  lineSeqRef,
-  remoteRunCallbacksRef,
-  activeRemoteRunsRef,
-  activeRunningIdsRef,
-  maxConcurrentRunsRef,
-  queuedJobsRef,
-  abortControllersRef,
   executeRunProjectEnvDirect,
   getScannableK8sEnvIds,
   applyPreBuildK8sCheck,
   launchRun,
   loadNote,
   handleOpenLocalAgent,
-  drainRunQueue,
   setPendingGuard,
   setK8sLogs,
   setRecentBuilds,
@@ -207,10 +179,6 @@ export function useBuildRunOrchestrator({
   setPreBuildCheckingProjectIds,
   setCloudSharedEnv,
   setPcPickerOpen,
-  setRuns,
-  setTerminalOpen,
-  setTerminalCollapsed,
-  setActiveRunId,
 }: UseBuildRunOrchestratorParams) {
   const handleRunProjectEnv = useCallback(
     async (project: TemplateProject, envId: string) => {
@@ -515,7 +483,7 @@ export function useBuildRunOrchestrator({
   const handleRetryRunStep = useCallback(
     async (run: TerminalRunSession, startIndex: number, mode: 'from-step' | 'single-step') => {
       if (run.status === 'running' || run.status === 'queued') return
-      const meta = runRetryMetaRef.current.get(run.id)
+      const meta = useBuildRuntimeStore.getState().getRetryMeta(run.id)
       if (!meta) {
         toast.error('Không tìm thấy thông tin bước để thử lại.')
         return
@@ -540,7 +508,7 @@ export function useBuildRunOrchestrator({
         },
       })
     },
-    [launchRun, runRetryMetaRef],
+    [launchRun],
   )
 
   const handleRunSetup = useCallback(
@@ -565,11 +533,16 @@ export function useBuildRunOrchestrator({
           ? overrideRemoteProfileId
           : selectedRemoteProfileIdRef.current
       const liveOnlineAgents = onlineAgentsRef.current
-      const remoteIsOnline = Boolean(
-        targetRemoteId && liveOnlineAgents.some((a) => a.profileId === targetRemoteId),
-      )
-      const useRemote = Boolean(remoteIsOnline && isBuildHubConnected())
-      if (!useRemote && !agentHealthRef.current) {
+      const runtimeState = useBuildRuntimeStore.getState()
+      const decision = resolveBuildTransport({
+        selectedRemoteProfileId: targetRemoteId,
+        activeProfileId: activeProfile.id,
+        agentCloudProfileId: agentHealthRef.current?.cloudProfileId,
+        onlineAgentIds: liveOnlineAgents.map((a) => a.profileId),
+        hubConnected: runtimeState.hubConnected,
+        hasLocalAgentHealth: Boolean(agentHealthRef.current),
+      })
+      if (decision.mode === 'none') {
         if (isMobileMode || liveOnlineAgents.length > 0) {
           pendingBuildActionRef.current = (pickedRemoteId) => {
             void handleRunQuickCommand(command, cwd, pickedRemoteId)
@@ -580,171 +553,39 @@ export function useBuildRunOrchestrator({
         void handleOpenLocalAgent()
         return
       }
-
-      const sessionId = crypto.randomUUID()
-      const title = command.slice(0, 24)
       const secretValues = cloudSharedEnv
         .filter((e) => e.isSecret && e.envValue.length >= 3)
         .map((e) => e.envValue)
-
-      if (useRemote && targetRemoteId) {
-        const machineName =
-          liveOnlineAgents.find((a) => a.profileId === targetRemoteId)?.machineName || 'PC Remote'
-        const session: TerminalRunSession = {
-          id: sessionId,
-          agentRunId: sessionId,
-          title,
-          cwd,
-          status: 'running',
-          startedAt: Date.now(),
-          remoteLabel: machineName,
-          lines: [
-            {
-              id: lineSeqRef.current++,
-              stream: 'meta',
-              text: `→ Gửi lệnh nhanh tới PC (${machineName})...\n`,
-            },
-          ],
-          steps: [{ id: 'exec', label: command.slice(0, 36), status: 'running' }],
-        }
-        remoteRunCallbacksRef.current.set(sessionId, {
-          sessionId,
-          isExec: false,
-          rawOutput: '',
-        })
-        activeRemoteRunsRef.current.set(sessionId, { profileId: targetRemoteId, sessionId })
-        setRuns((prev) => appendSessionWithCap(prev, session))
-        setTerminalOpen(true)
-        setTerminalCollapsed(false)
-        setActiveRunId(sessionId)
-        const sent = sendHubMessage({
-          type: 'build_exec',
-          targetProfileId: targetRemoteId,
-          runId: sessionId,
-          title,
-          cwd,
-          shell: effectiveProfile.shell || 'auto',
-          command,
-          maskedValues: secretValues,
-          env: effectiveTerminalEnvVars,
-        })
-        if (!sent) {
-          remoteRunCallbacksRef.current.delete(sessionId)
-          activeRemoteRunsRef.current.delete(sessionId)
-          toast.error('Mất kết nối Build Hub WebSocket.')
-        }
-        return
-      }
-
-      const willQueue = activeRunningIdsRef.current.size >= maxConcurrentRunsRef.current
-      const session: TerminalRunSession = {
-        id: sessionId,
-        agentRunId: null,
-        title,
-        cwd,
-        status: willQueue ? 'queued' : 'running',
-        startedAt: Date.now(),
-        lines: willQueue
-          ? [
-              {
-                id: lineSeqRef.current++,
-                stream: 'meta',
-                text: `⏳ Đang chờ hàng đợi (tối đa ${maxConcurrentRunsRef.current} terminal chạy cùng lúc)...\n`,
-              },
-            ]
-          : [],
-        steps: [{ id: 'exec', label: command.slice(0, 36), status: willQueue ? 'pending' : 'running' }],
-      }
-      queuedJobsRef.current.push({
-        sessionId,
-        kind: 'exec',
-        title: session.title,
-        cwd,
+      runtimeState.startQuickCommand({
         command,
-        waitedInQueue: willQueue,
-        profileSnapshot: { ...effectiveProfile, envVars: effectiveTerminalEnvVars },
+        cwd,
+        title: command.slice(0, 24),
+        profileSnapshot: effectiveProfile,
+        envVars: effectiveTerminalEnvVars,
+        secretValues,
+        transport: decision,
       })
-      setRuns((prev) => appendSessionWithCap(prev, session))
-      setTerminalOpen(true)
-      setTerminalCollapsed(false)
-      if (!willQueue) {
-        setActiveRunId(sessionId)
-      } else {
-        const queuePos = queuedJobsRef.current.length
-        toast(`Đã xếp hàng chờ (#${queuePos}): ${session.title}`, { icon: '⏳' })
-      }
-      drainRunQueue()
     },
     [
-      activeRemoteRunsRef,
-      activeRunningIdsRef,
+      activeProfile.id,
       agentHealthRef,
       cloudSharedEnv,
-      drainRunQueue,
       effectiveProfile,
       effectiveTerminalEnvVars,
       handleOpenLocalAgent,
       isMobileMode,
-      lineSeqRef,
-      maxConcurrentRunsRef,
       onlineAgentsRef,
       pendingBuildActionRef,
-      queuedJobsRef,
-      remoteRunCallbacksRef,
       selectedRemoteProfileIdRef,
-      setActiveRunId,
       setPcPickerOpen,
-      setRuns,
-      setTerminalCollapsed,
-      setTerminalOpen,
     ],
   )
 
   const handleStopRun = useCallback(
     async (run: TerminalRunSession) => {
-      if (run.status === 'queued') {
-        queuedJobsRef.current = queuedJobsRef.current.filter((j) => j.sessionId !== run.id)
-        setRuns((prev) =>
-          prev.map((r) =>
-            r.id === run.id
-              ? {
-                  ...r,
-                  status: 'aborted',
-                  durationMs: 0,
-                  lines: appendLinesWithCap(r.lines, [
-                    { id: lineSeqRef.current++, stream: 'meta', text: '⊘ Đã huỷ khỏi hàng đợi.\n' },
-                  ]),
-                }
-              : r,
-          ),
-        )
-        toast('Đã huỷ lệnh đang chờ')
-        return
-      }
-      const activeRemote =
-        (run.agentRunId ? activeRemoteRunsRef.current.get(run.agentRunId) : undefined) ??
-        activeRemoteRunsRef.current.get(run.id)
-      if (activeRemote && isBuildHubConnected() && run.agentRunId) {
-        sendHubMessage({
-          type: 'build_stop',
-          targetProfileId: activeRemote.profileId,
-          runId: run.agentRunId,
-        })
-        toast('Đã gửi tín hiệu dừng lệnh tới PC Remote')
-        return
-      }
-      if (run.agentRunId) {
-        try {
-          await stopBuildRun(activeProfile, run.agentRunId)
-          toast('Đã gửi tín hiệu dừng lệnh (Ctrl+C)')
-        } catch (err) {
-          toast.error(err instanceof Error ? err.message : 'Không thể dừng tiến trình')
-        }
-      } else {
-        abortControllersRef.current.get(run.id)?.abort()
-      }
+      await useBuildRuntimeStore.getState().stopRun(run, activeProfile)
     },
-    [abortControllersRef, activeProfile, activeRemoteRunsRef, lineSeqRef, queuedJobsRef, setRuns],
+    [activeProfile],
   )
 
   return {

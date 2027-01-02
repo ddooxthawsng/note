@@ -88,6 +88,11 @@ function handleIncomingMessage(raw: string): void {
   const event = parseRealtimeEvent(raw)
   if (!event) return
 
+  if (event.type === 'workspace_changed') {
+    notifyDataChanged('workspace:remote')
+    return
+  }
+
   if (event.type === 'notes_changed') {
     if (event.actorClientId && event.actorClientId === CLIENT_TAB_ID) {
       return

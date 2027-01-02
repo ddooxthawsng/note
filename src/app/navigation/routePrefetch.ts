@@ -10,29 +10,27 @@ export const loadShareNotePage = () => import('@/tools/notes/pages/ShareNotePage
 export const loadStorageToolPage = () => import('@/tools/storage/StorageToolPage')
 export const loadSkillsToolPage = () => import('@/tools/skills/SkillsToolPage')
 export const loadChatToolPage = () => import('@/tools/chat/ChatToolPage')
-export const loadTrendingToolPage = () => import('@/tools/trending/TrendingToolPage')
 export const loadAiChatToolPage = () => import('@/tools/ai/AiChatToolPage')
 export const loadDocumentToMarkdownPage = () => import('@/tools/markdown/DocumentToMarkdownPage')
 export const loadJiraToolsPage = () => import('@/tools/jira/JiraToolsPage')
 export const loadBuildToolPage = () => import('@/tools/build/BuildToolPage')
+export const loadAgentWorkspacePage = () => import('@/tools/agent-workspace/AgentWorkspacePage')
 export const loadPodApiToolPage = () => import('@/tools/pod-api/PodApiToolPage')
 export const loadLogAnalyzerPage = () => import('@/tools/logs/LogAnalyzerPage')
 
 const ROUTE_PREFETCHERS: Array<{ prefix: string; loaders: Array<() => Promise<unknown>> }> = [
   { prefix: '/tools/notes', loaders: [loadNotesToolLayout, loadNotesPage] },
   { prefix: '/tools/build', loaders: [loadBuildToolPage] },
+  { prefix: '/tools/agent-workspace', loaders: [loadAgentWorkspacePage] },
   { prefix: '/tools/pod-api', loaders: [loadPodApiToolPage] },
   { prefix: '/tools/logs', loaders: [loadLogAnalyzerPage] },
   { prefix: '/tools/chat', loaders: [loadChatToolPage] },
   { prefix: '/tools/storage', loaders: [loadStorageToolPage] },
   { prefix: '/tools/ai', loaders: [loadAiChatToolPage] },
   { prefix: '/tools/skills', loaders: [loadSkillsToolPage] },
-  { prefix: '/tools/trending', loaders: [loadTrendingToolPage] },
   { prefix: '/tools/markdown', loaders: [loadDocumentToMarkdownPage] },
   { prefix: '/tools/jira', loaders: [loadJiraToolsPage] },
   { prefix: '/settings', loaders: [loadSettingsPage] },
-  { prefix: '/admin/users', loaders: [loadUserManagementPage] },
-  { prefix: '/admin/cloudflare', loaders: [loadCloudflareMonitorPage] },
   { prefix: '/download', loaders: [loadDownloadAppPage] },
 ]
 

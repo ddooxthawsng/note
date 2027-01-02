@@ -12,9 +12,19 @@ updated: 2026-12-31
 - **Build:** `npm.cmd run build` (`tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit && vite build`)
 - **Deploy Pages:** `.\cloudflare\node_modules\.bin\wrangler.cmd pages deploy dist --project-name thangdo-note --branch main`
 
+## Agent Workspace
+- [[2027-01-02-agent-workspace-m0-m1]] covers migration `0022`, one-use pairing, Node 24 CLI setup, local-only Worker smoke tests (`node scripts/workspace-smoke.mjs`) and the optional Codex stdio probe (`node scripts/workspace-codex-smoke.mjs`). All M1 Runs are read-only simulations.
+
 ## Rust Client WASM Core (`rust-core/`)
 - **Unit tests:** `cd rust-core && cargo test`
 - **Build WASM package:** `cd rust-core && wasm-pack.cmd build --target web --out-dir ../src/shared/wasm/tool_core`
+
+## GitHub Trending v2
+
+- From the repo root, run `node --test scripts/trending-query.test.mjs` for the filters, ranking, personal library, export, summary input and SQLite migrations.
+- For integration testing, run `Push-Location cloudflare; worker-build --release; Pop-Location` then `node scripts/trending-smoke.mjs`. The script uses the local Worker build, Miniflare from `cloudflare/node_modules`, temporary D1 and mocked GitHub responses. It exercises two accounts, manual pins, quota errors, metadata, library access, 200 repo samples and a repeated scheduled event.
+- Release with the normal D1 → Worker → Pages sequence. Migrations `0017`–`0019` remove the untouched legacy pin, add samples and add the user library. The Worker samples twice per run (created and pushed) at 00, 06, 12 and 18 UTC. Growth needs matching observations 24 hours or 7 days apart. A delayed run never fills missing windows with zeros.
+- If collection fails, inspect Worker logs for `Trending sample failed`. To pause sampling, remove the cron expression from `[triggers]` and release through the approved deployment workflow. Existing discovery and library requests can continue. See [[2026-12-31-trending-v2]].
 
 ## Pure Rust Cloudflare Worker (`cloudflare/`)
 - **Unit tests (Windows GNU host):**

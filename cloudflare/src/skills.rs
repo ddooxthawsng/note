@@ -351,12 +351,6 @@ async fn fetch_text_with_headers(url: &str, accept: Option<&str>) -> Option<(u16
 }
 
 #[derive(Deserialize)]
-struct IdOnlyRow {
-    #[allow(dead_code)]
-    id: String,
-}
-
-#[derive(Deserialize)]
 struct GithubRepoMeta {
     #[serde(default)]
     description: Option<String>,
@@ -375,7 +369,7 @@ pub async fn handle_skills_routes(
         let user = authenticate(req, env, false, true, false).await?;
         require_feature_permission(&user, FeaturePermission::Skills)?;
         let db = env.d1("DB")?;
-        let res = if user.role == "admin" {
+        let res = if user.is_staff() {
             db.prepare("SELECT * FROM skills ORDER BY default_selected DESC, category ASC, name ASC")
                 .all()
                 .await?
@@ -383,7 +377,7 @@ pub async fn handle_skills_routes(
             db.prepare(
                 "SELECT * FROM skills
                  WHERE created_by IS NULL OR created_by = '' OR created_by = ?
-                    OR EXISTS (SELECT 1 FROM users u WHERE u.uid = skills.created_by AND u.role = 'admin')
+                    OR EXISTS (SELECT 1 FROM users u WHERE u.uid = skills.created_by AND u.role IN ('admin', 'sub_admin'))
                  ORDER BY default_selected DESC, category ASC, name ASC",
             )
             .bind(&[d1_str(&user.uid)])?
@@ -555,7 +549,7 @@ pub async fn handle_skills_routes(
         let existing_slug = db
             .prepare("SELECT id FROM skills WHERE slug = ?")
             .bind(&[d1_str(&slug)])?
-            .first::<IdOnlyRow>(None)
+            .first::<Value>(None)
             .await?;
         let final_slug = if existing_slug.is_some() {
             let prefix: String = id.chars().take(6).collect();
@@ -574,7 +568,7 @@ pub async fn handle_skills_routes(
                     .collect()
             })
             .unwrap_or_default();
-        let default_selected = user.role == "admin"
+        let default_selected = user.is_staff()
             && body
                 .get("defaultSelected")
                 .and_then(|v| v.as_bool())
@@ -656,7 +650,7 @@ pub async fn handle_skills_routes(
         if method == Method::Patch {
             let user = authenticate(req, env, false, true, false).await?;
             require_feature_permission(&user, FeaturePermission::Skills)?;
-            if user.role != "admin" && existing.created_by.as_deref() != Some(user.uid.as_str()) {
+            if !user.is_staff() && existing.created_by.as_deref() != Some(user.uid.as_str()) {
                 return Err(AppError::Forbidden("Forbidden".to_string()));
             }
             let body: Map<String, Value> = read_json_body(req).await?;
@@ -722,7 +716,7 @@ pub async fn handle_skills_routes(
                 .and_then(|v| v.as_str())
                 .unwrap_or(existing.cached_skill_md.as_deref().unwrap_or(""))
                 .to_string();
-            let next_default = if user.role == "admin" && body.contains_key("defaultSelected") {
+            let next_default = if user.is_staff() && body.contains_key("defaultSelected") {
                 body.get("defaultSelected")
                     .and_then(|v| v.as_bool())
                     .unwrap_or(false)
@@ -767,7 +761,7 @@ pub async fn handle_skills_routes(
         if method == Method::Delete {
             let user = authenticate(req, env, false, true, false).await?;
             require_feature_permission(&user, FeaturePermission::Skills)?;
-            if user.role != "admin" && existing.created_by.as_deref() != Some(user.uid.as_str()) {
+            if !user.is_staff() && existing.created_by.as_deref() != Some(user.uid.as_str()) {
                 return Err(AppError::Forbidden("Forbidden".to_string()));
             }
             db.prepare("DELETE FROM skills WHERE id = ?")

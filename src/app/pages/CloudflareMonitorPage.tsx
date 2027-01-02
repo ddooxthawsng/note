@@ -291,17 +291,16 @@ export default function CloudflareMonitorPage() {
     : 0
 
   return (
-    <div className="w-full flex-1 overflow-y-auto p-4 animate-fade-in-up md:p-6">
-      <div className="flex w-full flex-col gap-5">
+    <div className="flex w-full flex-col gap-5">
         {/* Header */}
         <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
               Admin · Telemetry &amp; GraphQL Analytics
             </p>
-            <h1 className="font-display text-3xl font-semibold tracking-normal text-ink">
+            <h2 className="text-[19px] font-medium text-ink">
               Cloudflare Monitor
-            </h1>
+            </h2>
             <p className="mt-1 break-all text-xs text-ink-muted font-mono">{apiBase}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -735,7 +734,6 @@ export default function CloudflareMonitorPage() {
             Mẹo: Cấu hình Telegram Bot Token &amp; Chat ID nằm tại <strong>Settings → Kho, Nén ảnh &amp; Telegram</strong>.
           </span>
         </div>
-      </div>
     </div>
   )
 }

@@ -70,7 +70,7 @@ import {
   type KeyValueParamRow,
 } from '@/tools/build/httpParamsCodec'
 import { copyTextToClipboard } from '@/shared/utils/clipboard'
-import { isAgentVersionAtLeast, type K8sLogSourceRef, type K8sLogTransport } from '@/tools/logs/k8sLogClient'
+import { isAgentVersionAtLeast, type AgentK8sSourceRef as K8sLogSourceRef, type AgentTransport as K8sLogTransport } from '@/shared/agent/agentTransport'
 import { decodeJwtPayloadSafe } from './jwtPreview'
 import { buildAuthPresetSourceTree } from './podApiSourceTree'
 import { findEnvTwinPreset } from './podEnvVariables'

@@ -30,6 +30,7 @@ import {
   X,
 } from 'lucide-react'
 import { useAuth } from '@/shared/hooks/useAuth'
+import { isStaffAdmin } from '@/shared/utils/permissions'
 import {
   Dialog,
   DialogContent,
@@ -94,7 +95,7 @@ import type {
 
 export default function ChatToolPage() {
   const { user } = useAuth()
-  const isAdmin = user?.role === 'admin'
+  const isAdmin = isStaffAdmin(user)
   const canUploadFiles = hasFeaturePermission(user, 'storageUpload')
   const [quota, setQuota] = useState<StorageQuota | null>(null)
   const [rooms, setRooms] = useState<ChatRoom[]>([])

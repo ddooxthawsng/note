@@ -9,7 +9,7 @@ updated: 2026-12-29
 Authoritative specification lives in root `DESIGN.md` and `PRODUCT.md`. This wiki note documents runtime primitives, stacking order, and automated guardrails.
 
 ## 1. Canonical UI Primitives (`@/shared/ui`)
-Built on headless **`radix-ui`** + **`class-variance-authority`** styled exclusively with **Castagneto Nocturne OKLCH semantic tokens** (*Daylight Coastal Villa* light / *Midnight Sea* dark, Burnt Vermilion accent, Antique Brass micro-accent, `Oswald` display headings, pill primary text CTAs):
+Built on headless **`radix-ui`** + plain typed variant maps styled exclusively with **Castagneto Nocturne OKLCH semantic tokens** (*Daylight Coastal Villa* light / *Midnight Sea* dark, Burnt Vermilion accent, Antique Brass micro-accent, `Oswald` display headings, pill primary text CTAs):
 
 | Need | Mandatory Component / Helper | Import |
 | --- | --- | --- |

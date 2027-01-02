@@ -1,5 +1,7 @@
 import type { AppUser } from '@/shared/types/user'
 
+export type UserRole = 'admin' | 'sub_admin' | 'user'
+
 export type FeaturePermissionKey =
   | 'notes'
   | 'chat'
@@ -7,13 +9,13 @@ export type FeaturePermissionKey =
   | 'storage'
   | 'storageUpload'
   | 'windowsSync'
-  | 'githubTrending'
   | 'ai'
   | 'aiCodeEditor'
   | 'aiRanking'
   | 'telegramStorage'
   | 'docToMarkdown'
   | 'buildTool'
+  | 'agentWorkspace'
 
 export type UserPermissions = Record<FeaturePermissionKey, boolean>
 
@@ -55,11 +57,6 @@ export const FEATURE_PERMISSION_META: FeaturePermissionMeta[] = [
     description: 'Đồng bộ thư mục máy tính Windows với Kho lưu trữ',
   },
   {
-    key: 'githubTrending',
-    label: 'GitHub Trending',
-    description: 'Khám phá repository nổi bật hàng ngày trên GitHub',
-  },
-  {
     key: 'ai',
     label: 'Trợ lý AI',
     description: 'Chat AI, định dạng ghi chú và tìm kiếm thông minh bằng AI',
@@ -89,6 +86,11 @@ export const FEATURE_PERMISSION_META: FeaturePermissionMeta[] = [
     label: 'Build Tool',
     description: 'Chạy build/deploy local, quản lý cấu hình build và check/update K8s',
   },
+  {
+    key: 'agentWorkspace',
+    label: 'Agent Workspace',
+    description: 'Ghép máy và theo dõi phiên mô phỏng chỉ đọc trong dự án cá nhân',
+  },
 ]
 
 export const ALL_PERMISSIONS_TRUE: UserPermissions = {
@@ -98,13 +100,13 @@ export const ALL_PERMISSIONS_TRUE: UserPermissions = {
   storage: true,
   storageUpload: true,
   windowsSync: true,
-  githubTrending: true,
   ai: true,
   aiCodeEditor: true,
   aiRanking: true,
   telegramStorage: true,
   docToMarkdown: true,
   buildTool: true,
+  agentWorkspace: true,
 }
 
 export const VIEW_ONLY_PERMISSIONS: UserPermissions = {
@@ -114,13 +116,13 @@ export const VIEW_ONLY_PERMISSIONS: UserPermissions = {
   storage: true,
   storageUpload: false,
   windowsSync: false,
-  githubTrending: true,
   ai: true,
   aiCodeEditor: false,
   aiRanking: true,
   telegramStorage: false,
   docToMarkdown: true,
   buildTool: false,
+  agentWorkspace: false,
 }
 
 const ALL_PERMISSIONS_FALSE: UserPermissions = {
@@ -130,30 +132,73 @@ const ALL_PERMISSIONS_FALSE: UserPermissions = {
   storage: false,
   storageUpload: false,
   windowsSync: false,
-  githubTrending: false,
   ai: false,
   aiCodeEditor: false,
   aiRanking: false,
   telegramStorage: false,
   docToMarkdown: false,
   buildTool: false,
+  agentWorkspace: false,
 }
 
 type PermissionSubject =
   | Pick<AppUser, 'role' | 'canUpload' | 'permissions'>
   | {
-      role?: 'admin' | 'user'
+      role?: UserRole | string
       canUpload?: boolean
       permissions?: Partial<UserPermissions> | null
     }
   | null
   | undefined
 
+export function isSuperAdmin(user: Pick<AppUser, 'role'> | { role?: string } | null | undefined): boolean {
+  return user?.role === 'admin'
+}
+
+export function isSubAdmin(user: Pick<AppUser, 'role'> | { role?: string } | null | undefined): boolean {
+  return user?.role === 'sub_admin'
+}
+
+export function isStaffAdmin(user: Pick<AppUser, 'role'> | { role?: string } | null | undefined): boolean {
+  return user?.role === 'admin' || user?.role === 'sub_admin'
+}
+
+export function canAssignRoles(actor: Pick<AppUser, 'role'> | { role?: string } | null | undefined): boolean {
+  return isSuperAdmin(actor)
+}
+
+export function canManageTargetUser(
+  actor: Pick<AppUser, 'role'> | { role?: string } | null | undefined,
+  target: Pick<AppUser, 'role'> | { role?: string } | null | undefined,
+): boolean {
+  if (isSuperAdmin(actor)) return true
+  if (isSubAdmin(actor)) {
+    const targetRole = target?.role ?? 'user'
+    return targetRole === 'user'
+  }
+  return false
+}
+
+export function canEditPermission(actor: PermissionSubject, target: PermissionSubject, key: FeaturePermissionKey) {
+  if (!target || isSuperAdmin(target)) return false
+  if (key === 'agentWorkspace') return isSuperAdmin(actor)
+  return isStaffAdmin(actor) && !isSubAdmin(target)
+}
+
+export function permissionPatch(actor: PermissionSubject, target: PermissionSubject, changes: Partial<UserPermissions>) {
+  const patch: Partial<UserPermissions> = {}
+  for (const { key } of FEATURE_PERMISSION_META) {
+    if (typeof changes[key] === 'boolean' && canEditPermission(actor, target, key)) patch[key] = changes[key]
+  }
+  return patch
+}
+
 export function resolveUserPermissions(user: PermissionSubject): UserPermissions {
   if (!user) return { ...ALL_PERMISSIONS_FALSE }
-  if (user.role === 'admin') return { ...ALL_PERMISSIONS_TRUE }
+  if (isSuperAdmin(user)) return { ...ALL_PERMISSIONS_TRUE }
 
   const raw = user.permissions ?? undefined
+  if (isSubAdmin(user)) return { ...ALL_PERMISSIONS_TRUE, agentWorkspace: raw?.agentWorkspace === true }
   const fallbackUpload = Boolean(user.canUpload)
 
   return {
@@ -163,13 +208,13 @@ export function resolveUserPermissions(user: PermissionSubject): UserPermissions
     storage: typeof raw?.storage === 'boolean' ? raw.storage : true,
     storageUpload: typeof raw?.storageUpload === 'boolean' ? raw.storageUpload : fallbackUpload,
     windowsSync: typeof raw?.windowsSync === 'boolean' ? raw.windowsSync : fallbackUpload,
-    githubTrending: typeof raw?.githubTrending === 'boolean' ? raw.githubTrending : true,
     ai: typeof raw?.ai === 'boolean' ? raw.ai : true,
     aiCodeEditor: typeof raw?.aiCodeEditor === 'boolean' ? raw.aiCodeEditor : fallbackUpload,
     aiRanking: typeof raw?.aiRanking === 'boolean' ? raw.aiRanking : true,
     telegramStorage: typeof raw?.telegramStorage === 'boolean' ? raw.telegramStorage : fallbackUpload,
     docToMarkdown: typeof raw?.docToMarkdown === 'boolean' ? raw.docToMarkdown : true,
     buildTool: typeof raw?.buildTool === 'boolean' ? raw.buildTool : false,
+    agentWorkspace: raw?.agentWorkspace === true,
   }
 }
 

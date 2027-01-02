@@ -25,6 +25,7 @@ import { NoteSaveCoordinator, type SaveCallResult } from '@/tools/notes/utils/no
 import { sanitizeRichHtml } from '@/shared/utils/sanitizeHtml'
 import type { Note, NoteAttachment, NoteDoc, NoteHistoryEntry, SharePermission } from '@/tools/notes/types/note'
 import { cn } from '@/shared/utils/cn'
+import { isStaffAdmin } from '@/shared/utils/permissions'
 import { confirmDialog } from '@/shared/utils/dialog'
 import { Dialog, DialogContent, DialogTitle } from '@/shared/ui'
 import CustomSelect from '@/shared/components/CustomSelect'
@@ -102,7 +103,7 @@ function EditorModalSession({ noteId }: { noteId: string }) {
   const canEdit = canEditRole(role)
   const canEditNow = canEdit && !isTruncated && !loadingNote
   const canDelete = canDeleteRole(role)
-  const canUploadFiles = user?.role === 'admin' || Boolean(user?.canUpload)
+  const canUploadFiles = isStaffAdmin(user) || Boolean(user?.canUpload)
   const isCollaborativeNote = Boolean(
     note && (note.isShared || (note.sharedWith?.length ?? 0) > 0 || !isOwner),
   )

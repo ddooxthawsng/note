@@ -33,6 +33,7 @@ src-tauri/gen/android/app/tauri.properties
 *.sln
 *.sw?
 .idea
+.openidea/
 .vscode/*
 !.vscode/extensions.json
 

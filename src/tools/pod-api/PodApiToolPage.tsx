@@ -29,6 +29,7 @@ import { useAuth } from '@/shared/hooks/useAuth'
 import { CLIENT_TAB_ID } from '@/shared/lib/localCache'
 import { useUserPrefsStore } from '@/shared/store/userPrefsStore'
 import { cn } from '@/shared/utils/cn'
+import { isStaffAdmin } from '@/shared/utils/permissions'
 import {
   fetchBuildBootstrap,
   fetchSharedEnvFast,
@@ -166,7 +167,7 @@ export default function PodApiToolPage() {
     preferredEnv?: 'ALL' | 'SIT' | 'UAT'
   } | null>(null)
   const [pendingSelectCommandId, setPendingSelectCommandId] = useState<string | null>(null)
-  const isAdmin = user?.role === 'admin'
+  const isAdmin = isStaffAdmin(user)
   const isMobileMode = useMemo(() => isMobileOrTauriAndroid(), [])
   const storeNotes = useNoteStore(
     useShallow((s) => s.notes.filter((n) => !n.isDeleted && n.type === 'build')),

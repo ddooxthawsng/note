@@ -18,7 +18,7 @@
       "width": 360,
       "height": 150,
       "color": "5",
-      "text": "# React 18 SPA & Android APK\n- Notes (Lazy Load 24/batch + `NotesQuickChat`), Tasks, Settings\n- `/tools/storage` (Drive UI + Per-user WinSync)\n- `/tools/trending` (GitHub Trending · #1 Obscura)\n- `/tools/skills` & `/tools/chat` (Quick Drop WS)"
+      "text": "# React 18 SPA & Android APK\n- Notes (Lazy Load 24/batch + `NotesQuickChat`), Tasks, Settings\n- `/tools/storage` (Drive UI + Per-user WinSync)\n- `/tools/trending` (GitHub Trending)\n- `/tools/skills` & `/tools/chat` (Quick Drop WS)"
     },
     {
       "id": "1a2b3c4d5e6f7003",
@@ -58,7 +58,7 @@
       "width": 380,
       "height": 160,
       "color": "4",
-      "text": "# Pure Rust Worker (`worker 0.9.0`)\n- Workers AI Free (`[ai]`) + Squoosh `/api/images/compress`\n- GitHub Trending API (`h4ckf0r0day/obscura` #1)\n- 8-feature granular ACL (`permissions_json`) + 5s cache\n- `GET /api/bootstrap` single `DB.batch` + `ETag`/`304`"
+      "text": "# Pure Rust Worker (`worker 0.9.0`)\n- Workers AI Free (`[ai]`) + Squoosh `/api/images/compress`\n- GitHub Trending API (manual admin pins)\n- 8-feature granular ACL (`permissions_json`) + 5s cache\n- `GET /api/bootstrap` single `DB.batch` + `ETag`/`304`"
     },
     {
       "id": "1a2b3c4d5e6f7007",

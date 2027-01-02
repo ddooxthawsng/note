@@ -13,25 +13,14 @@ use crate::domain::{
     QUOTA_BLOCK_PERCENT,
 };
 use crate::error::AppError;
-use crate::http::{apply_cors, d1_i64, d1_opt_i64, d1_opt_str, d1_str, now_ms};
+use crate::http::{
+    apply_cors, build_in_placeholders, d1_i64, d1_opt_i64, d1_opt_str, d1_str, now_ms,
+};
 
 pub(super) const AUTO_COMPRESS_MAX_BYTES: usize = 2_500_000;
 pub(super) const QUOTA_CACHE_TTL_MS: i64 = 300_000;
 pub(super) const D1_IN_CHUNK: usize = 80;
 pub(super) const MAX_TG_DELETE_PER_REQUEST: usize = 20;
-
-pub(super) fn build_in_placeholders(len: usize) -> String {
-    vec!["?"; len].join(",")
-}
-
-pub(super) fn dedup_trim_ids(ids: Vec<String>, max_len: usize) -> Vec<String> {
-    let mut seen = HashSet::new();
-    ids.into_iter()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty() && seen.insert(s.clone()))
-        .take(max_len)
-        .collect()
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct CachedQuotaStats {
@@ -660,7 +649,7 @@ pub(super) async fn store_uploaded_file(
             .first::<StorageFileRow>(None)
             .await?
         {
-            if row.user_id == user.uid || user.role == "admin" {
+            if row.user_id == user.uid || user.is_staff() {
                 replaced_existing = Some(row);
             }
         }
@@ -833,6 +822,9 @@ pub(super) async fn store_uploaded_file(
         is_deleted: Some(0),
         deleted_at: None,
         compressed_from_bytes,
+        tags_json: replaced_existing
+            .as_ref()
+            .and_then(|r| r.tags_json.clone()),
         created_at: Some(final_created_at),
         updated_at: Some(now),
     });

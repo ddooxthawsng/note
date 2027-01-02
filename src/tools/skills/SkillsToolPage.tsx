@@ -13,7 +13,6 @@ import {
   FileCode2,
   FileJson,
   FileText,
-  Flame,
   Folder,
   FolderOpen,
   FolderOutput,
@@ -54,12 +53,9 @@ import { useUserPrefsStore } from '@/shared/store/userPrefsStore'
 import { cn } from '@/shared/utils/cn'
 import { isSafeAnchorHref } from '@/shared/utils/sanitizeHtml'
 import { confirmDialog } from '@/shared/utils/dialog'
-import { fetchGithubTrending } from '@/tools/trending/trendingService'
-import type { TrendingRepo, TrendingSince, TrendingSort } from '@/tools/trending/types'
 import ConflictTreePanel from './ConflictTreePanel'
 import SkillModal from './SkillModal'
 import ManageCustomSkillsModal from './components/ManageCustomSkillsModal'
-import GithubTrendingImportModal from './components/GithubTrendingImportModal'
 import { buildNestedTree, countTreeFiles, type TreeFolderNode } from './vaultTreeHelpers'
 import {
   createSkill,
@@ -68,9 +64,7 @@ import {
   fetchStaticScriptFile,
   fetchStaticSkillMarkdown,
   hydrateVaultSkills,
-  importTrendingRepoAsSkill,
   loadStaticVaultSkills,
-  normalizeRepoUrl,
   updateSkill,
 } from './skillService'
 import {
@@ -231,21 +225,6 @@ export default function SkillsToolPage() {
     y: number
   } | null>(null)
 
-  // GitHub Trending importer modal state
-  const [trendingOpen, setTrendingOpen] = useState(false)
-  const [trendingSince, setTrendingSince] = useState<TrendingSince>('weekly')
-  const [trendingSort, setTrendingSort] = useState<TrendingSort>('stars')
-  const [trendingLanguage, setTrendingLanguage] = useState<string>('')
-  const [trendingTopic, setTrendingTopic] = useState<string>('')
-  const [trendingKeyword, setTrendingKeyword] = useState<string>('')
-  const [trendingServerQ, setTrendingServerQ] = useState<string>('')
-  const [trendingPage, setTrendingPage] = useState<number>(1)
-  const [trendingHasMore, setTrendingHasMore] = useState<boolean>(false)
-  const [trendingLoadingMore, setTrendingLoadingMore] = useState<boolean>(false)
-  const [trendingRepos, setTrendingRepos] = useState<TrendingRepo[]>([])
-  const [trendingLoading, setTrendingLoading] = useState(false)
-  const [importingRepos, setImportingRepos] = useState<Set<string>>(new Set())
-
   async function refreshVault() {
     setLoading(true)
     try {
@@ -261,71 +240,6 @@ export default function SkillsToolPage() {
   useEffect(() => {
     void refreshVault()
   }, [])
-
-  useEffect(() => {
-    if (!trendingOpen) return
-    let active = true
-    setTrendingLoading(true)
-    setTrendingPage(1)
-    void fetchGithubTrending({
-      language: trendingLanguage,
-      since: trendingSince,
-      sort: trendingSort,
-      topic: trendingTopic,
-      q: trendingServerQ,
-      limit: 60,
-      page: 1,
-    })
-      .then((res) => {
-        if (!active) return
-        setTrendingRepos(res.items)
-        setTrendingHasMore(res.hasMore)
-      })
-      .catch((err) => {
-        if (!active) return
-        toast.error((err as Error).message || 'Không thể tải GitHub Trending')
-      })
-      .finally(() => {
-        if (active) setTrendingLoading(false)
-      })
-    return () => {
-      active = false
-    }
-  }, [trendingOpen, trendingLanguage, trendingSince, trendingSort, trendingTopic, trendingServerQ])
-
-  async function handleLoadMoreModalTrending() {
-    if (trendingLoadingMore || !trendingHasMore) return
-    const nextPage = trendingPage + 1
-    setTrendingLoadingMore(true)
-    try {
-      const res = await fetchGithubTrending({
-        language: trendingLanguage,
-        since: trendingSince,
-        sort: trendingSort,
-        topic: trendingTopic,
-        q: trendingServerQ,
-        limit: 60,
-        page: nextPage,
-      })
-      setTrendingRepos((prev) => {
-        const seen = new Set(prev.map((r) => r.fullName.toLowerCase()))
-        const next = [...prev]
-        for (const item of res.items) {
-          if (!seen.has(item.fullName.toLowerCase())) {
-            seen.add(item.fullName.toLowerCase())
-            next.push({ ...item, rank: next.length + 1 })
-          }
-        }
-        return next
-      })
-      setTrendingPage(nextPage)
-      setTrendingHasMore(res.hasMore)
-    } catch (err) {
-      toast.error((err as Error).message || 'Không thể tải thêm repository')
-    } finally {
-      setTrendingLoadingMore(false)
-    }
-  }
 
   const customSkills = useMemo(
     () => skills.filter((s) => s.source === 'custom'),
@@ -750,27 +664,6 @@ export default function SkillsToolPage() {
     }
   }, [activePreviewFile, skills])
 
-  const existingRepoUrlSet = useMemo(() => {
-    const set = new Set<string>()
-    for (const skill of skills) {
-      const norm = normalizeRepoUrl(skill.repoUrl)
-      if (norm) set.add(norm)
-    }
-    return set
-  }, [skills])
-
-  const filteredTrendingRepos = useMemo(() => {
-    const q = trendingKeyword.trim().toLowerCase()
-    if (!q || q === trendingServerQ.trim().toLowerCase()) return trendingRepos
-    return trendingRepos.filter(
-      (r) =>
-        r.fullName.toLowerCase().includes(q) ||
-        r.description.toLowerCase().includes(q) ||
-        (r.language?.toLowerCase().includes(q) ?? false) ||
-        r.topics.some((t) => t.toLowerCase().includes(q)),
-    )
-  }, [trendingRepos, trendingKeyword, trendingServerQ])
-
   function toggleFolder(folderPath: string) {
     setExpandedFolders((prev) => {
       const next = new Set(prev)
@@ -877,28 +770,6 @@ export default function SkillsToolPage() {
       const created = await createSkill(payload)
       setSkills((prev) => [...prev, created])
       toast.success(`Đã thêm skill "${created.name}" vào vault`)
-    }
-  }
-
-  async function handleImportTrendingRepo(repo: TrendingRepo) {
-    const normalized = normalizeRepoUrl(repo.htmlUrl)
-    if (existingRepoUrlSet.has(normalized)) {
-      toast('Repo này đã có trong Static Skills Vault')
-      return
-    }
-    setImportingRepos((prev) => new Set(prev).add(repo.fullName))
-    try {
-      const created = await importTrendingRepoAsSkill(repo)
-      setSkills((prev) => [...prev, created])
-      toast.success(`Đã kéo "${created.name}" vào vault`)
-    } catch (err) {
-      toast.error((err as Error).message || `Không thể kéo ${repo.fullName}`)
-    } finally {
-      setImportingRepos((prev) => {
-        const next = new Set(prev)
-        next.delete(repo.fullName)
-        return next
-      })
     }
   }
 
@@ -1144,10 +1015,6 @@ export default function SkillsToolPage() {
                 >
                   <Plus size={14} className="text-ink-muted" />
                   <span>Thêm / Kéo Skill mới</span>
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => setTrendingOpen(true)}>
-                  <Flame size={14} className="text-ink-muted" />
-                  <span>Nhập từ GitHub Trending</span>
                 </DropdownMenuItem>
                 {customSkills.length > 0 && (
                   <DropdownMenuItem onSelect={() => setCustomModalOpen(true)}>
@@ -2259,32 +2126,6 @@ export default function SkillsToolPage() {
           setModalOpen(true)
         }}
         onDelete={(skill) => void handleDeleteCustomSkill(skill)}
-      />
-
-      <GithubTrendingImportModal
-        open={trendingOpen}
-        trendingSince={trendingSince}
-        trendingLanguage={trendingLanguage}
-        trendingSort={trendingSort}
-        trendingTopic={trendingTopic}
-        trendingKeyword={trendingKeyword}
-        trendingServerQ={trendingServerQ}
-        trendingLoading={trendingLoading}
-        trendingLoadingMore={trendingLoadingMore}
-        trendingHasMore={trendingHasMore}
-        trendingPage={trendingPage}
-        filteredTrendingRepos={filteredTrendingRepos}
-        existingRepoUrlSet={existingRepoUrlSet}
-        importingRepos={importingRepos}
-        onClose={() => setTrendingOpen(false)}
-        onChangeSince={setTrendingSince}
-        onChangeLanguage={setTrendingLanguage}
-        onChangeSort={setTrendingSort}
-        onChangeTopic={setTrendingTopic}
-        onChangeKeyword={setTrendingKeyword}
-        onSubmitSearch={setTrendingServerQ}
-        onImportRepo={(repo) => void handleImportTrendingRepo(repo)}
-        onLoadMore={() => void handleLoadMoreModalTrending()}
       />
     </div>
   )

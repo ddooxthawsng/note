@@ -1,9 +1,9 @@
+import { saveBlob } from '@/shared/utils/download'
 import { escapePsSingleQuoted } from '@/shared/utils/format'
 import { useUserPrefsStore } from '@/shared/store/userPrefsStore'
 import {
   createStorageFolder,
   fetchStorageBlob,
-  saveStorageBlob,
   uploadStorageFile,
 } from './storageService'
 import {
@@ -1338,5 +1338,5 @@ Write-Host "Hoan tat! Da tai: $downloaded | Da day: $uploaded | Bo qua: $skipped
   const bom = new Uint8Array([0xef, 0xbb, 0xbf])
   const encoded = new TextEncoder().encode(script)
   const blob = new Blob([bom, encoded], { type: 'text/plain;charset=utf-8' })
-  saveStorageBlob(blob, `sync-kho-luu-tru-${slug}.ps1`)
+  saveBlob(blob, `sync-kho-luu-tru-${slug}.ps1`)
 }

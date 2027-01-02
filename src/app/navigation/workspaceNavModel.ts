@@ -6,11 +6,10 @@ export type ToolId =
   | 'markdown'
   | 'skills'
   | 'build'
+  | 'agentWorkspace'
   | 'podApi'
   | 'logs'
   | 'jira'
-  | 'trending'
-  | 'android'
 
 export function isPathActive(pathname: string, href: string): boolean {
   if (href === '/') return pathname === '/'
@@ -25,11 +24,10 @@ export const ALL_TOOL_IDS: readonly ToolId[] = [
   'markdown',
   'skills',
   'build',
+  'agentWorkspace',
   'podApi',
   'logs',
   'jira',
-  'trending',
-  'android',
 ]
 
 export const DEFAULT_PINNED_TOOL_IDS: readonly ToolId[] = ['notes', 'chat', 'ai']
@@ -72,8 +70,7 @@ const TOOL_ID_SET: ReadonlySet<string> = new Set(ALL_TOOL_IDS)
 export const DEFAULT_GROUPS: readonly ToolGroupConfig[] = [
   { id: 'workspace', name: 'Làm việc', toolIds: ['notes', 'chat', 'storage'] },
   { id: 'ai-docs', name: 'AI & Tài liệu', toolIds: ['ai', 'markdown'] },
-  { id: 'dev-ops', name: 'Dev & Vận hành', toolIds: ['skills', 'build', 'podApi', 'logs', 'jira'] },
-  { id: 'utilities', name: 'Khám phá & Ứng dụng', toolIds: ['trending', 'android'] },
+  { id: 'dev-ops', name: 'Dev & Vận hành', toolIds: ['skills', 'build', 'podApi', 'logs', 'jira', 'agentWorkspace'] },
 ]
 
 const DEFAULT_GROUP_BY_TOOL_ID: ReadonlyMap<ToolId, string> = new Map(
@@ -165,6 +162,7 @@ export function sanitizeWorkspaceNavConfig(raw: unknown): WorkspaceNavConfig {
     const sanitizedGroup: ToolGroupConfig = { id: uniqueId, name, toolIds }
     if (g.hidden === true) sanitizedGroup.hidden = true
     if (g.collapsed === true) sanitizedGroup.collapsed = true
+    if (uniqueId === 'utilities' && toolIds.length === 0) continue
     groups.push(sanitizedGroup)
   }
 

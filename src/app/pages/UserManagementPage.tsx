@@ -15,8 +15,10 @@ import {
   X,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
+import { useAuth } from '@/shared/hooks/useAuth'
 import { apiRequest } from '@/shared/lib/apiClient'
 import { notifyDataChanged } from '@/shared/lib/localCache'
+import CustomSelect, { type SelectOption } from '@/shared/components/CustomSelect'
 import { Switch } from '@/shared/ui'
 import { confirmDialog } from '@/shared/utils/dialog'
 import { PRIMARY_ADMIN_EMAIL } from '@/shared/services/authService'
@@ -24,9 +26,15 @@ import {
   ALL_PERMISSIONS_TRUE,
   FEATURE_PERMISSION_META,
   VIEW_ONLY_PERMISSIONS,
+  canAssignRoles,
+  canManageTargetUser,
+  isStaffAdmin,
+  canEditPermission,
+  permissionPatch,
   resolveUserPermissions,
   type FeaturePermissionKey,
   type UserPermissions,
+  type UserRole,
 } from '@/shared/utils/permissions'
 import { cn } from '@/shared/utils/cn'
 
@@ -34,7 +42,7 @@ interface UserProfileDoc {
   uid: string
   email: string | null
   displayName: string | null
-  role: 'admin' | 'user'
+  role: UserRole
   status: 'pending' | 'approved' | 'rejected'
   canUpload?: boolean
   permissions?: UserPermissions
@@ -42,7 +50,40 @@ interface UserProfileDoc {
   createdAt: number
 }
 
+const ROLE_OPTIONS: SelectOption[] = [
+  { value: 'user', label: 'User' },
+  { value: 'sub_admin', label: 'Sub Admin' },
+  { value: 'admin', label: 'Admin' },
+]
+
+function renderRoleBadge(role: UserRole) {
+  if (role === 'admin') {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-accent/15 px-2.5 py-1 text-xs font-semibold text-accent-text">
+        <Shield size={12} />
+        Admin
+      </span>
+    )
+  }
+  if (role === 'sub_admin') {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-brass-soft px-2.5 py-1 text-xs font-semibold text-brass">
+        <Shield size={12} />
+        Sub Admin
+      </span>
+    )
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-ground px-2.5 py-1 text-xs font-medium text-ink-body">
+      <User size={12} className="text-ink-muted" />
+      User
+    </span>
+  )
+}
+
 export default function UserManagementPage() {
+  const { user: currentUser } = useAuth()
+  const allowRoleChanges = canAssignRoles(currentUser)
   const [users, setUsers] = useState<UserProfileDoc[]>([])
   const [loading, setLoading] = useState(true)
   const [expandedUid, setExpandedUid] = useState<string | null>(null)
@@ -87,25 +128,26 @@ export default function UserManagementPage() {
     }
   }
 
-  async function handleToggleRole(uid: string, currentRole: 'admin' | 'user') {
-    const newRole = currentRole === 'admin' ? 'user' : 'admin'
+  async function handleChangeRole(targetUser: UserProfileDoc, newRole: UserRole) {
+    if (!allowRoleChanges || targetUser.role === newRole) return
+    const label = newRole === 'admin' ? 'Admin' : newRole === 'sub_admin' ? 'Sub Admin' : 'User'
     const confirm = await confirmDialog(
       'Change Role',
-      `Are you sure you want to change this user's role to ${newRole}?`,
+      `Are you sure you want to change ${targetUser.displayName || targetUser.email || targetUser.uid}'s role to ${label}?`,
       'Change',
     )
     if (!confirm) return
 
     try {
-      const res = await apiRequest<{ user: UserProfileDoc }>(`/api/admin/users/${encodeURIComponent(uid)}`, {
+      const res = await apiRequest<{ user: UserProfileDoc }>(`/api/admin/users/${encodeURIComponent(targetUser.uid)}`, {
         method: 'PATCH',
         body: JSON.stringify({ role: newRole }),
       })
       if (res.user) {
-        setUsers((prev) => prev.map((u) => (u.uid === uid ? res.user : u)))
+        setUsers((prev) => prev.map((u) => (u.uid === targetUser.uid ? res.user : u)))
       }
       notifyDataChanged('users:approved')
-      toast.success(`User role updated to ${newRole}`)
+      toast.success(`User role updated to ${label}`)
     } catch (e) {
       toast.error((e as Error).message)
     }
@@ -152,10 +194,12 @@ export default function UserManagementPage() {
 
   async function patchUserPermissions(
     targetUser: UserProfileDoc,
-    nextPermissions: UserPermissions,
+    changes: Partial<UserPermissions>,
     successMessage: string,
   ) {
-    if (targetUser.role === 'admin' || savingUid === targetUser.uid) return
+    const permissions = permissionPatch(currentUser, targetUser, changes)
+    if (!Object.keys(permissions).length || savingUid === targetUser.uid) return
+    const nextPermissions = { ...resolveUserPermissions(targetUser), ...permissions }
     setSavingUid(targetUser.uid)
     const nextCanUpload = nextPermissions.storageUpload
     try {
@@ -163,10 +207,7 @@ export default function UserManagementPage() {
         `/api/admin/users/${encodeURIComponent(targetUser.uid)}`,
         {
           method: 'PATCH',
-          body: JSON.stringify({
-            permissions: nextPermissions,
-            canUpload: nextCanUpload,
-          }),
+          body: JSON.stringify({ permissions }),
         },
       )
       setUsers((prev) =>
@@ -186,18 +227,12 @@ export default function UserManagementPage() {
   }
 
   async function handleTogglePermission(targetUser: UserProfileDoc, key: FeaturePermissionKey) {
-    if (targetUser.role === 'admin') return
-    const current = resolveUserPermissions(targetUser)
-    const nextValue = !current[key]
-    const nextPermissions: UserPermissions = {
-      ...current,
-      [key]: nextValue,
-    }
+    const nextValue = !resolveUserPermissions(targetUser)[key]
     const meta = FEATURE_PERMISSION_META.find((item) => item.key === key)
     const targetName = targetUser.displayName || targetUser.email || targetUser.uid
     await patchUserPermissions(
       targetUser,
-      nextPermissions,
+      { [key]: nextValue },
       `${nextValue ? 'Đã bật' : 'Đã tắt'} quyền ${meta?.label ?? key} cho ${targetName}`,
     )
   }
@@ -223,13 +258,13 @@ export default function UserManagementPage() {
   }
 
   return (
-    <div className="flex h-full min-h-0 w-full flex-1 flex-col overflow-y-auto p-3 pb-24 sm:p-6 md:pb-8 animate-fade-in-up">
-      <div className="mb-6 flex shrink-0 flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+    <div className="space-y-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="flex items-center gap-2.5 font-display text-3xl font-semibold tracking-normal text-ink">
-            <Users size={28} className="text-accent-text" /> User Management
-          </h1>
-          <p className="text-sm text-ink-muted">
+          <h2 className="flex items-center gap-2 text-[19px] font-medium text-ink">
+            <Users size={18} className="text-accent-text" /> Quản lý Users
+          </h2>
+          <p className="text-xs text-ink-muted">
             Phê duyệt tài khoản, đặt lại mật khẩu và phân quyền chi tiết từng chức năng cho người dùng.
           </p>
         </div>
@@ -269,6 +304,9 @@ export default function UserManagementPage() {
               <tbody className="divide-y divide-line ">
                 {users.map((u) => {
                   const isPrimaryAdmin = u.email?.toLowerCase() === PRIMARY_ADMIN_EMAIL
+                  const isTargetStaff = isStaffAdmin(u)
+                  const canEditPermissions = !isTargetStaff || canEditPermission(currentUser, u, 'agentWorkspace')
+                  const canManageTarget = !isPrimaryAdmin && canManageTargetUser(currentUser, u)
                   const resolved = resolveUserPermissions(u)
                   const enabledCount = FEATURE_PERMISSION_META.filter((m) => resolved[m.key]).length
                   const isExpanded = expandedUid === u.uid
@@ -292,23 +330,19 @@ export default function UserManagementPage() {
                         </td>
                         <td className="px-4 sm:px-6 py-4 font-mono text-xs">{u.email}</td>
                         <td className="px-4 sm:px-6 py-4">
-                          <button
-                            disabled={isPrimaryAdmin}
-                            onClick={() => void handleToggleRole(u.uid, u.role)}
-                            className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium border border-line transition hover:border-accent/50 hover:bg-accent/5 disabled:opacity-60 disabled:cursor-not-allowed"
-                          >
-                            {u.role === 'admin' ? (
-                              <>
-                                <Shield size={12} className="text-accent-text" />
-                                <span className="text-accent-text font-semibold">Admin</span>
-                              </>
-                            ) : (
-                              <>
-                                <User size={12} className="text-ink-muted" />
-                                <span>User</span>
-                              </>
-                            )}
-                          </button>
+                          {allowRoleChanges && !isPrimaryAdmin ? (
+                            <div className="w-32">
+                              <CustomSelect
+                                value={u.role}
+                                options={ROLE_OPTIONS}
+                                size="sm"
+                                ariaLabel={`Role for ${u.displayName || u.email || u.uid}`}
+                                onChange={(next) => void handleChangeRole(u, next as UserRole)}
+                              />
+                            </div>
+                          ) : (
+                            renderRoleBadge(u.role)
+                          )}
                         </td>
                         <td className="px-4 sm:px-6 py-4">
                           <span
@@ -324,19 +358,26 @@ export default function UserManagementPage() {
                           </span>
                         </td>
                         <td className="px-4 sm:px-6 py-4">
-                          {u.role === 'admin' ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-accent/15 px-2.5 py-0.5 text-xs font-semibold text-accent-text">
-                              <Shield size={12} /> Toàn quyền ({FEATURE_PERMISSION_META.length}/{FEATURE_PERMISSION_META.length})
+                          {isTargetStaff ? (
+                            <span
+                              className={cn(
+                                'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold',
+                                u.role === 'sub_admin'
+                                  ? 'bg-brass-soft text-brass'
+                                  : 'bg-accent/15 text-accent-text',
+                              )}
+                            >
+                              <Shield size={12} /> {Object.values(resolved).filter(Boolean).length}/{FEATURE_PERMISSION_META.length} quyền
                             </span>
                           ) : (
                             <div className="flex flex-wrap items-center gap-1.5">
                               <button
                                 type="button"
-                                disabled={isSaving}
+                                disabled={isSaving || !canManageTarget}
                                 onClick={() => void handleTogglePermission(u, 'storageUpload')}
                                 title="Bấm nhanh để bật/tắt quyền Upload Kho"
                                 className={cn(
-                                  'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold transition',
+                                  'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold transition disabled:opacity-60',
                                   resolved.storageUpload
                                     ? 'bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/25 dark:text-emerald-400'
                                     : 'bg-rail text-ink-muted hover:bg-rail',
@@ -347,11 +388,11 @@ export default function UserManagementPage() {
                               </button>
                               <button
                                 type="button"
-                                disabled={isSaving}
+                                disabled={isSaving || !canManageTarget}
                                 onClick={() => void handleTogglePermission(u, 'windowsSync')}
                                 title="Bấm nhanh để bật/tắt Đồng bộ Windows"
                                 className={cn(
-                                  'inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium transition',
+                                  'inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium transition disabled:opacity-60',
                                   resolved.windowsSync
                                     ? 'bg-sky-500/15 text-sky-700 hover:bg-sky-500/25 dark:text-sky-400'
                                     : 'bg-rail text-ink-muted/70 hover:text-ink-muted dark:text-gray-500',
@@ -361,11 +402,11 @@ export default function UserManagementPage() {
                               </button>
                               <button
                                 type="button"
-                                disabled={isSaving}
+                                disabled={isSaving || !canManageTarget}
                                 onClick={() => void handleTogglePermission(u, 'ai')}
                                 title="Bấm nhanh để bật/tắt Trợ lý AI"
                                 className={cn(
-                                  'inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium transition',
+                                  'inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium transition disabled:opacity-60',
                                   resolved.ai
                                     ? 'bg-violet-500/15 text-violet-700 hover:bg-violet-500/25 dark:text-violet-400'
                                     : 'bg-rail text-ink-muted/70 hover:text-ink-muted dark:text-gray-500',
@@ -375,8 +416,9 @@ export default function UserManagementPage() {
                               </button>
                               <button
                                 type="button"
+                                disabled={!canManageTarget}
                                 onClick={() => setExpandedUid(isExpanded ? null : u.uid)}
-                                className="inline-flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-[11px] font-medium text-ink-body transition hover:border-accent/50 hover:text-accent-text"
+                                className="inline-flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-[11px] font-medium text-ink-body transition hover:border-accent/50 hover:text-accent-text disabled:opacity-60"
                               >
                                 {enabledCount}/{FEATURE_PERMISSION_META.length}
                                 {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
@@ -386,7 +428,7 @@ export default function UserManagementPage() {
                         </td>
                         <td className="px-4 sm:px-6 py-4 text-right">
                           <div className="flex items-center justify-end gap-2">
-                            {u.status !== 'approved' && (
+                            {canManageTarget && u.status !== 'approved' && (
                               <button
                                 onClick={() => void handleUpdateStatus(u.uid, 'approved')}
                                 title="Approve"
@@ -395,7 +437,7 @@ export default function UserManagementPage() {
                                 <Check size={16} />
                               </button>
                             )}
-                            {!isPrimaryAdmin && u.status !== 'rejected' && (
+                            {canManageTarget && u.status !== 'rejected' && (
                               <button
                                 onClick={() => void handleUpdateStatus(u.uid, 'rejected')}
                                 title="Reject"
@@ -404,11 +446,11 @@ export default function UserManagementPage() {
                                 <X size={16} />
                               </button>
                             )}
-                            {u.role !== 'admin' && (
+                            {canManageTarget && canEditPermissions && (
                               <button
                                 type="button"
                                 onClick={() => setExpandedUid(isExpanded ? null : u.uid)}
-                                title="Phân quyền chi tiết 8 tính năng"
+                                title={`Phân quyền chi tiết ${FEATURE_PERMISSION_META.length} tính năng`}
                                 className={cn(
                                   'inline-flex items-center gap-1 rounded border px-2 py-1 text-xs font-medium transition',
                                   isExpanded
@@ -420,7 +462,7 @@ export default function UserManagementPage() {
                                 Quyền
                               </button>
                             )}
-                            {!isPrimaryAdmin && (
+                            {canManageTarget && (
                               <button
                                 onClick={() => void handleResetPassword(u.uid, u.email)}
                                 title="Reset password (random temporary password)"
@@ -430,7 +472,7 @@ export default function UserManagementPage() {
                                 Reset PW
                               </button>
                             )}
-                            {!isPrimaryAdmin && (
+                            {canManageTarget && (
                               <>
                                 <span className="h-4 w-px bg-line dark:bg-gray-800" />
                                 <button
@@ -442,11 +484,14 @@ export default function UserManagementPage() {
                                 </button>
                               </>
                             )}
+                            {!canManageTarget && !isPrimaryAdmin && (
+                              <span className="text-[11px] text-ink-muted">Chỉ xem</span>
+                            )}
                           </div>
                         </td>
                       </tr>
 
-                      {u.role !== 'admin' && isExpanded && (
+                      {canManageTarget && canEditPermissions && isExpanded && (
                         <tr className="bg-rail">
                           <td colSpan={6} className="px-4 sm:px-6 py-4">
                             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -458,7 +503,7 @@ export default function UserManagementPage() {
                                   </span>
                                 )}
                               </div>
-                              <div className="flex items-center gap-2">
+                              {!isTargetStaff && <div className="flex items-center gap-2">
                                 <button
                                   type="button"
                                   disabled={isSaving}
@@ -487,7 +532,7 @@ export default function UserManagementPage() {
                                 >
                                   Chỉ xem
                                 </button>
-                              </div>
+                              </div>}
                             </div>
                             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
                               {FEATURE_PERMISSION_META.map((item) => {
@@ -513,7 +558,7 @@ export default function UserManagementPage() {
                                     </div>
                                     <Switch
                                       checked={enabled}
-                                      disabled={isSaving}
+                                      disabled={isSaving || !canEditPermission(currentUser, u, item.key)}
                                       onCheckedChange={() => void handleTogglePermission(u, item.key)}
                                       aria-label={`${item.label} cho ${u.displayName || u.email || u.uid}`}
                                       className="mt-0.5 shrink-0"

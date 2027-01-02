@@ -6,6 +6,8 @@ import { useNetworkStore } from '@/shared/store/networkStore'
 import {
   FEATURE_PERMISSION_META,
   hasFeaturePermission,
+  isStaffAdmin,
+  isSuperAdmin,
   type FeaturePermissionKey,
 } from '@/shared/utils/permissions'
 import ProtectedRoute from '@/shared/components/ProtectedRoute'
@@ -20,8 +22,8 @@ import ForgotPasswordPage from '@/features/auth/pages/ForgotPasswordPage'
 import {
   loadAiChatToolPage,
   loadBuildToolPage,
+  loadAgentWorkspacePage,
   loadChatToolPage,
-  loadCloudflareMonitorPage,
   loadDocumentToMarkdownPage,
   loadDownloadAppPage,
   loadJiraToolsPage,
@@ -35,27 +37,23 @@ import {
   loadStorageToolPage,
   loadTasksPage,
   loadTrashPage,
-  loadTrendingToolPage,
-  loadUserManagementPage,
 } from '@/app/navigation/routePrefetch'
 
 const NotesToolLayout = lazy(loadNotesToolLayout)
 const NotesPage = lazy(loadNotesPage)
 const TrashPage = lazy(loadTrashPage)
 const TasksPage = lazy(loadTasksPage)
-const CloudflareMonitorPage = lazy(loadCloudflareMonitorPage)
 const SettingsPage = lazy(loadSettingsPage)
-const UserManagementPage = lazy(loadUserManagementPage)
 const DownloadAppPage = lazy(loadDownloadAppPage)
 const ShareNotePage = lazy(loadShareNotePage)
 const StorageToolPage = lazy(loadStorageToolPage)
 const SkillsToolPage = lazy(loadSkillsToolPage)
 const ChatToolPage = lazy(loadChatToolPage)
-const TrendingToolPage = lazy(loadTrendingToolPage)
 const AiChatToolPage = lazy(loadAiChatToolPage)
 const DocumentToMarkdownPage = lazy(loadDocumentToMarkdownPage)
 const JiraToolsPage = lazy(loadJiraToolsPage)
 const BuildToolPage = lazy(loadBuildToolPage)
+const AgentWorkspacePage = lazy(loadAgentWorkspacePage)
 const PodApiToolPage = lazy(loadPodApiToolPage)
 const LogAnalyzerPage = lazy(loadLogAnalyzerPage)
 
@@ -230,14 +228,6 @@ export default function App() {
               </FeatureGuard>
             }
           />
-          <Route
-            path="/tools/trending"
-            element={
-              <FeatureGuard feature="githubTrending">
-                <TrendingToolPage />
-              </FeatureGuard>
-            }
-          />
           <Route path="/tools/tasks" element={<Navigate to="/tools/notes/tasks" replace />} />
           <Route path="/folder/:folderId" element={<LegacyFolderRedirect />} />
           <Route path="/favorites" element={<Navigate to="/tools/notes/favorites" replace />} />
@@ -245,6 +235,14 @@ export default function App() {
           <Route path="/trash" element={<Navigate to="/tools/notes/trash" replace />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/tools/jira" element={<JiraToolsPage />} />
+          <Route
+            path="/tools/agent-workspace/*"
+            element={
+              <FeatureGuard feature="agentWorkspace">
+                <AgentWorkspacePage />
+              </FeatureGuard>
+            }
+          />
           <Route
             path="/tools/build"
             element={
@@ -272,11 +270,23 @@ export default function App() {
           <Route path="/download" element={<DownloadAppPage />} />
           <Route
             path="/users"
-            element={user?.role === 'admin' ? <UserManagementPage /> : <Navigate to="/" replace />}
+            element={
+              isStaffAdmin(user) ? (
+                <Navigate to="/settings?tab=users" replace />
+              ) : (
+                <Navigate to="/" replace />
+              )
+            }
           />
           <Route
             path="/admin/cloudflare"
-            element={user?.role === 'admin' ? <CloudflareMonitorPage /> : <Navigate to="/" replace />}
+            element={
+              isSuperAdmin(user) ? (
+                <Navigate to="/settings?tab=cloudflare" replace />
+              ) : (
+                <Navigate to="/" replace />
+              )
+            }
           />
         </Route>
 

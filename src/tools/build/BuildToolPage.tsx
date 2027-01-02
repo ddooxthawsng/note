@@ -28,6 +28,7 @@ import { useAuth } from '@/shared/hooks/useAuth'
 import { useMediaQuery } from '@/shared/hooks/useMediaQuery'
 import { Sheet, SheetContent, SheetTitle } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
+import { isStaffAdmin } from '@/shared/utils/permissions'
 import { callGemini } from '@/shared/utils/ai'
 import { confirmDialog } from '@/shared/utils/dialog'
 import type { ShareSelectionChange } from '@/tools/notes/components/CollaboratorPicker'
@@ -74,7 +75,6 @@ import {
   connectOrAutoPairAgent,
   createProfile,
   deleteProfile,
-  execLocalCommand,
   fetchLatestAgentVersion,
   getActiveProfile,
   getEffectiveProfileForConfig,
@@ -85,7 +85,6 @@ import {
   resolveTargetCwd,
   saveAgentEnabled,
   saveBuildToolStore,
-  startBuildRun,
   triggerAgentSelfUpdate,
   triggerLocalAgentProtocol,
   updateK8sWorkloadImage,
@@ -93,7 +92,6 @@ import {
   updateProfile,
   updateProfileConfigBinding,
   type AgentHealthResponse,
-  type AgentStreamEvent,
   type BuildMachineProfile,
   type BuildToolStoreState,
   type ProfileConfigBinding,
@@ -119,17 +117,14 @@ import {
   type OnlinePcAgent,
 } from './buildApiClient'
 import {
-  connectBuildHub,
   connectBuildTemplateLive,
   isBuildHubConnected,
   sendBuildRpc,
-  sendHubMessage,
-  sendListRuns,
-  sendRunAttach,
   sendTemplateLiveMessage,
   type ActiveBuildPresence,
-  type RemoteRunAttachPayload,
 } from './buildHubSocket'
+import { useBuildRuntimeStore } from './buildRuntimeStore'
+import { resolveBuildTransport } from './buildRuntimeHelpers'
 import {
   buildCloudProfilePayload,
   isAgentVersionAtLeast,
@@ -140,11 +135,9 @@ import {
   reconcilePreBuildK8sVersions,
   reconcilePreBuildVersions,
   reconcileRemoteTemplateUpdate,
-  resetStepsForInPlaceRetry,
   resolveAutoCloudPairProfileId,
   resolveTargetedK8sFastPath,
   shouldAcceptLoadedNote,
-  shouldOwnRunSideEffects,
   shouldTriggerAutoCloudPair,
 } from './buildSyncEngine'
 import {
@@ -160,9 +153,7 @@ import {
   type K8sVersionLogEntry,
   type RecentBuildRecord,
 } from './k8sVersionCheck'
-import AnsiTerminalPanel, {
-  type TerminalRunSession,
-} from './components/AnsiTerminalPanel'
+import AnsiTerminalPanel from './components/AnsiTerminalPanel'
 import BuildSetupDrawer from './components/BuildSetupDrawer'
 import { type PendingGuardState } from './components/BuildPendingGuardModal'
 import BuildModalsHost from './components/BuildModalsHost'
@@ -170,13 +161,9 @@ import { useBuildK8sManager } from './hooks/useBuildK8sManager'
 import { useBuildRunOrchestrator } from './hooks/useBuildRunOrchestrator'
 import {
   UI_PREFS_STORAGE_KEY,
-  appendLinesWithCap,
-  appendSessionWithCap,
   isValidCardColumns,
   loadUiPrefsLocal,
   type BuildCardColumns,
-  type QueuedRunJob,
-  type RunRetryMeta,
 } from './buildRunHelpers'
 import BuildEnvTab from './components/BuildEnvTab'
 import BuildTargetCard, { type PlannedVarInfo } from './components/BuildTargetCard'
@@ -216,7 +203,7 @@ export default function BuildToolPage() {
   const { user } = useAuth()
   const isLg = useMediaQuery('(min-width: 1024px)')
   const navigate = useNavigate()
-  const isAdmin = user?.role === 'admin'
+  const isAdmin = isStaffAdmin(user)
   const [searchParams, setSearchParams] = useSearchParams()
   const buildTemplates = useNoteStore(
     useShallow((s) => s.notes.filter((n) => !n.isDeleted && isBuildTemplateNote(n))),
@@ -333,8 +320,19 @@ export default function BuildToolPage() {
   const [refreshingAgents, setRefreshingAgents] = useState(false)
   const [cloudSharedEnv, setCloudSharedEnv] = useState<CloudSharedEnvItem[]>([])
   const [cloudK8sConfigs, setCloudK8sConfigs] = useState<CloudK8sConfigMeta[]>([])
-  const [onlineAgents, setOnlineAgents] = useState<OnlinePcAgent[]>([])
-  const [hubConnected, setHubConnected] = useState(false)
+  const onlineAgents = useBuildRuntimeStore((s) => s.onlineAgents)
+  const setOnlineAgents = useBuildRuntimeStore((s) => s.setOnlineAgents)
+  const hubConnected = useBuildRuntimeStore((s) => s.hubConnected)
+  const accountSession = useBuildRuntimeStore((s) => s.accountSession)
+  const activeLocalRun = useBuildRuntimeStore((s) => s.activeLocalRun)
+  const runs = useBuildRuntimeStore((s) => s.runs)
+  const setRuns = useBuildRuntimeStore((s) => s.setRuns)
+  const activeRunId = useBuildRuntimeStore((s) => s.activeRunId)
+  const setActiveRunId = useBuildRuntimeStore((s) => s.setActiveRunId)
+  const terminalOpen = useBuildRuntimeStore((s) => s.terminalOpen)
+  const setTerminalOpen = useBuildRuntimeStore((s) => s.setTerminalOpen)
+  const terminalCollapsed = useBuildRuntimeStore((s) => s.terminalCollapsed)
+  const setTerminalCollapsed = useBuildRuntimeStore((s) => s.setTerminalCollapsed)
   const [selectedRemoteProfileId, setSelectedRemoteProfileId] = useState<string | null>(null)
   const [activeBuilds, setActiveBuilds] = useState<ActiveBuildPresence[]>([])
   const cloudProfilesRef = useRef<CloudBuildProfile[]>([])
@@ -344,10 +342,6 @@ export default function BuildToolPage() {
   const hydratingFromCloudRef = useRef(false)
   const manualCloudRevokedRef = useRef(false)
   const autoCloudPairAttemptedRef = useRef<string | null>(null)
-  const autoAttachInFlightRef = useRef<Set<string>>(new Set())
-  const hubAgentsSyncedRef = useRef(false)
-  const activeLocalAgentRunIdsRef = useRef<Set<string>>(new Set())
-  const prevOnlineAgentsMapRef = useRef<Map<string, number>>(new Map())
   const lastPreferredRemoteProfileIdRef = useRef<string | null>(null)
   const lastLocalProbeAtRef = useRef(0)
   const agentHealthRef = useRef<AgentHealthResponse | null>(null)
@@ -356,11 +350,9 @@ export default function BuildToolPage() {
   activeProfileRef.current = activeProfile
   const selectedRemoteProfileIdRef = useRef<string | null>(null)
   selectedRemoteProfileIdRef.current = selectedRemoteProfileId
-  const runsRef = useRef<TerminalRunSession[]>([])
   const [pendingGuard, setPendingGuard] = useState<PendingGuardState | null>(null)
   const versionsEtagRef = useRef<string | null>(null)
   const sharedEnvEtagRef = useRef<string | null>(null)
-  const hubWasDisconnectedRef = useRef(false)
   const lastVersionEventAtRef = useRef(0)
   const buildFinishFallbackTimerRef = useRef<number | null>(null)
   const activeNoteIdRef = useRef(activeNoteId)
@@ -395,27 +387,6 @@ export default function BuildToolPage() {
       plannedOverride?: Record<string, PlannedVarInfo>,
     ) => Promise<string | null>
   >(async () => null)
-  const handleApplyStreamEventRef = useRef<(sessionId: string, evt: AgentStreamEvent) => void>(() => {})
-  const activeRemoteRunsRef = useRef<Map<string, { profileId: string; sessionId: string }>>(new Map()) // remoteRunId -> { profileId, sessionId }
-  const runRetryMetaRef = useRef<Map<string, RunRetryMeta>>(new Map())
-  const remoteRunCallbacksRef = useRef<
-    Map<
-      string,
-      {
-        sessionId: string
-        onCompletedEnvs?: (envs: string[]) => Promise<string | null>
-        onOutputChunk?: (chunk: string) => void
-        onOutputComplete?: (raw: string, exitCode: number, durationMs: number, machineName: string) => void
-        projectId?: string
-        envId?: string
-        isExec?: boolean
-        rawOutput: string
-        resolveExec?: () => void
-        rejectExec?: (err: Error) => void
-        timeoutTimer?: number
-      }
-    >
-  >(new Map())
   const pendingBuildActionRef = useRef<((pickedRemoteId?: string | null) => void) | null>(null)
 
   const [creatingProfile, setCreatingProfile] = useState(false)
@@ -435,11 +406,6 @@ export default function BuildToolPage() {
   envDraftsRef.current = envDrafts
   const [savingEnv, setSavingEnv] = useState(false)
 
-  const [runs, setRuns] = useState<TerminalRunSession[]>([])
-  runsRef.current = runs
-  const [activeRunId, setActiveRunId] = useState<string | null>(null)
-  const [terminalOpen, setTerminalOpen] = useState(false)
-  const [terminalCollapsed, setTerminalCollapsed] = useState(false)
   const [k8sImagesByEnv, setK8sImagesByEnv] = useState<Record<string, K8sDiscoveredImage[]>>({})
   const [k8sScanStatuses, setK8sScanStatuses] = useState<Record<string, K8sEnvScanStatus>>({})
   const [k8sLogs, setK8sLogs] = useState<K8sVersionLogEntry[]>(() => loadK8sVersionLogs())
@@ -450,23 +416,10 @@ export default function BuildToolPage() {
   const [deployingK8sKeys, setDeployingK8sKeys] = useState<Set<string>>(() => new Set())
   const [k8sModalOpen, setK8sModalOpen] = useState(false)
   const [k8sModalTab, setK8sModalTab] = useState<string>('all')
-  const lineSeqRef = useRef(1)
-  const abortControllersRef = useRef<Map<string, AbortController>>(new Map())
-  const activeRunningIdsRef = useRef<Set<string>>(new Set())
-  const queuedJobsRef = useRef<QueuedRunJob[]>([])
-  const pendingOutputRef = useRef<Map<string, Array<{ stream: 'stdout' | 'stderr' | 'meta'; text: string }>>>(new Map())
-  const flushRafRef = useRef<number | null>(null)
-  const maxConcurrentRunsRef = useRef<number>(activeProfile.maxConcurrentRuns)
-  maxConcurrentRunsRef.current = activeProfile.maxConcurrentRuns
-  const drainRunQueueRef = useRef<() => void>(() => {})
 
   useEffect(() => {
     const syncTimers = cloudSyncTimersRef.current
     return () => {
-      if (flushRafRef.current !== null) {
-        window.cancelAnimationFrame(flushRafRef.current)
-        flushRafRef.current = null
-      }
       for (const timer of syncTimers.values()) {
         window.clearTimeout(timer)
       }
@@ -847,171 +800,16 @@ export default function BuildToolPage() {
     return () => window.clearInterval(timer)
   }, [agentEnabled, isLocalAgentConnected, isMobileMode, probeAgent])
 
-  const reattachActiveRemoteRuns = useCallback((onlyProfileId?: string) => {
-    if (!isBuildHubConnected() || activeRemoteRunsRef.current.size === 0) return
-    for (const [remoteRunId, info] of Array.from(activeRemoteRunsRef.current.entries())) {
-      if (onlyProfileId && info.profileId !== onlyProfileId) continue
-      const targetSessionId = info.sessionId
-      void sendRunAttach<RemoteRunAttachPayload>(info.profileId, remoteRunId)
-        .then((buf) => {
-          if (!buf || !Array.isArray(buf.lines)) return
-          pendingOutputRef.current.delete(targetSessionId)
-          setRuns((prev) =>
-            prev.map((r) => {
-              if (r.id !== targetSessionId) return r
-              let nextSteps = r.steps
-              if (Array.isArray(buf.steps) && buf.steps.length > 0) {
-                if (r.steps.length > buf.steps.length) {
-                  const byId = new Map(buf.steps.map((s) => [s.id, s]))
-                  nextSteps = r.steps.map((s) => byId.get(s.id) ?? s)
-                } else {
-                  nextSteps = buf.steps
-                }
-              }
-              return {
-                ...r,
-                steps: nextSteps,
-                lines:
-                  targetSessionId !== remoteRunId
-                    ? r.lines
-                    : appendLinesWithCap(
-                        [],
-                        buf.lines.map((l) => ({
-                          id: lineSeqRef.current++,
-                          stream: l.stream,
-                          text: l.data,
-                        })),
-                      ),
-              }
-            }),
-          )
-          if (buf.pendingCompletion) {
-            const pendingEvt = buf.pendingCompletion
-            const cb = remoteRunCallbacksRef.current.get(remoteRunId)
-            if (cb?.timeoutTimer !== undefined) {
-              window.clearTimeout(cb.timeoutTimer)
-            }
-            remoteRunCallbacksRef.current.delete(remoteRunId)
-            handleApplyStreamEventRef.current(targetSessionId, pendingEvt)
-            activeRemoteRunsRef.current.delete(remoteRunId)
-            if (pendingEvt.type === 'run_end') {
-              if (pendingEvt.completedEnvs?.length && cb?.onCompletedEnvs) {
-                void cb.onCompletedEnvs(pendingEvt.completedEnvs).then((syncNote) => {
-                  if (syncNote) {
-                    setRuns((prev) =>
-                      prev.map((r) => (r.id === targetSessionId ? { ...r, noteSyncStatus: syncNote } : r)),
-                    )
-                  }
-                })
-              }
-              if (cb?.projectId && cb?.envId) {
-                sendTemplateLiveMessage({
-                  type: 'build_finished',
-                  projectId: cb.projectId,
-                  envId: cb.envId,
-                  status: pendingEvt.ok ? 'success' : 'error',
-                })
-              }
-              if (cb?.isExec && !pendingEvt.ok && pendingEvt.error && !cb.rawOutput) {
-                cb.rejectExec?.(new Error(pendingEvt.error))
-              } else {
-                cb?.resolveExec?.()
-              }
-            }
-          }
-        })
-        .catch(() => {
-          // Keep entry if agent temporarily offline during reconnect
-        })
-    }
-  }, [])
+  const attachRemoteRunsForProfile = useCallback(
+    (profileId: string) => useBuildRuntimeStore.getState().attachRemoteRunsForProfile(profileId),
+    [],
+  )
 
-  const attachRemoteRunsForProfile = useCallback(async (profileId: string) => {
-    if (!profileId || !isBuildHubConnected()) return
-    if (autoAttachInFlightRef.current.has(profileId)) return
-    autoAttachInFlightRef.current.add(profileId)
-    try {
-      const res = await sendListRuns(profileId)
-      const remoteRuns = Array.isArray(res?.runs) ? res.runs : []
-      const candidates = remoteRuns.filter((r) => r.active).slice(0, 3)
-      if (candidates.length === 0 && runsRef.current.length === 0 && remoteRuns.length > 0) {
-        candidates.push(remoteRuns[0])
-      }
-      for (const summary of candidates) {
-        if (!summary?.runId) continue
-        const existing = runsRef.current.find((r) => r.id === summary.runId)
-        if (existing && existing.status === 'running' && existing.lines.length > 0 && !summary.active) {
-          // fall through to refresh final state
-        } else if (existing && existing.status === summary.status && existing.lines.length > 0) {
-          continue
-        }
-        const buf = await sendRunAttach<RemoteRunAttachPayload>(profileId, summary.runId).catch(() => null)
-        if (!buf) continue
-        const lines = Array.isArray(buf.lines)
-          ? buf.lines.map((l) => ({
-              id: lineSeqRef.current++,
-              stream: l.stream,
-              text: l.data,
-            }))
-          : []
-        const machineName =
-          onlineAgentsRef.current.find((a) => a.profileId === profileId)?.machineName || 'PC Remote'
-        if (buf.active !== false && !buf.pendingCompletion) {
-          activeRemoteRunsRef.current.set(summary.runId, { profileId, sessionId: summary.runId })
-        }
-        const finalStatus = buf.pendingCompletion?.type === 'run_end'
-          ? buf.pendingCompletion.aborted
-            ? 'aborted'
-            : buf.pendingCompletion.ok
-              ? 'success'
-              : 'error'
-          : (buf.status || summary.status || 'running')
-        setRuns((prev) => {
-          const idx = prev.findIndex((r) => r.id === summary.runId)
-          pendingOutputRef.current.delete(summary.runId)
-          const restoredSteps = Array.isArray(buf.steps) ? buf.steps : []
-          if (idx >= 0) {
-            return prev.map((r) =>
-              r.id === summary.runId
-                ? {
-                    ...r,
-                    status: finalStatus,
-                    durationMs: buf.durationMs ?? r.durationMs,
-                    steps: restoredSteps.length > 0 ? restoredSteps : r.steps,
-                    lines: lines.length > 0 ? appendLinesWithCap([], lines) : r.lines,
-                  }
-                : r,
-            )
-          }
-          return appendSessionWithCap(prev, {
-            id: summary.runId,
-            agentRunId: summary.runId,
-            title: buf.title || summary.title || `Remote · ${machineName}`,
-            cwd: buf.cwd || summary.cwd || '',
-            status: finalStatus,
-            startedAt: buf.startedAt || summary.startedAt || Date.now(),
-            durationMs: buf.durationMs ?? summary.durationMs ?? undefined,
-            lines: appendLinesWithCap([], lines),
-            steps: restoredSteps,
-            isObserver: true,
-            remoteLabel: machineName,
-          })
-        })
-        if (summary.active) {
-          setActiveRunId((prev) => prev || summary.runId)
-        }
-      }
-    } catch {
-      // Agent may be < v2.1.0 without list_runs support
-    } finally {
-      autoAttachInFlightRef.current.delete(profileId)
-    }
-  }, [])
-
-  // Build Tool v2: Cloud Bootstrap (SWR IndexedDB first) + Hub WS + One-time legacy migration
+  // Build Tool v2: Cloud Bootstrap (SWR IndexedDB first) + Runtime page callbacks + One-time legacy migration
   useEffect(() => {
     if (!userId) return
     let cancelled = false
+    useBuildRuntimeStore.getState().connectForUser(userId)
 
     const applyBootstrap = (
       data: Awaited<ReturnType<typeof fetchBuildBootstrap>>,
@@ -1023,11 +821,8 @@ export default function BuildToolPage() {
       for (const p of profiles) syncedCloudProfileIdsRef.current.add(p.id)
       setCloudSharedEnv(data.sharedEnv || [])
       setCloudK8sConfigs(data.k8sConfigs || [])
-      if (isFresh && !hubAgentsSyncedRef.current) {
+      if (isFresh && useBuildRuntimeStore.getState().onlineAgents.length === 0 && (data.onlineAgents?.length ?? 0) > 0) {
         setOnlineAgents(data.onlineAgents || [])
-        const map = new Map<string, number>()
-        for (const a of data.onlineAgents || []) map.set(a.profileId, a.connectedAt)
-        prevOnlineAgentsMapRef.current = map
       }
 
       const autoTargetId =
@@ -1109,45 +904,18 @@ export default function BuildToolPage() {
         if (!cancelled) setCloudBootstrapLoaded(true)
       })
 
-    const unsubHub = connectBuildHub(userId, {
-      onConnectionChange: (connected) => {
-        setHubConnected(connected)
-        if (!connected) {
-          hubWasDisconnectedRef.current = true
-          return
-        }
-        if (hubWasDisconnectedRef.current) {
-          hubWasDisconnectedRef.current = false
-          void fetchSharedEnvFast(userId, sharedEnvEtagRef.current)
-            .then((res) => {
-              if (!cancelled && !res.notModified) {
-                sharedEnvEtagRef.current = res.etag
-                setCloudSharedEnv(res.sharedEnv)
-              }
-            })
-            .catch(() => {})
-        }
-        reattachActiveRemoteRuns()
-        const targetId = selectedRemoteProfileIdRef.current
-        if (targetId) {
-          void attachRemoteRunsForProfile(targetId)
-        }
+    const unregCallbacks = useBuildRuntimeStore.getState().registerPageCallbacks({
+      onHubReconnected: () => {
+        void fetchSharedEnvFast(userId, sharedEnvEtagRef.current)
+          .then((res) => {
+            if (!cancelled && !res.notModified) {
+              sharedEnvEtagRef.current = res.etag
+              setCloudSharedEnv(res.sharedEnv)
+            }
+          })
+          .catch(() => undefined)
       },
-      onAgentsOnline: (agents) => {
-        hubAgentsSyncedRef.current = true
-        const prevMap = prevOnlineAgentsMapRef.current
-        const nextMap = new Map<string, number>()
-        const reconnectedIds: string[] = []
-        for (const a of agents) {
-          nextMap.set(a.profileId, a.connectedAt)
-          const prevConnectedAt = prevMap.get(a.profileId)
-          if (prevConnectedAt === undefined || prevConnectedAt !== a.connectedAt) {
-            reconnectedIds.push(a.profileId)
-          }
-        }
-        prevOnlineAgentsMapRef.current = nextMap
-        setOnlineAgents(agents)
-
+      onAgentsOnlineExtra: (agents, reconnectedIds) => {
         const curSelected = selectedRemoteProfileIdRef.current
         let nextSelected = curSelected && agents.some((a) => a.profileId === curSelected) ? curSelected : null
         if (!nextSelected && lastPreferredRemoteProfileIdRef.current) {
@@ -1168,14 +936,6 @@ export default function BuildToolPage() {
             )
           }
         }
-
-        // Re-attach missed run output when a PC reconnects mid-build
-        for (const profId of reconnectedIds) {
-          reattachActiveRemoteRuns(profId)
-          if (nextSelected === profId) {
-            void attachRemoteRunsForProfile(profId)
-          }
-        }
         // On desktop, if local agent is offline and our active profile came online remotely, re-probe local
         if (
           !isMobileMode &&
@@ -1187,24 +947,6 @@ export default function BuildToolPage() {
           void probeAgent(true, activeProfileRef.current)
         }
       },
-      onAgentStatus: (status) => {
-        if (!status.profileId) return
-        setOnlineAgents((prev) =>
-          prev.map((a) =>
-            a.profileId === status.profileId
-              ? {
-                  ...a,
-                  ...(status.activeRuns !== undefined ? { activeRuns: status.activeRuns } : {}),
-                  ...(status.hostname ? { hostname: status.hostname } : {}),
-                  ...(status.platform ? { platform: status.platform } : {}),
-                  ...(status.agentVersion ? { agentVersion: status.agentVersion } : {}),
-                  ...(status.defaultShell ? { defaultShell: status.defaultShell } : {}),
-                  ...(status.detectedShells ? { detectedShells: status.detectedShells } : {}),
-                }
-              : a,
-          ),
-        )
-      },
       onSharedEnvChanged: (payload) => {
         void fetchSharedEnvFast(userId, null)
           .then((res) => {
@@ -1213,7 +955,7 @@ export default function BuildToolPage() {
               setCloudSharedEnv(res.sharedEnv)
             }
           })
-          .catch(() => {})
+          .catch(() => undefined)
         if (payload?.actorClientId !== CLIENT_TAB_ID) {
           if (payload?.deleted && payload.envKey) {
             toast(`Env dùng chung đã xoá ${payload.envKey}`, { icon: '🔄' })
@@ -1223,112 +965,13 @@ export default function BuildToolPage() {
         }
       },
       onProfilesChanged: () => {
-        void fetchBuildBootstrap(userId, { force: true }).then((fresh) => applyBootstrap(fresh, true)).catch(() => {})
-      },
-      onBuildEvent: (payload) => {
-        const evt = payload.event
-        const runId = evt.runId
-        // Ignore mirrored cloud events for runs already streaming locally via HTTP NDJSON
-        if (activeLocalAgentRunIdsRef.current.has(runId)) return
-        const isOwnerTab = shouldOwnRunSideEffects(payload.originClientId, CLIENT_TAB_ID)
-        const cb = remoteRunCallbacksRef.current.get(runId)
-        const sessionId = cb?.sessionId ?? activeRemoteRunsRef.current.get(runId)?.sessionId ?? runId
-
-        if (evt.type === 'run_start') {
-          if ((cb?.isExec || evt.isExec) && !cb) return
-          if (!cb?.isExec) {
-            if (payload.profileId) {
-              activeRemoteRunsRef.current.set(runId, { profileId: payload.profileId, sessionId })
-            }
-            const machineName =
-              onlineAgentsRef.current.find((a) => a.profileId === payload.profileId)?.machineName ||
-              'PC Remote'
-            setRuns((prev) => {
-              if (prev.some((r) => r.id === sessionId)) {
-                return prev.map((r) =>
-                  r.id === sessionId && r.steps.length === 0 && evt.steps?.length
-                    ? {
-                        ...r,
-                        agentRunId: runId,
-                        steps: evt.steps.map((s) => ({ id: s.id, label: s.label, status: 'pending' as const })),
-                      }
-                    : r.id === sessionId
-                      ? { ...r, agentRunId: runId }
-                      : r,
-                )
-              }
-              return appendSessionWithCap(prev, {
-                id: sessionId,
-                agentRunId: runId,
-                title: evt.title || (isOwnerTab ? 'Remote Build' : `Remote · ${machineName}`),
-                cwd: evt.cwd,
-                status: 'running',
-                startedAt: evt.startedAt || Date.now(),
-                lines: [],
-                steps: (evt.steps ?? []).map((s) => ({ id: s.id, label: s.label, status: 'pending' as const })),
-                isObserver: !isOwnerTab,
-                remoteLabel: machineName,
-              })
-            })
-            if (isOwnerTab) {
-              setTerminalOpen(true)
-              setTerminalCollapsed(false)
-              setActiveRunId(sessionId)
-            }
-          }
-        } else if (evt.type === 'output' && cb) {
-          const MAX_RAW_OUTPUT = 256 * 1024
-          if (cb.rawOutput.length < MAX_RAW_OUTPUT) {
-            cb.rawOutput += evt.data.slice(0, MAX_RAW_OUTPUT - cb.rawOutput.length)
-          }
-          cb.onOutputChunk?.(evt.data)
-        }
-        if (!cb?.isExec) {
-          handleApplyStreamEventRef.current(sessionId, evt)
-        }
-        if (evt.type === 'run_end') {
-          if (cb?.timeoutTimer !== undefined) {
-            window.clearTimeout(cb.timeoutTimer)
-          }
-          activeRemoteRunsRef.current.delete(runId)
-          if (cb?.onOutputComplete) {
-            const machineName =
-              onlineAgentsRef.current.find((a) => a.profileId === payload.profileId)?.machineName || 'PC Remote'
-            cb.onOutputComplete(cb.rawOutput, evt.exitCode, evt.durationMs, machineName)
-          }
-          if (isOwnerTab && evt.completedEnvs?.length && cb?.onCompletedEnvs) {
-            void cb.onCompletedEnvs(evt.completedEnvs).then((syncNote) => {
-              if (syncNote) {
-                setRuns((prev) =>
-                  prev.map((r) => (r.id === sessionId ? { ...r, noteSyncStatus: syncNote } : r)),
-                )
-              }
-            })
-          }
-          if (isOwnerTab && cb?.projectId && cb?.envId) {
-            sendTemplateLiveMessage({
-              type: 'build_finished',
-              projectId: cb.projectId,
-              envId: cb.envId,
-              status: evt.ok ? 'success' : 'error',
-            })
-          }
-          if (cb?.isExec && !evt.ok && evt.error && !cb.rawOutput) {
-            cb.rejectExec?.(new Error(evt.error))
-          } else {
-            cb?.resolveExec?.()
-          }
-          remoteRunCallbacksRef.current.delete(runId)
-        }
+        void fetchBuildBootstrap(userId, { force: true }).then((fresh) => applyBootstrap(fresh, true)).catch(() => undefined)
       },
     })
 
     return () => {
       cancelled = true
-      for (const cb of remoteRunCallbacksRef.current.values()) {
-        if (cb.timeoutTimer !== undefined) window.clearTimeout(cb.timeoutTimer)
-      }
-      unsubHub()
+      unregCallbacks()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId, isMobileMode])
@@ -1627,48 +1270,7 @@ export default function BuildToolPage() {
     setAgentHealth(null)
     setCheckingAgent(false)
     setOpeningAgent(false)
-
-    const queuedIds = new Set(queuedJobsRef.current.map((j) => j.sessionId))
-    for (const j of queuedJobsRef.current) {
-      if (j.projectId && j.envId) {
-        sendTemplateLiveMessage({ type: 'build_finished', projectId: j.projectId, envId: j.envId, status: 'aborted' })
-      }
-    }
-    queuedJobsRef.current = []
-    for (const cb of remoteRunCallbacksRef.current.values()) {
-      if (cb.timeoutTimer !== undefined) window.clearTimeout(cb.timeoutTimer)
-      cb.rejectExec?.(new Error('Đã tắt kết nối Terminal Build.'))
-    }
-    remoteRunCallbacksRef.current.clear()
-    activeRemoteRunsRef.current.clear()
-    for (const ctrl of abortControllersRef.current.values()) {
-      ctrl.abort()
-    }
-    abortControllersRef.current.clear()
-    activeRunningIdsRef.current.clear()
-    pendingOutputRef.current.clear()
-    if (flushRafRef.current !== null) {
-      window.cancelAnimationFrame(flushRafRef.current)
-      flushRafRef.current = null
-    }
-    setRuns((prev) =>
-      prev.map((r) =>
-        r.status === 'running' || r.status === 'queued' || queuedIds.has(r.id)
-          ? {
-              ...r,
-              status: 'aborted',
-              durationMs: r.status === 'running' ? Date.now() - r.startedAt : 0,
-              lines: appendLinesWithCap(r.lines, [
-                {
-                  id: lineSeqRef.current++,
-                  stream: 'meta',
-                  text: '\n⊘ Đã tắt kết nối Terminal Build.\n',
-                },
-              ]),
-            }
-          : r,
-      ),
-    )
+    useBuildRuntimeStore.getState().stopLocalRunsOnDisconnect()
     toast('Đã tắt kết nối Terminal Build', { icon: '🔌' })
   }, [])
 
@@ -2223,260 +1825,6 @@ export default function BuildToolPage() {
     return opts
   }, [effectiveProfile.workspaceRoot, effectiveProfile.pathOverrides, effectiveProfile.envVars, schema.projects])
 
-  const flushPendingOutput = useCallback(() => {
-    flushRafRef.current = null
-    const pending = pendingOutputRef.current
-    if (pending.size === 0) return
-    const snapshot = new Map(pending)
-    pending.clear()
-    setRuns((prev) =>
-      prev.map((run) => {
-        const chunks = snapshot.get(run.id)
-        if (!chunks || chunks.length === 0) return run
-        return {
-          ...run,
-          lines: appendLinesWithCap(
-            run.lines,
-            chunks.map((c) => ({ id: lineSeqRef.current++, stream: c.stream, text: c.text })),
-          ),
-        }
-      }),
-    )
-  }, [])
-
-  const scheduleFlushOutput = useCallback(() => {
-    if (flushRafRef.current !== null) return
-    flushRafRef.current = window.requestAnimationFrame(flushPendingOutput)
-  }, [flushPendingOutput])
-
-  const handleApplyStreamEvent = useCallback(
-    (sessionId: string, evt: AgentStreamEvent) => {
-      if (evt.type === 'output') {
-        const list = pendingOutputRef.current.get(sessionId)
-        if (list) {
-          list.push({ stream: evt.stream, text: evt.data })
-        } else {
-          pendingOutputRef.current.set(sessionId, [{ stream: evt.stream, text: evt.data }])
-        }
-        scheduleFlushOutput()
-        return
-      }
-      // Flush any buffered output before applying step/run boundary markers to keep ordering exact
-      const buffered = pendingOutputRef.current.get(sessionId)
-      if (buffered && buffered.length > 0) {
-        pendingOutputRef.current.delete(sessionId)
-      }
-      setRuns((prev) =>
-        prev.map((run) => {
-          if (run.id !== sessionId) return run
-          const baseLines =
-            buffered && buffered.length > 0
-              ? appendLinesWithCap(
-                  run.lines,
-                  buffered.map((c) => ({ id: lineSeqRef.current++, stream: c.stream, text: c.text })),
-                )
-              : run.lines
-          if (evt.type === 'run_start') {
-            return {
-              ...run,
-              agentRunId: evt.runId,
-              cwd: evt.cwd,
-              lines: appendLinesWithCap(baseLines, [
-                { id: lineSeqRef.current++, stream: 'meta', text: `[${evt.shellLabel || evt.shell}] cwd: ${evt.cwd}\n` },
-              ]),
-            }
-          }
-          if (evt.type === 'step_start') {
-            const exists = run.steps.some((s) => s.id === evt.stepId)
-            const nextSteps = exists
-              ? run.steps.map((s) => (s.id === evt.stepId ? { ...s, status: 'running' as const } : s))
-              : [...run.steps, { id: evt.stepId, label: evt.label, status: 'running' as const }]
-            return {
-              ...run,
-              steps: nextSteps,
-              lines: appendLinesWithCap(baseLines, [
-                { id: lineSeqRef.current++, stream: 'meta', text: `\n▶ [${evt.index + 1}/${evt.total}] ${evt.label}\n$ ${evt.command}\n` },
-              ]),
-            }
-          }
-          if (evt.type === 'step_end') {
-            return {
-              ...run,
-              steps: run.steps.map((s) =>
-                s.id === evt.stepId
-                  ? { ...s, status: evt.exitCode === 0 ? 'success' : 'error', durationMs: evt.durationMs }
-                  : s,
-              ),
-              lines: appendLinesWithCap(baseLines, [
-                {
-                  id: lineSeqRef.current++,
-                  stream: evt.exitCode === 0 ? 'meta' : 'stderr',
-                  text: evt.exitCode === 0 ? `✓ Hoàn tất (${evt.durationMs}ms)\n` : `✗ Dừng với mã lỗi ${evt.exitCode} (${evt.durationMs}ms)\n`,
-                },
-              ]),
-            }
-          }
-          if (evt.type === 'run_end') {
-            const endLines = evt.error
-              ? appendLinesWithCap(baseLines, [
-                  { id: lineSeqRef.current++, stream: 'stderr', text: `\n✗ ${evt.error}\n` },
-                ])
-              : baseLines
-            return {
-              ...run,
-              status: evt.aborted ? 'aborted' : evt.ok ? 'success' : 'error',
-              durationMs: evt.durationMs,
-              lines: endLines,
-            }
-          }
-          return run
-        }),
-      )
-    },
-    [scheduleFlushOutput],
-  )
-  handleApplyStreamEventRef.current = handleApplyStreamEvent
-
-  const executeQueuedJob = useCallback(
-    async (job: QueuedRunJob) => {
-      const startedAt = Date.now()
-      setRuns((prev) =>
-        prev.map((r) =>
-          r.id === job.sessionId
-            ? {
-                ...r,
-                status: 'running',
-                startedAt,
-                steps:
-                  job.kind === 'exec'
-                    ? r.steps.map((s, idx) => (idx === 0 ? { ...s, status: 'running' } : s))
-                    : r.steps,
-                lines: job.waitedInQueue
-                  ? appendLinesWithCap(r.lines, [
-                      {
-                        id: lineSeqRef.current++,
-                        stream: 'meta',
-                        text: `▶ Đến lượt thực thi (${activeRunningIdsRef.current.size}/${maxConcurrentRunsRef.current} đang chạy)...\n`,
-                      },
-                    ])
-                  : r.lines,
-              }
-            : r,
-        ),
-      )
-
-      const controller = new AbortController()
-      abortControllersRef.current.set(job.sessionId, controller)
-      let completedEnvs: string[] = []
-      let runFailed = false
-      let localAgentRunId: string | null = null
-
-      if (job.projectId && job.envId) {
-        sendTemplateLiveMessage({
-          type: 'build_started',
-          projectId: job.projectId,
-          envId: job.envId,
-          versionValue: job.versionValue,
-          machineName: job.machineName,
-        })
-      }
-
-      try {
-        if (job.kind === 'steps') {
-          await startBuildRun(
-            job.profileSnapshot,
-            { title: job.title, cwd: job.cwd, allowHomeFallback: job.allowHomeFallback, steps: job.steps || [] },
-            (evt) => {
-              if (evt.type === 'run_start') {
-                localAgentRunId = evt.runId
-                activeLocalAgentRunIdsRef.current.add(evt.runId)
-              }
-              if (evt.type === 'run_end') {
-                completedEnvs = evt.completedEnvs || []
-                if (!evt.ok) runFailed = true
-              }
-              handleApplyStreamEvent(job.sessionId, evt)
-            },
-            controller.signal,
-          )
-          if (completedEnvs.length > 0 && job.onCompletedEnvs) {
-            const syncNote = await job.onCompletedEnvs(completedEnvs)
-            if (syncNote) {
-              setRuns((prev) =>
-                prev.map((r) => (r.id === job.sessionId ? { ...r, noteSyncStatus: syncNote } : r)),
-              )
-            }
-          }
-        } else {
-          await execLocalCommand(
-            job.profileSnapshot,
-            { cwd: job.cwd, command: job.command || '' },
-            (evt) => {
-              if (evt.type === 'run_start') {
-                localAgentRunId = evt.runId
-                activeLocalAgentRunIdsRef.current.add(evt.runId)
-              }
-              handleApplyStreamEvent(job.sessionId, evt)
-            },
-            controller.signal,
-          )
-        }
-      } catch (err) {
-        runFailed = true
-        const msg = err instanceof Error ? err.message : 'Lỗi chạy lệnh'
-        setRuns((prev) =>
-          prev.map((r) =>
-            r.id === job.sessionId
-              ? {
-                  ...r,
-                  status: 'error',
-                  durationMs: Date.now() - r.startedAt,
-                  lines: appendLinesWithCap(r.lines, [
-                    { id: lineSeqRef.current++, stream: 'stderr', text: `\n✗ ${msg}\n` },
-                  ]),
-                }
-              : r,
-          ),
-        )
-        toast.error(msg)
-      } finally {
-        if (localAgentRunId) {
-          activeLocalAgentRunIdsRef.current.delete(localAgentRunId)
-        }
-        if (job.projectId && job.envId) {
-          sendTemplateLiveMessage({
-            type: 'build_finished',
-            projectId: job.projectId,
-            envId: job.envId,
-            status: !runFailed && completedEnvs.length > 0 ? 'success' : 'error',
-          })
-        }
-        abortControllersRef.current.delete(job.sessionId)
-        activeRunningIdsRef.current.delete(job.sessionId)
-        drainRunQueueRef.current()
-      }
-    },
-    [handleApplyStreamEvent],
-  )
-
-  const drainRunQueue = useCallback(() => {
-    while (
-      activeRunningIdsRef.current.size < maxConcurrentRunsRef.current &&
-      queuedJobsRef.current.length > 0
-    ) {
-      const nextJob = queuedJobsRef.current.shift()
-      if (!nextJob) break
-      activeRunningIdsRef.current.add(nextJob.sessionId)
-      void executeQueuedJob(nextJob)
-    }
-  }, [executeQueuedJob])
-
-  drainRunQueueRef.current = drainRunQueue
-
-  useEffect(() => {
-    drainRunQueue()
-  }, [activeProfile.maxConcurrentRuns, drainRunQueue])
-
   const launchRun = useCallback(
     async (opts: {
       title: string
@@ -2507,11 +1855,16 @@ export default function BuildToolPage() {
           ? opts.overrideRemoteProfileId
           : selectedRemoteProfileIdRef.current
       const liveOnlineAgents = onlineAgentsRef.current
-      const remoteIsOnline = Boolean(
-        targetRemoteId && liveOnlineAgents.some((a) => a.profileId === targetRemoteId),
-      )
-      const useRemote = Boolean(remoteIsOnline && isBuildHubConnected())
-      if (!useRemote && !agentHealthRef.current) {
+      const runtimeState = useBuildRuntimeStore.getState()
+      const decision = resolveBuildTransport({
+        selectedRemoteProfileId: targetRemoteId,
+        activeProfileId: activeProfile.id,
+        agentCloudProfileId: agentHealthRef.current?.cloudProfileId,
+        onlineAgentIds: liveOnlineAgents.map((a) => a.profileId),
+        hubConnected: runtimeState.hubConnected,
+        hasLocalAgentHealth: Boolean(agentHealthRef.current),
+      })
+      if (decision.mode === 'none') {
         if (isMobileMode || liveOnlineAgents.length > 0) {
           pendingBuildActionRef.current = (pickedRemoteId) => {
             void launchRun({ ...opts, overrideRemoteProfileId: pickedRemoteId })
@@ -2523,207 +1876,33 @@ export default function BuildToolPage() {
         return
       }
 
-      const reuse = opts.reuseSession
-      const sessionId = reuse ? reuse.sessionId : crypto.randomUUID()
-      if (!reuse) {
-        runRetryMetaRef.current.set(sessionId, {
-          baseTitle: opts.baseTitle || opts.title,
-          cwd: opts.cwd,
-          allowHomeFallback: opts.allowHomeFallback,
-          steps: opts.steps,
-          projectId: opts.projectId,
-          envId: opts.envId,
-          versionValue: opts.versionValue,
-          onCompletedEnvs: opts.onCompletedEnvs,
-        })
-      }
-      const pruneDroppedMeta = (ids: string[]) => {
-        for (const id of ids) runRetryMetaRef.current.delete(id)
-      }
       const secretValues =
         opts.overrideSecretValues ??
         cloudSharedEnv
           .filter((e) => e.isSecret && e.envValue.length >= 3)
           .map((e) => e.envValue)
       const runEnvVars = opts.overrideEnvVars ?? effectiveTerminalEnvVars
-      const dividerLine = reuse
-        ? {
-            id: lineSeqRef.current++,
-            stream: 'meta' as const,
-            text: `\n──────── ↻ ${reuse.retryLabel} ────────\n`,
-          }
-        : null
 
-      if (useRemote && targetRemoteId) {
-        const remoteRunId = reuse ? crypto.randomUUID() : sessionId
-        const machineName =
-          liveOnlineAgents.find((a) => a.profileId === targetRemoteId)?.machineName || 'PC Remote'
-        if (opts.projectId && opts.envId) {
-          sendTemplateLiveMessage({
-            type: 'build_started',
-            projectId: opts.projectId,
-            envId: opts.envId,
-            versionValue: opts.versionValue,
-            machineName,
-          })
-        }
-        const remoteMetaLine = {
-          id: lineSeqRef.current++,
-          stream: 'meta' as const,
-          text: `→ Đang gửi lệnh tới PC Online (${machineName})...\n`,
-        }
-        remoteRunCallbacksRef.current.set(remoteRunId, {
-          sessionId,
-          onCompletedEnvs: opts.onCompletedEnvs,
-          projectId: opts.projectId,
-          envId: opts.envId,
-          rawOutput: '',
-        })
-        activeRemoteRunsRef.current.set(remoteRunId, { profileId: targetRemoteId, sessionId })
-        if (reuse) {
-          setRuns((prev) =>
-            prev.map((r) =>
-              r.id === sessionId
-                ? {
-                    ...r,
-                    agentRunId: remoteRunId,
-                    status: 'running',
-                    startedAt: Date.now(),
-                    durationMs: undefined,
-                    noteSyncStatus: undefined,
-                    steps: resetStepsForInPlaceRetry(r.steps, reuse.startIndex, reuse.mode),
-                    lines: appendLinesWithCap(
-                      r.lines,
-                      dividerLine ? [dividerLine, remoteMetaLine] : [remoteMetaLine],
-                    ),
-                  }
-                : r,
-            ),
-          )
-        } else {
-          const session: TerminalRunSession = {
-            id: sessionId,
-            agentRunId: remoteRunId,
-            title: opts.title,
-            cwd: opts.cwd,
-            status: 'running',
-            startedAt: Date.now(),
-            canRetry: opts.steps.length > 0,
-            lines: [remoteMetaLine],
-            steps: opts.steps.map((s) => ({ id: s.id, label: s.label, status: 'pending' })),
-          }
-          setRuns((prev) => appendSessionWithCap(prev, session, pruneDroppedMeta))
-        }
-        setTerminalOpen(true)
-        setTerminalCollapsed(false)
-        setActiveRunId(sessionId)
-        const sent = sendHubMessage({
-          type: 'build_run',
-          targetProfileId: targetRemoteId,
-          runId: remoteRunId,
-          title: opts.title,
-          cwd: opts.cwd,
-          shell: effectiveProfile.shell || 'auto',
-          allowHomeFallback: Boolean(opts.allowHomeFallback),
-          env: {
-            ...runEnvVars,
-            ...(effectiveProfile.buildkitPlain ? { BUILDKIT_PROGRESS: 'plain' } : {}),
-          },
-          maskedValues: secretValues,
-          steps: opts.steps,
-          templateNoteId: activeNoteId,
-        })
-        if (!sent) {
-          remoteRunCallbacksRef.current.delete(remoteRunId)
-          activeRemoteRunsRef.current.delete(remoteRunId)
-          if (opts.projectId && opts.envId) {
-            sendTemplateLiveMessage({
-              type: 'build_finished',
-              projectId: opts.projectId,
-              envId: opts.envId,
-              status: 'error',
-            })
-          }
-          toast.error('Mất kết nối Build Hub WebSocket.')
-        }
-        return
-      }
-
-      const willQueue = activeRunningIdsRef.current.size >= maxConcurrentRunsRef.current
-      const queueLine = {
-        id: lineSeqRef.current++,
-        stream: 'meta' as const,
-        text: `⏳ Đang chờ hàng đợi (tối đa ${maxConcurrentRunsRef.current} terminal chạy cùng lúc)...\n`,
-      }
-      if (reuse) {
-        setRuns((prev) =>
-          prev.map((r) =>
-            r.id === sessionId
-              ? {
-                  ...r,
-                  agentRunId: null,
-                  status: willQueue ? 'queued' : 'running',
-                  startedAt: Date.now(),
-                  durationMs: undefined,
-                  noteSyncStatus: undefined,
-                  steps: resetStepsForInPlaceRetry(r.steps, reuse.startIndex, reuse.mode),
-                  lines: appendLinesWithCap(
-                    r.lines,
-                    willQueue
-                      ? dividerLine
-                        ? [dividerLine, queueLine]
-                        : [queueLine]
-                      : dividerLine
-                        ? [dividerLine]
-                        : [],
-                  ),
-                }
-              : r,
-          ),
-        )
-      } else {
-        const session: TerminalRunSession = {
-          id: sessionId,
-          agentRunId: null,
-          title: opts.title,
-          cwd: opts.cwd,
-          status: willQueue ? 'queued' : 'running',
-          startedAt: Date.now(),
-          canRetry: opts.steps.length > 0,
-          lines: willQueue ? [queueLine] : [],
-          steps: opts.steps.map((s) => ({ id: s.id, label: s.label, status: 'pending' })),
-        }
-        setRuns((prev) => appendSessionWithCap(prev, session, pruneDroppedMeta))
-      }
-
-      queuedJobsRef.current.push({
-        sessionId,
-        kind: 'steps',
+      runtimeState.startAccountBuildRun({
         title: opts.title,
+        baseTitle: opts.baseTitle,
         cwd: opts.cwd,
         allowHomeFallback: opts.allowHomeFallback,
         steps: opts.steps,
-        waitedInQueue: willQueue,
         projectId: opts.projectId,
         envId: opts.envId,
         versionValue: opts.versionValue,
+        templateNoteId: activeNoteId,
         machineName: effectiveProfile.name,
-        profileSnapshot: { ...effectiveProfile, envVars: runEnvVars },
+        profileSnapshot: effectiveProfile,
+        envVars: runEnvVars,
+        secretValues,
+        transport: decision,
         onCompletedEnvs: opts.onCompletedEnvs,
+        reuseSession: opts.reuseSession,
       })
-
-      setTerminalOpen(true)
-      setTerminalCollapsed(false)
-      if (!willQueue || reuse) {
-        setActiveRunId(sessionId)
-      }
-      if (willQueue) {
-        const queuePos = queuedJobsRef.current.length
-        toast(`Đã xếp hàng chờ (#${queuePos}): ${opts.title}`, { icon: '⏳' })
-      }
-      drainRunQueue()
     },
-    [activeNoteId, agentHealth, cloudSharedEnv, drainRunQueue, effectiveProfile, effectiveTerminalEnvVars, handleOpenLocalAgent, isMobileMode, onlineAgents, selectedRemoteProfileId],
+    [activeNoteId, activeProfile.id, cloudSharedEnv, effectiveProfile, effectiveTerminalEnvVars, handleOpenLocalAgent, isMobileMode],
   )
 
   const autoDeployCompletedEnv = useCallback(
@@ -3271,25 +2450,16 @@ export default function BuildToolPage() {
     sharedEnvEtagRef,
     handleScanK8sRef,
     syncCompletedProjectEnvsRef,
-    runRetryMetaRef,
     selectedRemoteProfileIdRef,
     onlineAgentsRef,
     agentHealthRef,
     pendingBuildActionRef,
-    lineSeqRef,
-    remoteRunCallbacksRef,
-    activeRemoteRunsRef,
-    activeRunningIdsRef,
-    maxConcurrentRunsRef,
-    queuedJobsRef,
-    abortControllersRef,
     executeRunProjectEnvDirect,
     getScannableK8sEnvIds,
     applyPreBuildK8sCheck,
     launchRun,
     loadNote,
     handleOpenLocalAgent,
-    drainRunQueue,
     setPendingGuard,
     setK8sLogs,
     setRecentBuilds,
@@ -3297,10 +2467,6 @@ export default function BuildToolPage() {
     setPreBuildCheckingProjectIds,
     setCloudSharedEnv,
     setPcPickerOpen,
-    setRuns,
-    setTerminalOpen,
-    setTerminalCollapsed,
-    setActiveRunId,
   })
 
   async function handleSaveEnvUpdates(updates: Record<string, string>) {
@@ -3960,7 +3126,7 @@ export default function BuildToolPage() {
               {(runningCount > 0 || queuedCount > 0) && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-accent/15 px-2 py-0.5 text-[10px] font-semibold text-accent-text">
                   {runningCount > 0 && <Loader2 size={10} className="animate-spin" />}
-                  {runningCount}/{activeProfile.maxConcurrentRuns} chạy
+                  {runningCount} đang chạy
                   {queuedCount > 0 && (
                     <span className="text-sky-600 dark:text-sky-300">· {queuedCount} chờ</span>
                   )}
@@ -4056,7 +3222,7 @@ export default function BuildToolPage() {
                   <button
                     type="button"
                     onClick={() => {
-                      setTerminalOpen((v) => !v)
+                      setTerminalOpen(!terminalOpen)
                       setTerminalCollapsed(false)
                     }}
                     className={cn(
@@ -4284,6 +3450,75 @@ export default function BuildToolPage() {
               onCancelRenameProfile={() => setRenamingProfileId(null)}
               onDeleteProfile={(p) => void handleDeleteProfile(p)}
             />
+
+            {(accountSession || activeLocalRun) && (() => {
+              const isRemoteOwner = Boolean(accountSession?.originClientId && accountSession.originClientId === CLIENT_TAB_ID)
+              const activeTitle = accountSession?.title || activeLocalRun?.title || 'Phiên build đang chạy'
+              const activeMachine = accountSession?.machineName || activeLocalRun?.profile.name || 'PC'
+              const targetRunId = accountSession?.runId || activeLocalRun?.sessionId || null
+              const targetAgentOnline = accountSession
+                ? onlineAgents.some((a) => a.profileId === accountSession.profileId)
+                : Boolean(agentHealth)
+              return (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-accent/35 bg-accent/10 px-3 py-2 text-xs text-ink">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Loader2 size={14} className="shrink-0 animate-spin text-accent-text" />
+                    <span className="truncate font-semibold">{activeTitle}</span>
+                    <span className="shrink-0 rounded-full border border-line bg-panel px-2 py-0.5 font-mono text-[10px] text-ink-muted">
+                      {activeMachine}
+                    </span>
+                    {!activeLocalRun && !isRemoteOwner && (
+                      <span className="hidden shrink-0 rounded-full bg-panel/80 px-2 py-0.5 text-[10px] text-ink-muted sm:inline">
+                        Đang xem từ phiên khác
+                      </span>
+                    )}
+                    {accountSession && !targetAgentOnline && (
+                      <span className="shrink-0 rounded-full bg-status-warn-soft px-2 py-0.5 text-[10px] font-medium text-status-warn">
+                        PC Offline
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {targetRunId && (
+                      <button
+                        type="button"
+                        onClick={() => useBuildRuntimeStore.getState().openRunInTerminal(targetRunId)}
+                        className="inline-flex h-7 items-center gap-1 rounded-full bg-accent px-2.5 text-[11px] font-semibold text-accent-ink transition hover:bg-accent-hover"
+                      >
+                        <TerminalIcon size={11} />
+                        Xem Terminal
+                      </button>
+                    )}
+                    {accountSession && !targetAgentOnline ? (
+                      <button
+                        type="button"
+                        onClick={() => useBuildRuntimeStore.getState().forceClearAccountSession()}
+                        className="inline-flex h-7 items-center gap-1 rounded-full border border-status-danger/40 bg-status-danger-soft px-2.5 text-[11px] font-semibold text-status-danger transition hover:bg-status-danger/20"
+                      >
+                        <X size={11} />
+                        Giải phóng phiên
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const targetRun = targetRunId ? runs.find((r) => r.id === targetRunId) : undefined
+                          if (targetRun) {
+                            void handleStopRun(targetRun)
+                          } else if (accountSession) {
+                            useBuildRuntimeStore.getState().forceClearAccountSession()
+                          }
+                        }}
+                        className="inline-flex h-7 items-center gap-1 rounded-full border border-status-danger/40 bg-status-danger-soft px-2.5 text-[11px] font-semibold text-status-danger transition hover:bg-status-danger/20"
+                      >
+                        <X size={11} />
+                        Dừng
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )
+            })()}
 
             {/* Main Split Region: Vertical (stacked) or Horizontal (always-visible right terminal on lg+) */}
             <div
@@ -4517,10 +3752,7 @@ export default function BuildToolPage() {
                       setTerminalCollapsed(false)
                     }}
                     onCloseRun={(id) => {
-                      queuedJobsRef.current = queuedJobsRef.current.filter((j) => j.sessionId !== id)
-                      runRetryMetaRef.current.delete(id)
-                      setRuns((prev) => prev.filter((r) => r.id !== id))
-                      if (activeRunId === id) setActiveRunId(null)
+                      useBuildRuntimeStore.getState().removeRun(id)
                     }}
                     onStopRun={(run) => void handleStopRun(run)}
                     onRetryRunStep={(run, idx, mode) => void handleRetryRunStep(run, idx, mode)}
@@ -4537,7 +3769,7 @@ export default function BuildToolPage() {
                     onDisconnectAgent={handleDisconnectAgent}
                     onRunQuickCommand={(cmd, cwd) => void handleRunQuickCommand(cmd, cwd)}
                     collapsed={terminalCollapsed}
-                    onToggleCollapsed={() => setTerminalCollapsed((v) => !v)}
+                    onToggleCollapsed={() => setTerminalCollapsed(!terminalCollapsed)}
                     maxConcurrentRuns={activeProfile.maxConcurrentRuns}
                     fillHeight={showRightTerminal && !terminalCollapsed}
                     className={

@@ -1,5 +1,5 @@
 export type StorageDriveViewMode = 'all' | 'recent' | 'starred' | 'trash'
-export type StorageViewLayout = 'grid' | 'compact' | 'list'
+export type StorageViewLayout = 'grid' | 'compact' | 'list' | 'columns' | 'photos'
 
 export type StorageSortField = 'name' | 'updatedAt' | 'sizeBytes'
 export type StorageSortDir = 'asc' | 'desc'
@@ -12,7 +12,17 @@ export interface StorageCompressionConfig {
   telegramThresholdMb?: number
 }
 
-export type BatchStorageAction = 'move' | 'star' | 'unstar' | 'trash' | 'restore' | 'delete'
+export type BatchStorageAction =
+  | 'move'
+  | 'star'
+  | 'unstar'
+  | 'trash'
+  | 'restore'
+  | 'delete'
+  | 'batch_rename'
+  | 'set_tags'
+  | 'add_tag'
+  | 'remove_tag'
 
 export interface ImageCompressApiResult {
   mimeType: string
@@ -65,6 +75,14 @@ export interface StorageFolder {
   updatedAt: number
 }
 
+export interface StorageWorkspaceTab {
+  id: string
+  label: string
+  view: StorageDriveViewMode
+  folderId: string | null
+  searchQuery: string
+}
+
 export interface StorageFile {
   id: string
   userId: string
@@ -84,6 +102,7 @@ export interface StorageFile {
   isDeleted?: boolean
   deletedAt?: number | null
   compressedFromBytes?: number | null
+  tags?: string[]
   createdAt: number
   updatedAt: number
 }

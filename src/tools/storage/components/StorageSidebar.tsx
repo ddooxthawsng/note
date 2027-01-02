@@ -17,6 +17,7 @@ import {
   Plus,
   Settings,
   Star,
+  Tag,
   Trash2,
   UploadCloud,
   X,
@@ -33,7 +34,7 @@ import {
   SheetTitle,
 } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
-import { formatStorageBytes } from '../storageService'
+import { formatBytes } from '@/shared/utils/format'
 import type {
   StorageDriveViewMode,
   StorageFolder,
@@ -60,6 +61,10 @@ interface StorageSidebarProps {
     trash: number
   }
   fileCountByFolder: Map<string, number>
+  tagCounts?: Array<{ tag: string; count: number }>
+  activeTag?: string | null
+  onSelectTag?: (tag: string) => void
+  onOpenFolderInNewTab?: (folder: StorageFolder) => void
   mobileOpen: boolean
   onCloseMobile: () => void
   onSelectScope: (scope: 'all' | 'manual' | 'sync', machineId?: string | null) => void
@@ -94,6 +99,10 @@ export default function StorageSidebar({
   canUpload,
   counts,
   fileCountByFolder,
+  tagCounts = [],
+  activeTag = null,
+  onSelectTag,
+  onOpenFolderInNewTab,
   mobileOpen,
   onCloseMobile,
   onSelectScope,
@@ -490,6 +499,17 @@ export default function StorageSidebar({
                           <FolderOpen size={13} className="text-ink-muted" />
                           <span>Mở thư mục</span>
                         </DropdownMenuItem>
+                        {onOpenFolderInNewTab && (
+                          <DropdownMenuItem
+                            onSelect={() => {
+                              onOpenFolderInNewTab(folder)
+                              onCloseMobile()
+                            }}
+                          >
+                            <Plus size={13} className="text-ink-muted" />
+                            <span>Mở trong tab mới</span>
+                          </DropdownMenuItem>
+                        )}
                         {canUpload && (
                           <>
                             <DropdownMenuSeparator />
@@ -519,6 +539,40 @@ export default function StorageSidebar({
             </div>
           )}
         </div>
+
+        {/* Tags Filter Section */}
+        {tagCounts.length > 0 && onSelectTag && (
+          <div className="border-t border-line pt-3">
+            <div className="mb-1.5 flex items-center gap-1.5 px-1 text-xs font-semibold uppercase tracking-wider text-ink-muted">
+              <Tag size={12} />
+              <span>Nhãn (Tags)</span>
+            </div>
+            <div className="flex flex-wrap gap-1.5 px-0.5">
+              {tagCounts.map(({ tag, count }) => {
+                const isActive = activeTag?.toLowerCase() === tag.toLowerCase()
+                return (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => {
+                      onSelectTag(tag)
+                      onCloseMobile()
+                    }}
+                    className={cn(
+                      'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] transition',
+                      isActive
+                        ? 'border-accent/40 bg-accent/15 font-semibold text-accent-text'
+                        : 'border-line bg-ground text-ink-body hover:border-accent/40 hover:text-accent-text',
+                    )}
+                  >
+                    <span className="truncate max-w-[110px]">#{tag}</span>
+                    <span className="font-mono text-[10px] opacity-75">{count}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Compact Storage Quota Meter */}
@@ -549,19 +603,19 @@ export default function StorageSidebar({
           <div className="flex items-center justify-between gap-2">
             <span>Của bạn:</span>
             <span className="font-mono font-medium text-ink">
-              {formatStorageBytes(quota.userUsedBytes ?? quota.usedBytes)}
+              {formatBytes(quota.userUsedBytes ?? quota.usedBytes)}
             </span>
           </div>
           <div className="flex items-center justify-between gap-2">
             <span>Hệ thống:</span>
             <span className="font-mono">
-              {formatStorageBytes(quota.usedBytes)} / {formatStorageBytes(quota.limitBytes)}
+              {formatBytes(quota.usedBytes)} / {formatBytes(quota.limitBytes)}
             </span>
           </div>
           <div className="flex items-center justify-between gap-2">
             <span>Còn lại:</span>
             <span className="font-mono text-status-ok">
-              {formatStorageBytes(quota.remainingBytes)}
+              {formatBytes(quota.remainingBytes)}
             </span>
           </div>
         </div>
@@ -638,6 +692,21 @@ export default function StorageSidebar({
               <FolderOpen size={13} className="text-ink-muted" />
               <span>Mở thư mục</span>
             </button>
+            {onOpenFolderInNewTab && (
+              <button
+                type="button"
+                onClick={() => {
+                  const target = folderCtxMenu.folder
+                  setFolderCtxMenu(null)
+                  onOpenFolderInNewTab(target)
+                  onCloseMobile()
+                }}
+                className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-ink-body transition hover:bg-panel hover:text-ink"
+              >
+                <Plus size={13} className="text-ink-muted" />
+                <span>Mở trong tab mới</span>
+              </button>
+            )}
             {canUpload && (
               <>
                 <div className="my-1 h-px bg-line dark:bg-gray-800/80" />

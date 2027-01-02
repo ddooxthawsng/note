@@ -6,61 +6,69 @@ import {
   type DragEvent,
   type MouseEvent as ReactMouseEvent,
 } from 'react'
-import { Portal } from '@/shared/ui'
-import { formatDateTime } from '@/shared/utils/format'
+import { Popover, PopoverContent, PopoverTrigger, Portal } from '@/shared/ui'
+import { formatBytes, formatDateTime } from '@/shared/utils/format'
+import DriveColumnsView from './DriveColumnsView'
 import DriveDetailsDrawer from './DriveDetailsDrawer'
 import DriveModals from './DriveModals'
+import DrivePhotosView from './DrivePhotosView'
 import FileActionDropdown from './FileActionDropdown'
 import {
   ArrowDown,
   ArrowUp,
   CheckSquare,
+  ChevronDown,
   ChevronRight,
   Cloud,
+  Columns3,
   Download,
   Edit3,
   Eye,
-  File as FileIcon,
-  FileArchive,
-  FileCode2,
-  FileImage,
-  FileText,
-  Film,
   Folder,
   FolderInput,
   FolderPlus,
+  HelpCircle,
+  Images,
+  Inbox,
   Info,
   LayoutGrid,
   List as ListIcon,
   Loader2,
   Lock,
   MoreVertical,
-  Music,
   RotateCcw,
   Rows3,
   Search,
   Sparkles,
   Square,
   Star,
+  Tag,
+  TextCursorInput,
   Trash2,
   UploadCloud,
   X,
 } from 'lucide-react'
 import CustomSelect from '@/shared/components/CustomSelect'
-import { getFileDownloadUrl } from '@/shared/lib/apiClient'
 import { useUserPrefsStore } from '@/shared/store/userPrefsStore'
 import { cn } from '@/shared/utils/cn'
+import AuthStorageImage from './AuthStorageImage'
 import {
-  formatStorageBytes,
   isPreviewableStorageFile,
   type BatchZipProgress,
 } from '../storageService'
+import { getStorageFileMimeIcon } from '../utils/fileVisuals'
 import {
   computeRangeSelection,
   normalizeSelectionRect,
   rectsIntersect,
   type NormalizedRect,
 } from '../selectionUtils'
+import {
+  computeFolderTreeStats,
+  isArkeQueryEmpty,
+  matchesArkeQuery,
+  parseArkeSearchQuery,
+} from '../utils/arkeQuery'
 import type {
   BatchStorageAction,
   StorageDriveViewMode,
@@ -74,18 +82,30 @@ import type {
 } from '../types'
 
 const VIEW_LAYOUT_STORAGE_KEY = 'tool_storage_view_layout'
+const ARKE_LAYOUTS: readonly StorageViewLayout[] = ['grid', 'compact', 'list', 'columns', 'photos']
+
+function isStorageViewLayout(v: unknown): v is StorageViewLayout {
+  return typeof v === 'string' && (ARKE_LAYOUTS as readonly string[]).includes(v)
+}
 
 function readInitialViewLayout(): StorageViewLayout {
   try {
     const raw = localStorage.getItem(VIEW_LAYOUT_STORAGE_KEY)
-    if (raw === 'grid' || raw === 'compact' || raw === 'list') {
-      return raw
-    }
+    if (isStorageViewLayout(raw)) return raw
   } catch {
     // Ignore storage access errors
   }
   return 'compact'
 }
+
+const ARKE_QUICK_CHIPS = [
+  { label: 'Ảnh', token: 'type:image' },
+  { label: 'Tài liệu', token: 'type:doc' },
+  { label: 'Video', token: 'type:video' },
+  { label: 'Code', token: 'type:code' },
+  { label: 'ZIP', token: 'ext:zip' },
+  { label: '>5MB', token: 'size:>5mb' },
+] as const
 
 interface StorageDriveViewProps {
   activeView: StorageDriveViewMode
@@ -101,6 +121,9 @@ interface StorageDriveViewProps {
   onClearFinishedUploads: () => void
   downloadingIds: Set<string>
   zipProgress?: BatchZipProgress | null
+  paneMode?: boolean
+  disableHotkeys?: boolean
+  focusedFileId?: string | null
   onSelectFolder: (folderId: string | null) => void
   onUploadFiles: (files: FileList | File[]) => void
   onTriggerUploadPicker: () => void
@@ -119,36 +142,14 @@ interface StorageDriveViewProps {
   onBatchAction: (ids: string[], action: BatchStorageAction, folderId?: string | null) => Promise<void>
   onBatchDeleteItems: (folderIds: string[], fileIds: string[]) => Promise<void>
   onEmptyTrash: () => Promise<void>
+  onFocusFile?: (file: StorageFile | null) => void
+  onVisibleFilesChange?: (files: StorageFile[]) => void
+  onUpdateFileTags?: (file: StorageFile, tags: string[]) => Promise<void>
+  onAddFilesToShelf?: (fileIds: string[]) => void
+  onRequestBatchRename?: (targetFiles: StorageFile[]) => void
+  onRequestBatchTag?: (fileIds: string[]) => void
   externalCreateFolderModalSignal?: { parentId: string | null; nonce: number } | null
   externalRenameFolderModal?: { folder: StorageFolder; nonce: number } | null
-}
-
-function getFileMimeIcon(file: StorageFile, size = 18) {
-  const mime = (file.mimeType || '').toLowerCase()
-  const name = file.fileName.toLowerCase()
-
-  if (mime.startsWith('image/') || /\.(png|jpe?g|gif|webp|avif|svg|bmp)$/.test(name)) {
-    return <FileImage size={size} className="text-status-ok shrink-0" />
-  }
-  if (mime === 'application/pdf' || name.endsWith('.pdf')) {
-    return <FileText size={size} className="text-status-err shrink-0" />
-  }
-  if (mime.startsWith('video/') || /\.(mp4|webm|mkv|mov|avi)$/.test(name)) {
-    return <Film size={size} className="text-accent-text shrink-0" />
-  }
-  if (mime.startsWith('audio/') || /\.(mp3|wav|ogg|flac|m4a)$/.test(name)) {
-    return <Music size={size} className="text-status-warn shrink-0" />
-  }
-  if (/\.(zip|rar|7z|tar|gz|bz2)$/.test(name) || mime.includes('zip') || mime.includes('archive')) {
-    return <FileArchive size={size} className="text-status-warn shrink-0" />
-  }
-  if (
-    mime.startsWith('text/') ||
-    /\.(ts|tsx|js|jsx|json|md|py|rs|ps1|sh|css|html|yml|yaml|sql)$/.test(name)
-  ) {
-    return <FileCode2 size={size} className="text-accent-text shrink-0" />
-  }
-  return <FileIcon size={size} className="text-ink-muted shrink-0" />
 }
 
 function getSquooshBadge(file: StorageFile): { savedPercent: number; savedBytes: number } | null {
@@ -177,6 +178,9 @@ export default function StorageDriveView({
   onClearFinishedUploads,
   downloadingIds,
   zipProgress,
+  paneMode = false,
+  disableHotkeys = false,
+  focusedFileId = null,
   onSelectFolder,
   onUploadFiles,
   onTriggerUploadPicker,
@@ -195,14 +199,26 @@ export default function StorageDriveView({
   onBatchAction,
   onBatchDeleteItems,
   onEmptyTrash,
+  onFocusFile,
+  onVisibleFilesChange,
+  onUpdateFileTags,
+  onAddFilesToShelf,
+  onRequestBatchRename,
+  onRequestBatchTag,
   externalCreateFolderModalSignal,
   externalRenameFolderModal,
 }: StorageDriveViewProps) {
   const [viewLayout, setViewLayout] = useState<StorageViewLayout>(() => {
+    if (paneMode) return 'compact'
     const remote = useUserPrefsStore.getState().prefs.storage?.viewLayout
-    if (remote === 'grid' || remote === 'compact' || remote === 'list') return remote
+    if (isStorageViewLayout(remote)) return remote
     return readInitialViewLayout()
   })
+  const [iconZoom, setIconZoom] = useState<number>(() => {
+    const remote = useUserPrefsStore.getState().prefs.storage?.iconZoom
+    return typeof remote === 'number' && remote >= 96 && remote <= 240 ? remote : 160
+  })
+  const [expandedListFolderIds, setExpandedListFolderIds] = useState<Set<string>>(new Set())
   const [sortField, setSortField] = useState<StorageSortField>(() => {
     const remote = useUserPrefsStore.getState().prefs.storage?.sortField
     return (remote === 'name' || remote === 'sizeBytes' || remote === 'updatedAt' ? remote : 'updatedAt')
@@ -215,13 +231,16 @@ export default function StorageDriveView({
 
   useEffect(() => {
     if (!remoteStoragePrefs) return
-    if (
-      remoteStoragePrefs.viewLayout === 'grid' ||
-      remoteStoragePrefs.viewLayout === 'compact' ||
-      remoteStoragePrefs.viewLayout === 'list'
-    ) {
+    if (!paneMode && isStorageViewLayout(remoteStoragePrefs.viewLayout)) {
       setViewLayout(remoteStoragePrefs.viewLayout)
       try { localStorage.setItem(VIEW_LAYOUT_STORAGE_KEY, remoteStoragePrefs.viewLayout) } catch { /* ignore storage quota */ }
+    }
+    if (
+      typeof remoteStoragePrefs.iconZoom === 'number' &&
+      remoteStoragePrefs.iconZoom >= 96 &&
+      remoteStoragePrefs.iconZoom <= 240
+    ) {
+      setIconZoom(remoteStoragePrefs.iconZoom)
     }
     if (
       remoteStoragePrefs.sortField === 'name' ||
@@ -233,12 +252,22 @@ export default function StorageDriveView({
     if (remoteStoragePrefs.sortDir === 'asc' || remoteStoragePrefs.sortDir === 'desc') {
       setSortDir(remoteStoragePrefs.sortDir)
     }
-  }, [remoteStoragePrefs])
+  }, [remoteStoragePrefs, paneMode])
 
   function updateViewLayout(next: StorageViewLayout) {
     setViewLayout(next)
-    try { localStorage.setItem(VIEW_LAYOUT_STORAGE_KEY, next) } catch { /* ignore storage quota */ }
-    useUserPrefsStore.getState().patchPrefs('storage', { viewLayout: next })
+    if (!paneMode) {
+      try { localStorage.setItem(VIEW_LAYOUT_STORAGE_KEY, next) } catch { /* ignore storage quota */ }
+      useUserPrefsStore.getState().patchPrefs('storage', { viewLayout: next })
+    }
+  }
+
+  function updateIconZoom(next: number) {
+    const clamped = Math.max(96, Math.min(240, Math.round(next)))
+    setIconZoom(clamped)
+    if (!paneMode) {
+      useUserPrefsStore.getState().patchPrefs('storage', { iconZoom: clamped })
+    }
   }
 
   function updateSortField(next: StorageSortField) {
@@ -258,6 +287,7 @@ export default function StorageDriveView({
   const [detailsFile, setDetailsFile] = useState<StorageFile | null>(null)
   const [openMenu, setOpenMenu] = useState<{ fileId: string; anchorEl: HTMLElement } | null>(null)
   const [draggingExternal, setDraggingExternal] = useState(false)
+  const [draggingInternalOverPane, setDraggingInternalOverPane] = useState(false)
   const [dragTargetFolderId, setDragTargetFolderId] = useState<string | null>(null)
   const [failedThumbs, setFailedThumbs] = useState<Set<string>>(new Set())
 
@@ -383,15 +413,23 @@ export default function StorageDriveView({
     return childrenByParent.get(selectedFolderId) ?? []
   }, [activeView, searchQuery, childrenByParent, selectedFolderId])
 
+  const folderStats = useMemo(
+    () => computeFolderTreeStats(folders, files),
+    [folders, files],
+  )
+
+  const parsedQuery = useMemo(() => parseArkeSearchQuery(searchQuery), [searchQuery])
+  const hasSearchQuery = !isArkeQueryEmpty(parsedQuery)
+
   const visibleFiles = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase()
+    const nowMs = Date.now()
     const filtered = files.filter((file) => {
       if (activeView === 'trash') {
         if (!file.isDeleted) return false
       } else {
         if (file.isDeleted) return false
         if (activeView === 'starred' && !file.isStarred) return false
-        if (activeView === 'all' && !q) {
+        if (activeView === 'all' && !hasSearchQuery && viewLayout !== 'photos') {
           if (selectedFolderId !== null) {
             if (file.folderId !== selectedFolderId) return false
           } else {
@@ -399,12 +437,8 @@ export default function StorageDriveView({
           }
         }
       }
-      if (!q) return true
-      return (
-        file.fileName.toLowerCase().includes(q) ||
-        file.mimeType.toLowerCase().includes(q) ||
-        file.sourceType.toLowerCase().includes(q)
-      )
+      if (!hasSearchQuery) return true
+      return matchesArkeQuery(file, parsedQuery, nowMs)
     })
 
     const sorted = [...filtered].sort((a, b) => {
@@ -419,11 +453,15 @@ export default function StorageDriveView({
       return sortDir === 'asc' ? cmp : -cmp
     })
 
-    if (activeView === 'recent' && !q) {
+    if (activeView === 'recent' && !hasSearchQuery) {
       return sorted.slice(0, 50)
     }
     return sorted
-  }, [files, activeView, selectedFolderId, searchQuery, sortField, sortDir])
+  }, [files, activeView, selectedFolderId, hasSearchQuery, parsedQuery, sortField, sortDir, viewLayout])
+
+  useEffect(() => {
+    onVisibleFilesChange?.(visibleFiles)
+  }, [visibleFiles, onVisibleFilesChange])
 
   const orderedSelectKeys = useMemo(
     () => [
@@ -484,6 +522,7 @@ export default function StorageDriveView({
 
   useEffect(() => {
     const anyModalOpen =
+      disableHotkeys ||
       createFolderModal.open ||
       Boolean(renameFolderModal.folder) ||
       Boolean(renameFileModal.file) ||
@@ -513,6 +552,30 @@ export default function StorageDriveView({
         return
       }
 
+      if (e.code === 'Space' && (selectedFileIds.length === 1 || (selectedFileIds.length === 0 && focusedFileId))) {
+        const targetId = selectedFileIds.length === 1 ? selectedFileIds[0] : focusedFileId
+        const picked = visibleFiles.find((f) => f.id === targetId)
+        if (picked && isPreviewableStorageFile(picked)) {
+          e.preventDefault()
+          onPreviewFile(picked)
+          return
+        }
+      }
+
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        e.shiftKey &&
+        e.key.toLowerCase() === 'r' &&
+        canUpload &&
+        selectedFileIds.length > 0 &&
+        onRequestBatchRename
+      ) {
+        e.preventDefault()
+        const picked = visibleFiles.filter((f) => selectedKeys.has(`file:${f.id}`))
+        if (picked.length > 0) onRequestBatchRename(picked)
+        return
+      }
+
       if ((e.key === 'Delete' || e.key === 'Backspace') && canUpload && totalSelectedCount > 0) {
         e.preventDefault()
         if (activeView === 'trash') {
@@ -538,15 +601,21 @@ export default function StorageDriveView({
     activeView,
     canUpload,
     createFolderModal.open,
+    disableHotkeys,
+    focusedFileId,
     moveModal.ids.length,
     onBatchAction,
     onBatchDeleteItems,
+    onPreviewFile,
+    onRequestBatchRename,
     orderedSelectKeys,
     renameFileModal.file,
     renameFolderModal.folder,
     selectedFileIds,
     selectedFolderIds,
+    selectedKeys,
     totalSelectedCount,
+    visibleFiles,
   ])
 
   function handleSelectionMouseDown(e: ReactMouseEvent<HTMLDivElement>) {
@@ -662,14 +731,24 @@ export default function StorageDriveView({
 
   function handleWorkspaceDragOver(e: DragEvent<HTMLDivElement>) {
     if (!canUpload || activeView === 'trash') return
-    if (e.dataTransfer.types.includes('application/x-storage-file-ids')) return
+    if (e.dataTransfer.types.includes('application/x-storage-file-ids')) {
+      e.preventDefault()
+      e.dataTransfer.dropEffect = 'move'
+      if (!draggingInternalOverPane) setDraggingInternalOverPane(true)
+      return
+    }
     if (!e.dataTransfer.types.includes('Files')) return
     e.preventDefault()
     e.dataTransfer.dropEffect = 'copy'
   }
 
   function handleWorkspaceDragLeave(e: DragEvent<HTMLDivElement>) {
-    if (e.dataTransfer.types.includes('application/x-storage-file-ids')) return
+    if (e.dataTransfer.types.includes('application/x-storage-file-ids')) {
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+        setDraggingInternalOverPane(false)
+      }
+      return
+    }
     dragCounterRef.current = Math.max(0, dragCounterRef.current - 1)
     if (dragCounterRef.current === 0) {
       setDraggingExternal(false)
@@ -679,7 +758,29 @@ export default function StorageDriveView({
   function handleWorkspaceDrop(e: DragEvent<HTMLDivElement>) {
     dragCounterRef.current = 0
     setDraggingExternal(false)
-    if (e.dataTransfer.types.includes('application/x-storage-file-ids')) return
+    setDraggingInternalOverPane(false)
+    if (e.dataTransfer.types.includes('application/x-storage-file-ids')) {
+      if (!canUpload || activeView === 'trash') return
+      const rawIds = e.dataTransfer.getData('application/x-storage-file-ids')
+      if (!rawIds) return
+      e.preventDefault()
+      try {
+        const ids = JSON.parse(rawIds) as string[]
+        if (Array.isArray(ids) && ids.length > 0) {
+          const targetFolder = activeView === 'all' ? selectedFolderId : null
+          const needsMove = ids.filter((id) => {
+            const match = files.find((f) => f.id === id)
+            return match && (match.folderId ?? null) !== (targetFolder ?? null)
+          })
+          if (needsMove.length > 0) {
+            void onMoveFiles(needsMove, targetFolder)
+          }
+        }
+      } catch {
+        // Ignore invalid payload
+      }
+      return
+    }
     if (!canUpload || activeView === 'trash') return
     if (e.dataTransfer.files?.length) {
       e.preventDefault()
@@ -798,7 +899,10 @@ export default function StorageDriveView({
 
   return (
     <div
-      className="relative flex min-w-0 flex-1 flex-col gap-4"
+      className={cn(
+        'relative flex min-w-0 flex-1 flex-col gap-4 rounded-2xl transition',
+        draggingInternalOverPane && 'ring-2 ring-accent/60 ring-offset-2 ring-offset-ground',
+      )}
       onDragEnter={handleWorkspaceDragEnter}
       onDragOver={handleWorkspaceDragOver}
       onDragLeave={handleWorkspaceDragLeave}
@@ -819,7 +923,7 @@ export default function StorageDriveView({
                   ? folderById.get(selectedFolderId)?.name ?? 'Thư mục'
                   : 'Kho của tôi'}
               </strong>{' '}
-              · Tối đa {formatStorageBytes(quota.maxFileBytes)}/tệp
+              · Tối đa {formatBytes(quota.maxFileBytes)}/tệp
             </div>
           </div>
         </div>
@@ -872,7 +976,7 @@ export default function StorageDriveView({
 
           {/* Search + Sort + View Toggle + Primary Actions */}
           <div className="flex flex-wrap items-center gap-2">
-            <div className="relative min-w-[200px] flex-1 sm:w-64 sm:flex-none">
+            <div className="relative min-w-[200px] flex-1 sm:w-72 sm:flex-none">
               <Search
                 size={15}
                 className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted"
@@ -881,19 +985,44 @@ export default function StorageDriveView({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => onSearchChange(e.target.value)}
-                placeholder="Tìm trong Drive..."
-                className="min-h-[40px] w-full rounded-xl border border-line bg-ground pl-9 pr-8 text-sm text-ink outline-none transition focus:border-accent"
+                placeholder="Tìm hoặc ext:pdf size:>5mb..."
+                className="min-h-[40px] w-full rounded-xl border border-line bg-ground pl-9 pr-14 text-sm text-ink outline-none transition focus:border-accent"
               />
-              {searchQuery && (
-                <button
-                  type="button"
-                  aria-label="Xóa tìm kiếm"
-                  onClick={() => onSearchChange('')}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-ink-muted hover:text-ink"
-                >
-                  <X size={14} />
-                </button>
-              )}
+              <div className="absolute right-1.5 top-1/2 flex -translate-y-1/2 items-center gap-0.5">
+                {searchQuery && (
+                  <button
+                    type="button"
+                    aria-label="Xóa tìm kiếm"
+                    onClick={() => onSearchChange('')}
+                    className="rounded p-1 text-ink-muted hover:text-ink"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+                <Popover modal={false}>
+                  <PopoverTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label="Hướng dẫn cú pháp tìm kiếm"
+                      title="Cú pháp tìm kiếm nâng cao (Arke)"
+                      className="rounded p-1 text-ink-muted hover:bg-panel hover:text-accent-text"
+                    >
+                      <HelpCircle size={13} />
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent align="end" className="w-72 p-3 text-xs">
+                    <div className="mb-1.5 font-semibold text-ink">Cú pháp tìm kiếm Arke</div>
+                    <ul className="space-y-1 font-mono text-[11px] text-ink-body">
+                      <li><span className="text-accent-text">ext:pdf,png</span> — đuôi tệp</li>
+                      <li><span className="text-accent-text">type:image|video|audio|doc|code|archive</span></li>
+                      <li><span className="text-accent-text">size:&gt;5mb</span> / <span className="text-accent-text">&lt;500kb</span></li>
+                      <li><span className="text-accent-text">dm:today|7d|30d|90d</span> — ngày sửa</li>
+                      <li><span className="text-accent-text">tag:work</span> — lọc theo nhãn</li>
+                      <li><span className="text-accent-text">is:starred</span> — tệp gắn sao</li>
+                    </ul>
+                  </PopoverContent>
+                </Popover>
+              </div>
             </div>
 
             {/* Sort Selector */}
@@ -920,7 +1049,7 @@ export default function StorageDriveView({
               </button>
             </div>
 
-            {/* Grid / Compact / List Toggle */}
+            {/* Grid / Compact / List / Columns / Photos Toggle */}
             <div className="flex items-center rounded-xl border border-line bg-ground p-1">
               <button
                 type="button"
@@ -964,7 +1093,55 @@ export default function StorageDriveView({
               >
                 <ListIcon size={15} />
               </button>
+              {!paneMode && (
+                <>
+                  <button
+                    type="button"
+                    title="Miller Columns"
+                    aria-label="Miller Columns"
+                    onClick={() => updateViewLayout('columns')}
+                    className={cn(
+                      'hidden rounded-lg p-1.5 transition sm:inline-flex',
+                      viewLayout === 'columns'
+                        ? 'bg-accent/15 text-accent-text'
+                        : 'text-ink-muted hover:text-ink',
+                    )}
+                  >
+                    <Columns3 size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    title="Dòng thời gian Ảnh (Photos)"
+                    aria-label="Dòng thời gian Ảnh"
+                    onClick={() => updateViewLayout('photos')}
+                    className={cn(
+                      'rounded-lg p-1.5 transition',
+                      viewLayout === 'photos'
+                        ? 'bg-accent/15 text-accent-text'
+                        : 'text-ink-muted hover:text-ink',
+                    )}
+                  >
+                    <Images size={15} />
+                  </button>
+                </>
+              )}
             </div>
+
+            {(viewLayout === 'grid' || viewLayout === 'photos') && !paneMode && (
+              <div className="hidden items-center gap-1.5 rounded-xl border border-line bg-ground px-2.5 py-1.5 xl:flex">
+                <span className="text-[10px] text-ink-muted">Zoom</span>
+                <input
+                  type="range"
+                  min={96}
+                  max={240}
+                  step={8}
+                  value={iconZoom}
+                  onChange={(e) => updateIconZoom(Number(e.target.value))}
+                  aria-label="Thu phóng thumbnail"
+                  className="h-1 w-20 cursor-pointer accent-[var(--color-accent)]"
+                />
+              </div>
+            )}
 
             {activeView === 'trash' ? (
               canUpload &&
@@ -1012,6 +1189,41 @@ export default function StorageDriveView({
             )}
           </div>
         </div>
+
+        {/* Quick Filter Chips (Arke Search) */}
+        {!paneMode && activeView !== 'trash' && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {ARKE_QUICK_CHIPS.map((chip) => {
+              const active = searchQuery.toLowerCase().includes(chip.token.toLowerCase())
+              return (
+                <button
+                  key={chip.token}
+                  type="button"
+                  onClick={() => {
+                    if (active) {
+                      onSearchChange(
+                        searchQuery
+                          .replace(new RegExp(`\\b${chip.token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'gi'), '')
+                          .replace(/\s+/g, ' ')
+                          .trim(),
+                      )
+                    } else {
+                      onSearchChange(`${searchQuery.trim()} ${chip.token}`.trim())
+                    }
+                  }}
+                  className={cn(
+                    'rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition',
+                    active
+                      ? 'border-accent/40 bg-accent/15 text-accent-text'
+                      : 'border-line bg-ground text-ink-body hover:border-accent/40 hover:text-accent-text',
+                  )}
+                >
+                  {chip.label}
+                </button>
+              )
+            })}
+          </div>
+        )}
 
         {/* Read-only notice */}
         {!canUpload && (
@@ -1158,6 +1370,42 @@ export default function StorageDriveView({
                           <FolderInput size={14} />
                           <span>Di chuyển</span>
                         </button>
+                        {onAddFilesToShelf && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onAddFilesToShelf(selectedFileIds)
+                              clearSelection()
+                            }}
+                            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-line bg-rail px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-panel"
+                          >
+                            <Inbox size={14} className="text-brass" />
+                            <span>Thêm vào Khay</span>
+                          </button>
+                        )}
+                        {onRequestBatchRename && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const picked = visibleFiles.filter((f) => selectedKeys.has(`file:${f.id}`))
+                              if (picked.length > 0) onRequestBatchRename(picked)
+                            }}
+                            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-line bg-rail px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-panel"
+                          >
+                            <TextCursorInput size={14} />
+                            <span>Đổi tên hàng loạt</span>
+                          </button>
+                        )}
+                        {onRequestBatchTag && (
+                          <button
+                            type="button"
+                            onClick={() => onRequestBatchTag(selectedFileIds)}
+                            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-line bg-rail px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-panel"
+                          >
+                            <Tag size={14} className="text-accent-text" />
+                            <span>Gắn tag</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => {
@@ -1330,13 +1578,24 @@ export default function StorageDriveView({
                           size={viewLayout === 'compact' ? 15 : 18}
                           className="shrink-0 text-accent-text"
                         />
-                        <span
-                          className={cn(
-                            'truncate font-medium text-ink',
-                            viewLayout === 'compact' ? 'text-xs' : 'text-sm',
-                          )}
-                        >
-                          {folder.name}
+                        <span className="flex min-w-0 flex-1 flex-col">
+                          <span
+                            className={cn(
+                              'truncate font-medium text-ink',
+                              viewLayout === 'compact' ? 'text-xs' : 'text-sm',
+                            )}
+                          >
+                            {folder.name}
+                          </span>
+                          {(() => {
+                            const st = folderStats.get(folder.id)
+                            if (!st || (st.fileCount === 0 && st.subfolderCount === 0)) return null
+                            return (
+                              <span className="truncate font-mono text-[10px] tabular-nums text-ink-muted">
+                                {st.fileCount} tệp · {formatBytes(st.totalBytes)}
+                              </span>
+                            )
+                          })()}
                         </span>
                       </button>
                       <div className="flex items-center gap-0.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100">
@@ -1399,6 +1658,35 @@ export default function StorageDriveView({
                 <Loader2 size={18} className="animate-spin text-accent-text" />
                 <span>Đang tải dữ liệu Drive...</span>
               </div>
+            ) : viewLayout === 'columns' && !paneMode ? (
+              <DriveColumnsView
+                folders={folders}
+                files={files}
+                selectedFolderId={selectedFolderId}
+                folderStats={folderStats}
+                failedThumbs={failedThumbs}
+                canUpload={canUpload}
+                onSelectFolder={onSelectFolder}
+                onFocusFile={(file) => onFocusFile?.(file)}
+                onQuickLook={onPreviewFile}
+                onDownload={onDownloadFile}
+                onToggleStar={onToggleStarFile}
+                onThumbError={(fileId) => setFailedThumbs((prev) => new Set(prev).add(fileId))}
+              />
+            ) : viewLayout === 'photos' && !paneMode ? (
+              <DrivePhotosView
+                files={visibleFiles}
+                selectedKeys={selectedKeys}
+                failedThumbs={failedThumbs}
+                iconZoom={iconZoom}
+                canUpload={canUpload}
+                onSelectByKey={selectByKey}
+                onFocusFile={(file) => onFocusFile?.(file)}
+                onQuickLook={onPreviewFile}
+                onDownload={onDownloadFile}
+                onToggleStar={onToggleStarFile}
+                onThumbError={(fileId) => setFailedThumbs((prev) => new Set(prev).add(fileId))}
+              />
             ) : visibleFiles.length === 0 ? (
               <div className="flex flex-col items-center justify-center gap-2.5 px-4 py-16 text-center">
                 <Cloud size={40} className="text-ink-muted/40" />
@@ -1444,7 +1732,14 @@ export default function StorageDriveView({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                <div
+                  className="grid gap-3"
+                  style={
+                    paneMode
+                      ? { gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }
+                      : { gridTemplateColumns: `repeat(auto-fill, minmax(${Math.max(140, iconZoom)}px, 1fr))` }
+                  }
+                >
                   {visibleFiles.map((file) => {
                     const fileKey = `file:${file.id}`
                     const isSelected = selectedKeys.has(fileKey)
@@ -1510,7 +1805,7 @@ export default function StorageDriveView({
                             )}
                             {squoosh && (
                               <span
-                                title={`Squoosh tiết kiệm ${formatStorageBytes(squoosh.savedBytes)}`}
+                                title={`Squoosh tiết kiệm ${formatBytes(squoosh.savedBytes)}`}
                                 className="inline-flex items-center gap-0.5 rounded-full bg-status-ok/15 px-2 py-0.5 text-[10px] font-semibold text-status-ok"
                               >
                                 <Sparkles size={10} />-{squoosh.savedPercent}%
@@ -1576,6 +1871,12 @@ export default function StorageDriveView({
                                       submitting: false,
                                     })
                                   }
+                                  onAddToShelf={
+                                    onAddFilesToShelf ? () => onAddFilesToShelf([file.id]) : undefined
+                                  }
+                                  onTag={
+                                    onRequestBatchTag ? () => onRequestBatchTag([file.id]) : undefined
+                                  }
                                   onTrashOrDelete={(permanent) =>
                                     void onTrashOrDeleteFile(file, permanent)
                                   }
@@ -1604,17 +1905,17 @@ export default function StorageDriveView({
                           className="mb-2.5 flex h-28 w-full items-center justify-center overflow-hidden rounded-xl border border-line bg-rail"
                         >
                           {showImageThumb ? (
-                            <img
-                              src={getFileDownloadUrl(file.fileKey)}
+                            <AuthStorageImage
+                              file={file}
                               alt={file.fileName}
-                              loading="lazy"
                               onError={() =>
                                 setFailedThumbs((prev) => new Set(prev).add(file.id))
                               }
                               className="h-full w-full object-cover transition duration-200 group-hover:scale-[1.03]"
+                              fallback={getStorageFileMimeIcon(file, 34)}
                             />
                           ) : (
-                            getFileMimeIcon(file, 34)
+                            getStorageFileMimeIcon(file, 34)
                           )}
                         </button>
 
@@ -1631,6 +1932,7 @@ export default function StorageDriveView({
                               selectByKey(fileKey, e)
                               return
                             }
+                            onFocusFile?.(file)
                             setDetailsFile(file)
                           }}
                           className="truncate text-left text-sm font-medium text-ink transition hover:text-accent-text"
@@ -1640,7 +1942,7 @@ export default function StorageDriveView({
                         </button>
 
                         <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-ink-muted">
-                          <span className="font-mono">{formatStorageBytes(file.sizeBytes)}</span>
+                          <span className="font-mono">{formatBytes(file.sizeBytes)}</span>
                           <span className="truncate">
                             {folderName && activeView !== 'all'
                               ? folderName
@@ -1753,7 +2055,7 @@ export default function StorageDriveView({
                           )}
                         </button>
 
-                        {getFileMimeIcon(file, 15)}
+                        {getStorageFileMimeIcon(file, 15)}
 
                         <button
                           type="button"
@@ -1768,6 +2070,7 @@ export default function StorageDriveView({
                               selectByKey(fileKey, e)
                               return
                             }
+                            onFocusFile?.(file)
                             previewKind ? onPreviewFile(file) : setDetailsFile(file)
                           }}
                           className="min-w-0 flex-1 truncate text-left font-medium text-ink transition hover:text-accent-text"
@@ -1799,7 +2102,7 @@ export default function StorageDriveView({
                         )}
 
                         <span className="w-16 shrink-0 text-right font-mono text-[11px] tabular-nums text-ink-body">
-                          {formatStorageBytes(file.sizeBytes)}
+                          {formatBytes(file.sizeBytes)}
                         </span>
 
                         <span className="hidden w-28 shrink-0 text-right text-[11px] tabular-nums text-ink-muted md:inline">
@@ -1898,6 +2201,12 @@ export default function StorageDriveView({
                                     submitting: false,
                                   })
                                 }
+                                onAddToShelf={
+                                  onAddFilesToShelf ? () => onAddFilesToShelf([file.id]) : undefined
+                                }
+                                onTag={
+                                  onRequestBatchTag ? () => onRequestBatchTag([file.id]) : undefined
+                                }
                                 onTrashOrDelete={(permanent) =>
                                   void onTrashOrDeleteFile(file, permanent)
                                 }
@@ -1938,6 +2247,87 @@ export default function StorageDriveView({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-line ">
+                    {childFoldersHere.map((folder) => {
+                      const st = folderStats.get(folder.id)
+                      const isExpanded = expandedListFolderIds.has(folder.id)
+                      const allDirectFiles = isExpanded
+                        ? files.filter((f) => !f.isDeleted && f.folderId === folder.id)
+                        : []
+                      const nestedFiles = allDirectFiles.slice(0, 12)
+                      const remainingDirect = allDirectFiles.length - nestedFiles.length
+                      return (
+                        <tr key={`list-folder-${folder.id}`} className="bg-ground/40 hover:bg-ground">
+                          <td className="px-3 py-2">
+                            <button
+                              type="button"
+                              aria-label={isExpanded ? 'Thu gọn' : 'Mở rộng'}
+                              onClick={() =>
+                                setExpandedListFolderIds((prev) => {
+                                  const next = new Set(prev)
+                                  if (next.has(folder.id)) next.delete(folder.id)
+                                  else next.add(folder.id)
+                                  return next
+                                })
+                              }
+                              className="rounded p-0.5 text-ink-muted hover:bg-panel hover:text-ink"
+                            >
+                              {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                            </button>
+                          </td>
+                          <td className="px-3 py-2">
+                            <button
+                              type="button"
+                              onClick={() => onSelectFolder(folder.id)}
+                              className="flex items-center gap-2 text-left font-medium text-ink hover:text-accent-text"
+                            >
+                              <Folder size={15} className="shrink-0 text-accent-text" />
+                              <span className="truncate">{folder.name}</span>
+                            </button>
+                            {isExpanded && nestedFiles.length > 0 && (
+                              <div className="mt-1.5 space-y-1 pl-6 text-[11px] text-ink-muted">
+                                {nestedFiles.map((nf) => (
+                                  <button
+                                    key={nf.id}
+                                    type="button"
+                                    onClick={() => onPreviewFile(nf)}
+                                    className="flex w-full items-center justify-between gap-2 rounded px-1.5 py-0.5 text-left hover:bg-panel hover:text-ink"
+                                  >
+                                    <span className="truncate">{nf.fileName}</span>
+                                    <span className="shrink-0 font-mono tabular-nums">
+                                      {formatBytes(nf.sizeBytes)}
+                                    </span>
+                                  </button>
+                                ))}
+                                {remainingDirect > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onSelectFolder(folder.id)}
+                                    className="px-1.5 py-0.5 text-left text-[11px] font-medium text-accent-text hover:underline"
+                                  >
+                                    +{remainingDirect} tệp khác — mở thư mục để xem hết
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2 font-mono text-xs tabular-nums text-ink-muted">
+                            {st ? `${st.fileCount} tệp · ${formatBytes(st.totalBytes)}` : '—'}
+                          </td>
+                          <td className="hidden whitespace-nowrap px-3 py-2 text-xs text-ink-muted sm:table-cell">
+                            {formatDateTime(folder.updatedAt)}
+                          </td>
+                          <td className="px-3 py-2 text-right">
+                            <button
+                              type="button"
+                              onClick={() => onSelectFolder(folder.id)}
+                              className="rounded-lg px-2 py-1 text-xs text-accent-text hover:bg-accent/10"
+                            >
+                              Mở
+                            </button>
+                          </td>
+                        </tr>
+                      )
+                    })}
                     {visibleFiles.map((file) => {
                       const fileKey = `file:${file.id}`
                       const isSelected = selectedKeys.has(fileKey)
@@ -1981,7 +2371,7 @@ export default function StorageDriveView({
                           </td>
                           <td className="max-w-[150px] sm:max-w-xs md:max-w-md px-3 py-2.5">
                             <div className="flex items-center gap-2.5">
-                              {getFileMimeIcon(file)}
+                              {getStorageFileMimeIcon(file)}
                               <div className="min-w-0">
                                 <div className="flex items-center gap-1.5">
                                   <button
@@ -1996,6 +2386,7 @@ export default function StorageDriveView({
                                         selectByKey(fileKey, e)
                                         return
                                       }
+                                      onFocusFile?.(file)
                                       previewKind ? onPreviewFile(file) : setDetailsFile(file)
                                     }}
                                     className="truncate text-left font-medium text-ink transition hover:text-accent-text"
@@ -2021,7 +2412,7 @@ export default function StorageDriveView({
                             </div>
                           </td>
                           <td className="whitespace-nowrap px-3 py-2.5 font-mono text-xs text-ink-body">
-                            {formatStorageBytes(file.sizeBytes)}
+                            {formatBytes(file.sizeBytes)}
                           </td>
                           <td className="hidden whitespace-nowrap px-3 py-2.5 text-xs text-ink-muted sm:table-cell">
                             {formatDateTime(file.updatedAt)}
@@ -2119,6 +2510,16 @@ export default function StorageDriveView({
                                         submitting: false,
                                       })
                                     }
+                                    onAddToShelf={
+                                      onAddFilesToShelf
+                                        ? () => onAddFilesToShelf([file.id])
+                                        : undefined
+                                    }
+                                    onTag={
+                                      onRequestBatchTag
+                                        ? () => onRequestBatchTag([file.id])
+                                        : undefined
+                                    }
                                     onTrashOrDelete={(permanent) =>
                                       void onTrashOrDeleteFile(file, permanent)
                                     }
@@ -2139,26 +2540,30 @@ export default function StorageDriveView({
         </div>
 
         {/* Right-hand File Details Drawer */}
-        <DriveDetailsDrawer
-          file={detailsFile}
-          canUpload={canUpload}
-          failedThumbs={failedThumbs}
-          folderPathLabel={detailsFile ? getFolderPathLabel(detailsFile.folderId) : ''}
-          renderMimeIcon={getFileMimeIcon}
-          onThumbError={(fileId) => setFailedThumbs((prev) => new Set(prev).add(fileId))}
-          onClose={() => setDetailsFile(null)}
-          onPreview={onPreviewFile}
-          onDownload={onDownloadFile}
-          onToggleStar={onToggleStarFile}
-          onMove={(file) =>
-            setMoveModal({
-              ids: [file.id],
-              title: `Di chuyển "${file.fileName}"`,
-              targetFolderId: file.folderId,
-              submitting: false,
-            })
-          }
-        />
+        {!paneMode && (
+          <DriveDetailsDrawer
+            file={detailsFile}
+            canUpload={canUpload}
+            failedThumbs={failedThumbs}
+            folderPathLabel={detailsFile ? getFolderPathLabel(detailsFile.folderId) : ''}
+            renderMimeIcon={getStorageFileMimeIcon}
+            onThumbError={(fileId) => setFailedThumbs((prev) => new Set(prev).add(fileId))}
+            onClose={() => setDetailsFile(null)}
+            onPreview={onPreviewFile}
+            onDownload={onDownloadFile}
+            onToggleStar={onToggleStarFile}
+            onMove={(file) =>
+              setMoveModal({
+                ids: [file.id],
+                title: `Di chuyển "${file.fileName}"`,
+                targetFolderId: file.folderId,
+                submitting: false,
+              })
+            }
+            onUpdateTags={onUpdateFileTags}
+            onAddToShelf={onAddFilesToShelf ? (f) => onAddFilesToShelf([f.id]) : undefined}
+          />
+        )}
       </div>
 
       <DriveModals

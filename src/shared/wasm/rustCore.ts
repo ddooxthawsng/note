@@ -47,7 +47,7 @@ let ready = false
 let initPromise: Promise<boolean> | null = null
 
 /** Initialize the Rust/WASM binary core on demand. Never rejects. */
-export function initRustCore(): Promise<boolean> {
+function initRustCore(): Promise<boolean> {
   if (ready) return Promise.resolve(true)
   if (!initPromise) {
     initPromise = initWasm()

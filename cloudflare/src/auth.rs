@@ -35,7 +35,6 @@ const ALLOWED_PREF_SECTIONS: &[&str] = &[
     "logs",
     "ai",
     "skills",
-    "trending",
 ];
 
 fn is_allowed_while_must_change_password(pathname: &str) -> bool {
@@ -138,7 +137,7 @@ fn check_rate_limit(key: &str, max_attempts: usize, window_ms: i64) -> Result<()
     Ok(())
 }
 
-async fn check_rate_limit_distributed(
+pub(crate) async fn check_rate_limit_distributed(
     env: &Env,
     key: &str,
     max_attempts: usize,
@@ -183,7 +182,7 @@ async fn check_rate_limit_distributed(
     check_rate_limit(key, max_attempts, window_ms)
 }
 
-fn client_ip(req: &Request) -> String {
+pub(crate) fn client_ip(req: &Request) -> String {
     req.headers()
         .get("CF-Connecting-IP")
         .ok()
@@ -232,7 +231,7 @@ pub fn invalidate_user_cache(uid: Option<&str>) {
     });
 }
 
-fn get_jwt_secret(env: &Env) -> Result<String, AppError> {
+pub(crate) fn get_jwt_secret(env: &Env) -> Result<String, AppError> {
     let secret = env
         .secret("JWT_SECRET")
         .or_else(|_| env.var("JWT_SECRET"))
@@ -338,7 +337,7 @@ pub fn extract_query_param(req: &Request, name: &str) -> Option<String> {
     None
 }
 
-async fn load_user_uncached(env: &Env, uid: &str) -> Result<Option<AuthUser>, AppError> {
+pub(crate) async fn load_user_uncached(env: &Env, uid: &str) -> Result<Option<AuthUser>, AppError> {
     let db = env.d1("DB")?;
     let Some(row) = db
         .prepare("SELECT * FROM users WHERE uid = ?")
@@ -351,19 +350,79 @@ async fn load_user_uncached(env: &Env, uid: &str) -> Result<Option<AuthUser>, Ap
     Ok(Some(map_user_row(row)))
 }
 
-fn should_bypass_user_cache(pathname: &str, require_admin: bool) -> bool {
-    require_admin
+fn should_bypass_user_cache(pathname: &str, require_privileged: bool) -> bool {
+    require_privileged
         || pathname.starts_with("/api/admin/")
+        || pathname.starts_with("/api/workspace/")
         || pathname == "/api/auth/change-password"
         || pathname == "/api/auth/logout"
 }
 
-pub async fn authenticate(
+pub fn validate_staff_user_mutation(
+    actor: &AuthUser,
+    target_role: &str,
+    target_is_primary: bool,
+    requested_role: Option<&str>,
+    is_delete: bool,
+) -> Result<String, AppError> {
+    if !actor.is_staff() {
+        return Err(AppError::Forbidden("Staff access required".to_string()));
+    }
+    if target_is_primary && !actor.is_admin() {
+        return Err(AppError::Forbidden(
+            "Cannot modify primary admin account".to_string(),
+        ));
+    }
+    if target_is_primary && is_delete {
+        return Err(AppError::Forbidden(
+            "Cannot delete primary admin".to_string(),
+        ));
+    }
+    let normalized_target = match target_role {
+        "admin" => "admin",
+        "sub_admin" => "sub_admin",
+        _ => "user",
+    };
+    if actor.is_sub_admin() {
+        if matches!(normalized_target, "admin" | "sub_admin") {
+            return Err(AppError::Forbidden(
+                "Sub-Admin chỉ được quản lý tài khoản User thường.".to_string(),
+            ));
+        }
+        if let Some(req_role) = requested_role {
+            if req_role != "user" {
+                return Err(AppError::Forbidden(
+                    "Chỉ Admin mới có quyền cấp hoặc thay đổi vai trò Admin / Sub-Admin."
+                        .to_string(),
+                ));
+            }
+        }
+        return Ok("user".to_string());
+    }
+    let next_role = match requested_role {
+        Some("admin") => "admin",
+        Some("sub_admin") => "sub_admin",
+        Some("user") => "user",
+        Some(other) => {
+            return Err(AppError::BadRequest(format!(
+                "Invalid role '{other}'. Allowed roles: admin, sub_admin, user"
+            )));
+        }
+        None => normalized_target,
+    };
+    if target_is_primary {
+        return Ok("admin".to_string());
+    }
+    Ok(next_role.to_string())
+}
+
+async fn authenticate_inner(
     req: &Request,
     env: &Env,
     allow_query_token: bool,
     require_approved: bool,
     require_admin: bool,
+    require_staff: bool,
 ) -> Result<AuthUser, AppError> {
     let token = extract_bearer_token(req, allow_query_token)
         .ok_or_else(|| AppError::Unauthorized("Missing authentication token".to_string()))?;
@@ -373,7 +432,7 @@ pub async fn authenticate(
         .ok_or_else(|| AppError::Unauthorized("Invalid or expired token".to_string()))?;
 
     let req_path = req.path();
-    let user = if should_bypass_user_cache(&req_path, require_admin) {
+    let user = if should_bypass_user_cache(&req_path, require_admin || require_staff) {
         load_user_uncached(env, &claims.uid).await?
     } else {
         load_cached_user_by_uid(env, &claims.uid).await?
@@ -393,10 +452,32 @@ pub async fn authenticate(
     if require_approved && user.status != "approved" {
         return Err(AppError::Forbidden("Account is not approved".to_string()));
     }
-    if require_admin && user.role != "admin" {
+    if require_admin && !user.is_admin() {
         return Err(AppError::Forbidden("Admin access required".to_string()));
     }
+    if require_staff && !user.is_staff() {
+        return Err(AppError::Forbidden("Staff access required".to_string()));
+    }
     Ok(user)
+}
+
+pub async fn authenticate(
+    req: &Request,
+    env: &Env,
+    allow_query_token: bool,
+    require_approved: bool,
+    require_admin: bool,
+) -> Result<AuthUser, AppError> {
+    authenticate_inner(req, env, allow_query_token, require_approved, require_admin, false).await
+}
+
+pub async fn authenticate_staff(
+    req: &Request,
+    env: &Env,
+    allow_query_token: bool,
+    require_approved: bool,
+) -> Result<AuthUser, AppError> {
+    authenticate_inner(req, env, allow_query_token, require_approved, false, true).await
 }
 
 /// Authenticate a browser WebSocket upgrade: prefers Authorization header,
@@ -495,12 +576,6 @@ struct ChangePasswordBody {
 }
 
 #[derive(Deserialize)]
-struct UidOnlyRow {
-    #[allow(dead_code)]
-    uid: String,
-}
-
-#[derive(Deserialize)]
 struct ApprovedUserRow {
     uid: String,
     email: String,
@@ -549,7 +624,7 @@ fn opt_trimmed_str(map: &Map<String, Value>, key: &str) -> Option<Option<String>
     })
 }
 
-async fn fetch_user_by_uid(db: &D1Database, uid: &str) -> Result<Option<UserRow>, AppError> {
+pub(crate) async fn fetch_user_by_uid(db: &D1Database, uid: &str) -> Result<Option<UserRow>, AppError> {
     Ok(db
         .prepare("SELECT * FROM users WHERE uid = ?")
         .bind(&[d1_str(uid)])?
@@ -712,7 +787,7 @@ pub async fn handle_auth_routes(
         let existing = db
             .prepare("SELECT uid FROM users WHERE email = ?")
             .bind(&[d1_str(&email)])?
-            .first::<UidOnlyRow>(None)
+            .first::<Value>(None)
             .await?;
         if existing.is_some() {
             return Err(AppError::Conflict("Email already registered".to_string()));
@@ -1010,7 +1085,11 @@ pub async fn handle_auth_routes(
                 let role = if email == PRIMARY_ADMIN_EMAIL {
                     "admin".to_string()
                 } else {
-                    u.role.unwrap_or_else(|| "user".to_string())
+                    match u.role.as_deref() {
+                        Some("admin") => "admin".to_string(),
+                        Some("sub_admin") => "sub_admin".to_string(),
+                        _ => "user".to_string(),
+                    }
                 };
                 ApprovedUserDto {
                     uid: u.uid,
@@ -1035,7 +1114,7 @@ pub async fn handle_auth_routes(
     }
 
     if pathname == "/api/admin/users" && method == Method::Get {
-        authenticate(req, env, false, true, true).await?;
+        authenticate_staff(req, env, false, true).await?;
         let db = env.d1("DB")?;
         let res = db
             .prepare("SELECT * FROM users ORDER BY created_at DESC")
@@ -1057,7 +1136,7 @@ pub async fn handle_auth_routes(
     if let Some(raw_uid) = pathname.strip_prefix("/api/admin/users/") {
         if !raw_uid.is_empty() && !raw_uid.contains('/') {
             let target_uid = decode_uri_component(raw_uid);
-            let admin = authenticate(req, env, false, true, true).await?;
+            let actor = authenticate_staff(req, env, false, true).await?;
             let db = env.d1("DB")?;
 
             if method == Method::Patch {
@@ -1067,16 +1146,32 @@ pub async fn handle_auth_routes(
                     .ok_or_else(|| AppError::NotFound("User not found".to_string()))?;
 
                 let is_primary = normalize_email(Some(&target.email)) == PRIMARY_ADMIN_EMAIL;
-                if is_primary && admin.uid != target.uid {
+                if is_primary && actor.uid != target.uid {
                     return Err(AppError::Forbidden(
                         "Cannot modify primary admin account".to_string(),
                     ));
                 }
-                let mut next_role = match body.get("role").and_then(|v| v.as_str()) {
-                    Some("admin") => "admin".to_string(),
-                    Some("user") => "user".to_string(),
-                    _ => target.role.clone().unwrap_or_else(|| "user".to_string()),
+                let target_role = target.role.as_deref().unwrap_or("user");
+                let requested_role = if body.contains_key("role") {
+                    match body.get("role").and_then(|v| v.as_str()) {
+                        Some(s) => Some(s),
+                        None => {
+                            return Err(AppError::BadRequest(
+                                "Invalid role value. Allowed roles: admin, sub_admin, user"
+                                    .to_string(),
+                            ));
+                        }
+                    }
+                } else {
+                    None
                 };
+                let mut next_role = validate_staff_user_mutation(
+                    &actor,
+                    target_role,
+                    is_primary,
+                    requested_role,
+                    false,
+                )?;
                 let mut next_status = match body.get("status").and_then(|v| v.as_str()) {
                     Some("pending") => "pending".to_string(),
                     Some("approved") => "approved".to_string(),
@@ -1084,43 +1179,42 @@ pub async fn handle_auth_routes(
                     _ => target.status.clone().unwrap_or_else(|| "pending".to_string()),
                 };
 
-                let explicit_can_upload = body.get("canUpload").and_then(|v| v.as_bool());
-                let mut next_perms = if is_primary || next_role == "admin" {
-                    UserPermissions::all_true()
-                } else {
-                    let legacy = target.can_upload.unwrap_or(0) != 0;
-                    let mut p = UserPermissions::from_legacy(legacy);
-                    if let Some(serde_json::Value::Object(existing_map)) = target
-                        .permissions_json
-                        .as_deref()
-                        .filter(|s| !s.trim().is_empty())
-                        .and_then(|s| serde_json::from_str::<Value>(s).ok())
-                    {
-                        apply_permissions_map(&mut p, &existing_map);
-                    }
-                    if let Some(b) = explicit_can_upload {
-                        p.storage_upload = b;
-                    }
-                    if let Some(Value::Object(patch_map)) = body.get("permissions") {
-                        apply_permissions_map(&mut p, patch_map);
-                    }
-                    p
-                };
-
                 if is_primary {
                     next_role = "admin".to_string();
                     next_status = "approved".to_string();
-                    next_perms = UserPermissions::all_true();
-                } else if next_role == "admin" {
-                    next_perms = UserPermissions::all_true();
                 }
 
+                let mut stored = UserPermissions::from_storage(
+                    target.can_upload.unwrap_or(0) != 0,
+                    target.permissions_json.as_deref(),
+                );
+                // An inherited admin grant must not survive demotion.
+                if target_role == "admin" && next_role != "admin" {
+                    stored.agent_workspace = false;
+                }
+                if let Some(b) = body.get("canUpload").and_then(Value::as_bool) {
+                    stored.storage_upload = b;
+                }
+                if let Some(Value::Object(patch)) = body.get("permissions") {
+                    let previous = stored.agent_workspace;
+                    apply_permissions_map(&mut stored, patch);
+                    if !actor.is_admin() && stored.agent_workspace != previous {
+                        return Err(AppError::Forbidden(
+                            "Chỉ Admin được thay đổi quyền Agent Workspace.".into(),
+                        ));
+                    }
+                }
+                let next_perms = stored.for_role(&next_role);
+                let workspace_allowed = next_status == "approved" && next_perms.agent_workspace;
                 let next_can_upload: i64 = if next_perms.storage_upload { 1 } else { 0 };
                 let next_permissions_json = serde_json::to_string(&next_perms)?;
 
                 let next_display_name =
                     opt_trimmed_str(&body, "displayName").unwrap_or(target.display_name);
                 let now = now_ms();
+                // A concurrent role or permission change invalidates this read-modify-write.
+                let version = d1_i64(target.token_version.unwrap_or(1));
+                let stale = || AppError::Conflict("Quyền đã thay đổi. Hãy tải lại danh sách.".into());
 
                 if body.get("resetPassword").and_then(|v| v.as_bool()) == Some(true) {
                     let temp_password = generate_temp_password(12)?;
@@ -1128,7 +1222,7 @@ pub async fn handle_auth_routes(
                     db.prepare(
                         "UPDATE users
                          SET role = ?, status = ?, can_upload = ?, permissions_json = ?, display_name = ?, password_hash = ?, password_salt = ?, must_change_password = 1, token_version = COALESCE(token_version, 1) + 1, updated_at = ?
-                         WHERE uid = ?",
+                         WHERE uid = ? AND COALESCE(token_version, 1) = ? RETURNING uid",
                     )
                     .bind(&[
                         d1_str(&next_role),
@@ -1140,11 +1234,16 @@ pub async fn handle_auth_routes(
                         d1_str(&salt_hex),
                         d1_i64(now),
                         d1_str(&target_uid),
+                        version,
                     ])?
-                    .run()
-                    .await?;
+                    .first::<Value>(None)
+                    .await?
+                    .ok_or_else(stale)?;
                     invalidate_user_cache(Some(&target_uid));
                     kick_user_sessions(env, &target_uid).await;
+                    if !workspace_allowed {
+                        crate::workspace::revoke_user_access(env, &db, &target_uid, now).await;
+                    }
                     let updated = fetch_user_by_uid(&db, &target_uid)
                         .await?
                         .map(map_user_row)
@@ -1164,41 +1263,32 @@ pub async fn handle_auth_routes(
                     let role_changed = next_role != prev_role;
                     let perms_changed = next_permissions_json != prev_perms_json;
                     let should_revoke = status_revoked || role_changed || perms_changed;
-                    if should_revoke {
-                        db.prepare(
-                            "UPDATE users SET role = ?, status = ?, can_upload = ?, permissions_json = ?, display_name = ?, token_version = COALESCE(token_version, 1) + 1, updated_at = ? WHERE uid = ?",
-                        )
-                        .bind(&[
-                            d1_str(&next_role),
-                            d1_str(&next_status),
-                            d1_i64(next_can_upload),
-                            d1_str(&next_permissions_json),
-                            d1_opt_str(next_display_name.as_deref()),
-                            d1_i64(now),
-                            d1_str(&target_uid),
-                        ])?
-                        .run()
-                        .await?;
-                    } else {
-                        db.prepare(
-                            "UPDATE users SET role = ?, status = ?, can_upload = ?, permissions_json = ?, display_name = ?, updated_at = ? WHERE uid = ?",
-                        )
-                        .bind(&[
-                            d1_str(&next_role),
-                            d1_str(&next_status),
-                            d1_i64(next_can_upload),
-                            d1_str(&next_permissions_json),
-                            d1_opt_str(next_display_name.as_deref()),
-                            d1_i64(now),
-                            d1_str(&target_uid),
-                        ])?
-                        .run()
-                        .await?;
-                    }
+                    db.prepare(
+                        "UPDATE users SET role = ?, status = ?, can_upload = ?, permissions_json = ?,
+                         display_name = ?, token_version = COALESCE(token_version, 1) + ?, updated_at = ?
+                         WHERE uid = ? AND COALESCE(token_version, 1) = ? RETURNING uid",
+                    )
+                    .bind(&[
+                        d1_str(&next_role),
+                        d1_str(&next_status),
+                        d1_i64(next_can_upload),
+                        d1_str(&next_permissions_json),
+                        d1_opt_str(next_display_name.as_deref()),
+                        d1_i64(i64::from(should_revoke)),
+                        d1_i64(now),
+                        d1_str(&target_uid),
+                        version,
+                    ])?
+                    .first::<Value>(None)
+                    .await?
+                    .ok_or_else(stale)?;
 
                     invalidate_user_cache(Some(&target_uid));
                     if should_revoke {
                         kick_user_sessions(env, &target_uid).await;
+                    }
+                    if !workspace_allowed {
+                        crate::workspace::revoke_user_access(env, &db, &target_uid, now).await;
                     }
                     let updated = fetch_user_by_uid(&db, &target_uid)
                         .await?
@@ -1213,7 +1303,7 @@ pub async fn handle_auth_routes(
             }
 
             if method == Method::Delete {
-                if target_uid == admin.uid {
+                if target_uid == actor.uid {
                     return Err(AppError::BadRequest(
                         "Cannot delete your own account".to_string(),
                     ));
@@ -1221,17 +1311,16 @@ pub async fn handle_auth_routes(
                 let target = fetch_user_by_uid(&db, &target_uid)
                     .await?
                     .ok_or_else(|| AppError::NotFound("User not found".to_string()))?;
-                if normalize_email(Some(&target.email)) == PRIMARY_ADMIN_EMAIL {
-                    return Err(AppError::Forbidden(
-                        "Cannot delete primary admin".to_string(),
-                    ));
-                }
+                let is_primary = normalize_email(Some(&target.email)) == PRIMARY_ADMIN_EMAIL;
+                let target_role = target.role.as_deref().unwrap_or("user");
+                validate_staff_user_mutation(&actor, target_role, is_primary, None, true)?;
                 db.prepare("DELETE FROM users WHERE uid = ?")
                     .bind(&[d1_str(&target_uid)])?
                     .run()
                     .await?;
                 invalidate_user_cache(Some(&target_uid));
                 kick_user_sessions(env, &target_uid).await;
+                crate::workspace::revoke_user_access(env, &db, &target_uid, now_ms()).await;
                 return Ok(Some(json_response(
                     &serde_json::json!({ "ok": true, "uid": target_uid }),
                     200,
@@ -1394,5 +1483,136 @@ mod tests {
         let mut bad = Map::new();
         bad.insert("ui".to_string(), json!("not-an-object"));
         assert!(merge_user_preferences(&existing, &bad).is_err());
+    }
+
+    fn mk_auth_user(uid: &str, role: &str) -> AuthUser {
+        AuthUser {
+            uid: uid.to_string(),
+            email: format!("{uid}@example.com"),
+            display_name: Some(uid.to_string()),
+            photo_url: None,
+            role: role.to_string(),
+            status: "approved".to_string(),
+            can_upload: true,
+            permissions: UserPermissions::all_true(),
+            gemini_api_key: None,
+            has_gemini_api_key: false,
+            preferences: Map::new(),
+            preferences_updated_at: 0,
+            must_change_password: false,
+            token_version: 1,
+            created_at: 0,
+            updated_at: 0,
+        }
+    }
+
+    #[test]
+    fn test_validate_staff_user_mutation_matrix() {
+        let admin = mk_auth_user("a1", "admin");
+        let sub = mk_auth_user("s1", "sub_admin");
+        let user = mk_auth_user("u1", "user");
+
+        // Regular user denied everything
+        assert_eq!(
+            validate_staff_user_mutation(&user, "user", false, None, false)
+                .unwrap_err()
+                .status(),
+            403
+        );
+
+        // Sub-admin can manage/delete regular users without escalating role
+        assert_eq!(
+            validate_staff_user_mutation(&sub, "user", false, None, false).unwrap(),
+            "user"
+        );
+        assert_eq!(
+            validate_staff_user_mutation(&sub, "user", false, Some("user"), false).unwrap(),
+            "user"
+        );
+        assert_eq!(
+            validate_staff_user_mutation(&sub, "user", false, None, true).unwrap(),
+            "user"
+        );
+
+        // Sub-admin cannot escalate role to sub_admin or admin or unknown
+        for bad_role in ["sub_admin", "admin", "superadmin"] {
+            assert_eq!(
+                validate_staff_user_mutation(&sub, "user", false, Some(bad_role), false)
+                    .unwrap_err()
+                    .status(),
+                403,
+                "expected 403 when sub_admin requests role={bad_role}"
+            );
+        }
+
+        // Sub-admin cannot mutate or delete admin, sub_admin, or primary admin
+        for (target_role, is_primary, is_delete) in [
+            ("sub_admin", false, false),
+            ("sub_admin", false, true),
+            ("admin", false, false),
+            ("admin", false, true),
+            ("admin", true, false),
+            ("admin", true, true),
+        ] {
+            assert_eq!(
+                validate_staff_user_mutation(&sub, target_role, is_primary, None, is_delete)
+                    .unwrap_err()
+                    .status(),
+                403,
+                "expected 403 for sub_admin -> target=({target_role}, primary={is_primary}, delete={is_delete})"
+            );
+        }
+
+        // Admin can assign/revoke admin, sub_admin, user on non-primary targets
+        assert_eq!(
+            validate_staff_user_mutation(&admin, "user", false, Some("sub_admin"), false).unwrap(),
+            "sub_admin"
+        );
+        assert_eq!(
+            validate_staff_user_mutation(&admin, "sub_admin", false, Some("admin"), false).unwrap(),
+            "admin"
+        );
+        assert_eq!(
+            validate_staff_user_mutation(&admin, "sub_admin", false, Some("user"), false).unwrap(),
+            "user"
+        );
+        assert_eq!(
+            validate_staff_user_mutation(&admin, "sub_admin", false, None, false).unwrap(),
+            "sub_admin"
+        );
+        assert_eq!(
+            validate_staff_user_mutation(&admin, "sub_admin", false, None, true).unwrap(),
+            "sub_admin"
+        );
+
+        // Admin cannot assign unknown role
+        assert_eq!(
+            validate_staff_user_mutation(&admin, "user", false, Some("wizard"), false)
+                .unwrap_err()
+                .status(),
+            400
+        );
+
+        // Primary admin cannot be deleted or demoted
+        assert_eq!(
+            validate_staff_user_mutation(&admin, "admin", true, None, true)
+                .unwrap_err()
+                .status(),
+            403
+        );
+        assert_eq!(
+            validate_staff_user_mutation(&admin, "admin", true, Some("user"), false).unwrap(),
+            "admin"
+        );
+    }
+
+    #[test]
+    fn test_should_bypass_user_cache_for_privileged_and_admin_routes() {
+        assert!(should_bypass_user_cache("/api/notes", true));
+        assert!(should_bypass_user_cache("/api/admin/users", false));
+        assert!(should_bypass_user_cache("/api/workspace/overview", false));
+        assert!(should_bypass_user_cache("/api/workspace/runs", false));
+        assert!(should_bypass_user_cache("/api/auth/logout", false));
+        assert!(!should_bypass_user_cache("/api/notes", false));
     }
 }

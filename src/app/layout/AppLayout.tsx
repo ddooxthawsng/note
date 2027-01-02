@@ -13,6 +13,7 @@ import { useWorkspaceNavStore } from '@/shared/store/workspaceNavStore'
 
 const CommandPalette = lazy(() => import('./CommandPalette'))
 const WorkspaceNavConfigModal = lazy(() => import('@/app/navigation/WorkspaceNavConfigModal'))
+const BuildBackgroundHost = lazy(() => import('@/tools/build/components/BuildBackgroundHost'))
 
 function getRouteGroupKey(pathname: string): string {
   if (pathname === '/') return '/'
@@ -114,6 +115,11 @@ export default function AppLayout() {
       {configModalOpen && (
         <Suspense fallback={null}>
           <WorkspaceNavConfigModal />
+        </Suspense>
+      )}
+      {uid && (
+        <Suspense fallback={null}>
+          <BuildBackgroundHost />
         </Suspense>
       )}
     </div>

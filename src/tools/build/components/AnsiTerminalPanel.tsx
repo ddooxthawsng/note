@@ -44,6 +44,7 @@ export interface TerminalRunSession {
   steps: TerminalStepState[]
   noteSyncStatus?: string
   isObserver?: boolean
+  isExec?: boolean
   remoteLabel?: string
   canRetry?: boolean
 }

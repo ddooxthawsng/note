@@ -185,3 +185,232 @@ export function buildZipBlob(entries: ZipEntryInput[]): Blob {
   const bytes = buildZipBytes(entries)
   return new Blob([bytes.buffer as ArrayBuffer], { type: 'application/zip' })
 }
+
+export interface ZipArchiveEntry {
+  path: string
+  isDir: boolean
+  compressedSize: number
+  uncompressedSize: number
+  compressionMethod: number
+  modifiedAt: number
+  localHeaderOffset: number
+}
+
+const MAX_ZIP_ENTRIES = 2_000
+const MAX_ZIP_EXTRACT_BYTES = 50 * 1024 * 1024 // 50 MB zip-bomb safety cap
+const MAX_EOCD_SEARCH_BYTES = 65_535 + 22
+
+function fromDosDateTime(dosTime: number, dosDate: number): number {
+  const seconds = (dosTime & 0x1f) * 2
+  const minutes = (dosTime >>> 5) & 0x3f
+  const hours = (dosTime >>> 11) & 0x1f
+  const day = Math.max(1, dosDate & 0x1f)
+  const month = Math.max(1, Math.min(12, (dosDate >>> 5) & 0x0f))
+  const year = 1980 + ((dosDate >>> 9) & 0x7f)
+  return new Date(year, month - 1, day, hours, minutes, seconds).getTime()
+}
+
+function decodeZipFilename(nameBytes: Uint8Array, isUtf8: boolean): string {
+  if (isUtf8) {
+    return new TextDecoder('utf-8', { fatal: false }).decode(nameBytes)
+  }
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(nameBytes)
+  } catch {
+    let out = ''
+    for (let i = 0; i < nameBytes.length; i += 1) {
+      out += String.fromCharCode(nameBytes[i])
+    }
+    return out
+  }
+}
+
+function validateSafeArchiveEntryPath(rawPath: string): string | null {
+  const normalized = rawPath.replace(/\\/g, '/')
+  if (!normalized || normalized.startsWith('/')) return null
+  if (/^[a-zA-Z]:/.test(normalized)) return null
+  const isDir = normalized.endsWith('/')
+  const segments = normalized.split('/').filter((s) => s.length > 0)
+  if (segments.length === 0) return null
+  for (const seg of segments) {
+    if (seg === '.' || seg === '..') return null
+    if (seg.includes(':')) return null
+    if (/[\x00-\x1f\x7f]/.test(seg)) return null
+  }
+  return isDir ? `${segments.join('/')}/` : segments.join('/')
+}
+
+/**
+ * Zero-dependency PKZIP Central Directory reader.
+ * Validates safe paths, handles UTF-8 flag & DOS timestamps, caps at 2,000 entries.
+ */
+export function parseZipArchiveEntries(bytes: Uint8Array): ZipArchiveEntry[] {
+  if (bytes.byteLength < 22) {
+    throw new Error('Tệp ZIP không hợp lệ (quá ngắn).')
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+
+  const minOffset = Math.max(0, bytes.byteLength - MAX_EOCD_SEARCH_BYTES)
+  let eocdOffset = -1
+  for (let i = bytes.byteLength - 22; i >= minOffset; i -= 1) {
+    if (view.getUint32(i, true) === 0x06054b50) {
+      const commentLen = view.getUint16(i + 20, true)
+      if (i + 22 + commentLen <= bytes.byteLength) {
+        eocdOffset = i
+        break
+      }
+    }
+  }
+  if (eocdOffset < 0) {
+    throw new Error('Không tìm thấy chữ ký kết thúc thư mục trung tâm ZIP (EOCD).')
+  }
+
+  const totalEntries = view.getUint16(eocdOffset + 10, true)
+  const cdSize = view.getUint32(eocdOffset + 12, true)
+  const cdOffset = view.getUint32(eocdOffset + 16, true)
+
+  if (totalEntries === 0xffff || cdOffset === 0xffffffff || cdSize === 0xffffffff) {
+    throw new Error('Chưa hỗ trợ định dạng ZIP64.')
+  }
+  if (cdOffset + cdSize > bytes.byteLength) {
+    throw new Error('Cấu trúc thư mục trung tâm ZIP bị hỏng.')
+  }
+
+  const entries: ZipArchiveEntry[] = []
+  let cursor = cdOffset
+  const cdEnd = cdOffset + cdSize
+  const limit = Math.min(totalEntries, MAX_ZIP_ENTRIES)
+
+  for (let i = 0; i < limit; i += 1) {
+    if (cursor + 46 > cdEnd) {
+      throw new Error('Thư mục trung tâm ZIP bị cắt cụt.')
+    }
+    const sig = view.getUint32(cursor, true)
+    if (sig !== 0x02014b50) {
+      throw new Error('Chữ ký mục thư mục trung tâm ZIP không hợp lệ.')
+    }
+    const flags = view.getUint16(cursor + 8, true)
+    const compressionMethod = view.getUint16(cursor + 10, true)
+    const dosTime = view.getUint16(cursor + 12, true)
+    const dosDate = view.getUint16(cursor + 14, true)
+    const compressedSize = view.getUint32(cursor + 20, true)
+    const uncompressedSize = view.getUint32(cursor + 24, true)
+    const nameLen = view.getUint16(cursor + 28, true)
+    const extraLen = view.getUint16(cursor + 30, true)
+    const commentLen = view.getUint16(cursor + 32, true)
+    const localHeaderOffset = view.getUint32(cursor + 42, true)
+
+    const nextCursor = cursor + 46 + nameLen + extraLen + commentLen
+    if (nextCursor > cdEnd) {
+      throw new Error('Mục ZIP vượt ngoài phạm vi thư mục trung tâm.')
+    }
+
+    const nameBytes = bytes.subarray(cursor + 46, cursor + 46 + nameLen)
+    const isUtf8 = (flags & 0x0800) !== 0
+    const rawName = decodeZipFilename(nameBytes, isUtf8)
+    const safePath = validateSafeArchiveEntryPath(rawName)
+    if (safePath) {
+      entries.push({
+        path: safePath,
+        isDir: safePath.endsWith('/'),
+        compressedSize,
+        uncompressedSize,
+        compressionMethod,
+        modifiedAt: fromDosDateTime(dosTime, dosDate),
+        localHeaderOffset,
+      })
+    }
+    cursor = nextCursor
+  }
+
+  return entries
+}
+
+/**
+ * Extract a single entry from a PKZIP archive buffer (STORE=0, DEFLATE=8).
+ * Enforces a strict 50 MB zip-bomb cap both before and during decompression.
+ */
+export async function extractZipEntryBytes(
+  bytes: Uint8Array,
+  entry: ZipArchiveEntry,
+): Promise<Uint8Array> {
+  if (entry.isDir) {
+    return new Uint8Array(0)
+  }
+  if (entry.uncompressedSize > MAX_ZIP_EXTRACT_BYTES) {
+    throw new Error(
+      `Tệp "${entry.path}" vượt giới hạn giải nén an toàn 50 MB (${Math.round(entry.uncompressedSize / (1024 * 1024))} MB).`,
+    )
+  }
+  const offset = entry.localHeaderOffset
+  if (offset < 0 || offset + 30 > bytes.byteLength) {
+    throw new Error('Vị trí tiêu đề tệp cục bộ ZIP không hợp lệ.')
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  if (view.getUint32(offset, true) !== 0x04034b50) {
+    throw new Error('Chữ ký tiêu đề tệp cục bộ ZIP không hợp lệ.')
+  }
+  const localNameLen = view.getUint16(offset + 26, true)
+  const localExtraLen = view.getUint16(offset + 28, true)
+  const dataStart = offset + 30 + localNameLen + localExtraLen
+  const dataEnd = dataStart + entry.compressedSize
+  if (dataStart < 0 || dataEnd > bytes.byteLength) {
+    throw new Error('Dữ liệu tệp trong ZIP bị cắt cụt.')
+  }
+  const compressedSlice = bytes.subarray(dataStart, dataEnd)
+
+  if (entry.compressionMethod === 0) {
+    if (compressedSlice.byteLength > MAX_ZIP_EXTRACT_BYTES) {
+      throw new Error(`Tệp "${entry.path}" vượt giới hạn giải nén an toàn 50 MB.`)
+    }
+    return new Uint8Array(compressedSlice)
+  }
+
+  if (entry.compressionMethod === 8) {
+    if (typeof DecompressionStream === 'undefined') {
+      throw new Error('Môi trường hiện tại không hỗ trợ giải nén DEFLATE (DecompressionStream).')
+    }
+    const ds = new DecompressionStream('deflate-raw')
+    const writer = ds.writable.getWriter()
+    const reader = ds.readable.getReader()
+    const writePromise = writer.write(new Uint8Array(compressedSlice)).then(() => writer.close())
+
+    const chunks: Uint8Array[] = []
+    let totalBytes = 0
+    let canceled = false
+    try {
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        if (value) {
+          totalBytes += value.byteLength
+          if (totalBytes > MAX_ZIP_EXTRACT_BYTES) {
+            canceled = true
+            await reader.cancel().catch(() => undefined)
+            throw new Error(
+              `Phát hiện tệp nén bất thường (zip-bomb): "${entry.path}" vượt giới hạn 50 MB khi giải nén.`,
+            )
+          }
+          chunks.push(value)
+        }
+      }
+      await writePromise
+    } catch (err) {
+      if (!canceled) {
+        await reader.cancel().catch(() => undefined)
+      }
+      await writePromise.catch(() => undefined)
+      throw err
+    }
+
+    const out = new Uint8Array(totalBytes)
+    let pos = 0
+    for (const chunk of chunks) {
+      out.set(chunk, pos)
+      pos += chunk.byteLength
+    }
+    return out
+  }
+
+  throw new Error(`Phương thức nén ZIP (${entry.compressionMethod}) chưa được hỗ trợ.`)
+}

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import toast from 'react-hot-toast'
-import { formatDateTime } from '@/shared/utils/format'
+import { saveBlob } from '@/shared/utils/download'
+import { formatBytes, formatDateTime } from '@/shared/utils/format'
 import {
   ArrowLeftRight,
   CheckCircle2,
@@ -30,11 +31,10 @@ import { getApiBaseUrl, getAuthToken } from '@/shared/lib/apiClient'
 import { Switch } from '@/shared/ui'
 import type { AppUser } from '@/shared/types/user'
 import { cn } from '@/shared/utils/cn'
+import { isSuperAdmin } from '@/shared/utils/permissions'
 import { rustCompressImage } from '@/shared/wasm/rustCore'
 import {
   compressImageViaApi,
-  formatStorageBytes,
-  saveStorageBlob,
   saveStorageConfig,
   uploadStorageFile,
 } from '../storageService'
@@ -145,7 +145,7 @@ export default function StorageSettingsTab({
   syncHistoryRefreshNonce,
   onDriveUpdated,
 }: StorageSettingsTabProps) {
-  const isAdmin = user?.role === 'admin'
+  const isAdmin = isSuperAdmin(user)
   const profileUid = user?.uid?.trim() ?? ''
   const profileSlug = useMemo(
     () => buildProfileFolderSlug(user?.email, profileUid),
@@ -1108,7 +1108,7 @@ export default function StorageSettingsTab({
           {testSourceFile && (
             <div className="mt-3 text-xs text-ink-muted">
               Ảnh gốc: <strong className="text-ink">{testSourceFile.name}</strong>{' '}
-              ({formatStorageBytes(testSourceFile.size)})
+              ({formatBytes(testSourceFile.size)})
             </div>
           )}
 
@@ -1118,12 +1118,12 @@ export default function StorageSettingsTab({
                 <div className="font-semibold text-status-ok">
                   {testResult.engine} ·{' '}
                   {testResult.result.compressed
-                    ? `Tiết kiệm ${testResult.result.savedPercent}% (${formatStorageBytes(testResult.result.savedBytes)})`
+                    ? `Tiết kiệm ${testResult.result.savedPercent}% (${formatBytes(testResult.result.savedBytes)})`
                     : 'Giữ nguyên bản gốc (đã tối ưu)'}
                 </div>
                 <div className="text-ink-body">
-                  Trước: <strong>{formatStorageBytes(testResult.result.originalBytes)}</strong> → Sau:{' '}
-                  <strong>{formatStorageBytes(testResult.result.compressedBytes)}</strong> ·{' '}
+                  Trước: <strong>{formatBytes(testResult.result.originalBytes)}</strong> → Sau:{' '}
+                  <strong>{formatBytes(testResult.result.compressedBytes)}</strong> ·{' '}
                   Kích thước: {testResult.result.width || '—'}×{testResult.result.height || '—'} ·{' '}
                   {testResult.result.mimeType}
                 </div>
@@ -1133,7 +1133,7 @@ export default function StorageSettingsTab({
                 <button
                   type="button"
                   onClick={() =>
-                    saveStorageBlob(testResult.outputFile, testResult.outputFile.name)
+                    saveBlob(testResult.outputFile, testResult.outputFile.name)
                   }
                   className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-line bg-ground px-3 py-1.5 font-medium text-ink hover:bg-panel"
                 >
@@ -1187,7 +1187,7 @@ export default function StorageSettingsTab({
           <div className="rounded-xl border border-line bg-ground p-3">
             <div className="text-xs text-ink-muted">Dung lượng của bạn</div>
             <div className="mt-1 text-base font-semibold text-ink">
-              {formatStorageBytes(quota.userUsedBytes ?? quota.usedBytes)}
+              {formatBytes(quota.userUsedBytes ?? quota.usedBytes)}
             </div>
             <div className="text-[11px] text-ink-muted">
               {quota.userFileCount ?? quota.fileCount} tệp
@@ -1197,7 +1197,7 @@ export default function StorageSettingsTab({
           <div className="rounded-xl border border-line bg-ground p-3">
             <div className="text-xs text-ink-muted">Tổng đã dùng (Hệ thống)</div>
             <div className="mt-1 text-base font-semibold text-ink">
-              {formatStorageBytes(quota.usedBytes)}
+              {formatBytes(quota.usedBytes)}
             </div>
             <div className="text-[11px] text-ink-muted">{clampedPercent}% giới hạn</div>
           </div>
@@ -1205,21 +1205,21 @@ export default function StorageSettingsTab({
           <div className="rounded-xl border border-line bg-ground p-3">
             <div className="text-xs text-ink-muted">Giới hạn tổng</div>
             <div className="mt-1 text-base font-semibold text-ink">
-              {formatStorageBytes(quota.limitBytes)}
+              {formatBytes(quota.limitBytes)}
             </div>
           </div>
 
           <div className="rounded-xl border border-line bg-ground p-3">
             <div className="text-xs text-ink-muted">Dung lượng còn lại</div>
             <div className="mt-1 text-base font-semibold text-status-ok">
-              {formatStorageBytes(quota.remainingBytes)}
+              {formatBytes(quota.remainingBytes)}
             </div>
           </div>
 
           <div className="rounded-xl border border-line bg-ground p-3">
             <div className="text-xs text-ink-muted">Tối đa mỗi tệp</div>
             <div className="mt-1 text-base font-semibold text-ink">
-              {formatStorageBytes(quota.maxFileBytes)}
+              {formatBytes(quota.maxFileBytes)}
             </div>
             <div className="text-[11px] text-ink-muted">Tổng {quota.fileCount} tệp</div>
           </div>

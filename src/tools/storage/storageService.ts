@@ -11,7 +11,7 @@ import {
   putCachedFileBlob,
 } from '@/shared/lib/localCache'
 import { formatBytes } from '@/shared/utils/format'
-import { fetchAuthenticatedBlob } from '@/shared/utils/download'
+import { fetchAuthenticatedBlob, saveBlob } from '@/shared/utils/download'
 import { buildZipBlob, type ZipEntryInput } from '@/shared/utils/zipArchive'
 import { rustCompressImage } from '@/shared/wasm/rustCore'
 import { chunkUniqueIds } from './selectionUtils'
@@ -124,10 +124,6 @@ function uploadWithHeaders<T>(
   })
 }
 
-export function formatStorageBytes(bytes: number): string {
-  return formatBytes(bytes)
-}
-
 export type StoragePreviewKind =
   | 'image'
   | 'pdf'
@@ -137,10 +133,14 @@ export type StoragePreviewKind =
   | 'csv'
   | 'xlsx'
   | 'docx'
+  | 'zip'
 
 export function isPreviewableStorageFile(file: StorageFile): StoragePreviewKind | null {
   const mime = (file.mimeType || '').toLowerCase()
   const name = file.fileName.toLowerCase()
+  if (mime === 'application/zip' || mime === 'application/x-zip-compressed' || name.endsWith('.zip')) {
+    return 'zip'
+  }
   if (mime.startsWith('image/') || /\.(png|jpe?g|gif|webp|avif|svg|bmp|ico)$/.test(name)) {
     return 'image'
   }
@@ -183,15 +183,24 @@ export function isPreviewableStorageFile(file: StorageFile): StoragePreviewKind 
   return null
 }
 
-export function saveStorageBlob(blob: Blob, fileName: string): void {
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = fileName
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+/**
+ * Compute SHA-256 hex digest using native WebCrypto (no external deps).
+ */
+export async function computeBytesSha256Hex(bytes: Uint8Array): Promise<string> {
+  if (typeof crypto === 'undefined' || !crypto.subtle) {
+    throw new Error('Trình duyệt không hỗ trợ WebCrypto SHA-256.')
+  }
+  const buffer = bytes.buffer.slice(
+    bytes.byteOffset,
+    bytes.byteOffset + bytes.byteLength,
+  ) as ArrayBuffer
+  const digest = await crypto.subtle.digest('SHA-256', buffer)
+  const view = new Uint8Array(digest)
+  let hex = ''
+  for (let i = 0; i < view.length; i += 1) {
+    hex += view[i].toString(16).padStart(2, '0')
+  }
+  return hex
 }
 
 export interface StorageOverviewResponse {
@@ -565,6 +574,89 @@ export async function renameStorageFile(
   )
 }
 
+export async function updateStorageFileTags(
+  id: string,
+  tags: string[],
+): Promise<{ ok?: boolean; file?: StorageFile; quota?: StorageQuota }> {
+  return apiRequest<{ ok?: boolean; file?: StorageFile; quota?: StorageQuota }>(
+    `/api/storage/files/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ tags }),
+    },
+  )
+}
+
+export async function batchRenameStorageFiles(
+  renames: Array<{ id: string; fileName: string }>,
+): Promise<{
+  ok: boolean
+  affected: number
+  updated: Array<{ id: string; fileName: string }>
+  quota: StorageQuota
+}> {
+  if (renames.length === 0) {
+    throw new Error('Không có tệp nào cần đổi tên.')
+  }
+  const updated: Array<{ id: string; fileName: string }> = []
+  let totalAffected = 0
+  let latestQuota: StorageQuota | undefined
+  for (let i = 0; i < renames.length; i += 200) {
+    const chunk = renames.slice(i, i + 200)
+    const res = await apiRequest<{
+      ok: boolean
+      affected: number
+      updated?: Array<{ id: string; fileName: string }>
+      quota: StorageQuota
+    }>('/api/storage/files/batch', {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'batch_rename',
+        renames: chunk,
+      }),
+    })
+    totalAffected += res.affected
+    if (Array.isArray(res.updated)) updated.push(...res.updated)
+    latestQuota = res.quota
+  }
+  return {
+    ok: true,
+    affected: totalAffected,
+    updated,
+    quota: latestQuota!,
+  }
+}
+
+export async function batchTagStorageFiles(
+  ids: string[],
+  action: 'set_tags' | 'add_tag' | 'remove_tag',
+  tagsOrTag: string[] | string,
+): Promise<{ ok: boolean; affected: number; quota: StorageQuota }> {
+  const chunks = chunkUniqueIds(ids)
+  let totalAffected = 0
+  let latestQuota: StorageQuota | undefined
+  for (const chunk of chunks) {
+    const payload =
+      action === 'set_tags'
+        ? { ids: chunk, action, tags: Array.isArray(tagsOrTag) ? tagsOrTag : [tagsOrTag] }
+        : { ids: chunk, action, tag: Array.isArray(tagsOrTag) ? tagsOrTag[0] : tagsOrTag }
+    const res = await apiRequest<{ ok: boolean; affected: number; quota: StorageQuota }>(
+      '/api/storage/files/batch',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    )
+    totalAffected += res.affected
+    latestQuota = res.quota
+  }
+  return {
+    ok: true,
+    affected: totalAffected,
+    quota: latestQuota!,
+  }
+}
+
 export async function toggleStarStorageFile(
   id: string,
   isStarred: boolean,
@@ -719,7 +811,7 @@ export async function fetchStorageBlob(file: StorageFile): Promise<Blob> {
 
 export async function downloadStorageFile(file: StorageFile): Promise<void> {
   const blob = await fetchStorageBlob(file)
-  saveStorageBlob(blob, file.fileName)
+  saveBlob(blob, file.fileName)
 }
 
 export interface BatchZipProgress {
@@ -761,7 +853,7 @@ export async function downloadStorageFilesAsZip(
   const estimatedTotal = files.reduce((sum, f) => sum + (f.sizeBytes > 0 ? f.sizeBytes : 0), 0)
   if (estimatedTotal > MAX_ZIP_TOTAL_BYTES) {
     throw new Error(
-      `Tổng dung lượng (${formatStorageBytes(estimatedTotal)}) vượt giới hạn đóng gói ZIP ${formatStorageBytes(MAX_ZIP_TOTAL_BYTES)}. Vui lòng chọn ít tệp hơn hoặc tải từng tệp lớn.`,
+      `Tổng dung lượng (${formatBytes(estimatedTotal)}) vượt giới hạn đóng gói ZIP ${formatBytes(MAX_ZIP_TOTAL_BYTES)}. Vui lòng chọn ít tệp hơn hoặc tải từng tệp lớn.`,
     )
   }
 
@@ -815,7 +907,7 @@ export async function downloadStorageFilesAsZip(
   const rawName = (options?.zipFileName || `kho-luu-tru-${stamp}.zip`).trim()
   const zipFileName = rawName.toLowerCase().endsWith('.zip') ? rawName : `${rawName}.zip`
   const zipBlob = buildZipBlob(entries)
-  saveStorageBlob(zipBlob, zipFileName)
+  saveBlob(zipBlob, zipFileName)
 
   return {
     zipFileName,

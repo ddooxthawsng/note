@@ -6,6 +6,7 @@ import { useWorkspaceNavStore } from '@/shared/store/workspaceNavStore'
 import { useNoteStore } from '@/tools/notes/store/noteStore'
 import { useTaskStore } from '@/tools/notes/tasks/store/taskStore'
 import type { AppUser } from '@/shared/types/user'
+import type { UserRole } from '@/shared/utils/permissions'
 import type { Note } from '@/tools/notes/types/note'
 import type { Folder } from '@/tools/notes/types/folder'
 import type { Task } from '@/tools/notes/tasks/types/task'
@@ -38,7 +39,7 @@ export interface ApprovedUser {
   uid: string
   email: string
   displayName: string
-  role: 'admin' | 'user'
+  role: UserRole
 }
 
 type AuthListener = (user: AppUser | null) => void
@@ -51,7 +52,7 @@ export function waitForActiveBootstrap(): Promise<BootstrapResponse | null> {
   return inflightBootstrap ?? Promise.resolve(null)
 }
 
-export function hasRecentBootstrap(withinMs = 20_000): boolean {
+function hasRecentBootstrap(withinMs = 20_000): boolean {
   return lastBootstrapAt > 0 && Date.now() - lastBootstrapAt <= withinMs
 }
 
@@ -109,6 +110,18 @@ registerUserPrefsApplyHandler((prefs, uid) => {
   }
   if (prefs.notes?.taskFilter) {
     useTaskStore.getState().setFilter(prefs.notes.taskFilter)
+    if (prefs.notes.taskFilter === 'all' || prefs.notes.taskFilter === 'completed') {
+      useTaskStore.getState().setSmartFilter(prefs.notes.taskFilter)
+    }
+  }
+  if (prefs.notes?.taskViewMode) {
+    useTaskStore.getState().setViewMode(prefs.notes.taskViewMode)
+  }
+  if (prefs.notes?.taskSortBy) {
+    useTaskStore.getState().setSortBy(prefs.notes.taskSortBy)
+  }
+  if (prefs.notes?.taskGroupBy) {
+    useTaskStore.getState().setGroupBy(prefs.notes.taskGroupBy)
   }
 })
 
@@ -238,7 +251,7 @@ export async function bootstrapWorkspace(): Promise<BootstrapResponse | null> {
   return inflightBootstrap
 }
 
-export async function refreshCurrentUser(): Promise<AppUser | null> {
+async function refreshCurrentUser(): Promise<AppUser | null> {
   const token = getAuthToken()
   if (!token) {
     notifyAuthListeners(null)
@@ -323,7 +336,7 @@ export function subscribeToApprovedUsers(cb: (users: ApprovedUser[]) => void): (
           uid: u.uid,
           email: u.email.trim().toLowerCase(),
           displayName: u.displayName || u.email.split('@')[0] || 'User',
-          role: u.role || 'user',
+          role: (u.role === 'admin' || u.role === 'sub_admin' ? u.role : 'user') as UserRole,
         }))
         .sort((a, b) => a.displayName.localeCompare(b.displayName))
       void setSnapshot(cacheKey, list)

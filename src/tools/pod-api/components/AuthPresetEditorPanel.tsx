@@ -54,7 +54,7 @@ import {
   type KeyValueParamRow,
 } from '@/tools/build/httpParamsCodec'
 import { extractShortEndpointPath } from '@/tools/build/podApiTokenLinks'
-import type { K8sLogTransport } from '@/tools/logs/k8sLogClient'
+import type { AgentTransport as K8sLogTransport } from '@/shared/agent/agentTransport'
 import { maskTokenMiddle, type DecodedJwtResult } from '../jwtPreview'
 
 const CALM_TAB_LIST_CLS =

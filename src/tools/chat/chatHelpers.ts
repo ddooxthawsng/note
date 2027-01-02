@@ -30,7 +30,7 @@ export function canEditOrDeleteChatMessage(
   currentUser: { uid: string; role?: string } | null | undefined,
 ): boolean {
   if (!currentUser) return false
-  if (currentUser.role === 'admin') return true
+  if (currentUser.role === 'admin' || currentUser.role === 'sub_admin') return true
   return (roomType === 'dm' || roomType === 'quick_drop') && msg.senderId === currentUser.uid
 }
 

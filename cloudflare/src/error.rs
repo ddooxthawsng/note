@@ -12,6 +12,7 @@ pub enum AppError {
     Forbidden(String),
     NotFound(String),
     Conflict(String),
+    Gone(String),
     PayloadTooLarge(String),
     UpgradeRequired(String),
     TooManyRequests(String),
@@ -26,6 +27,7 @@ impl AppError {
             Self::Forbidden(_) => 403,
             Self::NotFound(_) => 404,
             Self::Conflict(_) => 409,
+            Self::Gone(_) => 410,
             Self::PayloadTooLarge(_) => 413,
             Self::UpgradeRequired(_) => 426,
             Self::TooManyRequests(_) => 429,
@@ -40,6 +42,7 @@ impl AppError {
             | Self::Forbidden(m)
             | Self::NotFound(m)
             | Self::Conflict(m)
+            | Self::Gone(m)
             | Self::PayloadTooLarge(m)
             | Self::UpgradeRequired(m)
             | Self::TooManyRequests(m)

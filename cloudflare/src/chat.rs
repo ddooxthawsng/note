@@ -43,7 +43,7 @@ pub fn can_create_chat_room(user: &AuthUser, room_type: &str) -> Result<(), AppE
 }
 
 pub fn can_access_chat_room(user: &AuthUser, room_type: &str, is_member: bool) -> bool {
-    is_member || (user.role == "admin" && room_type == "group")
+    is_member || (user.is_staff() && room_type == "group")
 }
 
 pub fn can_mutate_chat_message(
@@ -51,7 +51,7 @@ pub fn can_mutate_chat_message(
     sender_id: &str,
     room_type: &str,
 ) -> Result<(), AppError> {
-    if user.role == "admin"
+    if user.is_staff()
         || ((room_type == "dm" || room_type == "quick_drop") && sender_id == user.uid)
     {
         Ok(())
@@ -110,9 +110,6 @@ struct MemberJoinRow {
     room_id: String,
     user_id: String,
     role: String,
-    #[allow(dead_code)]
-    #[serde(default)]
-    joined_at: Option<i64>,
     email: String,
     #[serde(default)]
     display_name: Option<String>,
@@ -122,8 +119,6 @@ struct MemberJoinRow {
 
 #[derive(Deserialize)]
 struct TargetUserRow {
-    #[allow(dead_code)]
-    uid: String,
     #[serde(default)]
     display_name: Option<String>,
     email: String,
@@ -207,9 +202,9 @@ async fn ensure_quick_drop_room(db: &D1Database, user_id: &str) -> Result<(), Ap
 }
 
 pub fn require_chat_admin(user: &AuthUser) -> Result<(), AppError> {
-    if user.role != "admin" {
+    if !user.is_staff() {
         return Err(AppError::Forbidden(
-            "Chỉ Admin mới có quyền quản lý phòng và tin nhắn chat".to_string(),
+            "Chỉ Admin hoặc Sub-Admin mới có quyền quản lý phòng và tin nhắn chat".to_string(),
         ));
     }
     Ok(())
@@ -560,7 +555,7 @@ pub async fn handle_chat_routes(
         ensure_quick_drop_room(&db, &user.uid).await?;
         maybe_purge_expired_dm_messages(env, &db, now_ms()).await;
 
-        let room_ids: Vec<String> = if user.role == "admin" {
+        let room_ids: Vec<String> = if user.is_staff() {
             let res = db
                 .prepare(
                     "SELECT id FROM chat_rooms
@@ -1162,7 +1157,7 @@ pub async fn handle_chat_routes(
                                 crate::storage::verify_file_key_ownership(
                                     &db,
                                     &user.uid,
-                                    user.role == "admin",
+                                    user.is_staff(),
                                     rk,
                                 )
                                 .await?;
@@ -1488,6 +1483,7 @@ mod tests {
     #[test]
     fn require_chat_admin_enforces_admin_role() {
         assert!(require_chat_admin(&mk_user("admin")).is_ok());
+        assert!(require_chat_admin(&mk_user("sub_admin")).is_ok());
         let err = require_chat_admin(&mk_user("user")).unwrap_err();
         assert_eq!(err.status(), 403);
     }
@@ -1505,9 +1501,12 @@ mod tests {
     #[test]
     fn can_create_chat_room_allows_dm_for_users_and_restricts_group_to_admin() {
         let user = mk_user("user");
+        let sub_admin = mk_user("sub_admin");
         let admin = mk_user("admin");
 
         assert!(can_create_chat_room(&user, "dm").is_ok());
+        assert!(can_create_chat_room(&sub_admin, "dm").is_ok());
+        assert!(can_create_chat_room(&sub_admin, "group").is_ok());
         assert!(can_create_chat_room(&admin, "dm").is_ok());
         assert!(can_create_chat_room(&admin, "group").is_ok());
         let err = can_create_chat_room(&user, "group").unwrap_err();
@@ -1517,6 +1516,7 @@ mod tests {
     #[test]
     fn can_access_chat_room_keeps_private_dms_private() {
         let user = mk_user("user");
+        let sub_admin = mk_user("sub_admin");
         let admin = mk_user("admin");
 
         // Members always have access
@@ -1529,7 +1529,10 @@ mod tests {
         assert!(!can_access_chat_room(&user, "quick_drop", false));
         assert!(!can_access_chat_room(&user, "group", false));
 
-        // Admin can access groups even without membership, but NOT private DMs or Quick Drop
+        // Admin & Sub-Admin can access groups even without membership, but NOT private DMs or Quick Drop
+        assert!(can_access_chat_room(&sub_admin, "group", false));
+        assert!(!can_access_chat_room(&sub_admin, "dm", false));
+        assert!(!can_access_chat_room(&sub_admin, "quick_drop", false));
         assert!(can_access_chat_room(&admin, "group", false));
         assert!(!can_access_chat_room(&admin, "dm", false));
         assert!(!can_access_chat_room(&admin, "quick_drop", false));
@@ -1540,12 +1543,16 @@ mod tests {
     #[test]
     fn can_mutate_chat_message_allows_own_dm_messages_and_admin() {
         let user = mk_user("user");
+        let sub_admin = mk_user("sub_admin");
         let admin = mk_user("admin");
 
-        // Admin can mutate any message in any room
+        // Admin & Sub-Admin can mutate any message in any room
         assert!(can_mutate_chat_message(&admin, "other", "dm").is_ok());
         assert!(can_mutate_chat_message(&admin, "other", "group").is_ok());
         assert!(can_mutate_chat_message(&admin, "other", "quick_drop").is_ok());
+        assert!(can_mutate_chat_message(&sub_admin, "other", "dm").is_ok());
+        assert!(can_mutate_chat_message(&sub_admin, "other", "group").is_ok());
+        assert!(can_mutate_chat_message(&sub_admin, "other", "quick_drop").is_ok());
 
         // Regular user can mutate own messages in dm & quick_drop
         assert!(can_mutate_chat_message(&user, "u1", "dm").is_ok());

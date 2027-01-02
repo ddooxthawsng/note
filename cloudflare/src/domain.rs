@@ -295,13 +295,13 @@ pub struct UserPermissions {
     pub storage: bool,
     pub storage_upload: bool,
     pub windows_sync: bool,
-    pub github_trending: bool,
     pub ai: bool,
     pub ai_code_editor: bool,
     pub ai_ranking: bool,
     pub telegram_storage: bool,
     pub doc_to_markdown: bool,
     pub build_tool: bool,
+    pub agent_workspace: bool,
 }
 
 impl Default for UserPermissions {
@@ -311,6 +311,25 @@ impl Default for UserPermissions {
 }
 
 impl UserPermissions {
+    pub fn from_storage(can_upload: bool, raw: Option<&str>) -> Self {
+        let mut permissions = Self::from_legacy(can_upload);
+        if let Some(Value::Object(map)) = raw.and_then(|s| serde_json::from_str(s).ok()) {
+            apply_permissions_map(&mut permissions, &map);
+        }
+        permissions
+    }
+
+    pub fn for_role(self, role: &str) -> Self {
+        match role {
+            "admin" => Self::all_true(),
+            "sub_admin" => Self {
+                agent_workspace: self.agent_workspace,
+                ..Self::all_true()
+            },
+            _ => self,
+        }
+    }
+
     pub fn all_true() -> Self {
         Self {
             notes: true,
@@ -319,13 +338,13 @@ impl UserPermissions {
             storage: true,
             storage_upload: true,
             windows_sync: true,
-            github_trending: true,
             ai: true,
             ai_code_editor: true,
             ai_ranking: true,
             telegram_storage: true,
             doc_to_markdown: true,
             build_tool: true,
+            agent_workspace: true,
         }
     }
 
@@ -337,13 +356,13 @@ impl UserPermissions {
             storage: true,
             storage_upload: can_upload,
             windows_sync: can_upload,
-            github_trending: true,
             ai: true,
             ai_code_editor: can_upload,
             ai_ranking: true,
             telegram_storage: can_upload,
             doc_to_markdown: true,
             build_tool: false,
+            agent_workspace: false,
         }
     }
 }
@@ -367,9 +386,6 @@ pub fn apply_permissions_map(perms: &mut UserPermissions, map: &serde_json::Map<
     if let Some(b) = map.get("windowsSync").and_then(|v| v.as_bool()) {
         perms.windows_sync = b;
     }
-    if let Some(b) = map.get("githubTrending").and_then(|v| v.as_bool()) {
-        perms.github_trending = b;
-    }
     if let Some(b) = map.get("ai").and_then(|v| v.as_bool()) {
         perms.ai = b;
     }
@@ -388,6 +404,9 @@ pub fn apply_permissions_map(perms: &mut UserPermissions, map: &serde_json::Map<
     if let Some(b) = map.get("buildTool").and_then(|v| v.as_bool()) {
         perms.build_tool = b;
     }
+    if let Some(b) = map.get("agentWorkspace").and_then(|v| v.as_bool()) {
+        perms.agent_workspace = b;
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -398,17 +417,17 @@ pub enum FeaturePermission {
     Storage,
     StorageUpload,
     WindowsSync,
-    GithubTrending,
     Ai,
     AiCodeEditor,
     AiRanking,
     TelegramStorage,
     DocToMarkdown,
     BuildTool,
+    AgentWorkspace,
 }
 
 pub fn require_feature_permission(user: &AuthUser, perm: FeaturePermission) -> Result<(), AppError> {
-    if user.role == "admin" {
+    if user.is_admin() || (user.is_sub_admin() && perm != FeaturePermission::AgentWorkspace) {
         return Ok(());
     }
     let allowed = match perm {
@@ -418,13 +437,13 @@ pub fn require_feature_permission(user: &AuthUser, perm: FeaturePermission) -> R
         FeaturePermission::Storage => user.permissions.storage,
         FeaturePermission::StorageUpload => user.permissions.storage_upload,
         FeaturePermission::WindowsSync => user.permissions.windows_sync,
-        FeaturePermission::GithubTrending => user.permissions.github_trending,
         FeaturePermission::Ai => user.permissions.ai,
         FeaturePermission::AiCodeEditor => user.permissions.ai_code_editor,
         FeaturePermission::AiRanking => user.permissions.ai_ranking,
         FeaturePermission::TelegramStorage => user.permissions.telegram_storage,
         FeaturePermission::DocToMarkdown => user.permissions.doc_to_markdown,
         FeaturePermission::BuildTool => user.permissions.build_tool,
+        FeaturePermission::AgentWorkspace => user.permissions.agent_workspace,
     };
     if allowed {
         Ok(())
@@ -436,13 +455,13 @@ pub fn require_feature_permission(user: &AuthUser, perm: FeaturePermission) -> R
             FeaturePermission::Storage => "Bạn chưa được Admin cấp quyền truy cập Kho lưu trữ.",
             FeaturePermission::StorageUpload => "Bạn chưa được Admin cấp quyền upload tài liệu.",
             FeaturePermission::WindowsSync => "Bạn chưa được Admin cấp quyền đồng bộ Windows Client.",
-            FeaturePermission::GithubTrending => "Bạn chưa được Admin cấp quyền xem GitHub Trending.",
             FeaturePermission::Ai => "Bạn chưa được Admin cấp quyền sử dụng AI.",
             FeaturePermission::AiCodeEditor => "Bạn chưa được Admin cấp quyền dùng AI Code Editor sửa thư mục đồng bộ.",
             FeaturePermission::AiRanking => "Bạn chưa được Admin cấp quyền xem Bảng xếp hạng AI.",
             FeaturePermission::TelegramStorage => "Bạn chưa được Admin cấp quyền upload file lớn qua Telegram fallback.",
             FeaturePermission::DocToMarkdown => "Bạn chưa được Admin cấp quyền sử dụng Document to Markdown.",
             FeaturePermission::BuildTool => "Bạn chưa được Admin cấp quyền sử dụng Build Tool.",
+            FeaturePermission::AgentWorkspace => "Bạn chưa được cấp quyền Agent Workspace.",
         };
         Err(AppError::Forbidden(msg.to_string()))
     }
@@ -523,13 +542,31 @@ pub struct AuthUser {
     pub updated_at: i64,
 }
 
+impl AuthUser {
+    pub fn is_admin(&self) -> bool {
+        self.role == "admin"
+    }
+
+    pub fn is_sub_admin(&self) -> bool {
+        self.role == "sub_admin"
+    }
+
+    pub fn is_staff(&self) -> bool {
+        matches!(self.role.as_str(), "admin" | "sub_admin")
+    }
+}
+
 pub fn map_user_row(row: UserRow) -> AuthUser {
     let email = normalize_email(Some(&row.email));
     let is_primary_admin = email == PRIMARY_ADMIN_EMAIL;
     let role = if is_primary_admin {
         "admin".to_string()
     } else {
-        row.role.unwrap_or_else(|| "user".to_string())
+        match row.role.as_deref() {
+            Some("admin") => "admin".to_string(),
+            Some("sub_admin") => "sub_admin".to_string(),
+            _ => "user".to_string(),
+        }
     };
     let status = if is_primary_admin {
         "approved".to_string()
@@ -537,20 +574,9 @@ pub fn map_user_row(row: UserRow) -> AuthUser {
         row.status.unwrap_or_else(|| "pending".to_string())
     };
     let legacy_can_upload = row.can_upload.unwrap_or(0) != 0;
-    let permissions = if is_primary_admin || role == "admin" {
-        UserPermissions::all_true()
-    } else {
-        let mut perms = UserPermissions::from_legacy(legacy_can_upload);
-        if let Some(Value::Object(map)) = row
-            .permissions_json
-            .as_deref()
-            .filter(|s| !s.trim().is_empty())
-            .and_then(|s| serde_json::from_str::<Value>(s).ok())
-        {
-            apply_permissions_map(&mut perms, &map);
-        }
-        perms
-    };
+    let permissions =
+        UserPermissions::from_storage(legacy_can_upload, row.permissions_json.as_deref())
+            .for_role(&role);
     let can_upload = permissions.storage_upload;
     let has_gemini_api_key = row
         .gemini_api_key
@@ -906,6 +932,13 @@ pub fn map_folder_row(row: FolderRow) -> FolderDto {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskSubtask {
+    pub id: String,
+    pub title: String,
+    pub done: bool,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct TaskRow {
     pub id: String,
@@ -915,9 +948,25 @@ pub struct TaskRow {
     #[serde(default)]
     pub is_completed: Option<i64>,
     #[serde(default)]
+    pub status: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub subtasks_json: Option<String>,
+    #[serde(default)]
+    pub tags_json: Option<String>,
+    #[serde(default)]
     pub due_date: Option<String>,
     #[serde(default)]
     pub priority: Option<String>,
+    #[serde(default)]
+    pub recurrence: Option<String>,
+    #[serde(default)]
+    pub linked_note_id: Option<String>,
+    #[serde(default)]
+    pub sort_order: Option<f64>,
+    #[serde(default)]
+    pub completed_at: Option<i64>,
     #[serde(default)]
     pub created_at: Option<i64>,
     #[serde(default)]
@@ -931,8 +980,16 @@ pub struct TaskDto {
     pub user_id: String,
     pub title: String,
     pub is_completed: bool,
+    pub status: String,
+    pub description: String,
+    pub subtasks: Vec<TaskSubtask>,
+    pub tags: Vec<String>,
     pub due_date: Option<String>,
     pub priority: String,
+    pub recurrence: Option<String>,
+    pub linked_note_id: Option<String>,
+    pub sort_order: Option<f64>,
+    pub completed_at: Option<i64>,
     pub created_at: Option<i64>,
     pub updated_at: Option<i64>,
 }
@@ -943,13 +1000,37 @@ pub fn map_task_row(row: TaskRow) -> TaskDto {
         Some("high") => "high",
         _ => "medium",
     };
+    let status = if row.is_completed.unwrap_or(0) != 0 {
+        "done"
+    } else if row.status.as_deref() == Some("in_progress") {
+        "in_progress"
+    } else {
+        "todo"
+    };
+    let is_completed = status == "done";
+    let recurrence = row
+        .recurrence
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| matches!(s.as_str(), "daily" | "weekly" | "monthly"));
+    let linked_note_id = row
+        .linked_note_id
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
     TaskDto {
         id: row.id,
         user_id: row.user_id,
         title: row.title.unwrap_or_default(),
-        is_completed: row.is_completed.unwrap_or(0) != 0,
+        is_completed,
+        status: status.to_string(),
+        description: row.description.unwrap_or_default(),
+        subtasks: safe_json_parse(row.subtasks_json.as_deref(), Vec::new()),
+        tags: safe_json_parse(row.tags_json.as_deref(), Vec::new()),
         due_date: row.due_date,
         priority: priority.to_string(),
+        recurrence,
+        linked_note_id,
+        sort_order: row.sort_order,
+        completed_at: row.completed_at,
         created_at: row.created_at,
         updated_at: row.updated_at,
     }
@@ -1107,6 +1188,8 @@ pub struct StorageFileRow {
     #[serde(default)]
     pub compressed_from_bytes: Option<i64>,
     #[serde(default)]
+    pub tags_json: Option<String>,
+    #[serde(default)]
     pub created_at: Option<i64>,
     #[serde(default)]
     pub updated_at: Option<i64>,
@@ -1133,6 +1216,7 @@ pub struct StorageFileDto {
     pub is_deleted: bool,
     pub deleted_at: Option<i64>,
     pub compressed_from_bytes: Option<i64>,
+    pub tags: Vec<String>,
     pub url: String,
     pub created_at: i64,
     pub updated_at: i64,
@@ -1167,6 +1251,7 @@ pub fn map_storage_file_row(row: StorageFileRow) -> StorageFileDto {
         is_deleted: row.is_deleted.unwrap_or(0) != 0,
         deleted_at: row.deleted_at,
         compressed_from_bytes: row.compressed_from_bytes,
+        tags: safe_json_parse(row.tags_json.as_deref(), Vec::new()),
         url,
         created_at: row.created_at.unwrap_or(0),
         updated_at: row.updated_at.unwrap_or(0),
@@ -1239,8 +1324,8 @@ pub fn build_storage_quota_dto(
         },
         telegram_threshold_bytes,
         telegram_configured,
-        can_upload: user.role == "admin" || user.permissions.storage_upload,
-        can_windows_sync: user.role == "admin" || user.permissions.windows_sync,
+        can_upload: user.is_staff() || user.permissions.storage_upload,
+        can_windows_sync: user.is_staff() || user.permissions.windows_sync,
     }
 }
 
@@ -1510,7 +1595,6 @@ mod tests {
         assert!(legacy_denied.permissions.storage);
         assert!(!legacy_denied.permissions.storage_upload);
         assert!(!legacy_denied.permissions.windows_sync);
-        assert!(legacy_denied.permissions.github_trending);
         assert!(legacy_denied.permissions.ai);
         assert!(!legacy_denied.can_upload);
 
@@ -1567,12 +1651,6 @@ mod tests {
             403
         );
         assert!(require_feature_permission(&custom, FeaturePermission::WindowsSync).is_ok());
-        assert_eq!(
-            require_feature_permission(&custom, FeaturePermission::GithubTrending)
-                .unwrap_err()
-                .status(),
-            403
-        );
         assert_eq!(
             require_feature_permission(&custom, FeaturePermission::Ai)
                 .unwrap_err()
@@ -1790,5 +1868,59 @@ mod tests {
     fn test_escape_sql_like() {
         assert_eq!(escape_sql_like(r"a%b_c\d"), r"a\%b\_c\\d");
         assert_eq!(escape_sql_like("plain"), "plain");
+    }
+
+    #[test]
+    fn sub_admin_role_helpers_permissions_and_normalization() {
+        let admin = map_user_row(sample_user_row("admin", 0));
+        assert!(admin.is_admin());
+        assert!(!admin.is_sub_admin());
+        assert!(admin.is_staff());
+        assert_eq!(admin.permissions, UserPermissions::all_true());
+
+        let mut sub_row = sample_user_row("sub_admin", 0);
+        sub_row.permissions_json = Some(r#"{"notes":false,"buildTool":false}"#.to_string());
+        let sub = map_user_row(sub_row);
+        assert_eq!(sub.role, "sub_admin");
+        assert!(!sub.is_admin());
+        assert!(sub.is_sub_admin());
+        assert!(sub.is_staff());
+        assert_eq!(sub.permissions, UserPermissions {
+            agent_workspace: false,
+            ..UserPermissions::all_true()
+        });
+        assert!(matches!(
+            require_feature_permission(&sub, FeaturePermission::AgentWorkspace),
+            Err(AppError::Forbidden(_))
+        ));
+        for role in ["sub_admin", "user"] {
+            let mut row = sample_user_row(role, 0);
+            row.permissions_json = Some(r#"{"agentWorkspace":true}"#.to_string());
+            let granted = map_user_row(row);
+            assert!(require_feature_permission(&granted, FeaturePermission::AgentWorkspace).is_ok());
+        }
+        assert!(sub.can_upload);
+        assert!(require_feature_permission(&sub, FeaturePermission::Notes).is_ok());
+        assert!(require_feature_permission(&sub, FeaturePermission::BuildTool).is_ok());
+        assert!(require_feature_permission(&sub, FeaturePermission::StorageUpload).is_ok());
+
+        let quota = build_storage_quota_dto(0, 0, 0, 0, true, 5 * 1024 * 1024, false, &sub);
+        assert!(quota.can_upload);
+        assert!(quota.can_windows_sync);
+
+        let unknown = map_user_row(sample_user_row("superadmin", 0));
+        assert_eq!(unknown.role, "user");
+        assert!(!unknown.is_admin());
+        assert!(!unknown.is_sub_admin());
+        assert!(!unknown.is_staff());
+        assert!(!unknown.can_upload);
+
+        // Primary admin email always normalizes to admin even if DB says sub_admin
+        let mut primary_row = sample_user_row("sub_admin", 0);
+        primary_row.email = PRIMARY_ADMIN_EMAIL.to_string();
+        let primary = map_user_row(primary_row);
+        assert_eq!(primary.role, "admin");
+        assert!(primary.is_admin());
+        assert!(primary.is_staff());
     }
 }

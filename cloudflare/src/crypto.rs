@@ -249,11 +249,6 @@ pub fn get_app_enc_keys(env: &worker::Env) -> Result<AppEncKeys, AppError> {
     Ok(AppEncKeys { current, prev, kid })
 }
 
-#[allow(dead_code)]
-pub fn get_app_enc_secret(env: &worker::Env) -> Result<String, AppError> {
-    get_app_enc_keys(env).map(|k| k.current)
-}
-
 pub fn encrypt_if_plaintext_with_aad(
     value: &str,
     secret: &str,

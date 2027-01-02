@@ -9,6 +9,7 @@ import {
   Search,
   Settings,
   SlidersHorizontal,
+  Smartphone,
   Sun,
   Users,
   type LucideIcon,
@@ -19,6 +20,7 @@ import { useUiStore } from '@/shared/store/uiStore'
 import { useWorkspaceNavStore } from '@/shared/store/workspaceNavStore'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
+import { isStaffAdmin, isSuperAdmin } from '@/shared/utils/permissions'
 import { getPermittedToolIds, TOOLS_BY_ID } from '@/app/navigation/toolsRegistry'
 
 interface CommandItem {
@@ -108,37 +110,53 @@ export default function CommandPalette() {
       })
     }
 
-    items.push({
-      id: 'nav:settings',
-      group: 'Hệ thống',
-      label: 'Cài đặt hệ thống',
-      subtitle: 'Hồ sơ, mật khẩu, AI, Storage, Agent, phân quyền',
-      keywords: 'settings preferences profile password',
-      icon: Settings,
-      run: () => navigate('/settings'),
-    })
+    items.push(
+      {
+        id: 'nav:download',
+        group: 'Hệ thống',
+        label: 'Tải ứng dụng Android (APK)',
+        subtitle: 'Tải file cài đặt Android APK phiên bản mới nhất',
+        keywords: 'android apk download mobile app tai ung dung',
+        icon: Smartphone,
+        run: () => navigate('/download'),
+      },
+      {
+        id: 'nav:settings',
+        group: 'Hệ thống',
+        label: 'Cài đặt hệ thống',
+        subtitle: isSuperAdmin(user)
+          ? 'Hồ sơ, mật khẩu, AI, Storage, Agent, Quản lý Users & Cloudflare Monitor'
+          : isStaffAdmin(user)
+            ? 'Hồ sơ, mật khẩu, AI, Storage, Agent & Quản lý Users'
+            : 'Hồ sơ, mật khẩu, AI, Storage & Agent',
+        keywords: 'settings preferences profile password',
+        icon: Settings,
+        run: () => navigate('/settings'),
+      },
+    )
 
-    if (user?.role === 'admin') {
-      items.push(
-        {
-          id: 'admin:users',
-          group: 'Quản trị',
-          label: 'Quản lý Users',
-          subtitle: 'Duyệt tài khoản, phân quyền tính năng, reset mật khẩu',
-          keywords: 'admin user rbac permission',
-          icon: Users,
-          run: () => navigate('/users'),
-        },
-        {
-          id: 'admin:cloudflare',
-          group: 'Quản trị',
-          label: 'Cloudflare Monitor',
-          subtitle: 'Theo dõi Workers, D1, R2 và lưu lượng',
-          keywords: 'admin monitor stats d1 r2',
-          icon: BarChart3,
-          run: () => navigate('/admin/cloudflare'),
-        },
-      )
+    if (isStaffAdmin(user)) {
+      items.push({
+        id: 'admin:users',
+        group: 'Quản trị',
+        label: 'Quản lý Users',
+        subtitle: 'Duyệt tài khoản, phân quyền tính năng, reset mật khẩu',
+        keywords: 'admin user rbac permission',
+        icon: Users,
+        run: () => navigate('/settings?tab=users'),
+      })
+    }
+
+    if (isSuperAdmin(user)) {
+      items.push({
+        id: 'admin:cloudflare',
+        group: 'Quản trị',
+        label: 'Cloudflare Monitor',
+        subtitle: 'Theo dõi Workers, D1, R2 và lưu lượng',
+        keywords: 'admin monitor stats d1 r2',
+        icon: BarChart3,
+        run: () => navigate('/settings?tab=cloudflare'),
+      })
     }
 
     items.push(

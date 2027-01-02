@@ -154,6 +154,8 @@ export interface AgentHealthResponse {
   defaultShell: string
   detectedShells: DetectedShell[]
   activeRuns?: number
+  activeBuilds?: number
+  activeBuildRunId?: string | null
   cloudConnected?: boolean
   cloudProfileId?: string | null
   cloudProfileName?: string | null
@@ -1049,6 +1051,77 @@ export async function stopBuildRun(
   })
   if (!res.ok && res.status !== 404) {
     throw new Error(await parseAgentError(res))
+  }
+}
+
+export function stopLocalBuildRunKeepalive(
+  config: Pick<BuildAgentConfig, 'agentUrl' | 'token'>,
+  runId: string,
+): void {
+  if (!runId) return
+  try {
+    const url = `${normalizeAgentUrl(config.agentUrl)}/api/runs/${encodeURIComponent(runId)}/stop`
+    void fetch(url, {
+      method: 'POST',
+      headers: buildAuthHeaders(config.token),
+      keepalive: true,
+    }).catch(() => undefined)
+  } catch {
+    // best-effort stop on pagehide
+  }
+}
+
+export async function fetchLocalAgentRuns(
+  config: Pick<BuildAgentConfig, 'agentUrl' | 'token'>,
+): Promise<{
+  runs: Array<{
+    runId: string
+    title: string
+    cwd: string
+    shell: string
+    isExec: boolean
+    status: 'running' | 'success' | 'error' | 'aborted'
+    active: boolean
+    startedAt: number
+    durationMs: number | null
+    lineCount: number
+    updatedAt: number
+  }>
+  activeRuns: number
+  activeBuilds: number
+  activeBuildRunId: string | null
+}> {
+  const url = `${normalizeAgentUrl(config.agentUrl)}/api/runs`
+  const { signal, cleanup } = createTimeoutSignal(4000)
+  try {
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: buildAuthHeaders(config.token),
+      signal,
+    })
+    if (!res.ok) {
+      throw new Error(await parseAgentError(res))
+    }
+    return (await res.json()) as {
+      runs: Array<{
+        runId: string
+        title: string
+        cwd: string
+        shell: string
+        isExec: boolean
+        status: 'running' | 'success' | 'error' | 'aborted'
+        active: boolean
+        startedAt: number
+        durationMs: number | null
+        lineCount: number
+        updatedAt: number
+      }>
+      activeRuns: number
+      activeBuilds: number
+      activeBuildRunId: string | null
+    }
+  } finally {
+    cleanup()
   }
 }
 

@@ -19,7 +19,7 @@ updated: 2026-12-07
 - **No silent shortcut on risk:** Keep validation at trust boundaries (auth, ACL, path sanitization, file size limits), error handling, security, and 1 focused test for risky logic (branches, loops, parsers, security, money).
 
 ## 3. Repository Structure (Agreed Skeleton)
-- `src/app/` — App shell, router, layout, dashboard, settings, admin pages (`CloudflareMonitorPage`, `UserManagementPage`).
+- `src/app/` — App shell, router, layout, dashboard, settings (including admin `UserManagementPage` & `CloudflareMonitorPage` tabs).
 - `src/features/auth/` — Email/password login, signup, password reset & change-password flows.
 - `src/shared/` — `apiClient`, `localCache` (IndexedDB offline cache & queue), Zustand stores, hooks, shared UI, Rust WASM core (`tool_core`).
 - `src/tools/notes/` — Notes, folders, tasks, sharing, 30-version history.
@@ -40,4 +40,5 @@ updated: 2026-12-07
 - [[runbook]] — Build, Wrangler deploy, migration commands, reusable scripts, and known gotchas.
 - [[tooling-and-setup]] — Global agent tooling (`rtk`, `markitdown`, `caveman`, `ponytail`, `codegraph`, `obsidian-skills`, `wrangler`).
 - [[Task-Board.base]] — Obsidian Base tracking active and draft plan docs in `docs/plans/`.
+- [[plans/2027-01-02-agent-workspace/00-master|Agent Workspace]] — Local simulation, machine pairing and Run lifecycle. See [[plans/2027-01-02-agent-workspace/01-foundation|runtime contracts]].
 - [[2026-12-07-cloudflare-migration-skills-chat]] — Master migration & feature plan (100% Cloudflare + Skills Builder + Realtime Chat).

@@ -147,7 +147,7 @@ async function emitPendingCount(): Promise<number> {
   return count
 }
 
-export async function getPendingOps(): Promise<PendingOp[]> {
+async function getPendingOps(): Promise<PendingOp[]> {
   const db = await openCacheDb()
   if (!db) return [...memoryOps]
   try {
@@ -159,7 +159,7 @@ export async function getPendingOps(): Promise<PendingOp[]> {
   }
 }
 
-export async function getPendingOpsCount(): Promise<number> {
+async function getPendingOpsCount(): Promise<number> {
   const db = await openCacheDb()
   if (!db) return memoryOps.length
   try {
@@ -486,16 +486,6 @@ export async function putCachedFileBlob(cacheKey: string, blob: Blob): Promise<v
     )
   } catch {
     // Ignore cache quota or private mode issues
-  }
-}
-
-export async function evictCachedFileBlob(cacheKey: string): Promise<void> {
-  if (typeof caches === 'undefined') return
-  try {
-    const cache = await caches.open(FILE_BLOB_CACHE_NAME)
-    await cache.delete(new Request(`https://cache.local/${encodeURIComponent(cacheKey)}`))
-  } catch {
-    // Ignore
   }
 }
 

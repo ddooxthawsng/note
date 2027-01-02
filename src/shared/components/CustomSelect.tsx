@@ -15,7 +15,7 @@ export interface SelectOption {
   meta?: string
 }
 
-export interface SelectQuickFilter {
+interface SelectQuickFilter {
   id: string
   label: string
   count?: number

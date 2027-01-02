@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "team": {
+    "id": "java-review",
+    "version": 3,
+    "lead": "planner",
+    "members": [
+      {"role": "planner", "agent": "analyst", "version": 2, "maxAccess": "read"},
+      {"role": "developer", "agent": "java-dev", "version": 5, "maxAccess": "workspace-write"},
+      {"role": "reviewer", "agent": "code-review", "version": 4, "maxAccess": "read"}
+    ]
+  },
+  "workflow": {
+    "id": "feature",
+    "version": 2,
+    "maxReworks": 2,
+    "maxActiveMinutes": 60,
+    "steps": [
+      {"id": "plan", "kind": "agent", "role": "planner", "out": "plan"},
+      {"id": "allowEdit", "kind": "approval", "action": "edit_workspace"},
+      {"id": "edit", "kind": "agent", "role": "developer", "out": "candidate"},
+      {"id": "test", "kind": "test", "presetId": "unit", "onFail": "edit"},
+      {"id": "review", "kind": "agent", "role": "reviewer", "out": "verdict", "onReject": "edit"},
+      {"id": "accept", "kind": "approval", "action": "export_patch"},
+      {"id": "export", "kind": "exportPatch"}
+    ]
+  }
+}

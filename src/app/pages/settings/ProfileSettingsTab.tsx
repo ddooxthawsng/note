@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react'
-import { KeyRound, Lock, Moon, PanelLeft, SlidersHorizontal, Sun } from 'lucide-react'
+import { Download, KeyRound, Lock, Moon, PanelLeft, RefreshCw, SlidersHorizontal, Sun } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { useShallow } from 'zustand/react/shallow'
 import { useAuth } from '@/shared/hooks/useAuth'
+import { useAppUpdateStore } from '@/shared/store/appUpdateStore'
 import { useUiStore } from '@/shared/store/uiStore'
 import { useAuthStore } from '@/shared/store/authStore'
 import { useWorkspaceNavStore } from '@/shared/store/workspaceNavStore'
 import { Badge, Button, Input, Switch } from '@/shared/ui'
+import { compareSemver } from '@/shared/utils/semver'
 import {
   changeEmailPassword,
   getAuthProviderInfo,
@@ -14,8 +17,29 @@ import {
 } from '@/shared/services/authService'
 
 export default function ProfileSettingsTab() {
+  const navigate = useNavigate()
   const { user } = useAuth()
   const setUser = useAuthStore((s) => s.setUser)
+  const {
+    installedVersion,
+    isAndroidApk,
+    release,
+    updateStatus,
+    updatePercent,
+    checkForUpdate,
+    quickUpdate,
+  } = useAppUpdateStore(
+    useShallow((s) => ({
+      installedVersion: s.installedVersion,
+      isAndroidApk: s.isAndroidApk,
+      release: s.release,
+      updateStatus: s.status,
+      updatePercent: s.percent,
+      checkForUpdate: s.checkForUpdate,
+      quickUpdate: s.quickUpdate,
+    })),
+  )
+  const hasNewerApk = Boolean(release && compareSemver(release.tagName, installedVersion) > 0)
   const { theme, setTheme, sidebarCollapsed, setSidebarCollapsed } = useUiStore(
     useShallow((s) => ({
       theme: s.theme,
@@ -251,6 +275,51 @@ export default function ProfileSettingsTab() {
               Tùy chỉnh điều hướng
             </Button>
           </div>
+        </div>
+      </section>
+
+      <section className="rounded-xl border border-line bg-panel p-5">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-[15px] font-semibold text-ink">Ứng dụng &amp; Cập nhật nhanh</h2>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge variant="default" className="font-mono">v{installedVersion}</Badge>
+            {release && (
+              <Badge variant={hasNewerApk ? 'success' : 'info'}>
+                {hasNewerApk ? `Bản mới ${release.tagName}` : `Mới nhất (${release.tagName})`}
+              </Badge>
+            )}
+          </div>
+        </div>
+        <p className="mb-3 text-xs text-ink-muted">
+          {isAndroidApk
+            ? 'Tải bản APK mới nhất trực tiếp từ GitHub Releases và mở trình cài đặt Android ngay trong app.'
+            : 'Kiểm tra bản cập nhật web mới nhất (Service Worker) hoặc mở trang tải Android APK.'}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={updateStatus === 'checking' || updateStatus === 'downloading'}
+            onClick={() => void checkForUpdate(true)}
+          >
+            <RefreshCw size={14} className={updateStatus === 'checking' ? 'animate-spin' : ''} />
+            Kiểm tra bản mới
+          </Button>
+          <Button
+            type="button"
+            variant="primary"
+            size="sm"
+            disabled={updateStatus === 'downloading'}
+            onClick={() => void quickUpdate({ force: isAndroidApk && !hasNewerApk, onOpenDownload: () => navigate('/download') })}
+          >
+            <Download size={14} />
+            {updateStatus === 'downloading'
+              ? `Đang tải ${updatePercent}%`
+              : hasNewerApk
+                ? `Cập nhật nhanh ${release?.tagName}`
+                : 'Cập nhật nhanh ngay'}
+          </Button>
         </div>
       </section>
     </div>

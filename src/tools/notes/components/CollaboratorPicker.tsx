@@ -242,7 +242,16 @@ export default function CollaboratorPicker({
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
                         <span className="truncate font-semibold">{u.displayName}</span>
-                        {u.role === 'admin' && <Shield size={11} className="shrink-0 text-accent-text" />}
+                        {u.role === 'admin' && (
+                          <span title="Admin" className="inline-flex shrink-0 items-center text-accent-text">
+                            <Shield size={11} />
+                          </span>
+                        )}
+                        {u.role === 'sub_admin' && (
+                          <span title="Sub Admin" className="inline-flex shrink-0 items-center text-brass">
+                            <Shield size={11} />
+                          </span>
+                        )}
                       </div>
                       <p className="truncate font-mono text-[11px] text-ink-muted">{u.email}</p>
                     </div>

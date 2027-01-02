@@ -51,7 +51,7 @@ import {
   type AiRetentionConfig,
   type TestAiModelResult,
 } from '@/shared/utils/ai'
-import { hasFeaturePermission } from '@/shared/utils/permissions'
+import { hasFeaturePermission, isSuperAdmin } from '@/shared/utils/permissions'
 import { cn } from '@/shared/utils/cn'
 
 const MODALITY_LABELS: Record<string, string> = {
@@ -104,7 +104,7 @@ const TRASH_RETENTION_OPTIONS = [7, 14, 30]
 
 export default function AiSettingsTab() {
   const { user } = useAuth()
-  const isAdmin = user?.role === 'admin'
+  const isAdmin = isSuperAdmin(user)
   const canUseAi = hasFeaturePermission(user, 'ai')
 
   // Tab 2: AI Providers & Retention

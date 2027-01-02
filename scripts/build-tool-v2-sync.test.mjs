@@ -1,5 +1,20 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { mockModules } from './test-typescript.mjs'
+
+function mockBuildImports(tab, hub) {
+  return mockModules({
+    '@/shared/lib/apiClient': 'data:text/javascript,' + encodeURIComponent(`
+      export const AUTH_EXPIRED_EVENT = "auth-expired"
+      export const getApiBaseUrl = () => "https://example.test"
+      export const getAuthToken = () => "tok"
+      export const getWsUrl = p => "wss://example.test" + p
+      export const resolveWsUrl = async p => getWsUrl(p) + "?ticket=mock"
+    `),
+    '@/shared/lib/localCache': `data:text/javascript,export const CLIENT_TAB_ID="${tab}";`,
+    ...(hub && { '@/tools/build/buildHubSocket': hub }),
+  })
+}
 
 import {
   buildCloudProfileBindings,
@@ -337,7 +352,6 @@ test('curlParser resolves variables, extracts URL, detects shell operators/flags
 })
 
 test('TC-LEAK-07: buildHubSocket ref-counts grace disconnect, rejects pending RPCs on close/timeout, and cleans up template socket listeners', async () => {
-  const { registerHooks } = await import('node:module')
   const createdSockets = []
   const winListeners = new Map()
   const docListeners = new Map()
@@ -401,17 +415,7 @@ test('TC-LEAK-07: buildHubSocket ref-counts grace disconnect, rejects pending RP
     // ignore if read-only in some environments
   }
 
-  const hooks = registerHooks({
-    resolve(specifier, context, nextResolve) {
-      if (specifier === '@/shared/lib/apiClient') {
-        return { shortCircuit: true, url: 'data:text/javascript,export const AUTH_EXPIRED_EVENT="auth-expired";export const getAuthToken=()=>"tok";export const getWsUrl=(p)=>"wss://example.test"+p;export const resolveWsUrl=async(p)=>"wss://example.test"+p+"?ticket=mock";' }
-      }
-      if (specifier === '@/shared/lib/localCache') {
-        return { shortCircuit: true, url: 'data:text/javascript,export const CLIENT_TAB_ID="tab-test-1";' }
-      }
-      return nextResolve(specifier, context)
-    },
-  })
+  const hooks = mockBuildImports('tab-test-1')
 
   try {
     const hub = await import('../src/tools/build/buildHubSocket.ts')
@@ -913,7 +917,6 @@ test('shouldTriggerAutoCloudPair avoids rotating valid tokens during temporary r
 })
 
 test('buildHubSocket replays cached snapshots, routes realtime events, cancels backoff on visibility/online, injects actorClientId, and closes zombie k8sLogClient streams', async () => {
-  const { registerHooks } = await import('node:module')
   const sockets = []
   const winHandlers = new Map()
   const docHandlers = new Map()
@@ -984,29 +987,7 @@ test('buildHubSocket replays cached snapshots, routes realtime events, cancels b
   }
 
   const hubModuleUrl = new URL('../src/tools/build/buildHubSocket.ts', import.meta.url).href
-  const hooks = registerHooks({
-    resolve(specifier, context, nextResolve) {
-      if (specifier === '@/shared/lib/apiClient') {
-        return {
-          shortCircuit: true,
-          url: 'data:text/javascript,export const AUTH_EXPIRED_EVENT="auth-expired";export const getAuthToken=()=>"tok";export const getWsUrl=(p)=>"wss://example.test"+p;export const resolveWsUrl=async(p)=>"wss://example.test"+p+"?ticket=mock";',
-        }
-      }
-      if (specifier === '@/shared/lib/localCache') {
-        return {
-          shortCircuit: true,
-          url: 'data:text/javascript,export const CLIENT_TAB_ID="tab-rt-1";',
-        }
-      }
-      if (specifier === '@/tools/build/buildHubSocket') {
-        return {
-          shortCircuit: true,
-          url: hubModuleUrl,
-        }
-      }
-      return nextResolve(specifier, context)
-    },
-  })
+  const hooks = mockBuildImports('tab-rt-1', hubModuleUrl)
 
   let u1, u2, ut1, ut2, stream
   try {

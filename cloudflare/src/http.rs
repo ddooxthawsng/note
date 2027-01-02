@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use serde::{de::DeserializeOwned, Serialize};
 use wasm_bindgen::JsValue;
 use worker::{Env, Headers, Request, Response};
@@ -293,6 +295,29 @@ pub fn d1_bool(v: bool) -> JsValue {
     JsValue::from_f64(if v { 1.0 } else { 0.0 })
 }
 
+pub fn build_in_placeholders(len: usize) -> String {
+    vec!["?"; len].join(",")
+}
+
+pub fn dedup_trim_ids(ids: Vec<String>, max_len: usize) -> Vec<String> {
+    let mut seen = HashSet::new();
+    ids.into_iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty() && seen.insert(s.clone()))
+        .take(max_len)
+        .collect()
+}
+
+pub fn is_missing_column_error(err_msg: &str, col: Option<&str>) -> bool {
+    let lower = err_msg.to_ascii_lowercase();
+    let has_missing_marker =
+        lower.contains("no such column") || lower.contains("has no column named");
+    match col {
+        Some(c) => has_missing_marker && lower.contains(&c.to_ascii_lowercase()),
+        None => has_missing_marker,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -347,5 +372,37 @@ mod tests {
         assert!(resolve_allowed_cors_origin(Some("https://evil.example.com"), None).is_none());
         assert!(resolve_allowed_cors_origin(Some("https://a.b.thangdo-note.pages.dev"), None).is_none());
         assert!(resolve_allowed_cors_origin(Some("http://localhost:9999"), None).is_none());
+    }
+
+    #[test]
+    fn dedup_trim_ids_trims_dedups_and_caps() {
+        let input = vec![
+            " a ".to_string(),
+            "".to_string(),
+            "b".to_string(),
+            "a".to_string(),
+            "  ".to_string(),
+            "c".to_string(),
+            "d".to_string(),
+        ];
+        assert_eq!(
+            dedup_trim_ids(input, 3),
+            vec!["a".to_string(), "b".to_string(), "c".to_string()]
+        );
+    }
+
+    #[test]
+    fn build_in_placeholders_formats_correctly() {
+        assert_eq!(build_in_placeholders(0), "");
+        assert_eq!(build_in_placeholders(3), "?,?,?");
+    }
+
+    #[test]
+    fn missing_column_error_detection() {
+        assert!(is_missing_column_error("D1_ERROR: no such column: sort_order", None));
+        assert!(is_missing_column_error("table tasks has no column named status", None));
+        assert!(is_missing_column_error("D1_ERROR: no such column: tags_json", Some("tags_json")));
+        assert!(!is_missing_column_error("D1_ERROR: no such column: other_col", Some("tags_json")));
+        assert!(!is_missing_column_error("UNIQUE constraint failed", None));
     }
 }

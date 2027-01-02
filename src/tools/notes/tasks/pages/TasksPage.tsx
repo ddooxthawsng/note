@@ -1,581 +1,436 @@
 import { useMemo, useState } from 'react'
 import {
-  Calendar,
-  Check,
-  CheckCircle2,
-  Circle,
-  Copy,
-  Edit3,
-  Flag,
-  ListTodo,
-  Loader2,
-  Plus,
-  Search,
-  Sparkles,
-  Trash2,
-  Wand2,
-  X,
+  CalendarDays, KanbanSquare, List, ListTodo, Loader2, Search, Trash2,
 } from 'lucide-react'
-import { formatTaskDueDate, isDatePast, isDateToday, parseIsoDate } from '@/shared/utils/format'
 import toast from 'react-hot-toast'
+import { Button, EmptyState, Tabs, TabsList, TabsTrigger } from '@/shared/ui'
+import CustomSelect from '@/shared/components/CustomSelect'
 import { useAuth } from '@/shared/hooks/useAuth'
 import { useUserPrefsStore } from '@/shared/store/userPrefsStore'
-import { useTaskStore, selectFilteredTasks, type TaskFilter } from '@/tools/notes/tasks/store/taskStore'
-import { createTask, deleteTask, toggleTaskCompletion, updateTask } from '@/tools/notes/tasks/services/taskService'
-import type { Task, TaskPriority } from '@/tools/notes/tasks/types/task'
+import { confirmDialog } from '@/shared/utils/dialog'
 import { cancelTaskNotification, scheduleTaskNotification } from '@/shared/utils/notifications'
-import { askGeminiToParseTasks } from '@/shared/utils/ai'
 import { cn } from '@/shared/utils/cn'
-import CustomSelect from '@/shared/components/CustomSelect'
-
-const PRIORITY_STYLES: Record<TaskPriority, { label: string; badge: string }> = {
-  high: { label: 'High', badge: 'bg-status-err/15 text-status-err border-status-err/30' },
-  medium: { label: 'Medium', badge: 'bg-status-warn/15 text-status-warn border-status-warn/30' },
-  low: { label: 'Low', badge: 'bg-accent/10 text-accent-text border-accent/25' },
-}
+import { useTaskStore } from '@/tools/notes/tasks/store/taskStore'
+import { batchUpdateTasks, updateTask } from '@/tools/notes/tasks/services/taskService'
+import type {
+  Task, TaskGroupBy, TaskPriority, TaskSmartFilter, TaskSortBy, TaskStatus, TaskViewMode,
+} from '@/tools/notes/tasks/types/task'
+import {
+  collectAllTaskTags, filterTasks, getTaskStatus, isTaskDueToday,
+  isTaskOverdue, isTaskUpcoming, sortTasks,
+} from '@/tools/notes/tasks/utils/taskHelpers'
+import TaskQuickAdd from '@/tools/notes/tasks/components/TaskQuickAdd'
+import TaskBulkBar from '@/tools/notes/tasks/components/TaskBulkBar'
+import TaskListView from '@/tools/notes/tasks/components/TaskListView'
+import TaskKanbanView from '@/tools/notes/tasks/components/TaskKanbanView'
+import TaskCalendarView from '@/tools/notes/tasks/components/TaskCalendarView'
+import TaskDetailDrawer from '@/tools/notes/tasks/components/TaskDetailDrawer'
 
 export default function TasksPage() {
   const { user } = useAuth()
   const allTasks = useTaskStore((s) => s.tasks)
-  const tasks = useTaskStore(selectFilteredTasks)
   const loading = useTaskStore((s) => s.loading)
-  const filter = useTaskStore((s) => s.filter)
+  const viewMode = useTaskStore((s) => s.viewMode)
+  const smartFilter = useTaskStore((s) => s.smartFilter)
+  const sortBy = useTaskStore((s) => s.sortBy)
+  const groupBy = useTaskStore((s) => s.groupBy)
+  const tagFilter = useTaskStore((s) => s.tagFilter)
+  const selectedIds = useTaskStore((s) => s.selectedIds)
+
   const setFilter = useTaskStore((s) => s.setFilter)
+  const setViewMode = useTaskStore((s) => s.setViewMode)
+  const setSmartFilter = useTaskStore((s) => s.setSmartFilter)
+  const setSortBy = useTaskStore((s) => s.setSortBy)
+  const setGroupBy = useTaskStore((s) => s.setGroupBy)
+  const setTagFilter = useTaskStore((s) => s.setTagFilter)
+  const toggleSelected = useTaskStore((s) => s.toggleSelected)
+  const selectAll = useTaskStore((s) => s.selectAll)
+  const clearSelection = useTaskStore((s) => s.clearSelection)
   const removeTask = useTaskStore((s) => s.removeTask)
 
-  const [title, setTitle] = useState('')
-  const [dueDate, setDueDate] = useState('')
-  const [priority, setPriority] = useState<TaskPriority>('medium')
-  const [adding, setAdding] = useState(false)
   const [search, setSearch] = useState('')
   const [priorityFilter, setPriorityFilter] = useState<TaskPriority | 'all'>('all')
-
-  // Inline edit state
-  const [editingId, setEditingId] = useState<string | null>(null)
-  const [editTitle, setEditTitle] = useState('')
-  const [editDueDate, setEditDueDate] = useState('')
-  const [editPriority, setEditPriority] = useState<TaskPriority>('medium')
-
-  // AI Task Builder States
-  const [aiPrompt, setAiPrompt] = useState('')
-  const [aiGenerating, setAiGenerating] = useState(false)
-  const [showAiBuilder, setShowAiBuilder] = useState(false)
+  const [activeTaskId, setActiveTaskId] = useState<string | null>(null)
+  const [autoStartFocus, setAutoStartFocus] = useState(false)
 
   const stats = useMemo(() => {
+    const now = new Date()
+    let completed = 0
+    let inProgress = 0
+    let overdue = 0
+    let today = 0
+    let upcoming = 0
+    for (const t of allTasks) {
+      const st = getTaskStatus(t)
+      if (st === 'done') {
+        completed += 1
+        continue
+      }
+      if (st === 'in_progress') inProgress += 1
+      if (isTaskOverdue(t, now)) overdue += 1
+      if (isTaskDueToday(t, now)) today += 1
+      if (isTaskUpcoming(t, now)) upcoming += 1
+    }
     const total = allTasks.length
-    const completed = allTasks.filter((t) => t.isCompleted).length
     const active = total - completed
-    const overdue = allTasks.filter((t) => !t.isCompleted && t.dueDate && isDatePast(parseIsoDate(t.dueDate))).length
-    const pct = total ? Math.round((completed / total) * 100) : 0
-    return { total, completed, active, overdue, pct }
+    const pct = total > 0 ? Math.round((completed / total) * 100) : 0
+    return { total, completed, active, inProgress, overdue, today, upcoming, pct }
   }, [allTasks])
 
+  const allTags = useMemo(() => collectAllTaskTags(allTasks), [allTasks])
+
   const visibleTasks = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    return tasks.filter((t) => {
-      if (priorityFilter !== 'all' && (t.priority ?? 'medium') !== priorityFilter) return false
-      if (q && !t.title.toLowerCase().includes(q)) return false
-      return true
+    const filtered = filterTasks(allTasks, {
+      smartFilter,
+      search,
+      priority: priorityFilter,
+      tag: tagFilter,
     })
-  }, [tasks, search, priorityFilter])
+    return sortTasks(filtered, sortBy)
+  }, [allTasks, smartFilter, search, priorityFilter, tagFilter, sortBy])
 
-  async function handleCreate(e: React.FormEvent) {
-    e.preventDefault()
-    if (!user) return
-    if (!title.trim()) {
-      return toast.error('Task title cannot be empty')
-    }
+  const activeTask = useMemo(
+    () => (activeTaskId ? allTasks.find((t) => t.id === activeTaskId) ?? null : null),
+    [allTasks, activeTaskId],
+  )
 
-    setAdding(true)
+  function handleViewModeChange(next: string) {
+    const mode = next as TaskViewMode
+    setViewMode(mode)
+    useUserPrefsStore.getState().patchPrefs('notes', { taskViewMode: mode })
+  }
+
+  function handleSortChange(next: string) {
+    const value = next as TaskSortBy
+    setSortBy(value)
+    useUserPrefsStore.getState().patchPrefs('notes', { taskSortBy: value })
+  }
+
+  function handleGroupChange(next: string) {
+    const value = next as TaskGroupBy
+    setGroupBy(value)
+    useUserPrefsStore.getState().patchPrefs('notes', { taskGroupBy: value })
+  }
+
+  function handleSmartFilterClick(next: TaskSmartFilter) {
+    setSmartFilter(next)
+    const legacyFilter =
+      next === 'all' ? 'all' : next === 'completed' ? 'completed' : 'active'
+    setFilter(legacyFilter)
+    useUserPrefsStore.getState().patchPrefs('notes', { taskFilter: legacyFilter })
+  }
+
+  async function handleToggleComplete(task: Task) {
+    const currentlyDone = getTaskStatus(task) === 'done'
+    const nextDone = !currentlyDone
     try {
-      const taskId = await createTask(user.uid, {
-        title: title.trim(),
-        dueDate: dueDate || null,
-        priority,
+      const res = await updateTask(task.id, {
+        isCompleted: nextDone,
+        status: nextDone ? 'done' : 'todo',
       })
-      if (dueDate) {
-        await scheduleTaskNotification(taskId, title.trim(), dueDate)
-      }
-      toast.success('Task created!')
-      setTitle('')
-      setDueDate('')
-      setPriority('medium')
-    } catch (err) {
-      toast.error((err as Error).message)
-    } finally {
-      setAdding(false)
-    }
-  }
-
-  async function handleAiGenerate() {
-    if (!user || !aiPrompt.trim()) return
-    setAiGenerating(true)
-    try {
-      const parsedTasks = await askGeminiToParseTasks(aiPrompt.trim())
-      if (parsedTasks.length === 0) {
-        toast.error('AI could not identify any tasks. Try rephrasing.')
-        return
-      }
-
-      let createdCount = 0
-      for (const t of parsedTasks) {
-        const taskId = await createTask(user.uid, {
-          title: t.title,
-          dueDate: t.dueDate,
-          priority: 'medium',
-        })
-        if (t.dueDate) {
-          await scheduleTaskNotification(taskId, t.title, t.dueDate)
+      if (nextDone) {
+        await cancelTaskNotification(task.id)
+        if (res.nextTask) {
+          toast.success('Đã hoàn thành và tạo lịch lặp tiếp theo!')
         }
-        createdCount++
+      } else if (task.dueDate) {
+        await scheduleTaskNotification(task.id, task.title, task.dueDate)
       }
-
-      toast.success(`Successfully created ${createdCount} tasks using AI!`)
-      setAiPrompt('')
-      setShowAiBuilder(false)
     } catch (err) {
       toast.error((err as Error).message)
-    } finally {
-      setAiGenerating(false)
     }
   }
 
-  async function handleToggle(taskId: string, currentStatus: boolean) {
+  async function handleStatusChange(task: Task, status: TaskStatus) {
     try {
-      await toggleTaskCompletion(taskId, !currentStatus)
-      if (!currentStatus) {
-        await cancelTaskNotification(taskId)
-      } else {
-        const task = allTasks.find((t) => t.id === taskId)
-        if (task?.dueDate) {
-          await scheduleTaskNotification(taskId, task.title, task.dueDate)
+      const res = await updateTask(task.id, { status, isCompleted: status === 'done' })
+      if (status === 'done') {
+        await cancelTaskNotification(task.id)
+        if (res.nextTask) {
+          toast.success('Đã hoàn thành và tạo lịch lặp tiếp theo!')
         }
       }
-    } catch (err) {
-      toast.error((err as Error).message)
-    }
-  }
-
-  function startEdit(task: Task) {
-    setEditingId(task.id)
-    setEditTitle(task.title)
-    setEditDueDate(task.dueDate ?? '')
-    setEditPriority(task.priority ?? 'medium')
-  }
-
-  async function saveEdit(taskId: string) {
-    if (!editTitle.trim()) {
-      toast.error('Task title cannot be empty')
-      return
-    }
-    try {
-      await updateTask(taskId, {
-        title: editTitle.trim(),
-        dueDate: editDueDate || null,
-        priority: editPriority,
-      })
-      setEditingId(null)
-      toast.success('Task updated')
-    } catch (err) {
-      toast.error((err as Error).message)
-    }
-  }
-
-  async function handleDelete(task: Task) {
-    if (!user || task.userId !== user.uid) {
-      toast.error('Cannot delete task: owner mismatch')
-      return
-    }
-
-    try {
-      await deleteTask(task.id)
-      removeTask(task.id)
-      await cancelTaskNotification(task.id)
-      toast.success('Task deleted')
     } catch (err) {
       toast.error((err as Error).message)
     }
   }
 
   async function handleClearCompleted() {
-    const completed = allTasks.filter((t) => t.isCompleted)
-    if (!completed.length) return
+    const completedIds = allTasks
+      .filter((t) => getTaskStatus(t) === 'done')
+      .map((t) => t.id)
+    if (completedIds.length === 0) return
+    const ok = await confirmDialog(
+      `Dọn dẹp ${completedIds.length} công việc đã xong?`,
+      'Tất cả công việc đã hoàn thành sẽ bị xóa vĩnh viễn.',
+      'Xóa tất cả',
+    )
+    if (!ok) return
     try {
-      await Promise.all(
-        completed.map(async (t) => {
-          await deleteTask(t.id)
-          removeTask(t.id)
-          await cancelTaskNotification(t.id)
-        }),
-      )
-      toast.success(`Cleared ${completed.length} completed task(s)`)
+      await batchUpdateTasks('delete', completedIds)
+      await Promise.all(completedIds.map((id) => cancelTaskNotification(id)))
+      clearSelection()
+      toast.success(`Đã xóa ${completedIds.length} công việc đã hoàn thành`)
     } catch (err) {
       toast.error((err as Error).message)
     }
   }
 
-  async function handleCopyTask(text: string) {
-    await navigator.clipboard.writeText(text)
-    toast.success('Copied task!')
+  function handleOpenDetail(task: Task, startFocus = false) {
+    setAutoStartFocus(startFocus)
+    setActiveTaskId(task.id)
   }
 
-  function getDueDateBadge(dateStr: string | null, isCompleted: boolean) {
-    if (!dateStr) return null
-    const date = parseIsoDate(dateStr)
-    const isOverdue = isDatePast(date) && !isCompleted
-
-    let label = ''
-    try {
-      label = formatTaskDueDate(date, dateStr.includes('T'))
-    } catch {
-      label = dateStr
-    }
-
-    if (isOverdue) {
-      return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-status-err text-white px-2.5 py-0.5 text-[11px] font-semibold animate-pulse shadow-sm">
-          <Calendar size={11} />
-          Overdue: {label}
-        </span>
-      )
-    }
-
-    if (isDateToday(date) && !isCompleted) {
-      return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-status-warn/20 text-status-warn px-2.5 py-0.5 text-[11px] font-semibold border border-status-warn/30">
-          <Calendar size={11} />
-          Today: {label}
-        </span>
-      )
-    }
-
-    return (
-      <span
-        className={cn(
-          'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium',
-          isCompleted ? 'bg-rail text-ink-muted' : 'bg-accent/10 text-accent-text',
-        )}
-      >
-        <Calendar size={11} />
-        Due: {label}
-      </span>
-    )
-  }
+  const smartFilterOptions: Array<{ id: TaskSmartFilter; label: string; count: number }> = [
+    { id: 'all', label: 'Tất cả', count: stats.total },
+    { id: 'today', label: 'Hôm nay', count: stats.today },
+    { id: 'overdue', label: 'Quá hạn', count: stats.overdue },
+    { id: 'upcoming', label: 'Sắp tới', count: stats.upcoming },
+    { id: 'in_progress', label: 'Đang làm', count: stats.inProgress },
+    { id: 'completed', label: 'Hoàn thành', count: stats.completed },
+  ]
 
   return (
-    <div className="flex-1 overflow-y-auto p-4 pb-24 sm:p-6 md:pb-8 animate-fade-in-up">
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-5">
-        {/* Header + Stats */}
-        <div className="rounded-2xl border border-line bg-panel p-4 sm:p-5 shadow-sm">
-          <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
+    <div className="flex-1 overflow-y-auto p-4 pb-24 sm:p-6 md:pb-8">
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
+        {/* Header & Stats */}
+        <header className="rounded-xl border border-line bg-panel p-4">
+          <div className="flex flex-col justify-between gap-3 md:flex-row md:items-center">
             <div>
-              <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-ink">Tasks</h1>
-              <p className="text-sm text-ink-muted">
-                {stats.active} active · {stats.completed} completed
-                {stats.overdue > 0 ? ` · ${stats.overdue} overdue` : ''}
+              <h1 className="font-display text-2xl font-semibold tracking-wide text-ink sm:text-3xl">
+                Tasks
+              </h1>
+              <p className="mt-0.5 text-xs text-ink-muted">
+                {stats.active} đang mở · {stats.inProgress} đang làm · {stats.completed} hoàn thành
+                {stats.overdue > 0 ? ` · ${stats.overdue} quá hạn` : ''}
               </p>
             </div>
+
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex gap-1 rounded-xl border border-line bg-ground p-1">
-                {(['all', 'active', 'completed'] as TaskFilter[]).map((f) => (
-                  <button
-                    key={f}
-                    onClick={() => {
-                      setFilter(f)
-                      useUserPrefsStore.getState().patchPrefs('notes', { taskFilter: f })
-                    }}
-                    className={cn(
-                      'rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all capitalize',
-                      filter === f
-                        ? 'bg-accent text-white shadow-sm'
-                        : 'text-ink-muted hover:text-ink',
-                    )}
-                  >
-                    {f}
-                  </button>
-                ))}
-              </div>
+              <Tabs value={viewMode} onValueChange={handleViewModeChange}>
+                <TabsList layoutId="tasks-view-tabs" activeValue={viewMode}>
+                  <TabsTrigger value="list">
+                    <List size={14} /> Danh sách
+                  </TabsTrigger>
+                  <TabsTrigger value="kanban">
+                    <KanbanSquare size={14} /> Kanban
+                  </TabsTrigger>
+                  <TabsTrigger value="calendar">
+                    <CalendarDays size={14} /> Lịch
+                  </TabsTrigger>
+                </TabsList>
+              </Tabs>
+
               {stats.completed > 0 && (
-                <button
+                <Button
                   type="button"
+                  variant="outline"
+                  size="sm"
                   onClick={() => void handleClearCompleted()}
-                  className="rounded-xl border border-line bg-ground px-3 py-2 text-xs font-semibold text-ink-muted transition hover:border-status-err/40 hover:text-status-err"
                 >
-                  Clear completed ({stats.completed})
-                </button>
+                  <Trash2 size={13} />
+                  Dọn đã xong ({stats.completed})
+                </Button>
               )}
             </div>
           </div>
 
-          {/* Progress bar */}
-          <div className="mt-4">
-            <div className="mb-1 flex items-center justify-between text-xs text-ink-muted">
-              <span>Completion progress</span>
-              <span className="font-semibold text-ink">{stats.pct}%</span>
+          <div className="mt-3">
+            <div className="mb-1 flex items-center justify-between text-[11px] text-ink-muted">
+              <span>Tiến độ hoàn thành</span>
+              <span className="font-mono font-semibold tabular-nums text-ink">{stats.pct}%</span>
             </div>
-            <div className="h-2 w-full overflow-hidden rounded-full bg-rail">
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-subtle">
               <div
-                className="h-full rounded-full bg-accent transition-all duration-500"
+                className="h-full rounded-full bg-accent transition-all duration-300"
                 style={{ width: `${stats.pct}%` }}
               />
             </div>
           </div>
+        </header>
+
+        {/* Smart Filter Pills */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {smartFilterOptions.map((item) => {
+            const active = smartFilter === item.id
+            const isOverdueAlert = item.id === 'overdue' && item.count > 0 && !active
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => handleSmartFilterClick(item.id)}
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                  active
+                    ? 'border-accent bg-accent text-white'
+                    : isOverdueAlert
+                      ? 'border-status-err/40 bg-status-err/10 text-status-err hover:bg-status-err/15'
+                      : 'border-line bg-panel text-ink-body hover:border-line-strong hover:text-ink',
+                )}
+              >
+                {item.label}
+                <span
+                  className={cn(
+                    'font-mono text-[10px] tabular-nums',
+                    active ? 'text-white/85' : 'text-ink-muted',
+                  )}
+                >
+                  {item.count}
+                </span>
+              </button>
+            )
+          })}
         </div>
 
-        {/* AI Task Builder Toggle & Accordion */}
-        <div>
-          <button
-            type="button"
-            onClick={() => setShowAiBuilder(!showAiBuilder)}
-            className="inline-flex items-center gap-1.5 text-sm font-semibold text-accent-text hover:text-accent-text-hover transition-colors"
-          >
-            <Sparkles size={16} />
-            {showAiBuilder ? 'Hide AI Task Builder' : 'Try AI Task Builder (Natural Language)'}
-          </button>
+        {/* Quick Add + AI Task Builder */}
+        {user && <TaskQuickAdd userId={user.uid} />}
 
-          {showAiBuilder && (
-            <div className="mt-3 rounded-2xl border border-dashed border-accent/40 bg-accent/5 p-4 shadow-sm animate-slide-down">
-              <h3 className="mb-2 flex items-center gap-1.5 text-sm font-bold text-accent-text">
-                <Sparkles size={15} /> AI Task Builder
-              </h3>
-              <p className="mb-3 text-xs text-ink-muted">
-                Type a prompt (e.g. "Design logo today at 3pm, review code tomorrow at 10am"). AI will parse and create tasks automatically.
-              </p>
-              <div className="flex flex-col gap-3">
-                <div className="relative">
-                  <textarea
-                    value={aiPrompt}
-                    onChange={(e) => setAiPrompt(e.target.value)}
-                    placeholder="Tell AI what tasks you want to create..."
-                    rows={3}
-                    className="w-full rounded-xl border border-line bg-ground px-4 py-2.5 text-sm outline-none focus:border-accent"
-                  />
-                </div>
-                <div className="flex justify-end">
-                  <button
-                    type="button"
-                    onClick={handleAiGenerate}
-                    disabled={aiGenerating || !aiPrompt.trim()}
-                    className="flex items-center gap-2 rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-accent-hover active:scale-95 disabled:opacity-50"
-                  >
-                    {aiGenerating ? <Loader2 size={16} className="animate-spin" /> : <Wand2 size={16} />}
-                    {aiGenerating ? 'Parsing & Creating...' : 'Generate Tasks'}
-                  </button>
-                </div>
-              </div>
+        {/* Search, Priority, Tag, Sort & Group Controls */}
+        <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-1 flex-wrap items-center gap-2">
+            <div className="relative min-w-[200px] flex-1 max-w-sm">
+              <Search
+                size={14}
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted"
+              />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Tìm tiêu đề, mô tả, nhãn, bước con..."
+                className="h-8 w-full rounded-md border border-line bg-panel pl-8 pr-3 text-xs text-ink outline-none focus:border-accent"
+              />
             </div>
-          )}
-        </div>
 
-        {/* Add Task Form */}
-        <form
-          onSubmit={handleCreate}
-          className="flex flex-col gap-2.5 rounded-2xl border border-line bg-panel p-3.5 shadow-sm md:flex-row md:items-center"
-        >
-          <div className="relative flex-1">
-            <input
-              type="text"
-              placeholder="What needs to be done?"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              className="w-full rounded-xl border border-line bg-ground px-4 py-2.5 text-sm outline-none focus:border-accent"
-            />
+            <div className="flex flex-wrap items-center gap-1">
+              {(['all', 'high', 'medium', 'low'] as const).map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => setPriorityFilter(p)}
+                  className={cn(
+                    'rounded-md border px-2 py-1 text-[11px] font-medium transition-colors',
+                    priorityFilter === p
+                      ? 'border-accent/40 bg-accent-soft text-accent-text'
+                      : 'border-line bg-panel text-ink-muted hover:text-ink',
+                  )}
+                >
+                  {p === 'all' ? 'Mọi ưu tiên' : p === 'high' ? 'Cao' : p === 'medium' ? 'TB' : 'Thấp'}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <CustomSelect
-              value={priority}
-              onChange={(val) => setPriority(val as TaskPriority)}
-              ariaLabel="Priority"
-              options={[
-                { value: 'high', label: '🔴 High' },
-                { value: 'medium', label: '🟡 Medium' },
-                { value: 'low', label: '🔵 Low' },
-              ]}
-              className="min-w-[125px]"
-            />
-            <input
-              type="datetime-local"
-              value={dueDate}
-              onChange={(e) => setDueDate(e.target.value)}
-              className="rounded-xl border border-line bg-ground px-3 py-2 text-sm outline-none focus:border-accent"
-            />
-            <button
-              type="submit"
-              disabled={adding || !title.trim()}
-              className="flex items-center justify-center gap-1.5 rounded-xl bg-accent px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-accent-hover active:scale-95 disabled:opacity-50"
-            >
-              {adding ? <Loader2 size={16} className="animate-spin" /> : <Plus size={16} />}
-              Add
-            </button>
-          </div>
-        </form>
+            {allTags.length > 0 && (
+              <CustomSelect
+                size="sm"
+                searchable
+                value={tagFilter ?? ''}
+                onChange={(val) => setTagFilter(val || null)}
+                ariaLabel="Lọc theo nhãn"
+                options={[
+                  { value: '', label: 'Tất cả nhãn' },
+                  ...allTags.map((t) => ({
+                    value: t.tag,
+                    label: `#${t.tag}`,
+                    meta: String(t.count),
+                  })),
+                ]}
+                className="min-w-[125px]"
+              />
+            )}
 
-        {/* Search & Priority Filter Bar */}
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div className="relative flex-1 max-w-md">
-            <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search tasks..."
-              className="w-full rounded-xl border border-line bg-ground py-2 pl-9 pr-3 text-sm outline-none focus:border-accent"
+            <CustomSelect
+              size="sm"
+              value={sortBy}
+              onChange={handleSortChange}
+              ariaLabel="Sắp xếp công việc"
+              options={[
+                { value: 'custom', label: 'Thứ tự tùy chỉnh' },
+                { value: 'dueDate', label: 'Theo hạn chót' },
+                { value: 'priority', label: 'Theo ưu tiên' },
+                { value: 'createdAt', label: 'Mới tạo nhất' },
+              ]}
+              className="min-w-[140px]"
             />
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(['all', 'high', 'medium', 'low'] as const).map((p) => (
-              <button
-                key={p}
-                type="button"
-                onClick={() => setPriorityFilter(p)}
-                className={cn(
-                  'rounded-lg border px-2.5 py-1 text-xs font-semibold capitalize transition',
-                  priorityFilter === p
-                    ? 'border-accent bg-accent/15 text-accent-text'
-                    : 'border-line bg-ground text-ink-muted hover:text-ink',
-                )}
-              >
-                {p === 'all' ? 'All priorities' : p}
-              </button>
-            ))}
+
+            {viewMode === 'list' && (
+              <CustomSelect
+                size="sm"
+                value={groupBy}
+                onChange={handleGroupChange}
+                ariaLabel="Nhóm công việc"
+                options={[
+                  { value: 'schedule', label: 'Nhóm: Lịch' },
+                  { value: 'priority', label: 'Nhóm: Ưu tiên' },
+                  { value: 'none', label: 'Không nhóm' },
+                ]}
+                className="min-w-[125px]"
+              />
+            )}
           </div>
         </div>
 
-        {/* Task List */}
-        {loading ? (
-          <div className="flex flex-col items-center justify-center py-12 text-ink-muted">
-            <Loader2 className="mb-2 animate-spin text-accent-text" size={28} />
-            Loading tasks...
-          </div>
-        ) : visibleTasks.length === 0 ? (
-          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-line bg-panel py-16 text-center text-ink-muted">
-            <ListTodo size={44} className="mb-3 text-ink-muted/30" />
-            <h3 className="font-semibold text-ink">No tasks found</h3>
-            <p className="mt-1 text-sm">Create a task above or let AI generate a checklist for you.</p>
-          </div>
-        ) : (
-          <div className="flex flex-col gap-2.5">
-            {visibleTasks.map((task) => {
-              const p = task.priority ?? 'medium'
-              const isEditing = editingId === task.id
-              return (
-                <div
-                  key={task.id}
-                  className={cn(
-                    'group flex flex-col gap-3 rounded-2xl border border-line bg-panel p-3.5 transition-all duration-200 hover:border-accent/40 hover:shadow-md sm:flex-row sm:items-center sm:justify-between',
-                    task.isCompleted && 'opacity-65',
-                  )}
-                >
-                  {isEditing ? (
-                    <div className="flex flex-1 flex-wrap items-center gap-2">
-                      <input
-                        value={editTitle}
-                        onChange={(e) => setEditTitle(e.target.value)}
-                        className="min-w-[180px] flex-1 rounded-lg border border-accent bg-ground px-3 py-1.5 text-sm outline-none"
-                        autoFocus
-                      />
-                      <CustomSelect
-                        size="sm"
-                        value={editPriority}
-                        onChange={(val) => setEditPriority(val as TaskPriority)}
-                        ariaLabel="Edit priority"
-                        options={[
-                          { value: 'high', label: '🔴 High' },
-                          { value: 'medium', label: '🟡 Medium' },
-                          { value: 'low', label: '🔵 Low' },
-                        ]}
-                      />
-                      <input
-                        type="datetime-local"
-                        value={editDueDate}
-                        onChange={(e) => setEditDueDate(e.target.value)}
-                        className="rounded-lg border border-line bg-ground px-2.5 py-1.5 text-xs"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => void saveEdit(task.id)}
-                        className="rounded-lg bg-accent p-2 text-white hover:bg-accent-hover"
-                        title="Save"
-                      >
-                        <Check size={15} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setEditingId(null)}
-                        className="rounded-lg border border-line p-2 text-ink-muted hover:text-ink"
-                        title="Cancel"
-                      >
-                        <X size={15} />
-                      </button>
-                    </div>
-                  ) : (
-                    <>
-                      <div className="flex min-w-0 flex-1 items-start gap-3">
-                        <button
-                          onClick={() => handleToggle(task.id, task.isCompleted)}
-                          className="mt-0.5 shrink-0 text-ink-muted transition hover:text-accent-text active:scale-90"
-                          aria-label={task.isCompleted ? 'Mark incomplete' : 'Mark complete'}
-                        >
-                          {task.isCompleted ? (
-                            <CheckCircle2 size={21} className="text-status-ok" />
-                          ) : (
-                            <Circle size={21} />
-                          )}
-                        </button>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <p
-                              className={cn(
-                                'break-words text-sm font-medium transition-all',
-                                task.isCompleted ? 'line-through text-ink-muted' : 'text-ink',
-                              )}
-                            >
-                              {task.title}
-                            </p>
-                          </div>
-                          <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                            <span className={cn('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold', PRIORITY_STYLES[p].badge)}>
-                              <Flag size={10} /> {PRIORITY_STYLES[p].label}
-                            </span>
-                            {getDueDateBadge(task.dueDate, task.isCompleted)}
-                          </div>
-                        </div>
-                      </div>
+        {/* Bulk Action Bar */}
+        {viewMode === 'list' && (
+          <TaskBulkBar
+            selectedIds={selectedIds}
+            totalVisibleCount={visibleTasks.length}
+            onClear={clearSelection}
+            onSelectAllVisible={() => selectAll(visibleTasks.map((t) => t.id))}
+          />
+        )}
 
-                      <div className="flex items-center justify-end gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
-                        <button
-                          type="button"
-                          onClick={() => void handleCopyTask(task.title)}
-                          title="Copy task text"
-                          className="rounded-lg p-1.5 text-ink-muted hover:bg-rail hover:text-accent-text"
-                        >
-                          <Copy size={15} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => startEdit(task)}
-                          title="Edit task"
-                          className="rounded-lg p-1.5 text-ink-muted hover:bg-rail hover:text-accent-text"
-                        >
-                          <Edit3 size={15} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(task)}
-                          title="Delete task"
-                          className="rounded-lg p-1.5 text-ink-muted hover:bg-status-err/10 hover:text-status-err"
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                      </div>
-                    </>
-                  )}
-                </div>
-              )
-            })}
+        {/* Main Content View */}
+        {loading ? (
+          <div className="flex flex-col items-center justify-center py-14 text-xs text-ink-muted">
+            <Loader2 size={24} className="mb-2 animate-spin text-accent-text" />
+            Đang tải công việc...
           </div>
+        ) : viewMode === 'kanban' && user ? (
+          <TaskKanbanView
+            userId={user.uid}
+            tasks={visibleTasks}
+            onOpenDetail={(task) => handleOpenDetail(task)}
+          />
+        ) : viewMode === 'calendar' && user ? (
+          <TaskCalendarView
+            userId={user.uid}
+            tasks={visibleTasks}
+            onOpenDetail={(task) => handleOpenDetail(task)}
+          />
+        ) : visibleTasks.length === 0 ? (
+          <EmptyState
+            icon={<ListTodo size={28} />}
+            title="Không tìm thấy công việc"
+            description="Thử thay đổi bộ lọc, tạo công việc mới ở trên hoặc dùng AI Task Builder."
+          />
+        ) : (
+          <TaskListView
+            tasks={visibleTasks}
+            groupBy={groupBy}
+            selectedIds={selectedIds}
+            onToggleSelected={toggleSelected}
+            onToggleComplete={(task) => void handleToggleComplete(task)}
+            onStatusChange={(task, st) => void handleStatusChange(task, st)}
+            onOpenDetail={handleOpenDetail}
+          />
         )}
       </div>
+
+      {/* Task Detail Drawer */}
+      {user && (
+        <TaskDetailDrawer
+          task={activeTask}
+          userId={user.uid}
+          autoStartFocus={autoStartFocus}
+          onClose={() => {
+            setActiveTaskId(null)
+            setAutoStartFocus(false)
+          }}
+          onDeleted={(taskId) => removeTask(taskId)}
+        />
+      )}
     </div>
   )
 }

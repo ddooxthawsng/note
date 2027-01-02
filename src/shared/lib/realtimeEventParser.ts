@@ -45,6 +45,7 @@ export type UnknownRealtimeEvent = {
 }
 
 export type RealtimeEvent =
+  | { type: 'workspace_changed' }
   | NotesChangedEvent
   | FoldersChangedEvent
   | ChatRoomsChangedEvent
@@ -74,6 +75,8 @@ export function parseRealtimeEvent(raw: string): RealtimeEvent | null {
   }
 
   switch (type) {
+    case 'workspace_changed':
+      return { type }
     case 'notes_changed': {
       const evt: NotesChangedEvent = {
         type: 'notes_changed',

@@ -7,6 +7,7 @@ import toast from 'react-hot-toast'
 import { FaroMark } from '@/shared/components/FaroLogo'
 import { cn } from '@/shared/utils/cn'
 import { sanitizeRichHtml } from '@/shared/utils/sanitizeHtml'
+import { autoLinkifyHtml, isSafeLinkHref } from '@/tools/notes/utils/noteLinks'
 
 const cardColors: Record<string, string> = {
   red: 'bg-[#fdf2f0] border-[#fad2cf] text-[#c5221f] dark:bg-[#291615] dark:border-[#5f2e2a] dark:text-[#f28b82]',
@@ -74,7 +75,21 @@ export default function ShareNotePage() {
   }, [note])
 
   function handleSharedContentClick(e: React.MouseEvent<HTMLDivElement>) {
-    const copyBlock = (e.target as HTMLElement).closest('[data-type="copy-block"]') as HTMLElement | null
+    const targetEl = e.target as HTMLElement
+    const anchor = targetEl.closest('a[href]') as HTMLAnchorElement | null
+    if (anchor && !anchor.closest('[data-type="copy-block"]')) {
+      const rawHref = (anchor.getAttribute('href') || '').trim()
+      if (!isSafeLinkHref(rawHref)) {
+        e.preventDefault()
+        return
+      }
+      if (/^https?:\/\//i.test(rawHref)) {
+        e.preventDefault()
+        window.open(rawHref, '_blank', 'noopener,noreferrer')
+      }
+      return
+    }
+    const copyBlock = targetEl.closest('[data-type="copy-block"]') as HTMLElement | null
     if (copyBlock) {
       const target = (copyBlock.querySelector('.copy-block-content') as HTMLElement | null) ?? copyBlock
       const text = target.innerText.replace(/^\n+|\n+$/g, '')
@@ -169,7 +184,7 @@ export default function ShareNotePage() {
             onClick={handleSharedContentClick}
             className="shared-note-content prose dark:prose-invert max-w-none text-base leading-relaxed break-words outline-none"
             dangerouslySetInnerHTML={{
-              __html: sanitizeRichHtml(note.content || '<p class="italic text-ink-muted">No content yet…</p>'),
+              __html: sanitizeRichHtml(autoLinkifyHtml(note.content || '<p class="italic text-ink-muted">No content yet…</p>')),
             }}
           />
         </div>

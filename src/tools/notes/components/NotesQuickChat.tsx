@@ -24,6 +24,7 @@ import { useAuth } from '@/shared/hooks/useAuth'
 import { onDataChanged } from '@/shared/lib/localCache'
 import { onChatRemoteEvent } from '@/shared/lib/realtimeEvents'
 import { cn } from '@/shared/utils/cn'
+import { isStaffAdmin } from '@/shared/utils/permissions'
 import { resolveRoomDisplayName } from '@/tools/chat/chatHelpers'
 import {
   connectRoomWebSocket,
@@ -214,7 +215,7 @@ function QuickChatAttachmentCard({
 export default function NotesQuickChat() {
   const { user } = useAuth()
   const uid = user?.uid ?? null
-  const canUploadFiles = user?.role === 'admin' || Boolean(user?.canUpload)
+  const canUploadFiles = isStaffAdmin(user) || Boolean(user?.canUpload)
   const [quota, setQuota] = useState<StorageQuota | null>(null)
   const navigate = useNavigate()
 
@@ -753,7 +754,7 @@ export default function NotesQuickChat() {
               <button
                 type="button"
                 onClick={() => setNewChatOpen(true)}
-                title={user.role === 'admin' ? 'Tạo cuộc trò chuyện mới' : 'Nhắn tin 1-1 mới'}
+                title={isStaffAdmin(user) ? 'Tạo cuộc trò chuyện mới' : 'Nhắn tin 1-1 mới'}
                 aria-label="Tạo cuộc trò chuyện mới"
                 className="rounded-lg p-1.5 text-ink-muted transition hover:bg-panel hover:text-accent-text"
               >
@@ -1011,7 +1012,7 @@ export default function NotesQuickChat() {
       <NewChatModal
         open={newChatOpen}
         currentUid={user.uid}
-        allowGroup={user.role === 'admin'}
+        allowGroup={isStaffAdmin(user)}
         onClose={() => setNewChatOpen(false)}
         onCreate={handleCreateQuickChatRoom}
       />

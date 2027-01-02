@@ -34,7 +34,6 @@ const RESOURCE_PREFIXES = [
   '/api/config',
   '/api/admin',
   '/api/users',
-  '/api/github/trending',
 ]
 
 function resolveGetTtlMs(path: string): number {
@@ -50,7 +49,7 @@ function resolveGetTtlMs(path: string): number {
   ) {
     return 300_000
   }
-  if (clean === '/api/storage/machines' || clean.startsWith('/api/github/trending')) {
+  if (clean === '/api/storage/machines') {
     return 120_000
   }
   if (clean === '/api/bootstrap') {
@@ -128,6 +127,9 @@ export function getApiBaseUrl(): string {
   const configured = import.meta.env.VITE_API_BASE_URL
   if (typeof configured === 'string' && configured.trim().length > 0) {
     return configured.trim().replace(/\/+$/, '')
+  }
+  if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
+    return 'https://tool-note-api.thangdo-note.workers.dev'
   }
   return import.meta.env.DEV ? 'http://127.0.0.1:8787' : ''
 }

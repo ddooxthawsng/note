@@ -154,12 +154,6 @@ struct NoteHistoryOnlyRow {
 }
 
 #[derive(Deserialize)]
-struct ReturningIdRow {
-    #[allow(dead_code)]
-    id: String,
-}
-
-#[derive(Deserialize)]
 struct NoteWsAclRow {
     user_id: String,
     #[serde(default)]
@@ -294,7 +288,7 @@ pub fn can_access_build_note_without_notes_perm(
     if note_type != "build" {
         return false;
     }
-    if user.role == "admin" {
+    if user.is_staff() {
         return true;
     }
     if !user.permissions.build_tool {
@@ -496,7 +490,7 @@ pub async fn handle_notes_routes(
             .to_string();
         if note_type == "build" {
             require_feature_permission(&user, FeaturePermission::BuildTool)?;
-            if user.role != "admin" {
+            if !user.is_staff() {
                 return Err(AppError::Forbidden(
                     "Chỉ Admin mới có quyền tạo bộ cấu hình Build.".to_string(),
                 ));
@@ -530,7 +524,7 @@ pub async fn handle_notes_routes(
             crate::storage::verify_file_key_ownership(
                 &db,
                 &user.uid,
-                user.role == "admin",
+                user.is_staff(),
                 &att_key,
             )
             .await?;
@@ -791,7 +785,7 @@ pub async fn handle_notes_routes(
                     Some(&user.uid),
                     Some(&user.email),
                 );
-                if access == AccessRole::None && user.role != "admin" {
+                if access == AccessRole::None && !user.is_staff() {
                     return Err(AppError::Forbidden("Forbidden".to_string()));
                 }
 
@@ -875,7 +869,7 @@ pub async fn handle_notes_routes(
                 if include_history { "h1" } else { "h0" }
             );
             if let Some(user) = try_authenticate(req, env, false).await {
-                if user.status == "approved" || user.role == "admin" {
+                if user.status == "approved" || user.is_staff() {
                     let role = resolve_access_role(
                         &note.user_id,
                         &note.shared_with,
@@ -884,7 +878,7 @@ pub async fn handle_notes_routes(
                         Some(&user.email),
                     );
                     let has_perm = if note.note_type == "build" {
-                        user.role == "admin"
+                        user.is_staff()
                             || user.permissions.notes
                             || can_access_build_note_without_notes_perm(
                                 &user,
@@ -893,9 +887,9 @@ pub async fn handle_notes_routes(
                                 note.is_shared && !note.is_deleted,
                             )
                     } else {
-                        user.role == "admin" || user.permissions.notes
+                        user.is_staff() || user.permissions.notes
                     };
-                    if has_perm && (role != AccessRole::None || user.role == "admin") {
+                    if has_perm && (role != AccessRole::None || user.is_staff()) {
                         return Ok(Some(etag_json_response(
                             req,
                             &serde_json::json!({ "note": note }),
@@ -988,7 +982,7 @@ pub async fn handle_notes_routes(
                 let deleting_build = body.get("isDeleted").map(js_truthy).unwrap_or(false);
                 let changing_build_meta =
                     existing.note_type != next_type || existing.title != next_title || deleting_build;
-                if user.role != "admin" {
+                if !user.is_staff() {
                     if changing_build_meta {
                         return Err(AppError::Forbidden(
                             "Chỉ Admin mới có quyền chỉnh sửa hoặc xoá bộ cấu hình Build.".to_string(),
@@ -1084,7 +1078,7 @@ pub async fn handle_notes_routes(
                         crate::storage::verify_file_key_ownership(
                             &db,
                             &user.uid,
-                            user.role == "admin",
+                            user.is_staff(),
                             &att_key,
                         )
                         .await?;
@@ -1220,7 +1214,7 @@ pub async fn handle_notes_routes(
                         d1_str(&note_id),
                         d1_i64(exp_ts),
                     ])?
-                    .first::<ReturningIdRow>(None)
+                    .first::<Value>(None)
                     .await?
                 } else {
                     db.prepare(
@@ -1255,7 +1249,7 @@ pub async fn handle_notes_routes(
                         d1_str(&note_id),
                         d1_i64(exp_ts),
                     ])?
-                    .first::<ReturningIdRow>(None)
+                    .first::<Value>(None)
                     .await?
                 };
                 if updated_row.is_none() {
@@ -1579,7 +1573,7 @@ pub async fn handle_notes_routes(
                     "Only the note owner can permanently delete this note".to_string(),
                 ));
             }
-            if row.r#type.as_deref() == Some("build") && user.role != "admin" {
+            if row.r#type.as_deref() == Some("build") && !user.is_staff() {
                 return Err(AppError::Forbidden(
                     "Chỉ Admin mới có quyền xoá bộ cấu hình Build.".to_string(),
                 ));

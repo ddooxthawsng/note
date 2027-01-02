@@ -85,7 +85,8 @@ const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpe?g|webp|gif|avif);base64,[a-z
 export function isSafeAnchorHref(raw: string): boolean {
   const value = raw.trim()
   if (!value) return false
-  if (value.startsWith('#') || (value.startsWith('/') && !value.startsWith('//'))) {
+  if (value.startsWith('//')) return false
+  if (value.startsWith('#') || value.startsWith('/')) {
     return true
   }
   try {

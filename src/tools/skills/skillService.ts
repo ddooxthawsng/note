@@ -1,5 +1,4 @@
 import { apiRequest } from '@/shared/lib/apiClient'
-import type { TrendingRepo } from '@/tools/trending/types'
 import { STATIC_SKILLS_MANIFEST } from './staticSkillsManifest.generated'
 import type { GithubSkillPreview, SkillCategory, SkillItem, SkillPayload } from './types'
 
@@ -169,7 +168,7 @@ export function normalizeCategory(category: string): SkillCategory {
   return 'Custom'
 }
 
-export function inferSkillCategory(input: {
+function inferSkillCategory(input: {
   name: string
   description: string
   tags?: string[]
@@ -222,14 +221,6 @@ export function inferSkillCategory(input: {
     return 'Superpowers Workflow'
   }
   return 'Custom'
-}
-
-export function normalizeRepoUrl(url: string): string {
-  return url
-    .trim()
-    .toLowerCase()
-    .replace(/\.git$/i, '')
-    .replace(/\/+$/, '')
 }
 
 function readLocalCache(): SkillItem[] | null {
@@ -433,12 +424,7 @@ export async function hydrateVaultSkills(skills: SkillItem[]): Promise<SkillItem
   return results
 }
 
-export async function listSkills(): Promise<{ skills: SkillItem[]; fromFallback: boolean }> {
-  const { skills } = await loadStaticVaultSkills()
-  return { skills, fromFallback: false }
-}
-
-export async function createSkill(payload: SkillPayload): Promise<SkillItem> {
+export async function createSkill(payload: SkillPayload, options?: { requireRemote: boolean }): Promise<SkillItem> {
   try {
     const data = await apiRequest<
       { skill?: Record<string, unknown> } & Record<string, unknown>
@@ -458,7 +444,8 @@ export async function createSkill(payload: SkillPayload): Promise<SkillItem> {
       ...cached.filter((s) => s.id !== created.id && s.slug !== created.slug),
     ])
     return created
-  } catch {
+  } catch (err) {
+    if (options?.requireRemote) throw err
     const cleanStack = payload.stack?.trim().toLowerCase() || undefined
     const cleanConflicts =
       payload.conflictsWith && payload.conflictsWith.length > 0
@@ -622,63 +609,6 @@ export async function fetchGithubSkill(url: string): Promise<GithubSkillPreview>
     }
     throw apiErr
   }
-}
-
-export async function importTrendingRepoAsSkill(repo: TrendingRepo): Promise<SkillItem> {
-  let preview: GithubSkillPreview | null = null
-  try {
-    preview = await fetchGithubSkill(repo.htmlUrl)
-  } catch {
-    preview = null
-  }
-
-  const slug = slugify(preview?.slug || repo.name || repo.fullName)
-  const name = (preview?.name && preview.name.trim()) || repo.fullName
-  const description =
-    (preview?.description && preview.description.trim()) ||
-    repo.description ||
-    `GitHub Trending repository: ${repo.fullName}`
-  const mergedTags = Array.from(
-    new Set(
-      [
-        ...(preview?.tags ?? []),
-        ...repo.topics,
-        ...(repo.language ? [repo.language.toLowerCase()] : []),
-        'github-trending',
-      ]
-        .map((t) => t.trim().toLowerCase())
-        .filter(Boolean),
-    ),
-  ).slice(0, 8)
-
-  const category =
-    preview?.category && preview.category !== 'Custom'
-      ? normalizeCategory(preview.category)
-      : inferSkillCategory({
-          name,
-          description,
-          tags: mergedTags,
-          language: repo.language,
-        })
-
-  const rawMd = preview?.cachedSkillMd?.trim() ?? ''
-  const cachedSkillMd =
-    rawMd.length > 0
-      ? rawMd.slice(0, 28_000)
-      : `---\nname: ${slug}\ndescription: ${description.replace(/\r?\n+/g, ' ')}\ncategory: ${category}\n---\n\n# ${name}\n\n${description}\n\n- Repository: ${repo.htmlUrl}\n${repo.language ? `- Language: ${repo.language}\n` : ''}${mergedTags.length > 0 ? `- Topics: ${mergedTags.join(', ')}\n` : ''}`
-
-  return createSkill({
-    slug,
-    name,
-    repoUrl: repo.htmlUrl,
-    skillMdUrl: preview?.skillMdUrl || '',
-    description,
-    trigger: description,
-    category,
-    tags: mergedTags,
-    cachedSkillMd,
-    defaultSelected: true,
-  })
 }
 
 function parseGithubSkillUrl(input: string) {

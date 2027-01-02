@@ -9,16 +9,21 @@ import {
   ALL_PERMISSIONS_TRUE,
   FEATURE_PERMISSION_META,
   VIEW_ONLY_PERMISSIONS,
+  isStaffAdmin,
+  isSuperAdmin,
+  canEditPermission,
+  permissionPatch,
   resolveUserPermissions,
   type FeaturePermissionKey,
   type UserPermissions,
+  type UserRole,
 } from '@/shared/utils/permissions'
 
 interface AdminUserRow {
   uid: string
   email: string | null
   displayName: string | null
-  role: 'admin' | 'user'
+  role: UserRole
   status: 'pending' | 'approved' | 'rejected'
   canUpload?: boolean
   permissions?: UserPermissions
@@ -26,15 +31,15 @@ interface AdminUserRow {
 
 export default function PermissionsSettingsTab() {
   const { user } = useAuth()
-  const isAdmin = user?.role === 'admin'
+  const isStaff = isStaffAdmin(user)
 
-  // Tab 4: Granular Permissions (Admin only)
+  // Tab 4: Granular Permissions (Staff: Admin & Sub Admin)
   const [adminUsers, setAdminUsers] = useState<AdminUserRow[]>([])
   const [loadingUsers, setLoadingUsers] = useState(false)
   const [savingUid, setSavingUid] = useState<string | null>(null)
 
   const loadAdminUsers = useCallback(async () => {
-    if (!isAdmin) return
+    if (!isStaff) return
     setLoadingUsers(true)
     try {
       const res = await apiRequest<{ users: AdminUserRow[] }>('/api/admin/users')
@@ -44,7 +49,7 @@ export default function PermissionsSettingsTab() {
     } finally {
       setLoadingUsers(false)
     }
-  }, [isAdmin])
+  }, [isStaff])
 
   useEffect(() => {
     void loadAdminUsers()
@@ -52,20 +57,19 @@ export default function PermissionsSettingsTab() {
 
   async function patchUserPermissions(
     targetUser: AdminUserRow,
-    nextPermissions: UserPermissions,
+    changes: Partial<UserPermissions>,
     label: string,
   ) {
-    if (targetUser.role === 'admin' || savingUid === targetUser.uid) return
+    const permissions = permissionPatch(user, targetUser, changes)
+    if (!Object.keys(permissions).length || savingUid === targetUser.uid) return
+    const nextPermissions = { ...resolveUserPermissions(targetUser), ...permissions }
     setSavingUid(targetUser.uid)
     try {
       const res = await apiRequest<{ user?: AdminUserRow }>(
         `/api/admin/users/${encodeURIComponent(targetUser.uid)}`,
         {
           method: 'PATCH',
-          body: JSON.stringify({
-            permissions: nextPermissions,
-            canUpload: nextPermissions.storageUpload,
-          }),
+          body: JSON.stringify({ permissions }),
         },
       )
       setAdminUsers((prev) =>
@@ -85,17 +89,11 @@ export default function PermissionsSettingsTab() {
   }
 
   async function handleToggleMatrixPermission(targetUser: AdminUserRow, key: FeaturePermissionKey) {
-    if (targetUser.role === 'admin') return
-    const current = resolveUserPermissions(targetUser)
-    const nextValue = !current[key]
-    const nextPermissions: UserPermissions = {
-      ...current,
-      [key]: nextValue,
-    }
+    const nextValue = !resolveUserPermissions(targetUser)[key]
     const meta = FEATURE_PERMISSION_META.find((m) => m.key === key)
     await patchUserPermissions(
       targetUser,
-      nextPermissions,
+      { [key]: nextValue },
       `${nextValue ? 'Đã bật' : 'Đã tắt'} ${meta?.label ?? key} cho ${targetUser.displayName || targetUser.email || targetUser.uid}`,
     )
   }
@@ -109,7 +107,7 @@ export default function PermissionsSettingsTab() {
                 Ma trận phân quyền chức năng
               </h2>
               <p className="text-xs text-ink-muted">
-                Bật/tắt {FEATURE_PERMISSION_META.length} quyền chi tiết (bao gồm AI Code Editor, Ranking Model, Telegram Fallback &gt;X MB) cho từng tài khoản. Tài khoản Admin luôn có toàn quyền.
+                Chỉ Admin được cấp hoặc thu hồi Agent Workspace. Sub Admin có sẵn {FEATURE_PERMISSION_META.length - 1} quyền còn lại.
               </p>
             </div>
             <button
@@ -145,16 +143,21 @@ export default function PermissionsSettingsTab() {
                 <tbody className="divide-y divide-line ">
                   {adminUsers.map((u) => {
                     const resolved = resolveUserPermissions(u)
-                    const isUserAdmin = u.role === 'admin'
+                    const isUserStaff = isStaffAdmin(u)
                     const isSaving = savingUid === u.uid
                     return (
                       <tr key={u.uid} className="hover:bg-rail">
                         <td className="sticky left-0 z-10 bg-panel px-3 py-3">
                           <div className="font-semibold text-ink">
                             {u.displayName || 'Unnamed'}
-                            {isUserAdmin && (
+                            {u.role === 'admin' && (
                               <span className="ml-1.5 rounded-full bg-accent/15 px-1.5 py-0.5 text-[10px] font-semibold text-accent-text">
                                 Admin
+                              </span>
+                            )}
+                            {u.role === 'sub_admin' && (
+                              <span className="ml-1.5 rounded-full bg-brass-soft px-1.5 py-0.5 text-[10px] font-semibold text-brass">
+                                Sub Admin
                               </span>
                             )}
                           </div>
@@ -166,7 +169,7 @@ export default function PermissionsSettingsTab() {
                             <td key={meta.key} className="px-2 py-3 text-center">
                               <Switch
                                 checked={enabled}
-                                disabled={isUserAdmin || isSaving}
+                                disabled={isSaving || !canEditPermission(user, u, meta.key)}
                                 onCheckedChange={() => void handleToggleMatrixPermission(u, meta.key)}
                                 aria-label={`${meta.label}: ${enabled ? 'Đang bật' : 'Đang tắt'}`}
                                 title={`${meta.label}: ${enabled ? 'Đang bật' : 'Đang tắt'}`}
@@ -175,8 +178,8 @@ export default function PermissionsSettingsTab() {
                           )
                         })}
                         <td className="px-3 py-3 text-right">
-                          {isUserAdmin ? (
-                            <span className="text-[11px] text-ink-muted">Full</span>
+                          {isUserStaff ? (
+                            <span className="text-[11px] text-ink-muted">{isSuperAdmin(u) ? 'Toàn quyền' : 'Theo vai trò'}</span>
                           ) : isSaving ? (
                             <span className="inline-flex items-center gap-1 text-[11px] text-accent-text">
                               <Loader2 size={12} className="animate-spin" /> Lưu...

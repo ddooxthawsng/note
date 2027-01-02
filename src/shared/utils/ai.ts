@@ -590,13 +590,22 @@ export async function aiSearchWorkspace(
   }
 }
 
-export async function askGeminiToParseTasks(
-  prompt: string,
-): Promise<{ title: string; dueDate: string | null }[]> {
+export interface ParsedAiTask {
+  title: string
+  dueDate: string | null
+  priority?: 'low' | 'medium' | 'high'
+  tags?: string[]
+  subtasks?: string[]
+}
+
+export async function askGeminiToParseTasks(prompt: string): Promise<ParsedAiTask[]> {
   const systemPrompt = `You are a task parser. Extract multiple individual tasks from the input prompt.
 Return ONLY a valid JSON array of objects, where each object has:
 - "title": string (the task action)
 - "dueDate": string or null (ISO-8601 YYYY-MM-DDTHH:mm format, or null if no date/time is mentioned. Assume today is ${new Date().toISOString()}).
+- "priority": optional "low" | "medium" | "high" (infer from urgency keywords, default "medium")
+- "tags": optional array of short lowercase string tags (0-4 tags)
+- "subtasks": optional array of short string checklist items if the task mentions steps (0-6 items)
 Do NOT return any other text, markdown backticks or explanation. Just return the raw JSON array.`
 
   const rawJson = await callGemini(systemPrompt, prompt)
@@ -606,7 +615,46 @@ Do NOT return any other text, markdown backticks or explanation. Just return the
     .replace(/```$/, '')
     .trim()
   try {
-    return JSON.parse(cleanJson)
+    const parsed: unknown = JSON.parse(cleanJson)
+    if (!Array.isArray(parsed)) {
+      throw new Error('AI response is not an array')
+    }
+    const out: ParsedAiTask[] = []
+    for (const item of parsed) {
+      if (!item || typeof item !== 'object') continue
+      const obj = item as Record<string, unknown>
+      const title = typeof obj.title === 'string' ? obj.title.trim() : ''
+      if (!title) continue
+      const dueDate =
+        typeof obj.dueDate === 'string' && obj.dueDate.trim().length > 0
+          ? obj.dueDate.trim()
+          : null
+      const rawPriority = typeof obj.priority === 'string' ? obj.priority.trim().toLowerCase() : ''
+      const priority =
+        rawPriority === 'high' || rawPriority === 'low' || rawPriority === 'medium'
+          ? rawPriority
+          : undefined
+      const tags = Array.isArray(obj.tags)
+        ? obj.tags
+            .filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+            .map((t) => t.trim().toLowerCase().slice(0, 40))
+            .slice(0, 10)
+        : undefined
+      const subtasks = Array.isArray(obj.subtasks)
+        ? obj.subtasks
+            .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+            .map((s) => s.trim().slice(0, 300))
+            .slice(0, 20)
+        : undefined
+      out.push({
+        title,
+        dueDate,
+        ...(priority ? { priority } : {}),
+        ...(tags && tags.length > 0 ? { tags } : {}),
+        ...(subtasks && subtasks.length > 0 ? { subtasks } : {}),
+      })
+    }
+    return out
   } catch {
     throw new Error('Failed to parse AI response as JSON: ' + cleanJson)
   }

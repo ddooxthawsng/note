@@ -1,19 +1,33 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, NavLink, useLocation } from 'react-router-dom'
-import { LayoutDashboard, LayoutGrid, Settings, SlidersHorizontal } from 'lucide-react'
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { Download, LayoutDashboard, LayoutGrid, RefreshCw, Settings, SlidersHorizontal } from 'lucide-react'
+import { useShallow } from 'zustand/react/shallow'
 import { useAuth } from '@/shared/hooks/useAuth'
+import { useAppUpdateStore } from '@/shared/store/appUpdateStore'
 import { useWorkspaceNavStore } from '@/shared/store/workspaceNavStore'
-import { Button, Sheet, SheetContent, SheetDescription, SheetTitle } from '@/shared/ui'
+import { Badge, Button, Sheet, SheetContent, SheetDescription, SheetTitle } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
+import { compareSemver } from '@/shared/utils/semver'
 import { getPermittedToolIds, TOOLS_BY_ID } from '@/app/navigation/toolsRegistry'
 import { isPathActive, resolveVisibleWorkspace } from '@/app/navigation/workspaceNavModel'
 
 export default function MobileBottomBar() {
   const location = useLocation()
+  const navigate = useNavigate()
   const { user } = useAuth()
   const config = useWorkspaceNavStore((s) => s.config)
   const openConfigModal = useWorkspaceNavStore((s) => s.openConfigModal)
   const [sheetOpen, setSheetOpen] = useState(false)
+  const { installedVersion, release, status, percent, quickUpdate } = useAppUpdateStore(
+    useShallow((s) => ({
+      installedVersion: s.installedVersion,
+      release: s.release,
+      status: s.status,
+      percent: s.percent,
+      quickUpdate: s.quickUpdate,
+    })),
+  )
+  const hasNewer = Boolean(release && compareSemver(release.tagName, installedVersion) > 0)
 
   const permittedToolIds = useMemo(() => getPermittedToolIds(user), [user])
   const resolved = useMemo(
@@ -106,6 +120,36 @@ export default function MobileBottomBar() {
               ))}
             </div>
           )}
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-ground px-3 py-2.5 text-xs">
+            <div className="flex items-center gap-2">
+              <span className="font-mono font-medium text-ink">v{installedVersion}</span>
+              {hasNewer && release && (
+                <Badge variant="success">Mới: {release.tagName}</Badge>
+              )}
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant={hasNewer ? 'primary' : 'outline'}
+              disabled={status === 'downloading'}
+              onClick={() => {
+                setSheetOpen(false)
+                void quickUpdate({ onOpenDownload: () => navigate('/download') })
+              }}
+            >
+              {status === 'downloading' || status === 'checking' ? (
+                <RefreshCw size={13} className="animate-spin" />
+              ) : (
+                <Download size={13} />
+              )}
+              {status === 'downloading'
+                ? `Đang tải ${percent}%`
+                : hasNewer
+                  ? `Cập nhật ${release?.tagName}`
+                  : 'Cập nhật nhanh'}
+            </Button>
+          </div>
         </SheetContent>
       </Sheet>
 

@@ -4,7 +4,7 @@ pub use helpers::*;
 use serde_json::{Map, Value};
 use worker::{Env, Headers, Method, Request, RequestInit, Response};
 
-use crate::auth::{authenticate, try_authenticate};
+use crate::auth::{authenticate, authenticate_staff, try_authenticate};
 use crate::crypto::{encrypt_secret_with_aad, get_app_enc_keys, is_encrypted_secret, sha256_hex};
 use crate::domain::{
     generate_id, require_feature_permission, safe_json_parse, FeaturePermission,
@@ -230,6 +230,34 @@ pub async fn handle_build_routes(
     }
 
     // ------------------------------------------------------------------------
+    // 1b. Account Build Session Stop (supports navigator/fetch keepalive on pagehide)
+    // ------------------------------------------------------------------------
+    if pathname == "/api/build/session/stop" && method == Method::Post {
+        let user = authenticate(req, env, false, true, false).await?;
+        require_feature_permission(&user, FeaturePermission::BuildTool)?;
+        let body: Value = read_json_body(req).await.unwrap_or(Value::Null);
+        let payload = serde_json::json!({
+            "runId": body.get("runId").cloned().unwrap_or(Value::Null),
+            "profileId": body.get("profileId").cloned().unwrap_or(Value::Null),
+            "originClientId": body.get("originClientId").cloned().unwrap_or(Value::Null),
+            "forceClear": body.get("forceClear").cloned().unwrap_or(Value::Bool(false)),
+        })
+        .to_string();
+        let ns = env.durable_object("CHAT_ROOM")?;
+        let stub = ns.get_by_name(&format!("build-hub:{}", user.uid))?;
+        let mut init = RequestInit::new();
+        init.with_method(Method::Post);
+        init.with_body(Some(wasm_bindgen::JsValue::from_str(&payload)));
+        let do_req = Request::new_with_init("https://do/session-stop", &init)?;
+        let mut resp = stub.fetch_with_request(do_req).await?;
+        let data = resp
+            .json::<Value>()
+            .await
+            .unwrap_or_else(|_| serde_json::json!({ "ok": true, "stopped": false }));
+        return Ok(Some(json_response(&data, 200)?));
+    }
+
+    // ------------------------------------------------------------------------
     // 2. Agent Direct-Pull K8s Material (header-only machine token)
     // ------------------------------------------------------------------------
     if let Some(rest) = pathname.strip_prefix("/api/build/agent/k8s-material/") {
@@ -259,7 +287,7 @@ pub async fn handle_build_routes(
         let enc_keys = get_app_enc_keys(env)?;
         let now = now_ms();
         let cached_shared_env = get_cached_shared_env_at(now);
-        let is_admin = user.role == "admin";
+        let is_admin = user.is_staff();
 
         let mut stmts = vec![
             db.prepare("SELECT * FROM build_profiles WHERE user_id = ? ORDER BY is_default DESC, updated_at DESC")
@@ -821,7 +849,7 @@ pub async fn handle_build_routes(
         let user = authenticate(req, env, false, true, false).await?;
         require_feature_permission(&user, FeaturePermission::BuildTool)?;
         let all_shared_env = load_shared_env_cached(&db, env).await?;
-        let is_admin = user.role == "admin";
+        let is_admin = user.is_staff();
         let shared_env = redact_shared_env_for_user(&all_shared_env, is_admin);
 
         let seed = format!(
@@ -861,7 +889,7 @@ pub async fn handle_build_routes(
             }
 
             if method == Method::Put {
-                let user = authenticate(req, env, false, true, true).await?;
+                let user = authenticate_staff(req, env, false, true).await?;
                 require_feature_permission(&user, FeaturePermission::BuildTool)?;
                 let body: Map<String, Value> = read_json_body(req).await?;
                 let existing = db
@@ -880,7 +908,7 @@ pub async fn handle_build_routes(
                 validate_shared_env_update(
                     existing_is_secret,
                     requested_is_secret,
-                    user.role == "admin",
+                    user.is_staff(),
                 )?;
 
                 let raw_value = body
@@ -981,7 +1009,7 @@ pub async fn handle_build_routes(
             }
 
             if method == Method::Delete {
-                let admin = authenticate(req, env, false, true, true).await?;
+                let admin = authenticate_staff(req, env, false, true).await?;
                 db.prepare("DELETE FROM build_shared_env WHERE env_key = ?")
                     .bind(&[d1_str(&env_key)])?
                     .run()
@@ -1039,7 +1067,7 @@ pub async fn handle_build_routes(
             let env_id = decode_uri_component(parts[1]);
             if !config_id.is_empty() && !env_id.is_empty() {
                 if method == Method::Put {
-                    let admin = authenticate(req, env, false, true, true).await?;
+                    let admin = authenticate_staff(req, env, false, true).await?;
                     let body: Map<String, Value> = read_json_body(req).await?;
                     let source_type = body
                         .get("sourceType")
@@ -1170,7 +1198,7 @@ pub async fn handle_build_routes(
                 }
 
                 if method == Method::Delete {
-                    let _admin = authenticate(req, env, false, true, true).await?;
+                    let _admin = authenticate_staff(req, env, false, true).await?;
                     db.prepare("DELETE FROM build_k8s_configs WHERE config_id = ? AND env_id = ?")
                         .bind(&[d1_str(&config_id), d1_str(&env_id)])?
                         .run()
@@ -1263,7 +1291,7 @@ pub async fn handle_build_routes(
             Some("shared") => "shared",
             _ => "personal",
         };
-        if scope == "shared" && user.role != "admin" {
+        if scope == "shared" && !user.is_staff() {
             return Err(AppError::Forbidden(
                 "Chỉ Admin mới có quyền thêm lệnh vào ngăn Dùng chung.".to_string(),
             ));
@@ -1476,7 +1504,7 @@ pub async fn handle_build_routes(
             let can_modify = if existing.scope == "personal" {
                 existing.user_id == user.uid
             } else {
-                user.role == "admin"
+                user.is_staff()
             };
             if !can_modify {
                 return Err(AppError::Forbidden(
@@ -1491,7 +1519,7 @@ pub async fn handle_build_routes(
                     Some("personal") => "personal".to_string(),
                     _ => existing.scope.clone(),
                 };
-                if next_scope == "shared" && user.role != "admin" {
+                if next_scope == "shared" && !user.is_staff() {
                     return Err(AppError::Forbidden(
                         "Chỉ Admin mới có quyền chuyển lệnh sang ngăn Dùng chung.".to_string(),
                     ));
@@ -1663,7 +1691,7 @@ pub async fn handle_build_routes(
             Some("shared") => "shared",
             _ => "personal",
         };
-        if scope == "shared" && user.role != "admin" {
+        if scope == "shared" && !user.is_staff() {
             return Err(AppError::Forbidden(
                 "Chỉ Admin mới có quyền tạo Token Preset Dùng chung.".to_string(),
             ));
@@ -1771,7 +1799,7 @@ pub async fn handle_build_routes(
             let can_modify = if existing.scope == "personal" {
                 existing.user_id == user.uid
             } else {
-                user.role == "admin"
+                user.is_staff()
             };
             if !can_modify {
                 return Err(AppError::Forbidden(
@@ -1786,7 +1814,7 @@ pub async fn handle_build_routes(
                     Some("personal") => "personal".to_string(),
                     _ => existing.scope.clone(),
                 };
-                if next_scope == "shared" && user.role != "admin" {
+                if next_scope == "shared" && !user.is_staff() {
                     return Err(AppError::Forbidden(
                         "Chỉ Admin mới có quyền chuyển Token Preset sang ngăn Dùng chung.".to_string(),
                     ));

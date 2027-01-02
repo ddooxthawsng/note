@@ -19,7 +19,8 @@ import {
 } from 'lucide-react'
 import { cn } from '@/shared/utils/cn'
 import { sanitizeRichHtml } from '@/shared/utils/sanitizeHtml'
-import { formatStorageBytes, saveStorageBlob } from '@/tools/storage/storageService'
+import { saveBlob } from '@/shared/utils/download'
+import { formatBytes } from '@/shared/utils/format'
 import {
   MAX_MARKDOWN_CONCURRENCY,
   SUPPORTED_MARKDOWN_EXTENSIONS,
@@ -216,7 +217,7 @@ export default function DocumentToMarkdownPage() {
     if (!item.result?.markdown) return
     const stem = item.file.name.replace(/\.[^.]+$/, '') || 'document'
     const blob = new Blob([item.result.markdown], { type: 'text/markdown;charset=utf-8' })
-    saveStorageBlob(blob, `${stem}.md`)
+    saveBlob(blob, `${stem}.md`)
   }, [])
 
   const handleReset = useCallback(() => {
@@ -374,7 +375,7 @@ export default function DocumentToMarkdownPage() {
                               </span>
                             </div>
                             <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-ink-muted">
-                              <span>{formatStorageBytes(item.file.size)}</span>
+                              <span>{formatBytes(item.file.size)}</span>
                               <span className="uppercase rounded bg-rail px-1.5 py-0.5">
                                 .{item.format}
                               </span>

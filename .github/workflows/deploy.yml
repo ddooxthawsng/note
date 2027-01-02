@@ -51,6 +51,7 @@ jobs:
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             echo "backend=${{ inputs.deploy_worker }}" >> "$GITHUB_OUTPUT"
             echo "frontend=${{ inputs.deploy_pages }}" >> "$GITHUB_OUTPUT"
+            echo "rust_core=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -59,6 +60,7 @@ jobs:
           if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
             echo "backend=true" >> "$GITHUB_OUTPUT"
             echo "frontend=true" >> "$GITHUB_OUTPUT"
+            echo "rust_core=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -68,6 +70,7 @@ jobs:
 
           BACKEND=false
           FRONTEND=false
+          RUST_CORE=false
 
           if echo "$CHANGED" | grep -E '^cloudflare/' | grep -vqE '^cloudflare/migrations/0003_.*\.sql$'; then
             BACKEND=true
@@ -77,8 +80,13 @@ jobs:
             FRONTEND=true
           fi
 
+          if echo "$CHANGED" | grep -qE '^rust-core/'; then
+            RUST_CORE=true
+          fi
+
           echo "backend=$BACKEND" >> "$GITHUB_OUTPUT"
           echo "frontend=$FRONTEND" >> "$GITHUB_OUTPUT"
+          echo "rust_core=$RUST_CORE" >> "$GITHUB_OUTPUT"
 
       - name: Verify Cloudflare secrets are configured
         if: steps.changes.outputs.backend == 'true' || steps.changes.outputs.frontend == 'true'
@@ -112,16 +120,18 @@ jobs:
         run: npm run build
 
       - name: Setup Rust toolchain (wasm32)
-        if: steps.changes.outputs.backend == 'true'
+        if: steps.changes.outputs.backend == 'true' || steps.changes.outputs.rust_core == 'true'
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
 
       - name: Cache Rust build artifacts
-        if: steps.changes.outputs.backend == 'true'
+        if: steps.changes.outputs.backend == 'true' || steps.changes.outputs.rust_core == 'true'
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: cloudflare
+          workspaces: |
+            cloudflare
+            rust-core
 
       - name: Cache worker-build binary
         if: steps.changes.outputs.backend == 'true'
@@ -140,6 +150,13 @@ jobs:
         working-directory: cloudflare
         run: |
           cargo test --lib --quiet
+          cargo check --target wasm32-unknown-unknown --quiet
+
+      - name: Verify Rust WASM core (tests + wasm32 check)
+        if: steps.changes.outputs.rust_core == 'true'
+        working-directory: rust-core
+        run: |
+          cargo test --quiet
           cargo check --target wasm32-unknown-unknown --quiet
 
       - name: Deploy (D1 -> Secrets -> Worker -> Pages -> Health)

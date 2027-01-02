@@ -22,7 +22,7 @@ import os from 'node:os'
 import { StringDecoder } from 'node:string_decoder'
 import { pathToFileURL } from 'node:url'
 
-export const AGENT_VERSION = '2.5.7'
+export const AGENT_VERSION = '2.6.0'
 
 export function extractAgentVersionFromSource(source) {
   if (!source || typeof source !== 'string') return null
@@ -2049,6 +2049,7 @@ function killProcessTree(child) {
 }
 
 const activeRuns = new Map()
+let activeBuildRunId = null
 
 function writeNdjson(res, payload) {
   if (res.writableEnded || res.destroyed) return
@@ -2060,6 +2061,16 @@ function writeNdjson(res, payload) {
 }
 
 async function executeRun(res, body) {
+  const isExec = Boolean(body.isExec)
+  if (!isExec && activeBuildRunId) {
+    sendJson(res, 409, {
+      ok: false,
+      code: 'ACCOUNT_BUILD_BUSY',
+      activeRunId: activeBuildRunId,
+      error: 'Tài khoản đang có 1 phiên build khác đang chạy trên Agent.',
+    })
+    return
+  }
   if (activeRuns.size >= MAX_AGENT_CONCURRENT_RUNS) {
     sendJson(res, 429, { error: `Agent đạt giới hạn ${MAX_AGENT_CONCURRENT_RUNS} tiến trình chạy cùng lúc.` })
     return
@@ -2088,7 +2099,6 @@ async function executeRun(res, body) {
   }
 
   const maskedValues = Array.isArray(body.maskedValues) ? body.maskedValues : []
-  const isExec = Boolean(body.isExec)
   const originClientId = typeof body.originClientId === 'string' ? body.originClientId : undefined
   const shellSpec = resolveShell(body.shell)
   const runId = crypto.randomUUID()
@@ -2120,6 +2130,7 @@ async function executeRun(res, body) {
     timedOut: false,
   }
   activeRuns.set(runId, runState)
+  if (!isExec) activeBuildRunId = runId
   runBuffers.start(
     runId,
     { title: runTitle, cwd: resolvedCwd, shell: shellSpec.id, isExec, startedAt },
@@ -2292,6 +2303,7 @@ async function executeRun(res, body) {
     clearTimeout(runTimeout)
     res.off('close', onClientClose)
     activeRuns.delete(runId)
+    if (activeBuildRunId === runId) activeBuildRunId = null
     const endEvt = {
       type: 'run_end',
       runId,
@@ -6340,6 +6352,8 @@ function sendAgentStatus(targetWs) {
   return liveWs.sendJson({
     type: 'agent_status',
     activeRuns: activeRuns.size,
+    activeBuilds: activeBuildRunId ? 1 : 0,
+    activeBuildRunId,
     hostname: os.hostname(),
     platform: process.platform,
     version: AGENT_VERSION,
@@ -6373,6 +6387,22 @@ function executeRelayRun(ws, msg) {
       completedEnvs: [],
       durationMs: 0,
       error: 'Run ID đang chạy trên agent.',
+    })
+    return
+  }
+
+  if (!isExec && activeBuildRunId && activeBuildRunId !== runId) {
+    emitEvent({
+      type: 'run_end',
+      runId,
+      ok: false,
+      exitCode: 125,
+      aborted: false,
+      completedEnvs: [],
+      durationMs: 0,
+      code: 'ACCOUNT_BUILD_BUSY',
+      activeRunId: activeBuildRunId,
+      error: 'Tài khoản đang có 1 phiên build khác đang chạy trên Agent.',
     })
     return
   }
@@ -6417,6 +6447,7 @@ function executeRelayRun(ws, msg) {
   }))
   const runState = { child: null, aborted: false, timedOut: false }
   activeRuns.set(runId, runState)
+  if (!isExec) activeBuildRunId = runId
   runBuffers.start(
     runId,
     { title: runTitle, cwd: resolvedCwd, shell: shellSpec.id, isExec, startedAt },
@@ -6526,6 +6557,7 @@ function executeRelayRun(ws, msg) {
     } finally {
       clearTimeout(runTimeout)
       activeRuns.delete(runId)
+      if (activeBuildRunId === runId) activeBuildRunId = null
       const endEvt = { type: 'run_end', runId, ok, exitCode: finalExitCode, aborted: runState.aborted && !runState.timedOut, timedOut: runState.timedOut, completedEnvs, durationMs: Date.now() - startedAt }
       runBuffers.complete(runId, endEvt)
       emitEvent(endEvt)
@@ -6598,6 +6630,8 @@ function connectCloudRelay(onSettled) {
             data: {
               runs: runBuffers.list(),
               activeRuns: activeRuns.size,
+              activeBuilds: activeBuildRunId ? 1 : 0,
+              activeBuildRunId,
               hostname: os.hostname(),
               platform: process.platform,
               version: AGENT_VERSION,
@@ -6818,6 +6852,8 @@ const server = http.createServer(async (req, res) => {
       defaultShell: SHELL_INFO.defaultShell,
       detectedShells: SHELL_INFO.detectedShells,
       activeRuns: activeRuns.size,
+      activeBuilds: activeBuildRunId ? 1 : 0,
+      activeBuildRunId,
       cloudConnected,
       cloudProfileId: cloudCfg?.profileId || null,
       cloudProfileName: cloudCfg?.profileName || null,
@@ -7146,6 +7182,34 @@ const server = http.createServer(async (req, res) => {
     return
   }
 
+  if (req.method === 'GET' && pathname === '/api/runs') {
+    sendJson(res, 200, {
+      runs: runBuffers.list(),
+      activeRuns: activeRuns.size,
+      activeBuilds: activeBuildRunId ? 1 : 0,
+      activeBuildRunId,
+    })
+    return
+  }
+
+  const runGetMatch = pathname.match(/^\/api\/runs\/([^/]+)$/)
+  if (req.method === 'GET' && runGetMatch) {
+    let runId = ''
+    try {
+      runId = decodeURIComponent(runGetMatch[1])
+    } catch {
+      sendJson(res, 400, { error: 'Invalid runId encoding' })
+      return
+    }
+    const payload = runBuffers.getAttachPayload(runId)
+    if (!payload) {
+      sendJson(res, 404, { error: 'Run not found' })
+      return
+    }
+    sendJson(res, 200, payload)
+    return
+  }
+
   if (req.method === 'POST' && pathname === '/api/runs') {
     let body
     try {
@@ -7232,6 +7296,7 @@ function gracefulShutdown(signal) {
     if (runState.child) killProcessTree(runState.child)
   }
   activeRuns.clear()
+  activeBuildRunId = null
   stopAllK8sLogStreams('shutdown')
   cleanupAllTempFiles()
   cleanupPidFile()

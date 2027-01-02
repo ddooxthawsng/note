@@ -26,10 +26,10 @@ import {
   toggleToolPinned,
 } from '../src/app/navigation/workspaceNavModel.ts'
 
-test('default config includes all 12 tools across 4 groups with no duplicates', () => {
+test('default config includes every tool across 3 groups with no duplicates', () => {
   const cfg = createDefaultWorkspaceNavConfig()
   assert.equal(cfg.version, 1)
-  assert.equal(cfg.groups.length, 4)
+  assert.equal(cfg.groups.length, 3)
   assert.equal(cfg.compactCards, true)
 
   const seen = []
@@ -37,6 +37,7 @@ test('default config includes all 12 tools across 4 groups with no duplicates', 
     seen.push(...group.toolIds)
   }
   assert.equal(seen.length, ALL_TOOL_IDS.length)
+  assert.ok(seen.includes('agentWorkspace'))
   assert.deepEqual([...seen].sort(), [...ALL_TOOL_IDS].sort())
   assert.equal(new Set(seen).size, ALL_TOOL_IDS.length)
 })
@@ -83,8 +84,8 @@ test('group CRUD: createGroup, renameGroup, deleteGroup, moveGroup, and moveTool
   assert.equal(createGroup(cfg, '   '), cfg)
 
   cfg = createGroup(cfg, '  Dự án   X  ')
-  assert.equal(cfg.groups.length, 5)
-  const created = cfg.groups[4]
+  assert.equal(cfg.groups.length, 4)
+  const created = cfg.groups[3]
   assert.equal(created.name, 'Dự án X')
   assert.deepEqual(created.toolIds, [])
 
@@ -98,16 +99,16 @@ test('group CRUD: createGroup, renameGroup, deleteGroup, moveGroup, and moveTool
   // Rename
   assert.equal(renameGroup(cfg, created.id, '   '), cfg)
   cfg = renameGroup(cfg, created.id, 'Team Alpha')
-  assert.equal(cfg.groups[4].name, 'Team Alpha')
+  assert.equal(cfg.groups[3].name, 'Team Alpha')
 
   // Move tool to new group and reorder group
   cfg = moveToolToGroup(cfg, 'jira', created.id)
-  assert.deepEqual(cfg.groups[4].toolIds, ['jira'])
+  assert.deepEqual(cfg.groups[3].toolIds, ['jira'])
   assert.ok(!cfg.groups[2].toolIds.includes('jira'))
 
   // Move group up & bounds check
   const movedUp = moveGroup(cfg, created.id, 'up')
-  assert.equal(movedUp.groups[3].id, created.id)
+  assert.equal(movedUp.groups[2].id, created.id)
   assert.equal(moveGroup(cfg, cfg.groups[0].id, 'up'), cfg)
   assert.equal(moveGroup(cfg, cfg.groups[cfg.groups.length - 1].id, 'down'), cfg)
 
@@ -119,7 +120,7 @@ test('group CRUD: createGroup, renameGroup, deleteGroup, moveGroup, and moveTool
 
   // Delete group moves its tools into first remaining group
   const afterDelete = deleteGroup(cfg, created.id)
-  assert.equal(afterDelete.groups.length, 4)
+  assert.equal(afterDelete.groups.length, 3)
   assert.ok(afterDelete.groups[0].toolIds.includes('jira'))
 
   // Refuse deleting last remaining group
@@ -149,17 +150,17 @@ test('resolveVisibleWorkspace respects permissions, hidden tools, hidden groups,
   cfg = toggleGroupHidden(cfg, 'ai-docs')
   cfg = toggleToolPinned(cfg, 'storage')
   cfg = toggleToolPinned(cfg, 'build')
-  cfg = toggleGroupCollapsed(cfg, 'utilities')
+  cfg = toggleGroupCollapsed(cfg, 'dev-ops')
   cfg = setCompactCards(cfg, false)
 
-  assert.equal(cfg.groups.find((g) => g.id === 'utilities')?.collapsed, true)
+  assert.equal(cfg.groups.find((g) => g.id === 'dev-ops')?.collapsed, true)
   assert.equal(cfg.compactCards, false)
 
   const allExpanded = setAllGroupsCollapsed(cfg, false)
-  assert.equal(allExpanded.groups.find((g) => g.id === 'utilities')?.collapsed, undefined)
+  assert.equal(allExpanded.groups.find((g) => g.id === 'dev-ops')?.collapsed, undefined)
 
   // User does NOT have permission for 'build' or 'podApi'
-  const permitted = new Set(['notes', 'chat', 'storage', 'ai', 'markdown', 'skills', 'logs', 'jira', 'trending', 'android'])
+  const permitted = new Set(['notes', 'chat', 'storage', 'ai', 'markdown', 'skills', 'logs', 'jira'])
   const resolved = resolveVisibleWorkspace(cfg, permitted)
 
   // Hidden group 'ai-docs' excluded entirely
@@ -176,7 +177,7 @@ test('resolveVisibleWorkspace respects permissions, hidden tools, hidden groups,
 
   // hiddenCount counts permitted tools not visible: chat (hidden), ai & markdown (group hidden) => 3
   assert.equal(resolved.hiddenCount, 3)
-  assert.equal(resolved.allVisibleTools.length, 7)
+  assert.equal(resolved.allVisibleTools.length, 5)
 })
 
 test('showDashboardLink defaults to true and persists false through sanitizeWorkspaceNavConfig', () => {
@@ -193,12 +194,12 @@ test('showDashboardLink defaults to true and persists false through sanitizeWork
 test('reorderGroup and reorderTool support precise before/after drag-and-drop without duplicates', () => {
   let cfg = createDefaultWorkspaceNavConfig()
 
-  // Group reorder: move 'utilities' before 'workspace'
-  cfg = reorderGroup(cfg, 'utilities', 'workspace', 'before')
-  assert.deepEqual(cfg.groups.map((g) => g.id), ['utilities', 'workspace', 'ai-docs', 'dev-ops'])
-  // Move 'utilities' after 'ai-docs'
-  cfg = reorderGroup(cfg, 'utilities', 'ai-docs', 'after')
-  assert.deepEqual(cfg.groups.map((g) => g.id), ['workspace', 'ai-docs', 'utilities', 'dev-ops'])
+  // Group reorder: move 'dev-ops' before 'workspace'
+  cfg = reorderGroup(cfg, 'dev-ops', 'workspace', 'before')
+  assert.deepEqual(cfg.groups.map((g) => g.id), ['dev-ops', 'workspace', 'ai-docs'])
+  // Move 'dev-ops' after 'ai-docs'
+  cfg = reorderGroup(cfg, 'dev-ops', 'ai-docs', 'after')
+  assert.deepEqual(cfg.groups.map((g) => g.id), ['workspace', 'ai-docs', 'dev-ops'])
   assert.equal(reorderGroup(cfg, 'workspace', 'workspace', 'before'), cfg)
   assert.equal(reorderGroup(cfg, 'workspace', 'missing', 'before'), cfg)
 
@@ -209,7 +210,7 @@ test('reorderGroup and reorderTool support precise before/after drag-and-drop wi
   // Tool reorder across groups (jira before ai)
   cfg = reorderTool(cfg, 'jira', 'ai-docs', 'ai', 'before')
   assert.deepEqual(cfg.groups[1].toolIds, ['jira', 'ai', 'markdown'])
-  assert.ok(!cfg.groups[3].toolIds.includes('jira'))
+  assert.ok(!cfg.groups[2].toolIds.includes('jira'))
 
   // Tool drop into empty custom group
   cfg = createGroup(cfg, 'Empty')
@@ -243,4 +244,25 @@ test('pinToolAt, reorderPinnedTool, and movePinnedTool manage top-left shortcuts
   assert.deepEqual(cfg.pinnedToolIds, ['notes', 'build', 'storage', 'chat', 'ai'])
   assert.equal(movePinnedTool(cfg, 'notes', 'left'), cfg)
   assert.equal(movePinnedTool(cfg, 'ai', 'right'), cfg)
+})
+
+test('sanitizeWorkspaceNavConfig strips removed trending/android ids and drops empty legacy utilities group while keeping empty custom groups', () => {
+  const sanitized = sanitizeWorkspaceNavConfig({
+    groups: [
+      { id: 'workspace', name: 'Làm việc', toolIds: ['notes', 'chat', 'storage'] },
+      { id: 'utilities', name: 'Khám phá & Ứng dụng', toolIds: ['trending', 'android'] },
+      { id: 'custom-empty', name: 'Nhóm trống', toolIds: [] },
+    ],
+    hiddenToolIds: ['trending', 'android', 'chat'],
+    pinnedToolIds: ['trending', 'notes', 'android'],
+    compactCards: true,
+  })
+
+  assert.ok(!sanitized.groups.some((g) => g.id === 'utilities'))
+  assert.ok(sanitized.groups.some((g) => g.id === 'custom-empty'))
+  assert.deepEqual(sanitized.hiddenToolIds, ['chat'])
+  assert.deepEqual(sanitized.pinnedToolIds, ['notes'])
+  const allAssigned = sanitized.groups.flatMap((g) => g.toolIds)
+  assert.equal(allAssigned.length, ALL_TOOL_IDS.length)
+  assert.deepEqual([...allAssigned].sort(), [...ALL_TOOL_IDS].sort())
 })

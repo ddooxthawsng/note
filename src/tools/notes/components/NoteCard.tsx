@@ -1,4 +1,4 @@
-import { Edit3, Eye, GripVertical, Paperclip, Pin, Star, Trash2, Users } from 'lucide-react'
+import { Edit3, ExternalLink, Eye, GripVertical, Paperclip, Pin, Star, Trash2, Users } from 'lucide-react'
 import { m, useReducedMotion } from 'motion/react'
 import { formatRelativeTime } from '@/shared/utils/format'
 import toast from 'react-hot-toast'
@@ -9,6 +9,7 @@ import { prefetchNote, softDeleteNote, togglePin, toggleFavorite } from '@/tools
 import { useUiStore } from '@/shared/store/uiStore'
 import { useAuth } from '@/shared/hooks/useAuth'
 import { canDeleteRole, canEditRole, extractHtmlPreview, resolveAccessRole } from '@/tools/notes/utils/noteCore'
+import { extractNoteLinks } from '@/tools/notes/utils/noteLinks'
 import { memo, useEffect, useMemo, useRef } from 'react'
 
 export type NoteViewMode = 'normal' | 'title'
@@ -61,6 +62,10 @@ export default memo(function NoteCard({
   )
   const previewText = useMemo(
     () => (titleOnly ? '' : extractHtmlPreview(note.content)),
+    [note.content, titleOnly],
+  )
+  const primaryLink = useMemo(
+    () => (titleOnly ? null : extractNoteLinks(note.content, 1)[0] ?? null),
     [note.content, titleOnly],
   )
   const isOwner = role === 'owner'
@@ -290,6 +295,21 @@ export default memo(function NoteCard({
               <span className="tabular-nums">{note.wordCount} words</span>
             </span>
           </div>
+
+          {primaryLink && (
+            <a
+              href={primaryLink.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-no-drag
+              title={primaryLink.href}
+              onClick={(e) => e.stopPropagation()}
+              className="mt-2 inline-flex max-w-full items-center gap-1 self-start rounded-full border border-line bg-ground px-2 py-0.5 text-[11px] font-medium text-accent-text transition hover:border-accent/50 hover:bg-accent/5"
+            >
+              <ExternalLink size={11} className="shrink-0" />
+              <span className="truncate">{primaryLink.label}</span>
+            </a>
+          )}
 
           {note.tags.length > 0 && (
             <div className="mt-2.5 flex flex-wrap gap-1">

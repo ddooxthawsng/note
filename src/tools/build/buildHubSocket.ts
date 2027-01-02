@@ -1,4 +1,4 @@
-import { AUTH_EXPIRED_EVENT, getAuthToken, resolveWsUrl } from '@/shared/lib/apiClient'
+import { AUTH_EXPIRED_EVENT, getApiBaseUrl, getAuthToken, resolveWsUrl } from '@/shared/lib/apiClient'
 import { CLIENT_TAB_ID } from '@/shared/lib/localCache'
 import type { AgentStreamEvent } from './localBuildAgentClient'
 import type { OnlinePcAgent } from './buildApiClient'
@@ -11,10 +11,30 @@ const MAX_RECONNECT_MS = 30_000
 const DISCONNECT_GRACE_MS = 250
 const DEFAULT_RPC_TIMEOUT_MS = 35_000
 
+export interface AccountBuildSession {
+  runId: string
+  profileId: string
+  machineName?: string
+  originClientId?: string
+  title?: string
+  noteId?: string
+  projectId?: string
+  envId?: string
+  versionValue?: string
+  startedAt: number
+  expiresAt: number
+}
+
 export interface RelayedBuildEvent {
   originClientId?: string
   profileId?: string
-  event: AgentStreamEvent & { timedOut?: boolean; error?: string }
+  event: AgentStreamEvent & {
+    timedOut?: boolean
+    error?: string
+    code?: string
+    activeSession?: AccountBuildSession
+    activeRunId?: string
+  }
 }
 
 export interface RelayedK8sLogEvent {
@@ -46,11 +66,22 @@ export interface SharedEnvChangedEvent {
 
 export interface BuildHubHandlers {
   onAgentsOnline?: (agents: OnlinePcAgent[]) => void
+  onAccountSessionSnapshot?: (payload: {
+    session: AccountBuildSession | null
+    webClientCount: number
+  }) => void
+  onAccountSessionChanged?: (payload: {
+    session: AccountBuildSession | null
+    webClientCount?: number
+    endedRunId?: string
+  }) => void
+  onWebClientsCount?: (count: number) => void
   onBuildEvent?: (payload: RelayedBuildEvent) => void
   onK8sLogEvent?: (payload: RelayedK8sLogEvent) => void
   onAgentStatus?: (payload: {
     profileId?: string
     activeRuns?: number
+    activeBuilds?: number
     hostname?: string
     platform?: string
     agentVersion?: string
@@ -119,7 +150,41 @@ let hubReconnectTimer: ReturnType<typeof setTimeout> | null = null
 let hubGraceTimer: ReturnType<typeof setTimeout> | null = null
 let hubReconnectDelayMs = INITIAL_RECONNECT_MS
 let hubListenersAttached = false
+let hubKeepAliveInBackground = false
 let lastOnlineAgents: OnlinePcAgent[] | null = null
+let lastAccountSession: AccountBuildSession | null | undefined = undefined
+let lastWebClientCount: number | null = null
+
+export function setBuildHubKeepAliveInBackground(active: boolean): void {
+  hubKeepAliveInBackground = active
+  if (active && hubUserId) {
+    forceHubReconnectOrProbe()
+  }
+}
+
+export function sendStopSessionKeepalive(payload: {
+  runId?: string
+  profileId?: string
+  originClientId?: string
+  forceClear?: boolean
+}): void {
+  try {
+    const token = getAuthToken()
+    const base = getApiBaseUrl()
+    if (!token || !base) return
+    void fetch(`${base.replace(/\/+$/, '')}/api/build/session/stop`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+      keepalive: true,
+    }).catch(() => undefined)
+  } catch {
+    // best-effort stop on pagehide
+  }
+}
 
 function rejectAllPendingRpcs(reason: string): void {
   for (const [reqId, pending] of pendingRpcs.entries()) {
@@ -215,7 +280,7 @@ function closeHubSocket(): void {
 function scheduleHubReconnect(): void {
   if (!hubUserId || hubReconnectTimer !== null) return
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return
-  if (typeof document !== 'undefined' && document.hidden) return
+  if (typeof document !== 'undefined' && document.hidden && !hubKeepAliveInBackground) return
   if (!getAuthToken()) return
   const delay = hubReconnectDelayMs
   hubReconnectDelayMs = Math.min(hubReconnectDelayMs * 2, MAX_RECONNECT_MS)
@@ -228,7 +293,7 @@ function scheduleHubReconnect(): void {
 function openHubSocket(): void {
   if (!hubUserId || typeof WebSocket === 'undefined') return
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return
-  if (typeof document !== 'undefined' && document.hidden) return
+  if (typeof document !== 'undefined' && document.hidden && !hubKeepAliveInBackground) return
   if (!getAuthToken()) return
   if (hubSocket && (hubSocket.readyState === WebSocket.OPEN || hubSocket.readyState === WebSocket.CONNECTING)) {
     return
@@ -238,7 +303,7 @@ function openHubSocket(): void {
     .then((wsUrl) => {
       if (!targetUserId || hubUserId !== targetUserId || hubSocket) return
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return
-      if (typeof document !== 'undefined' && document.hidden) return
+      if (typeof document !== 'undefined' && document.hidden && !hubKeepAliveInBackground) return
       if (!getAuthToken()) return
       let ws: WebSocket
       try {
@@ -263,7 +328,7 @@ function attachHubSocketHandlers(ws: WebSocket): void {
     for (const sub of hubSubs.values()) sub.handlers.onConnectionChange?.(true)
     if (hubPingTimer !== null) clearInterval(hubPingTimer)
     hubPingTimer = setInterval(() => {
-      if (typeof document !== 'undefined' && document.hidden) return
+      if (typeof document !== 'undefined' && document.hidden && !hubKeepAliveInBackground) return
       if (hubSocket === ws && ws.readyState === WebSocket.OPEN) {
         sendHubPing(PONG_TIMEOUT_MS)
       }
@@ -285,6 +350,37 @@ function attachHubSocketHandlers(ws: WebSocket): void {
     if (type === 'agents_online' && Array.isArray(data.agents)) {
       lastOnlineAgents = data.agents as OnlinePcAgent[]
       for (const sub of hubSubs.values()) sub.handlers.onAgentsOnline?.(lastOnlineAgents)
+      return
+    }
+    if (type === 'account_session_snapshot') {
+      const session = (data.session && typeof data.session === 'object'
+        ? (data.session as AccountBuildSession)
+        : null)
+      const webClientCount = typeof data.webClientCount === 'number' ? data.webClientCount : 1
+      lastAccountSession = session
+      lastWebClientCount = webClientCount
+      for (const sub of hubSubs.values()) {
+        sub.handlers.onAccountSessionSnapshot?.({ session, webClientCount })
+      }
+      return
+    }
+    if (type === 'account_session_changed') {
+      const session = (data.session && typeof data.session === 'object'
+        ? (data.session as AccountBuildSession)
+        : null)
+      const webClientCount =
+        typeof data.webClientCount === 'number' ? data.webClientCount : undefined
+      const endedRunId = typeof data.endedRunId === 'string' ? data.endedRunId : undefined
+      lastAccountSession = session
+      if (webClientCount !== undefined) lastWebClientCount = webClientCount
+      for (const sub of hubSubs.values()) {
+        sub.handlers.onAccountSessionChanged?.({ session, webClientCount, endedRunId })
+      }
+      return
+    }
+    if (type === 'web_clients_count' && typeof data.count === 'number') {
+      lastWebClientCount = data.count
+      for (const sub of hubSubs.values()) sub.handlers.onWebClientsCount?.(data.count)
       return
     }
     if (type === 'build_event' && data.event) {
@@ -309,6 +405,7 @@ function attachHubSocketHandlers(ws: WebSocket): void {
       const statusPayload = {
         profileId: typeof data.profileId === 'string' ? data.profileId : undefined,
         activeRuns: typeof data.activeRuns === 'number' ? data.activeRuns : undefined,
+        activeBuilds: typeof data.activeBuilds === 'number' ? data.activeBuilds : undefined,
         hostname: typeof data.hostname === 'string' ? data.hostname : undefined,
         platform: typeof data.platform === 'string' ? data.platform : undefined,
         agentVersion:
@@ -328,6 +425,7 @@ function attachHubSocketHandlers(ws: WebSocket): void {
             ? {
                 ...a,
                 ...(statusPayload.activeRuns !== undefined ? { activeRuns: statusPayload.activeRuns } : {}),
+                ...(statusPayload.activeBuilds !== undefined ? { activeBuilds: statusPayload.activeBuilds } : {}),
                 ...(statusPayload.hostname ? { hostname: statusPayload.hostname } : {}),
                 ...(statusPayload.platform ? { platform: statusPayload.platform } : {}),
                 ...(statusPayload.agentVersion ? { agentVersion: statusPayload.agentVersion } : {}),
@@ -434,7 +532,7 @@ function forceHubReconnectOrProbe(): void {
 function onHubVisibility(): void {
   if (!hubUserId || typeof document === 'undefined') return
   if (document.hidden) {
-    clearHubPongTimer()
+    if (!hubKeepAliveInBackground) clearHubPongTimer()
     return
   }
   forceHubReconnectOrProbe()
@@ -446,6 +544,9 @@ function onHubOnline(): void {
 
 function onHubAuthExpired(): void {
   lastOnlineAgents = null
+  lastAccountSession = undefined
+  lastWebClientCount = null
+  hubKeepAliveInBackground = false
   closeHubSocket()
 }
 
@@ -481,6 +582,8 @@ function syncHubConnection(): void {
         if (hubSubs.size > 0) return
         hubUserId = null
         lastOnlineAgents = null
+        lastAccountSession = undefined
+        lastWebClientCount = null
         closeHubSocket()
         detachHubWindowListeners()
       }, DISCONNECT_GRACE_MS)
@@ -495,6 +598,8 @@ function syncHubConnection(): void {
   if (desiredUser !== hubUserId) {
     hubUserId = desiredUser
     lastOnlineAgents = null
+    lastAccountSession = undefined
+    lastWebClientCount = null
     hubReconnectDelayMs = INITIAL_RECONNECT_MS
     closeHubSocket()
     openHubSocket()
@@ -513,6 +618,14 @@ export function connectBuildHub(userId: string, handlers: BuildHubHandlers): () 
     handlers.onConnectionChange?.(true)
     if (lastOnlineAgents !== null) {
       handlers.onAgentsOnline?.(lastOnlineAgents)
+    }
+    if (lastAccountSession !== undefined) {
+      handlers.onAccountSessionSnapshot?.({
+        session: lastAccountSession,
+        webClientCount: lastWebClientCount ?? 1,
+      })
+    } else if (lastWebClientCount !== null) {
+      handlers.onWebClientsCount?.(lastWebClientCount)
     }
   }
   return () => {

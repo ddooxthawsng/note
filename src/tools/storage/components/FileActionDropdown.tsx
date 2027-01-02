@@ -3,9 +3,11 @@ import {
   Edit3,
   Eye,
   FolderInput,
+  Inbox,
   Info,
   RotateCcw,
   Star,
+  Tag,
   Trash2,
 } from 'lucide-react'
 import { FloatingPopover } from '@/shared/ui'
@@ -24,6 +26,8 @@ interface FileActionDropdownProps {
   onToggleStar: () => void
   onRename: () => void
   onMove: () => void
+  onAddToShelf?: () => void
+  onTag?: () => void
   onTrashOrDelete: (permanent: boolean) => void
   onRestore: () => void
 }
@@ -41,6 +45,8 @@ export default function FileActionDropdown({
   onToggleStar,
   onRename,
   onMove,
+  onAddToShelf,
+  onTag,
   onTrashOrDelete,
   onRestore,
 }: FileActionDropdownProps) {
@@ -65,7 +71,7 @@ export default function FileActionDropdown({
           className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-ink hover:bg-panel"
         >
           <Eye size={14} className="text-accent-text" />
-          <span>Xem trước</span>
+          <span>Quick Look</span>
         </button>
       )}
       <button
@@ -126,6 +132,32 @@ export default function FileActionDropdown({
             <FolderInput size={14} />
             <span>Di chuyển</span>
           </button>
+          {onAddToShelf && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose()
+                onAddToShelf()
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-ink hover:bg-panel"
+            >
+              <Inbox size={14} className="text-brass" />
+              <span>Thêm vào Khay</span>
+            </button>
+          )}
+          {onTag && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose()
+                onTag()
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-ink hover:bg-panel"
+            >
+              <Tag size={14} className="text-accent-text" />
+              <span>Gắn tag</span>
+            </button>
+          )}
           <div className="my-1 border-t border-line" />
           <button
             type="button"

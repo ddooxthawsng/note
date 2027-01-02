@@ -159,9 +159,6 @@ struct GenerateBody {
     provider: Option<String>,
     #[serde(default)]
     max_tokens: Option<u32>,
-    #[serde(default)]
-    #[allow(dead_code)]
-    temperature: Option<f32>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -357,9 +354,6 @@ struct AiSessionRow {
     trashed_at: Option<i64>,
     #[serde(default)]
     telegram_archive_message_id: Option<i64>,
-    #[serde(default)]
-    #[allow(dead_code)]
-    telegram_archive_file_id: Option<String>,
     #[serde(default)]
     created_at: Option<i64>,
     #[serde(default)]
@@ -735,7 +729,7 @@ pub async fn handle_ai_routes(
                 .first::<AiSessionRow>(None)
                 .await?
                 .ok_or_else(|| AppError::NotFound("AI session not found".to_string()))?;
-            if existing.user_id != user.uid && user.role != "admin" {
+            if existing.user_id != user.uid && !user.is_admin() {
                 return Err(AppError::Forbidden("Forbidden".to_string()));
             }
 
@@ -848,7 +842,7 @@ pub async fn handle_ai_routes(
             body.model.as_deref(),
             &messages,
             max_tokens,
-            user.role == "admin",
+            user.is_staff(),
         )
         .await?;
 
@@ -990,7 +984,7 @@ pub async fn handle_ai_routes(
             effective_model.as_deref(),
             &ai_messages,
             max_tokens,
-            user.role == "admin",
+            user.is_staff(),
         )
         .await?;
 
@@ -1143,7 +1137,7 @@ pub async fn handle_ai_routes(
         ];
 
         let (raw_text, used_provider, used_model) =
-            run_configured_ai(env, None, body.model.as_deref(), &messages, 900, user.role == "admin").await?;
+            run_configured_ai(env, None, body.model.as_deref(), &messages, 900, user.is_staff()).await?;
         let parsed = parse_ai_search_json(&raw_text);
 
         let mut resolved_matches: Vec<WorkspaceItemRef> = Vec::new();

@@ -3,8 +3,6 @@ import { useSearchParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import {
   AlertTriangle,
-  Copy,
-  Download,
   FolderPlus,
   HardDrive,
   Loader2,
@@ -14,16 +12,11 @@ import {
   Settings,
   Trash2,
   UploadCloud,
-  X,
 } from 'lucide-react'
 import { useAuth } from '@/shared/hooks/useAuth'
 import { invalidateApiCachePrefix } from '@/shared/lib/apiClient'
 import { useUserPrefsStore } from '@/shared/store/userPrefsStore'
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -31,17 +24,27 @@ import {
   DropdownMenuTrigger,
 } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
-import { confirmDialog } from '@/shared/utils/dialog'
+import { confirmDialog, promptDialog } from '@/shared/utils/dialog'
 import { ensureSafePdfBlob, ensureSafeRasterImageBlob } from '@/shared/utils/download'
+import { formatBytes } from '@/shared/utils/format'
 import { hasFeaturePermission } from '@/shared/utils/permissions'
-import { rustPreviewOffice, type OfficePreviewData } from '@/shared/wasm/rustCore'
+import { parseZipArchiveEntries } from '@/shared/utils/zipArchive'
+import { rustPreviewOffice } from '@/shared/wasm/rustCore'
+import DriveBatchRenameModal from './components/DriveBatchRenameModal'
+import DriveDuplicatesModal from './components/DriveDuplicatesModal'
+import DrivePreviewPane from './components/DrivePreviewPane'
+import DriveQuickLookModal, { type QuickLookState } from './components/DriveQuickLookModal'
+import DriveShelfBar from './components/DriveShelfBar'
+import DriveTabBar, { workspaceTabPinKey } from './components/DriveTabBar'
 import StorageDriveView from './components/StorageDriveView'
 import StorageSettingsTab from './components/StorageSettingsTab'
 import StorageSidebar from './components/StorageSidebar'
 import { collectDescendantFolderIds } from './selectionUtils'
 import {
   batchDeleteStorageFolders,
+  batchRenameStorageFiles,
   batchStorageFiles,
+  batchTagStorageFiles,
   createStorageFolder,
   DEFAULT_STORAGE_CONFIG,
   deleteStorageFile,
@@ -50,7 +53,6 @@ import {
   downloadStorageFilesAsZip,
   emptyStorageTrash,
   fetchStorageBlob,
-  formatStorageBytes,
   getStorageOverview,
   isPreviewableStorageFile,
   mergeStorageMachine,
@@ -59,10 +61,10 @@ import {
   renameStorageFolder,
   restoreStorageFile,
   toggleStarStorageFile,
+  updateStorageFileTags,
   uploadStorageFile,
   type BatchZipProgress,
 } from './storageService'
-import type { StoragePreviewKind } from './storageService'
 import type {
   BatchStorageAction,
   StorageCompressionConfig,
@@ -72,6 +74,7 @@ import type {
   StorageMachineSummary,
   StorageQuota,
   StorageUploadItem,
+  StorageWorkspaceTab,
   WinSyncDirection,
   WinSyncTargetConfig,
 } from './types'
@@ -175,6 +178,80 @@ export default function StorageToolPage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
 
+  // Arke Workspace Tabs, Dual-Pane, Shelf, Split Preview & Modals
+  const [tabs, setTabs] = useState<StorageWorkspaceTab[]>([
+    { id: 'tab-main', label: 'Kho của tôi', view: 'all', folderId: null, searchQuery: '' },
+  ])
+  const [activeTabId, setActiveTabId] = useState<string>('tab-main')
+  const savedPinnedTabs = useUserPrefsStore((s) => s.prefs.storage?.pinnedTabs)
+  const savedSplitPreviewOpen = useUserPrefsStore((s) => s.prefs.storage?.splitPreviewOpen)
+  const pinnedTabsHydratedRef = useRef<string | null>(null)
+  const [dualPaneOpen, setDualPaneOpen] = useState(false)
+  const [activePaneId, setActivePaneId] = useState<'primary' | 'secondary'>('primary')
+  const [secondaryPane, setSecondaryPane] = useState<{
+    view: StorageDriveViewMode
+    folderId: string | null
+    searchQuery: string
+  }>({ view: 'all', folderId: null, searchQuery: '' })
+  const [shelfFileIds, setShelfFileIds] = useState<string[]>([])
+  const [splitPreviewOpen, setSplitPreviewOpen] = useState<boolean>(
+    () => Boolean(savedSplitPreviewOpen),
+  )
+  const [focusedFileId, setFocusedFileId] = useState<string | null>(null)
+  const [visibleFilesList, setVisibleFilesList] = useState<StorageFile[]>([])
+  const [batchRenameTargetFiles, setBatchRenameTargetFiles] = useState<StorageFile[] | null>(null)
+  const [duplicatesModalOpen, setDuplicatesModalOpen] = useState(false)
+
+  useEffect(() => {
+    if (!user?.uid || prefsHydratedUid !== user.uid) return
+    if (pinnedTabsHydratedRef.current === user.uid) return
+    pinnedTabsHydratedRef.current = user.uid
+    if (typeof savedSplitPreviewOpen === 'boolean') {
+      setSplitPreviewOpen(savedSplitPreviewOpen)
+    }
+    if (Array.isArray(savedPinnedTabs) && savedPinnedTabs.length > 0) {
+      const hydrated: StorageWorkspaceTab[] = savedPinnedTabs.slice(0, 8).map((pt, idx) => ({
+        id: `pin-${idx}-${pt.view}-${pt.folderId ?? 'root'}`,
+        label: pt.label || 'Kho của tôi',
+        view:
+          pt.view === 'recent' || pt.view === 'starred' || pt.view === 'trash'
+            ? pt.view
+            : 'all',
+        folderId: pt.folderId ?? null,
+        searchQuery: '',
+      }))
+      setTabs(hydrated)
+      setActiveTabId(hydrated[0].id)
+      setActiveView(hydrated[0].view)
+      setSelectedFolderId(hydrated[0].folderId)
+    }
+  }, [prefsHydratedUid, savedPinnedTabs, savedSplitPreviewOpen, user?.uid])
+
+  // Sync active tab metadata when view/folder/search changes
+  useEffect(() => {
+    setTabs((prev) =>
+      prev.map((tab) => {
+        if (tab.id !== activeTabId) return tab
+        let label = 'Kho của tôi'
+        if (activeView === 'recent') label = 'Gần đây'
+        else if (activeView === 'starred') label = 'Gắn sao'
+        else if (activeView === 'trash') label = 'Thùng rác'
+        else if (selectedFolderId) {
+          label = folders.find((f) => f.id === selectedFolderId)?.name ?? 'Thư mục'
+        }
+        if (
+          tab.view === activeView &&
+          tab.folderId === selectedFolderId &&
+          tab.searchQuery === searchQuery &&
+          tab.label === label
+        ) {
+          return tab
+        }
+        return { ...tab, view: activeView, folderId: selectedFolderId, searchQuery, label }
+      }),
+    )
+  }, [activeTabId, activeView, selectedFolderId, searchQuery, folders])
+
   const [uploadQueue, setUploadQueue] = useState<StorageUploadItem[]>([])
   const [downloadingIds, setDownloadingIds] = useState<Set<string>>(new Set())
   const [zipProgress, setZipProgress] = useState<BatchZipProgress | null>(null)
@@ -190,20 +267,17 @@ export default function StorageToolPage() {
     nonce: number
   } | null>(null)
 
-  // Preview Modal state
-  const [previewState, setPreviewState] = useState<{
-    file: StorageFile | null
-    url: string | null
-    kind: StoragePreviewKind | null
-    loading: boolean
-    textContent?: string | null
-    csvRows?: string[][] | null
-    officeData?: OfficePreviewData | null
-    activeSheetIdx?: number
-    truncated?: boolean
-  }>({ file: null, url: null, kind: null, loading: false })
+  // Preview Modal (Quick Look) state + async race guard
+  const previewReqIdRef = useRef(0)
+  const [previewState, setPreviewState] = useState<QuickLookState>({
+    file: null,
+    url: null,
+    kind: null,
+    loading: false,
+  })
 
   function closePreviewModal() {
+    previewReqIdRef.current += 1
     setPreviewState((prev) => {
       if (prev.url) URL.revokeObjectURL(prev.url)
       return { file: null, url: null, kind: null, loading: false }
@@ -330,6 +404,250 @@ export default function StorageToolPage() {
     }),
     [scopedActiveFiles, scopedTrashFiles],
   )
+
+  const tagCounts = useMemo(() => {
+    const map = new Map<string, { tag: string; count: number }>()
+    for (const file of scopedActiveFiles) {
+      for (const raw of file.tags ?? []) {
+        const clean = raw.trim()
+        if (!clean) continue
+        const key = clean.toLowerCase()
+        const existing = map.get(key)
+        if (existing) existing.count += 1
+        else map.set(key, { tag: clean, count: 1 })
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag, 'vi'))
+  }, [scopedActiveFiles])
+
+  const activeTag = useMemo(() => {
+    const m = searchQuery.match(/(?:^|\s)tag:([^\s]+)/i)
+    return m ? m[1] : null
+  }, [searchQuery])
+
+  const pinnedKeys = useMemo(() => {
+    const set = new Set<string>()
+    for (const pt of savedPinnedTabs ?? []) {
+      set.add(`${pt.view}:${pt.folderId ?? 'root'}`)
+    }
+    return set
+  }, [savedPinnedTabs])
+
+  const shelfFiles = useMemo(() => {
+    if (shelfFileIds.length === 0) return []
+    const byId = new Map(activeFiles.map((f) => [f.id, f]))
+    return shelfFileIds
+      .map((id) => byId.get(id))
+      .filter((f): f is StorageFile => Boolean(f))
+  }, [shelfFileIds, activeFiles])
+
+  const focusedFile = useMemo(
+    () => (focusedFileId ? allCombinedFiles.find((f) => f.id === focusedFileId) ?? null : null),
+    [focusedFileId, allCombinedFiles],
+  )
+
+  const previewableVisibleFiles = useMemo(
+    () => visibleFilesList.filter((f) => Boolean(isPreviewableStorageFile(f))),
+    [visibleFilesList],
+  )
+
+  const currentQuickLookIndex = useMemo(() => {
+    if (!previewState.file) return -1
+    return previewableVisibleFiles.findIndex((f) => f.id === previewState.file!.id)
+  }, [previewState.file, previewableVisibleFiles])
+
+  const handleFocusFile = useCallback((file: StorageFile | null) => {
+    setFocusedFileId(file ? file.id : null)
+  }, [])
+
+  const handleVisibleFilesChange = useCallback((next: StorageFile[]) => {
+    setVisibleFilesList(next)
+  }, [])
+
+  function getFolderNameOrRoot(folderId: string | null): string {
+    if (!folderId) return 'Kho của tôi'
+    return folders.find((f) => f.id === folderId)?.name ?? 'Thư mục'
+  }
+
+  function handleSelectTab(tabId: string) {
+    const target = tabs.find((t) => t.id === tabId)
+    if (!target) return
+    setActiveTabId(target.id)
+    setActiveView(target.view)
+    setSelectedFolderId(target.folderId)
+    setSearchQuery(target.searchQuery)
+  }
+
+  function handleAddTab(folder?: StorageFolder) {
+    const id = `tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+    const nextTab: StorageWorkspaceTab = {
+      id,
+      label: folder ? folder.name : 'Kho của tôi',
+      view: 'all',
+      folderId: folder ? folder.id : null,
+      searchQuery: '',
+    }
+    setTabs((prev) => [...prev.slice(-7), nextTab])
+    setActiveTabId(id)
+    setActiveView('all')
+    setSelectedFolderId(nextTab.folderId)
+    setSearchQuery('')
+  }
+
+  function handleCloseTab(tabId: string) {
+    setTabs((prev) => {
+      if (prev.length <= 1) return prev
+      const idx = prev.findIndex((t) => t.id === tabId)
+      const next = prev.filter((t) => t.id !== tabId)
+      if (activeTabId === tabId) {
+        const fallback = next[Math.max(0, idx - 1)] ?? next[0]
+        setActiveTabId(fallback.id)
+        setActiveView(fallback.view)
+        setSelectedFolderId(fallback.folderId)
+        setSearchQuery(fallback.searchQuery)
+      }
+      return next
+    })
+  }
+
+  function handleTogglePinTab(tab: StorageWorkspaceTab) {
+    const key = workspaceTabPinKey(tab)
+    const current = Array.isArray(savedPinnedTabs) ? savedPinnedTabs : []
+    const exists = current.some((pt) => `${pt.view}:${pt.folderId ?? 'root'}` === key)
+    const next = exists
+      ? current.filter((pt) => `${pt.view}:${pt.folderId ?? 'root'}` !== key)
+      : [...current, { view: tab.view, folderId: tab.folderId, label: tab.label }].slice(0, 8)
+    useUserPrefsStore.getState().patchPrefs('storage', { pinnedTabs: next })
+    toast.success(exists ? `Đã bỏ ghim "${tab.label}"` : `Đã ghim tab "${tab.label}"`)
+  }
+
+  function handleToggleSplitPreview() {
+    setSplitPreviewOpen((prev) => {
+      const next = !prev
+      useUserPrefsStore.getState().patchPrefs('storage', { splitPreviewOpen: next })
+      return next
+    })
+  }
+
+  function handleAddFilesToShelf(ids: string[]) {
+    if (ids.length === 0) return
+    setShelfFileIds((prev) => {
+      const set = new Set(prev)
+      let added = 0
+      for (const id of ids) {
+        if (!set.has(id)) {
+          set.add(id)
+          added += 1
+        }
+      }
+      if (added > 0) toast.success(`Đã thêm ${added} tệp vào Khay`)
+      return Array.from(set)
+    })
+  }
+
+  async function handleUpdateFileTags(file: StorageFile, tags: string[]) {
+    if (!canUpload) return
+    const prevTags = file.tags ?? []
+    setActiveFiles((prev) =>
+      prev.map((f) => (f.id === file.id ? { ...f, tags } : f)),
+    )
+    try {
+      const res = await updateStorageFileTags(file.id, tags)
+      if (res.file) {
+        setActiveFiles((prev) =>
+          prev.map((f) => (f.id === file.id ? { ...res.file!, isDeleted: false } : f)),
+        )
+      }
+    } catch (err) {
+      setActiveFiles((prev) =>
+        prev.map((f) => (f.id === file.id ? { ...f, tags: prevTags } : f)),
+      )
+      toast.error((err as Error).message || 'Không thể cập nhật nhãn.')
+    }
+  }
+
+  async function handleRequestBatchTag(fileIds: string[]) {
+    if (!canUpload || fileIds.length === 0) return
+    const raw = await promptDialog(
+      `Gắn nhãn cho ${fileIds.length} tệp`,
+      'Ví dụ: work, 2026 (tối đa 32 ký tự)',
+      '',
+    )
+    const tag = raw?.trim()
+    if (!tag) return
+    try {
+      const res = await batchTagStorageFiles(fileIds, 'add_tag', tag)
+      if (res.quota) setQuota(res.quota)
+      const idSet = new Set(fileIds)
+      const lower = tag.toLowerCase()
+      setActiveFiles((prev) =>
+        prev.map((f) => {
+          if (!idSet.has(f.id)) return f
+          const existing = f.tags ?? []
+          if (existing.some((t) => t.toLowerCase() === lower) || existing.length >= 15) return f
+          return { ...f, tags: [...existing, tag] }
+        }),
+      )
+      invalidateApiCachePrefix('/api/storage')
+      toast.success(`Đã gắn nhãn "#${tag}" cho ${res.affected} tệp.`)
+    } catch (err) {
+      toast.error((err as Error).message || 'Không thể gắn nhãn hàng loạt.')
+    }
+  }
+
+  async function handleApplyBatchRename(
+    renames: Array<{ id: string; fileName: string }>,
+    undoPayload: Array<{ id: string; fileName: string }>,
+  ) {
+    if (!canUpload || renames.length === 0) return
+    const res = await batchRenameStorageFiles(renames)
+    if (res.quota) setQuota(res.quota)
+    const map = new Map(renames.map((r) => [r.id, r.fileName]))
+    setActiveFiles((prev) =>
+      prev.map((f) => {
+        const nextName = map.get(f.id)
+        return nextName ? { ...f, fileName: nextName, updatedAt: Date.now() } : f
+      }),
+    )
+    invalidateApiCachePrefix('/api/storage')
+
+    toast(
+      (t) => (
+        <div className="flex items-center gap-3 text-xs">
+          <span>Đã đổi tên {res.affected} tệp.</span>
+          {undoPayload.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                toast.dismiss(t.id)
+                void (async () => {
+                  try {
+                    const undoRes = await batchRenameStorageFiles(undoPayload)
+                    if (undoRes.quota) setQuota(undoRes.quota)
+                    const undoMap = new Map(undoPayload.map((r) => [r.id, r.fileName]))
+                    setActiveFiles((prev) =>
+                      prev.map((f) => {
+                        const prevName = undoMap.get(f.id)
+                        return prevName ? { ...f, fileName: prevName, updatedAt: Date.now() } : f
+                      }),
+                    )
+                    invalidateApiCachePrefix('/api/storage')
+                    toast.success(`Đã hoàn tác tên cho ${undoRes.affected} tệp.`)
+                  } catch (err) {
+                    toast.error((err as Error).message || 'Không thể hoàn tác đổi tên.')
+                  }
+                })()
+              }}
+              className="rounded-md bg-accent px-2 py-1 font-semibold text-white hover:bg-accent-hover"
+            >
+              Hoàn tác
+            </button>
+          )}
+        </div>
+      ),
+      { duration: 8000 },
+    )
+  }
 
   function switchTab(tab: 'drive' | 'settings') {
     const next = new URLSearchParams(searchParams)
@@ -595,7 +913,7 @@ export default function StorageToolPage() {
       if (file.size > telegramThreshold && !canTelegram) {
         const msg =
           quota.telegramConfigured === false
-            ? `Tệp > ${formatStorageBytes(telegramThreshold)} cần cấu hình TELEGRAM_BOT_TOKEN trên Worker.`
+            ? `Tệp > ${formatBytes(telegramThreshold)} cần cấu hình TELEGRAM_BOT_TOKEN trên Worker.`
             : 'Bạn chưa được cấp quyền Telegram Fallback cho tệp lớn.'
         setUploadQueue((prev) => [
           {
@@ -618,7 +936,7 @@ export default function StorageToolPage() {
             sizeBytes: file.size,
             progress: 0,
             status: 'error',
-            error: `Vượt giới hạn ${formatStorageBytes(quota.maxFileBytes)}/file.`,
+            error: `Vượt giới hạn ${formatBytes(quota.maxFileBytes)}/file.`,
           },
           ...prev,
         ])
@@ -691,6 +1009,9 @@ export default function StorageToolPage() {
     const kind = isPreviewableStorageFile(file)
     if (!kind) return
 
+    const reqId = previewReqIdRef.current + 1
+    previewReqIdRef.current = reqId
+
     setPreviewState((prev) => {
       if (prev.url) URL.revokeObjectURL(prev.url)
       return { file, url: null, kind, loading: true, activeSheetIdx: 0 }
@@ -698,6 +1019,7 @@ export default function StorageToolPage() {
 
     try {
       const blob = await fetchStorageBlob(file)
+      if (previewReqIdRef.current !== reqId) return
       if (kind === 'image' || kind === 'pdf' || kind === 'video' || kind === 'audio') {
         const safeBlob =
           kind === 'pdf'
@@ -705,7 +1027,12 @@ export default function StorageToolPage() {
             : kind === 'image'
               ? await ensureSafeRasterImageBlob(blob, file.mimeType)
               : blob
+        if (previewReqIdRef.current !== reqId) return
         const objectUrl = URL.createObjectURL(safeBlob)
+        if (previewReqIdRef.current !== reqId) {
+          URL.revokeObjectURL(objectUrl)
+          return
+        }
         setPreviewState({ file, url: objectUrl, kind, loading: false })
         return
       }
@@ -713,12 +1040,14 @@ export default function StorageToolPage() {
         const maxBytes = 256 * 1024
         const truncated = blob.size > maxBytes
         const textContent = await (truncated ? blob.slice(0, maxBytes) : blob).text()
+        if (previewReqIdRef.current !== reqId) return
         setPreviewState({ file, url: null, kind, loading: false, textContent, truncated })
         return
       }
       if (kind === 'csv') {
         const maxBytes = 512 * 1024
         const text = await (blob.size > maxBytes ? blob.slice(0, maxBytes) : blob).text()
+        if (previewReqIdRef.current !== reqId) return
         const delimiter = file.fileName.toLowerCase().endsWith('.tsv') ? '\t' : ','
         const csvRows = parseCsvRows(text, delimiter)
         setPreviewState({
@@ -731,8 +1060,24 @@ export default function StorageToolPage() {
         })
         return
       }
+      if (kind === 'zip') {
+        const bytes = new Uint8Array(await blob.arrayBuffer())
+        if (previewReqIdRef.current !== reqId) return
+        const zipEntries = parseZipArchiveEntries(bytes)
+        setPreviewState({
+          file,
+          url: null,
+          kind,
+          loading: false,
+          zipBytes: bytes,
+          zipEntries,
+        })
+        return
+      }
       const bytes = new Uint8Array(await blob.arrayBuffer())
+      if (previewReqIdRef.current !== reqId) return
       const officeData = await rustPreviewOffice(bytes, kind)
+      if (previewReqIdRef.current !== reqId) return
       setPreviewState({
         file,
         url: null,
@@ -743,6 +1088,7 @@ export default function StorageToolPage() {
         truncated: officeData.truncated,
       })
     } catch (err) {
+      if (previewReqIdRef.current !== reqId) return
       toast.error((err as Error).message || 'Không thể xem trước tệp.')
       closePreviewModal()
     }
@@ -1069,6 +1415,10 @@ export default function StorageToolPage() {
         trash: 'chuyển vào thùng rác',
         restore: 'khôi phục',
         delete: 'xóa vĩnh viễn',
+        batch_rename: 'đổi tên',
+        set_tags: 'cập nhật nhãn',
+        add_tag: 'gắn nhãn',
+        remove_tag: 'bỏ nhãn',
       }
       toast.success(`Đã ${labelMap[action]} ${res.affected} tệp.`)
     } catch (err) {
@@ -1384,7 +1734,7 @@ export default function StorageToolPage() {
             <AlertTriangle size={16} className="shrink-0" />
             {quota.usedPercent >= 95 || quota.quotaStatus === 'blocked'
               ? `Kho lưu trữ đã đạt ${quota.usedPercent}% (>=95%) giới hạn Free Tier (${quota.backend.toUpperCase()}). Thao tác tải lên đã bị chặn để tránh phát sinh phí.`
-              : `Cảnh báo dung lượng: Kho lưu trữ đã dùng ${quota.usedPercent}% (${formatStorageBytes(quota.usedBytes)}/${formatStorageBytes(quota.limitBytes)}).`}
+              : `Cảnh báo dung lượng: Kho lưu trữ đã dùng ${quota.usedPercent}% (${formatBytes(quota.usedBytes)}/${formatBytes(quota.limitBytes)}).`}
           </span>
         </div>
       )}
@@ -1406,6 +1756,17 @@ export default function StorageToolPage() {
             canUpload={canUpload && quota.usedPercent < 95}
             counts={viewCounts}
             fileCountByFolder={fileCountByFolder}
+            tagCounts={tagCounts}
+            activeTag={activeTag}
+            onSelectTag={(tag) => {
+              setActiveView('all')
+              setSearchQuery((prev) =>
+                activeTag?.toLowerCase() === tag.toLowerCase()
+                  ? prev.replace(/(?:^|\s)tag:[^\s]+/gi, '').trim()
+                  : `tag:${tag}`,
+              )
+            }}
+            onOpenFolderInNewTab={(folder) => handleAddTab(folder)}
             mobileOpen={mobileSidebarOpen}
             onCloseMobile={() => setMobileSidebarOpen(false)}
             onSelectScope={(nextScope, nextMid) => {
@@ -1431,48 +1792,186 @@ export default function StorageToolPage() {
             onOpenSettings={() => switchTab('settings')}
           />
 
-          <StorageDriveView
-            activeView={activeView}
-            selectedFolderId={selectedFolderId}
-            folders={scopedFolders}
-            files={allCombinedFiles}
-            loading={loading}
-            quota={quota}
-            canUpload={canUpload}
-            searchQuery={searchQuery}
-            onSearchChange={setSearchQuery}
-            uploadQueue={uploadQueue}
-            onClearFinishedUploads={() =>
-              setUploadQueue((prev) =>
-                prev.filter((item) => item.status === 'uploading' || item.status === 'compressing'),
-              )
-            }
-            downloadingIds={downloadingIds}
-            zipProgress={zipProgress}
-            onSelectFolder={(folderId) => {
-              setActiveView('all')
-              setSelectedFolderId(folderId)
-            }}
-            onUploadFiles={(picked) => void handleUploadFiles(picked)}
-            onTriggerUploadPicker={() => fileInputRef.current?.click()}
-            onCreateFolder={handleCreateFolder}
-            onRenameFolder={handleRenameFolder}
-            onDeleteFolder={handleDeleteFolder}
-            onDownloadFolderZip={(folder) => void handleDownloadFolderZip(folder)}
-            onPreviewFile={(file) => void handlePreviewFile(file)}
-            onDownloadFile={(file) => void handleDownloadFile(file)}
-            onDownloadFilesZip={(picked) => void handleDownloadFilesZip(picked)}
-            onToggleStarFile={(file) => void handleToggleStarFile(file)}
-            onRenameFile={handleRenameFile}
-            onMoveFiles={handleMoveFiles}
-            onTrashOrDeleteFile={handleTrashOrDeleteFile}
-            onRestoreFile={handleRestoreFile}
-            onBatchAction={handleBatchAction}
-            onBatchDeleteItems={handleBatchDeleteItems}
-            onEmptyTrash={handleEmptyTrash}
-            externalCreateFolderModalSignal={createFolderSignal}
-            externalRenameFolderModal={renameFolderSignal}
-          />
+          <div className="flex min-w-0 flex-1 flex-col gap-3">
+            <DriveTabBar
+              tabs={tabs}
+              activeTabId={activeTabId}
+              pinnedKeys={pinnedKeys}
+              dualPaneOpen={dualPaneOpen}
+              splitPreviewOpen={splitPreviewOpen}
+              onSelectTab={handleSelectTab}
+              onCloseTab={handleCloseTab}
+              onAddTab={() => handleAddTab()}
+              onTogglePinTab={handleTogglePinTab}
+              onToggleDualPane={() => setDualPaneOpen((v) => !v)}
+              onToggleSplitPreview={handleToggleSplitPreview}
+              onOpenInsights={() => setDuplicatesModalOpen(true)}
+            />
+
+            <DriveShelfBar
+              files={shelfFiles}
+              targetFolderName={getFolderNameOrRoot(selectedFolderId)}
+              canUpload={canUpload}
+              onRemoveFile={(id) => setShelfFileIds((prev) => prev.filter((x) => x !== id))}
+              onClearShelf={() => setShelfFileIds([])}
+              onMoveAllHere={() => {
+                const ids = shelfFiles.map((f) => f.id)
+                void handleMoveFiles(ids, activeView === 'all' ? selectedFolderId : null)
+                setShelfFileIds([])
+              }}
+              onDownloadZip={() => void handleDownloadFilesZip(shelfFiles, 'khay-gom-tep.zip')}
+              onBatchRename={() => setBatchRenameTargetFiles(shelfFiles)}
+              onBatchTag={() => void handleRequestBatchTag(shelfFiles.map((f) => f.id))}
+            />
+
+            <div className="flex min-w-0 items-start gap-4">
+              <div
+                className={cn(
+                  'grid min-w-0 flex-1 gap-4',
+                  dualPaneOpen ? 'grid-cols-1 xl:grid-cols-2' : 'grid-cols-1',
+                )}
+              >
+                <div
+                  onMouseDown={() => setActivePaneId('primary')}
+                  className={cn(
+                    'min-w-0 rounded-2xl',
+                    dualPaneOpen && activePaneId === 'primary' && 'ring-1 ring-accent/40',
+                  )}
+                >
+                <StorageDriveView
+                  activeView={activeView}
+                  selectedFolderId={selectedFolderId}
+                  folders={scopedFolders}
+                  files={allCombinedFiles}
+                  loading={loading}
+                  quota={quota}
+                  canUpload={canUpload}
+                  searchQuery={searchQuery}
+                  onSearchChange={setSearchQuery}
+                  uploadQueue={uploadQueue}
+                  onClearFinishedUploads={() =>
+                    setUploadQueue((prev) =>
+                      prev.filter((item) => item.status === 'uploading' || item.status === 'compressing'),
+                    )
+                  }
+                  downloadingIds={downloadingIds}
+                  zipProgress={zipProgress}
+                  paneMode={dualPaneOpen}
+                  focusedFileId={focusedFileId}
+                  disableHotkeys={
+                    Boolean(previewState.file) ||
+                    Boolean(batchRenameTargetFiles && batchRenameTargetFiles.length > 0) ||
+                    duplicatesModalOpen ||
+                    (dualPaneOpen && activePaneId !== 'primary')
+                  }
+                  onSelectFolder={(folderId) => {
+                    setActiveView('all')
+                    setSelectedFolderId(folderId)
+                  }}
+                  onUploadFiles={(picked) => void handleUploadFiles(picked)}
+                  onTriggerUploadPicker={() => fileInputRef.current?.click()}
+                  onCreateFolder={handleCreateFolder}
+                  onRenameFolder={handleRenameFolder}
+                  onDeleteFolder={handleDeleteFolder}
+                  onDownloadFolderZip={(folder) => void handleDownloadFolderZip(folder)}
+                  onPreviewFile={(file) => void handlePreviewFile(file)}
+                  onDownloadFile={(file) => void handleDownloadFile(file)}
+                  onDownloadFilesZip={(picked) => void handleDownloadFilesZip(picked)}
+                  onToggleStarFile={(file) => void handleToggleStarFile(file)}
+                  onRenameFile={handleRenameFile}
+                  onMoveFiles={handleMoveFiles}
+                  onTrashOrDeleteFile={handleTrashOrDeleteFile}
+                  onRestoreFile={handleRestoreFile}
+                  onBatchAction={handleBatchAction}
+                  onBatchDeleteItems={handleBatchDeleteItems}
+                  onEmptyTrash={handleEmptyTrash}
+                  onFocusFile={handleFocusFile}
+                  onVisibleFilesChange={handleVisibleFilesChange}
+                  onUpdateFileTags={handleUpdateFileTags}
+                  onAddFilesToShelf={handleAddFilesToShelf}
+                  onRequestBatchRename={(targets) => setBatchRenameTargetFiles(targets)}
+                  onRequestBatchTag={(ids) => void handleRequestBatchTag(ids)}
+                  externalCreateFolderModalSignal={createFolderSignal}
+                  externalRenameFolderModal={renameFolderSignal}
+                />
+                </div>
+
+                {dualPaneOpen && (
+                  <div
+                    onMouseDown={() => setActivePaneId('secondary')}
+                    className={cn(
+                      'min-w-0 rounded-2xl',
+                      activePaneId === 'secondary' && 'ring-1 ring-accent/40',
+                    )}
+                  >
+                  <StorageDriveView
+                    activeView={secondaryPane.view}
+                    selectedFolderId={secondaryPane.folderId}
+                    folders={scopedFolders}
+                    files={allCombinedFiles}
+                    loading={loading}
+                    quota={quota}
+                    canUpload={canUpload}
+                    searchQuery={secondaryPane.searchQuery}
+                    onSearchChange={(q) =>
+                      setSecondaryPane((prev) => ({ ...prev, searchQuery: q }))
+                    }
+                    uploadQueue={[]}
+                    onClearFinishedUploads={() => undefined}
+                    downloadingIds={downloadingIds}
+                    zipProgress={zipProgress}
+                    paneMode
+                    focusedFileId={focusedFileId}
+                    disableHotkeys={
+                      Boolean(previewState.file) ||
+                      Boolean(batchRenameTargetFiles && batchRenameTargetFiles.length > 0) ||
+                      duplicatesModalOpen ||
+                      activePaneId !== 'secondary'
+                    }
+                    onSelectFolder={(folderId) =>
+                      setSecondaryPane((prev) => ({ ...prev, view: 'all', folderId }))
+                    }
+                    onUploadFiles={(picked) => void handleUploadFiles(picked)}
+                    onTriggerUploadPicker={() => fileInputRef.current?.click()}
+                    onCreateFolder={handleCreateFolder}
+                    onRenameFolder={handleRenameFolder}
+                    onDeleteFolder={handleDeleteFolder}
+                    onDownloadFolderZip={(folder) => void handleDownloadFolderZip(folder)}
+                    onPreviewFile={(file) => void handlePreviewFile(file)}
+                    onDownloadFile={(file) => void handleDownloadFile(file)}
+                    onDownloadFilesZip={(picked) => void handleDownloadFilesZip(picked)}
+                    onToggleStarFile={(file) => void handleToggleStarFile(file)}
+                    onRenameFile={handleRenameFile}
+                    onMoveFiles={handleMoveFiles}
+                    onTrashOrDeleteFile={handleTrashOrDeleteFile}
+                    onRestoreFile={handleRestoreFile}
+                    onBatchAction={handleBatchAction}
+                    onBatchDeleteItems={handleBatchDeleteItems}
+                    onEmptyTrash={handleEmptyTrash}
+                    onFocusFile={handleFocusFile}
+                    onUpdateFileTags={handleUpdateFileTags}
+                    onAddFilesToShelf={handleAddFilesToShelf}
+                    onRequestBatchRename={(targets) => setBatchRenameTargetFiles(targets)}
+                    onRequestBatchTag={(ids) => void handleRequestBatchTag(ids)}
+                  />
+                  </div>
+                )}
+              </div>
+
+              {splitPreviewOpen && !dualPaneOpen && (
+                <DrivePreviewPane
+                  file={focusedFile}
+                  folderPathLabel={focusedFile ? getFolderNameOrRoot(focusedFile.folderId) : ''}
+                  canUpload={canUpload}
+                  onClose={handleToggleSplitPreview}
+                  onQuickLook={(file) => void handlePreviewFile(file)}
+                  onDownload={(file) => void handleDownloadFile(file)}
+                  onUpdateTags={handleUpdateFileTags}
+                  onAddToShelf={(file) => handleAddFilesToShelf([file.id])}
+                />
+              )}
+            </div>
+          </div>
         </div>
       ) : (
         <StorageSettingsTab
@@ -1498,219 +1997,46 @@ export default function StorageToolPage() {
         />
       )}
 
-      {/* Preview Modal (Rich Multi-Format Preview) */}
-      <Dialog
-        open={Boolean(previewState.file && previewState.kind)}
-        onOpenChange={(open) => {
-          if (!open) closePreviewModal()
+      {/* Quick Look Modal (Rich Multi-Format + ZIP Inspector + Arrow Stepping) */}
+      <DriveQuickLookModal
+        state={previewState}
+        backend={quota.backend}
+        currentIndex={currentQuickLookIndex}
+        totalCount={previewableVisibleFiles.length}
+        onClose={closePreviewModal}
+        onStep={(delta) => {
+          const nextIdx = currentQuickLookIndex + delta
+          const nextFile = previewableVisibleFiles[nextIdx]
+          if (nextFile) void handlePreviewFile(nextFile)
         }}
-      >
-        <DialogContent
-          size="5xl"
-          hideCloseButton
-          overlayClassName="bg-black/70"
-          className="max-h-[92vh]"
-        >
-          {previewState.file && previewState.kind && (
-            <>
-              <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
-                <div className="min-w-0">
-                  <DialogTitle className="truncate font-sans text-sm font-semibold text-ink">
-                    {previewState.file.fileName}
-                  </DialogTitle>
-                  <DialogDescription className="text-xs text-ink-muted">
-                    {formatStorageBytes(previewState.file.sizeBytes)} ·{' '}
-                    {quota.backend === 'r2' ? 'Cloudflare R2' : 'Cloudflare D1'}
-                    {previewState.truncated ? ' · Đã rút gọn để xem nhanh' : ''}
-                  </DialogDescription>
-                </div>
-              <div className="flex items-center gap-2">
-                {previewState.kind === 'text' && previewState.textContent != null && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void navigator.clipboard
-                        .writeText(previewState.textContent ?? '')
-                        .then(() => toast.success('Đã chép nội dung'))
-                        .catch(() => toast.error('Không thể sao chép'))
-                    }}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-line px-3 py-1.5 text-xs font-medium text-ink transition hover:border-accent/40 hover:text-accent-text"
-                  >
-                    <Copy size={14} />
-                    <span>Copy</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => previewState.file && void handleDownloadFile(previewState.file)}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-accent px-3 py-1.5 text-xs font-medium text-white transition hover:bg-accent-hover"
-                >
-                  <Download size={14} />
-                  <span>Tải xuống</span>
-                </button>
-                <button
-                  type="button"
-                  aria-label="Đóng xem trước"
-                  onClick={closePreviewModal}
-                  className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-lg text-ink-muted transition hover:bg-panel hover:text-ink"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-            </div>
+        onDownload={(file) => void handleDownloadFile(file)}
+        onSelectSheet={(idx) =>
+          setPreviewState((prev) => ({ ...prev, activeSheetIdx: idx }))
+        }
+      />
 
-            <div className="flex min-h-[300px] flex-1 flex-col items-center justify-center overflow-auto bg-black/10 p-3 dark:bg-black/40">
-              {previewState.loading ? (
-                <div className="flex items-center gap-2 text-sm text-white/80">
-                  <Loader2 size={18} className="animate-spin" />
-                  <span>Đang tải xem trước...</span>
-                </div>
-              ) : previewState.kind === 'image' && previewState.url ? (
-                <img
-                  src={previewState.url}
-                  alt={previewState.file.fileName}
-                  className="max-h-[75vh] max-w-full rounded-lg object-contain shadow-md"
-                />
-              ) : previewState.kind === 'pdf' && previewState.url ? (
-                <iframe
-                  src={previewState.url}
-                  title={previewState.file.fileName}
-                  referrerPolicy="no-referrer"
-                  className="h-[75dvh] w-full rounded-lg border border-line bg-white"
-                />
-              ) : previewState.kind === 'video' && previewState.url ? (
-                <video
-                  controls
-                  playsInline
-                  src={previewState.url}
-                  className="max-h-[75vh] max-w-full rounded-lg bg-black shadow-md"
-                />
-              ) : previewState.kind === 'audio' && previewState.url ? (
-                <div className="w-full max-w-md rounded-2xl border border-line bg-ground p-6 text-center shadow-md">
-                  <p className="mb-3 truncate text-sm font-semibold text-ink">
-                    {previewState.file.fileName}
-                  </p>
-                  <audio controls src={previewState.url} className="w-full" />
-                </div>
-              ) : previewState.kind === 'text' ? (
-                <pre className="h-[72vh] w-full overflow-auto whitespace-pre-wrap break-words rounded-xl border border-line bg-ground p-4 font-mono text-xs leading-relaxed text-ink">
-                  {previewState.textContent || '(Tệp trống)'}
-                </pre>
-              ) : previewState.kind === 'csv' && previewState.csvRows ? (
-                <div className="h-[72vh] w-full overflow-auto rounded-xl border border-line bg-ground">
-                  <table className="w-full border-collapse text-left text-xs">
-                    <tbody>
-                      {previewState.csvRows.map((row, rIdx) => (
-                        <tr
-                          key={rIdx}
-                          className={cn(
-                            'border-b border-line',
-                            rIdx === 0 && 'bg-rail font-semibold',
-                          )}
-                        >
-                          <td className="select-none border-r border-line px-2 py-1.5 font-mono text-[10px] text-ink-muted">
-                            {rIdx + 1}
-                          </td>
-                          {row.map((cell, cIdx) => (
-                            <td
-                              key={cIdx}
-                              className="max-w-[260px] truncate border-r border-line px-2.5 py-1.5 text-ink"
-                            >
-                              {cell}
-                            </td>
-                          ))}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : previewState.kind === 'xlsx' && previewState.officeData ? (
-                <div className="flex h-[74vh] w-full flex-col gap-2">
-                  {previewState.officeData.sheets.length > 1 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {previewState.officeData.sheets.map((sheet, idx) => (
-                        <button
-                          key={`${sheet.name}-${idx}`}
-                          type="button"
-                          onClick={() =>
-                            setPreviewState((prev) => ({ ...prev, activeSheetIdx: idx }))
-                          }
-                          className={cn(
-                            'rounded-lg px-3 py-1.5 text-xs font-medium transition',
-                            (previewState.activeSheetIdx ?? 0) === idx
-                              ? 'bg-accent text-white shadow-xs'
-                              : 'border border-line bg-ground text-ink-body hover:border-accent/40',
-                          )}
-                        >
-                          {sheet.name}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  {(() => {
-                    const sheet =
-                      previewState.officeData.sheets[previewState.activeSheetIdx ?? 0] ??
-                      previewState.officeData.sheets[0]
-                    if (!sheet || sheet.rows.length === 0) {
-                      return (
-                        <div className="flex flex-1 items-center justify-center rounded-xl border border-line bg-ground text-xs text-ink-muted">
-                          Sheet trống.
-                        </div>
-                      )
-                    }
-                    return (
-                      <div className="flex-1 overflow-auto rounded-xl border border-line bg-ground">
-                        <table className="w-full border-collapse text-left text-xs">
-                          <tbody>
-                            {sheet.rows.map((row, rIdx) => (
-                              <tr
-                                key={rIdx}
-                                className={cn(
-                                  'border-b border-line',
-                                  rIdx === 0 && 'bg-rail font-semibold',
-                                )}
-                              >
-                                <td className="select-none border-r border-line px-2 py-1.5 font-mono text-[10px] text-ink-muted">
-                                  {rIdx + 1}
-                                </td>
-                                {row.map((cell, cIdx) => (
-                                  <td
-                                    key={cIdx}
-                                    className="max-w-[260px] truncate border-r border-line px-2.5 py-1.5 text-ink"
-                                  >
-                                    {cell}
-                                  </td>
-                                ))}
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )
-                  })()}
-                </div>
-              ) : previewState.kind === 'docx' && previewState.officeData ? (
-                <div className="h-[72vh] w-full max-w-3xl overflow-auto rounded-xl border border-line bg-ground p-6 shadow-sm">
-                  {previewState.officeData.paragraphs.length === 0 ? (
-                    <p className="text-xs text-ink-muted">Tài liệu không có đoạn văn bản.</p>
-                  ) : (
-                    <div className="space-y-3 text-sm leading-relaxed text-ink">
-                      {previewState.officeData.paragraphs.map((p, idx) => (
-                        <p key={idx} className="whitespace-pre-wrap break-words">
-                          {p}
-                        </p>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <p className="text-xs text-ink-muted">Không có dữ liệu xem trước.</p>
-              )}
-            </div>
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
+      {/* Batch Rename Modal */}
+      <DriveBatchRenameModal
+        files={batchRenameTargetFiles ?? []}
+        open={Boolean(batchRenameTargetFiles && batchRenameTargetFiles.length > 0)}
+        onClose={() => setBatchRenameTargetFiles(null)}
+        onApply={handleApplyBatchRename}
+      />
+
+      {/* Storage Insights & Duplicates Modal */}
+      <DriveDuplicatesModal
+        files={scopedActiveFiles}
+        open={duplicatesModalOpen}
+        canUpload={canUpload}
+        getFolderName={getFolderNameOrRoot}
+        onClose={() => setDuplicatesModalOpen(false)}
+        onLocateFile={(file) => {
+          setActiveView('all')
+          setSelectedFolderId(file.folderId ?? null)
+          setFocusedFileId(file.id)
+        }}
+        onTrashFile={(file) => handleTrashOrDeleteFile(file, false)}
+      />
       </div>
     </div>
   )

@@ -1,10 +1,12 @@
-import type { ReactNode } from 'react'
-import { Download, Eye, FolderInput, Sparkles, Star, X } from 'lucide-react'
+import { useEffect, useState, type ReactNode } from 'react'
+import toast from 'react-hot-toast'
+import { Check, Copy, Download, Eye, FolderInput, Hash, Inbox, Loader2, Sparkles, Star, X } from 'lucide-react'
 import { useMediaQuery } from '@/shared/hooks/useMediaQuery'
-import { getFileDownloadUrl } from '@/shared/lib/apiClient'
 import { Sheet, SheetContent, SheetTitle } from '@/shared/ui'
-import { formatDateTime } from '@/shared/utils/format'
-import { formatStorageBytes, isPreviewableStorageFile } from '../storageService'
+import { formatBytes, formatDateTime } from '@/shared/utils/format'
+import { computeBytesSha256Hex, fetchStorageBlob, isPreviewableStorageFile } from '../storageService'
+import AuthStorageImage from './AuthStorageImage'
+import FileTagsEditor from './FileTagsEditor'
 import type { StorageFile } from '../types'
 
 interface DriveDetailsDrawerProps {
@@ -19,6 +21,8 @@ interface DriveDetailsDrawerProps {
   onDownload: (file: StorageFile) => void
   onToggleStar: (file: StorageFile) => void
   onMove: (file: StorageFile) => void
+  onUpdateTags?: (file: StorageFile, tags: string[]) => Promise<void>
+  onAddToShelf?: (file: StorageFile) => void
 }
 
 export default function DriveDetailsDrawer({
@@ -33,9 +37,47 @@ export default function DriveDetailsDrawer({
   onDownload,
   onToggleStar,
   onMove,
+  onUpdateTags,
+  onAddToShelf,
 }: DriveDetailsDrawerProps) {
   const isXl = useMediaQuery('(min-width: 1280px)')
+  const [sha256, setSha256] = useState<string | null>(null)
+  const [hashing, setHashing] = useState(false)
+  const [copiedHash, setCopiedHash] = useState(false)
+
+  useEffect(() => {
+    setSha256(null)
+    setCopiedHash(false)
+  }, [file?.id])
+
   if (!file) return null
+
+  async function handleComputeHash() {
+    if (!file || hashing) return
+    setHashing(true)
+    try {
+      const blob = await fetchStorageBlob(file)
+      const bytes = new Uint8Array(await blob.arrayBuffer())
+      const hex = await computeBytesSha256Hex(bytes)
+      setSha256(hex)
+    } catch (err) {
+      toast.error((err as Error).message || 'Không thể tính SHA-256.')
+    } finally {
+      setHashing(false)
+    }
+  }
+
+  function handleCopyHash() {
+    if (!sha256) return
+    void navigator.clipboard
+      .writeText(sha256)
+      .then(() => {
+        setCopiedHash(true)
+        toast.success('Đã sao chép SHA-256')
+        window.setTimeout(() => setCopiedHash(false), 1800)
+      })
+      .catch(() => toast.error('Không thể sao chép'))
+  }
 
   const drawerBody = (
     <>
@@ -58,11 +100,12 @@ export default function DriveDetailsDrawer({
           {isPreviewableStorageFile(file) === 'image' &&
           !failedThumbs.has(file.id) &&
           file.fileKey ? (
-            <img
-              src={getFileDownloadUrl(file.fileKey)}
+            <AuthStorageImage
+              file={file}
               alt={file.fileName}
               onError={() => onThumbError(file.id)}
               className="h-full w-full object-contain"
+              fallback={renderMimeIcon(file, 44)}
             />
           ) : (
             renderMimeIcon(file, 44)
@@ -85,9 +128,9 @@ export default function DriveDetailsDrawer({
               <span>Đã tối ưu bởi Rust Squoosh</span>
             </div>
             <div className="mt-1 text-ink-body">
-              {formatStorageBytes(file.compressedFromBytes)} →{' '}
-              <strong>{formatStorageBytes(file.sizeBytes)}</strong> (Tiết kiệm{' '}
-              {formatStorageBytes(file.compressedFromBytes - file.sizeBytes)} ·{' '}
+              {formatBytes(file.compressedFromBytes)} →{' '}
+              <strong>{formatBytes(file.sizeBytes)}</strong> (Tiết kiệm{' '}
+              {formatBytes(file.compressedFromBytes - file.sizeBytes)} ·{' '}
               {Math.round(
                 ((file.compressedFromBytes - file.sizeBytes) / file.compressedFromBytes) * 100,
               )}
@@ -100,7 +143,7 @@ export default function DriveDetailsDrawer({
           <div className="flex justify-between gap-2">
             <dt className="text-ink-muted">Dung lượng</dt>
             <dd className="font-mono font-medium text-ink">
-              {formatStorageBytes(file.sizeBytes)}
+              {formatBytes(file.sizeBytes)}
             </dd>
           </div>
           <div className="flex justify-between gap-2">
@@ -130,6 +173,50 @@ export default function DriveDetailsDrawer({
           </div>
         </dl>
 
+        {/* On-demand SHA-256 */}
+        <div className="space-y-1.5 rounded-xl border border-line bg-rail p-3 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1 font-medium text-ink">
+              <Hash size={12} className="text-accent-text" />
+              <span>SHA-256</span>
+            </span>
+            {sha256 ? (
+              <button
+                type="button"
+                onClick={handleCopyHash}
+                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-accent-text hover:bg-accent/10"
+              >
+                {copiedHash ? <Check size={11} /> : <Copy size={11} />}
+                <span>{copiedHash ? 'Đã chép' : 'Copy'}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={hashing}
+                onClick={() => void handleComputeHash()}
+                className="inline-flex items-center gap-1 rounded-lg border border-line bg-ground px-2 py-0.5 text-[11px] font-medium text-ink-body hover:border-accent/40 hover:text-accent-text disabled:opacity-50"
+              >
+                {hashing && <Loader2 size={11} className="animate-spin" />}
+                <span>Tính SHA-256</span>
+              </button>
+            )}
+          </div>
+          {sha256 && (
+            <div className="break-all rounded-lg bg-ground p-1.5 font-mono text-[10px] text-ink-body">
+              {sha256}
+            </div>
+          )}
+        </div>
+
+        {/* File Tags Editor */}
+        {onUpdateTags && (
+          <FileTagsEditor
+            tags={file.tags ?? []}
+            canEdit={canUpload && !file.isDeleted}
+            onSaveTags={(next) => onUpdateTags(file, next)}
+          />
+        )}
+
         <div className="grid grid-cols-2 gap-2">
           {isPreviewableStorageFile(file) && (
             <button
@@ -149,6 +236,16 @@ export default function DriveDetailsDrawer({
             <Download size={14} />
             <span>Tải xuống</span>
           </button>
+          {onAddToShelf && !file.isDeleted && (
+            <button
+              type="button"
+              onClick={() => onAddToShelf(file)}
+              className="col-span-2 inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-line bg-rail px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-panel"
+            >
+              <Inbox size={14} className="text-brass" />
+              <span>Thêm vào Khay (Shelf)</span>
+            </button>
+          )}
           {canUpload && !file.isDeleted && (
             <>
               <button

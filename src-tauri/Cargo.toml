@@ -1,7 +1,7 @@
 [package]
 name = "tool-note-mobile"
-version = "2.1.0"
-description = "Tool — Notes, Chat, AI, Skills & Cloudflare Storage"
+version = "2.4.0"
+description = "FARO — Agent Workspace, Build Tool, Notes, Tasks, Chat, AI & Storage"
 authors = ["Thang Do"]
 edition = "2021"
 

@@ -610,7 +610,7 @@ pub(super) fn can_read_note_acl(user: &AuthUser, row: &NoteAclRow) -> bool {
     if row.is_deleted.unwrap_or(0) != 0 {
         return false;
     }
-    if user.role == "admin" {
+    if user.is_staff() {
         return true;
     }
     let shared_with: Vec<String> = safe_json_parse(row.shared_with_json.as_deref(), Vec::new());
@@ -637,8 +637,8 @@ pub(super) async fn get_config_access_role_str(
     user: &AuthUser,
     config_id: &str,
 ) -> Result<&'static str, AppError> {
-    if user.role == "admin" {
-        return Ok("admin");
+    if user.is_staff() {
+        return Ok(if user.is_admin() { "admin" } else { "sub_admin" });
     }
     let row = db
         .prepare(
@@ -676,7 +676,7 @@ pub(super) async fn check_config_material_access(
     user: &AuthUser,
     config_id: &str,
 ) -> Result<(), AppError> {
-    if user.role == "admin" {
+    if user.is_staff() {
         return Ok(());
     }
     let row = db
@@ -749,7 +749,7 @@ pub(super) async fn authenticate_machine_token(
     let user = crate::auth::load_cached_user_by_uid(env, &profile.user_id)
         .await?
         .ok_or_else(|| AppError::Unauthorized("Profile owner not found".to_string()))?;
-    if user.status != "approved" && user.role != "admin" {
+    if user.status != "approved" && !user.is_staff() {
         return Err(AppError::Forbidden("Account is not approved".to_string()));
     }
     require_feature_permission(&user, FeaturePermission::BuildTool)?;
@@ -850,7 +850,7 @@ pub(super) fn collect_build_user_uids(
         if uid.is_empty() || seen.contains(uid) {
             continue;
         }
-        let is_admin = row.role.as_deref() == Some("admin");
+        let is_admin = matches!(row.role.as_deref(), Some("admin" | "sub_admin"));
         let is_approved = row.status.as_deref() == Some("approved");
         let mut perms = UserPermissions::from_legacy(row.can_upload.unwrap_or(0) != 0);
         if let Some(raw_json) = row.permissions_json.as_deref() {
@@ -904,7 +904,7 @@ pub(super) async fn notify_all_build_users_hub(
     let rows: Vec<BuildUserUidRow> = match db
         .prepare(
             "SELECT uid, role, status, can_upload, permissions_json
-             FROM users WHERE status = 'approved' OR role = 'admin' LIMIT 100",
+             FROM users WHERE status = 'approved' OR role IN ('admin', 'sub_admin') LIMIT 100",
         )
         .all()
         .await

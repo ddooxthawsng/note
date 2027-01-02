@@ -8,7 +8,6 @@ export const PREF_SECTIONS = [
   'logs',
   'ai',
   'skills',
-  'trending',
 ] as const
 
 export type PrefSection = (typeof PREF_SECTIONS)[number]
@@ -28,12 +27,18 @@ export interface UserAccountPreferences {
     lastFolderId?: string
     collapsedFolderIds?: string[]
     taskFilter?: 'all' | 'active' | 'completed'
+    taskViewMode?: 'list' | 'kanban' | 'calendar'
+    taskSortBy?: 'custom' | 'dueDate' | 'priority' | 'createdAt'
+    taskGroupBy?: 'schedule' | 'priority' | 'none'
   }
   storage?: {
-    viewLayout?: 'grid' | 'compact' | 'list'
+    viewLayout?: 'grid' | 'compact' | 'list' | 'columns' | 'photos'
     sortField?: string
     sortDir?: 'asc' | 'desc'
     storageScope?: 'all' | 'manual' | 'sync'
+    iconZoom?: number
+    splitPreviewOpen?: boolean
+    pinnedTabs?: Array<{ view: string; folderId: string | null; label: string }>
     winSyncIgnorePatterns?: string[]
   }
   build?: {
@@ -78,16 +83,6 @@ export interface UserAccountPreferences {
     excludedSlugs?: string[]
     preferredSlugs?: string[]
     allowConflictForkIds?: string[]
-  }
-  trending?: {
-    since?: string
-    mode?: string
-    sort?: string
-    language?: string
-    minStars?: number
-    limit?: number
-    hideInSkills?: boolean
-    onlyWithLicense?: boolean
   }
 }
 
